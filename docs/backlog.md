@@ -52,9 +52,6 @@ as Game Bits now does. Match it:
   longer apply (check whether `cmake.configureSettings` still does), and
   update README.md's VS Code paragraph, which says to choose the [Unspecified]
   kit.
-- CLAUDE.md imports the workflow from `E:/Projects/game-bits/docs/workflow.md`,
-  but the projects are now in `C:/Projects`, so a local session doesn't load
-  it. Change the path, as CLAUDE.md says to when the drive changes.
 - Build and test with clang-cl on Windows, and fix whatever it rejects in
   OZ-3's own code. Consider a clang-cl CI job, as Game Bits'
   `build-windows-clang-debug`, which uses Visual Studio's own LLVM, as the
