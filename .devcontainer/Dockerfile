@@ -25,6 +25,10 @@ RUN apt-get update && apt-get install -y python3-venv && rm -rf /var/lib/apt/lis
 ADD https://raw.githubusercontent.com/jpursey/game-bits/main/tools/install-linux-packages.sh /tmp/gb-tools/
 RUN bash /tmp/gb-tools/install-linux-packages.sh && rm -rf /var/lib/apt/lists/*
 
+# clangd, from the same LLVM as clang, for VS Code's clangd extension.
+RUN apt-get update && apt-get install -y --no-install-recommends clangd \
+  && rm -rf /var/lib/apt/lists/*
+
 ARG VULKAN_SDK_VERSION
 ADD https://raw.githubusercontent.com/jpursey/game-bits/main/tools/install-vulkan-sdk.sh /tmp/gb-tools/
 RUN bash /tmp/gb-tools/install-vulkan-sdk.sh /opt/vulkan-sdk "${VULKAN_SDK_VERSION}"

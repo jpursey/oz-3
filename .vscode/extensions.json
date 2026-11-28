@@ -1,0 +1,13 @@
+// Extensions VS Code offers to install when a checkout of OZ-3 is opened (see
+// README.md's "On Windows"). The devcontainer installs them itself.
+{
+  "recommendations": [
+    // Configures, builds, runs, and tests with CMakePresets.json.
+    "ms-vscode.cmake-tools",
+    // The debugger CMake Tools uses: cppvsdbg on Windows, gdb on Linux.
+    "ms-vscode.cpptools",
+    // Code completion and errors from clang, with each build's
+    // compile_commands.json.
+    "llvm-vs-code-extensions.vscode-clangd"
+  ]
+}

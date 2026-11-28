@@ -54,17 +54,19 @@
   // is when the code command is there, so a change to it arrives on the next
   // attach.
   "postAttachCommand": "python3 editors/vscode/package_vsix.py && code --install-extension out/oz3-languages.vsix --force",
-  // VS Code's settings in the container only, so they never change a local
-  // checkout's IDE setup.
+  // VS Code's extensions in the container, and its settings that apply only
+  // here. Settings shared with local checkouts are in .vscode/settings.json.
   "customizations": {
     "vscode": {
       // CMake Tools builds, runs, debugs, and tests from the CMake panel and
-      // the status bar. C/C++ debugs with gdb. C++ TestMate lists each
-      // GoogleTest case in the Testing view, to run or debug on its own, where
-      // CMake Tools only knows each test binary as a whole.
+      // the status bar. C/C++ debugs with gdb. clangd gives code completion and
+      // errors. C++ TestMate lists each GoogleTest case in the Testing view, to
+      // run or debug on its own, where CMake Tools only knows each test binary
+      // as a whole.
       "extensions": [
         "ms-vscode.cpptools",
         "ms-vscode.cmake-tools",
+        "llvm-vs-code-extensions.vscode-clangd",
         "matepek.vscode-catch2-test-adapter"
       ],
       "settings": {
@@ -120,7 +122,6 @@
           ]
         },
         "terminal.external.linuxExec": "tilix",
-        "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
         "C_Cpp.clang_format_path": "/usr/local/bin/clang-format"
       }
     }
