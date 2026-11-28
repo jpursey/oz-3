@@ -136,7 +136,7 @@ Debug binaries link the non-redistributable debug CRT, which is not on PATH even
 $env:PATH = "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Redist\MSVC\14.52.37025\debug_nonredist\x64\Microsoft.VC145.DebugCRT;" + $env:PATH
 ```
 
-The `14.52.37025` version directory changes with Build Tools updates, and `VC145` with the toolset. Only Debug needs this; the release CRT is already in System32.
+The `14.52.37025` version directory changes with Build Tools updates, and `VC145` with the toolset. `.vscode/launch.json` names the same directory for `ozzyterm`'s Windows debug configurations, so it changes with them. Only Debug needs this; the release CRT is already in System32.
 
 ### Linux
 

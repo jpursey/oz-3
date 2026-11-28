@@ -71,56 +71,9 @@
       ],
       "settings": {
         // CMake Tools builds with CMakePresets.json's linux-clang presets, so
-        // it needs no settings of its own here.
-        //
-        // ozzy, debugged from Run and Debug, is built first and then runs in a
-        // terminal of its own on the desktop, which gets every key, where VS
-        // Code's own terminal keeps the keys it has shortcuts for. There is one
-        // configuration for the default Ozzy, and one for each config in
-        // configs/. Other programs debug from CMake Tools as usual.
-        "launch": {
-          "version": "0.2.0",
-          "configurations": [
-            {
-              "name": "ozzyterm",
-              "type": "cppdbg",
-              "request": "launch",
-              "program": "${input:ozzytermPath}",
-              "args": [],
-              "cwd": "${workspaceFolder}",
-              "externalConsole": true,
-              "MIMode": "gdb"
-            },
-            {
-              "name": "ozzyterm: console.ozzy",
-              "type": "cppdbg",
-              "request": "launch",
-              "program": "${input:ozzytermPath}",
-              "args": ["configs/console.ozzy"],
-              "cwd": "${workspaceFolder}",
-              "externalConsole": true,
-              "MIMode": "gdb"
-            },
-            {
-              "name": "ozzyterm: teletype.ozzy",
-              "type": "cppdbg",
-              "request": "launch",
-              "program": "${input:ozzytermPath}",
-              "args": ["configs/teletype.ozzy"],
-              "cwd": "${workspaceFolder}",
-              "externalConsole": true,
-              "MIMode": "gdb"
-            }
-          ],
-          "inputs": [
-            {
-              "id": "ozzytermPath",
-              "type": "command",
-              "command": "cmake.launchTargetPath",
-              "args": { "targetName": "ozzyterm" }
-            }
-          ]
-        },
+        // it needs no settings of its own here. ozzyterm's debug
+        // configurations (.vscode/launch.json) run it in Tilix, a terminal of
+        // its own on the desktop.
         "terminal.external.linuxExec": "tilix",
         "C_Cpp.clang_format_path": "/usr/local/bin/clang-format"
       }
