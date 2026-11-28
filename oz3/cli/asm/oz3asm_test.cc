@@ -238,9 +238,25 @@ TEST_F(Oz3asmTest, DefineInvalid) {
 }
 
 TEST_F(Oz3asmTest, DefineNotAName) {
-  EXPECT_THAT(RunError(kExitFailure,
+  EXPECT_THAT(RunError(kExitInvalidCommandLine,
                        {"-i", "mem:/set.izm", "-D", "1A", "mem:/prog.oza"}),
-              HasSubstr("\"1A\" isn't a name"));
+              HasSubstr("The constant \"1A\" isn't a name"));
+  EXPECT_FALSE(HostExists("mem:/prog.oz3"));
+}
+
+TEST_F(Oz3asmTest, DefineReserved) {
+  EXPECT_THAT(RunError(kExitInvalidCommandLine,
+                       {"-i", "mem:/set.izm", "-D", "r1=2", "mem:/prog.oza"}),
+              HasSubstr("The constant R1 is reserved"));
+  EXPECT_FALSE(HostExists("mem:/prog.oz3"));
+}
+
+TEST_F(Oz3asmTest, DefineTwice) {
+  // Each -D is a valid constant on its own, so one given twice is the
+  // assembler's error.
+  EXPECT_THAT(RunError(kExitFailure, {"-i", "mem:/set.izm", "-D", "A", "-D",
+                                      "a=2", "mem:/prog.oza"}),
+              HasSubstr("The host's constant A is given twice"));
   EXPECT_FALSE(HostExists("mem:/prog.oz3"));
 }
 
@@ -272,6 +288,42 @@ TEST_F(Oz3asmTest, ListingIsSourceFile) {
                {"-i", "mem:/set.izm", "-l", "mem:/p.oz3lst", "mem:/p.oz3"}),
       HasSubstr("\"mem:/p.oz3lst\" is both the source file and the listing"));
   EXPECT_FALSE(HostExists("mem:/p.oz3"));
+}
+
+TEST_F(Oz3asmTest, ProgramFileIsInstructionSet) {
+  EXPECT_THAT(RunError(kExitInvalidCommandLine,
+                       {"-i", "mem:/set.izm", "mem:/prog.oza", "mem:/set.izm"}),
+              HasSubstr("\"mem:/set.izm\" is both the instruction set and the "
+                        "program file"));
+  EXPECT_EQ(ReadHost("mem:/set.izm"), kInstructionSet);
+}
+
+TEST_F(Oz3asmTest, ListingIsInstructionSet) {
+  WriteHost("mem:/p.oz3lst", kInstructionSet);
+  EXPECT_THAT(
+      RunError(kExitInvalidCommandLine,
+               {"-i", "mem:/p.oz3lst", "-l", "mem:/prog.oza", "mem:/p.oz3"}),
+      HasSubstr("\"mem:/p.oz3lst\" is both the instruction set and the "
+                "listing"));
+  EXPECT_EQ(ReadHost("mem:/p.oz3lst"), kInstructionSet);
+  EXPECT_FALSE(HostExists("mem:/p.oz3"));
+}
+
+TEST_F(Oz3asmTest, SourceFileIsInstructionSet) {
+  EXPECT_THAT(RunError(kExitInvalidCommandLine,
+                       {"-i", "mem:/set.izm", "mem:/set.izm", "mem:/p.oz3"}),
+              HasSubstr("\"mem:/set.izm\" is both the instruction set and "
+                        "the source file"));
+  EXPECT_FALSE(HostExists("mem:/p.oz3"));
+}
+
+TEST_F(Oz3asmTest, InstructionSetPathNormalized) {
+  EXPECT_THAT(
+      RunError(kExitInvalidCommandLine,
+               {"-i", "mem:/x/../set.izm", "mem:/prog.oza", "mem:/set.izm"}),
+      HasSubstr("\"mem:/set.izm\" is both the instruction set and the "
+                "program file"));
+  EXPECT_EQ(ReadHost("mem:/set.izm"), kInstructionSet);
 }
 
 //==============================================================================

@@ -71,8 +71,10 @@ struct AsmConstant {
 
 // Returns the constant `text` gives, written as "NAME" or "NAME=value", with
 // the value a number as the source writes one (15, 0Fh, or 1111b), or 1 if
-// it is left out. Returns an error if the value isn't a number that fits a
-// dword. The name is only validated when the constant is assembled with.
+// it is left out. Returns an error if the name isn't a name, or is reserved,
+// as the assembler validates it, or if the value isn't a number that fits a
+// dword. That no two constants have one name is only validated when they are
+// assembled with.
 absl::StatusOr<AsmConstant> ParseAsmConstant(std::string_view text);
 
 // Assembles the program whose main source file is at `path`, for the

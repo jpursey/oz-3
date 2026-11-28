@@ -105,6 +105,25 @@ Conditional GetConditional(std::string_view name) {
   return Conditional::kNone;
 }
 
+// Returns the name of a host's constant written as `name`, read with `lexer`
+// as one token of source, so it is in upper case. Returns an error that starts
+// with `subject` (such as "The constant") if it isn't a name, or is reserved (a
+// register, which the lexer reads as a keyword).
+absl::StatusOr<std::string> ReadAsmConstantName(const gb::Lexer& lexer,
+                                                std::string_view name,
+                                                std::string_view subject) {
+  const gb::Token token = lexer.ParseTokenText(name);
+  if (token.GetType() == gb::kTokenKeyword) {
+    return absl::InvalidArgumentError(
+        absl::StrCat(subject, " ", token.GetString(), " is reserved"));
+  }
+  if (!token.IsIdent()) {
+    return absl::InvalidArgumentError(
+        absl::StrCat(subject, " \"", name, "\" isn't a name"));
+  }
+  return std::string(token.GetString());
+}
+
 }  // namespace
 
 // Assembles one program, in two passes:
@@ -697,28 +716,22 @@ bool ProgramAssembler::Init(absl::Span<const AsmConstant> constants) {
 
 bool ProgramAssembler::DefineHostConstants(
     absl::Span<const AsmConstant> constants) {
-  // Each name is read as one token of source, so it is in upper case, and a
-  // reserved word (a register) is a keyword.
+  // Each name is in upper case (see ReadAsmConstantName()), so two that differ
+  // only in case are given twice.
   bool valid = true;
   for (const AsmConstant& constant : constants) {
-    const gb::Token token = GetLexer().ParseTokenText(constant.name);
-    if (token.GetType() == gb::kTokenKeyword) {
-      AddError(gb::ParseError(absl::StrCat("The host's constant ",
-                                           token.GetString(), " is reserved")));
-      valid = false;
-      continue;
-    }
-    if (!token.IsIdent()) {
-      AddError(gb::ParseError(absl::StrCat("The host's constant \"",
-                                           constant.name, "\" isn't a name")));
+    absl::StatusOr<std::string> name =
+        ReadAsmConstantName(GetLexer(), constant.name, "The host's constant");
+    if (!name.ok()) {
+      AddError(gb::ParseError(std::string(name.status().message())));
       valid = false;
       continue;
     }
     const bool added =
-        host_constants_.try_emplace(token.GetString(), constant.value).second;
+        host_constants_.try_emplace(*name, constant.value).second;
     if (!added) {
-      AddError(gb::ParseError(absl::StrCat(
-          "The host's constant ", token.GetString(), " is given twice")));
+      AddError(gb::ParseError(
+          absl::StrCat("The host's constant ", *name, " is given twice")));
       valid = false;
     }
   }
@@ -2564,16 +2577,21 @@ uint16_t ProgramAssembler::GetInstanceOffset(int bank, int instance) const {
 //==============================================================================
 
 absl::StatusOr<AsmConstant> ParseAsmConstant(std::string_view text) {
-  const std::string_view::size_type equals = text.find('=');
-  if (equals == std::string_view::npos) {
-    return AsmConstant{.name = std::string(text), .value = 1};
-  }
-
-  // The value is read as one token of source, which must be a number.
-  AsmConstant constant = {.name = std::string(text.substr(0, equals))};
-  const std::string_view value = text.substr(equals + 1);
+  // The name and the value are each read as one token of source.
   const std::unique_ptr<gb::Lexer> lexer =
       gb::Lexer::Create(GetProgramLexerProgram());
+  const std::string_view::size_type equals = text.find('=');
+  AsmConstant constant = {.name = std::string(text.substr(0, equals))};
+  if (const absl::Status status =
+          ReadAsmConstantName(*lexer, constant.name, "The constant").status();
+      !status.ok()) {
+    return status;
+  }
+  if (equals == std::string_view::npos) {
+    constant.value = 1;
+    return constant;
+  }
+  const std::string_view value = text.substr(equals + 1);
   const gb::Token token = lexer->ParseTokenText(value);
   if (!token.IsInt()) {
     return absl::InvalidArgumentError(absl::StrCat(

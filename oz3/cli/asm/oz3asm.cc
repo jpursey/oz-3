@@ -119,12 +119,12 @@ const gb::CliCommand kProgram = {
 // Running
 //==============================================================================
 
-// What the command line asks for. The paths of the source file and the files
-// written are normalized (see gb::NormalizePath()).
+// What the command line asks for. The paths of the files read and written are
+// normalized (see gb::NormalizePath()).
 struct Options {
-  std::string_view instruction_set_path;  // Empty for the default one.
-  std::vector<AsmConstant> constants;     // Defined for the program.
-  bool bare = false;                      // Writes a bare program file.
+  std::string instruction_set_path;    // Empty for the default one.
+  std::vector<AsmConstant> constants;  // Defined for the program.
+  bool bare = false;                   // Writes a bare program file.
   std::string source_path;
   std::string program_path;
   std::string map_path;      // Empty unless the map is written.
@@ -134,16 +134,19 @@ struct Options {
 // Returns what the command line asks for.
 Options ReadOptions(const gb::CliCommandLine& command_line) {
   Options options;
-  options.instruction_set_path = command_line.Get(kInstructionSet).value_or("");
-
   // The flag's validator checks that each constant parses.
   for (std::string_view define : command_line.GetAll(kDefine)) {
     options.constants.push_back(*ParseAsmConstant(define));
   }
   options.bare = command_line.Get(kBare);
 
-  // The validators of the source and program files check that their paths
-  // normalize.
+  // The validators of the instruction set, source, and program files check
+  // that their paths normalize.
+  if (const std::optional<std::string_view> instruction_set_path =
+          command_line.Get(kInstructionSet);
+      instruction_set_path.has_value()) {
+    options.instruction_set_path = gb::NormalizePath(*instruction_set_path);
+  }
   options.source_path = gb::NormalizePath(*command_line.Get(kSourceFile));
   if (const std::optional<std::string_view> program_path =
           command_line.Get(kProgramFile);
@@ -164,19 +167,23 @@ Options ReadOptions(const gb::CliCommandLine& command_line) {
   return options;
 }
 
-// Returns whether the paths of the files the options write are each different,
-// and not the source file's. If they aren't, this sets the command line's usage
-// error (gb::kKeyCliUsageError), as it is the command line's mistake.
-bool ValidateOutputPaths(gb::ValidatedContext& context,
-                         const Options& options) {
+// Returns whether the paths of the files the options read and write are each
+// different, so that no file is named for two things, such as a program file
+// written over the instruction set. If they aren't, this sets the command
+// line's usage error (gb::kKeyCliUsageError), as it is the command line's
+// mistake.
+bool ValidatePaths(gb::ValidatedContext& context, const Options& options) {
   struct File {
     std::string_view name;
     std::string_view path;
   };
-  std::vector<File> files = {{"the source file", options.source_path}};
-  for (const File& file : {File{"the program file", options.program_path},
-                           File{"the map", options.map_path},
-                           File{"the listing", options.listing_path}}) {
+  std::vector<File> files;
+  for (const File& file :
+       {File{"the instruction set", options.instruction_set_path},
+        File{"the source file", options.source_path},
+        File{"the program file", options.program_path},
+        File{"the map", options.map_path},
+        File{"the listing", options.listing_path}}) {
     if (file.path.empty()) {
       continue;
     }
@@ -242,7 +249,7 @@ bool Run(gb::ValidatedContext& context,
   gb::FileSystem* file_system = context.GetPtr<gb::FileSystem>();
   const gb::CliWriter writer = *context.GetPtr<gb::CliWriter>();
   const Options options = ReadOptions(command_line);
-  if (!ValidateOutputPaths(context, options)) {
+  if (!ValidatePaths(context, options)) {
     return false;
   }
 
