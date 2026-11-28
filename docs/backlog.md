@@ -26,37 +26,6 @@ Each item carries:
   project asked for. For ranking only.
 - **Background**: where the context is, if anywhere.
 
-## VS Code and clang-cl on Windows
-
-- **Layers:** build, devcontainer
-- **Size:** small
-- **Feature workflow:** no
-- **Depends on:** Game Bits *clang-cl build*
-- **Background:** Game Bits' `CMakePresets.json`, CLAUDE.md (Commands), and
-  README.md (Windows tools, Using VS Code)
-
-Windows development moves from Visual Studio 2022 to VS Code, building with
-LLVM's clang-cl and the Build Tools for Visual Studio 2026, which have no IDE,
-as Game Bits now does. Match it:
-- Replace `CMakeSettings.json` with a `CMakePresets.json` that has the same
-  presets as Game Bits': `x64-Debug` and `x64-Release` with clang-cl,
-  `msvc-Debug` and `msvc-Release` with MSVC's compiler, and `linux-clang-Debug`
-  and `linux-clang-RelWithDebInfo`, each building in `out/build/<preset>` and
-  listed only on its own OS.
-- Update CLAUDE.md's Windows commands: the Build Tools' developer environment,
-  configuring with `cmake --preset`, the Build Tools' debug CRT path, and
-  clang-format 19.1.5 from PyPI. Update README.md, which says it builds with
-  Visual Studio 2022.
-- In the devcontainer, CMake Tools uses the presets once the file exists, and
-  ignores its kits and `cmake.buildDirectory`. Remove the settings that no
-  longer apply (check whether `cmake.configureSettings` still does), and
-  update README.md's VS Code paragraph, which says to choose the [Unspecified]
-  kit.
-- Build and test with clang-cl on Windows, and fix whatever it rejects in
-  OZ-3's own code. Consider a clang-cl CI job, as Game Bits'
-  `build-windows-clang-debug`, which uses Visual Studio's own LLVM, as the
-  runner's standalone one is older than its standard library accepts.
-
 ## Ozzy OS
 
 - **Layers:** ozzy, manual

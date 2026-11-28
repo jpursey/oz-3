@@ -2,7 +2,7 @@
 
 The OZ-3 is a 16-bit virtual CPU, made to be embedded in games as a programmable execution engine that "feels" like an old school CPU, where the CPU architecture is itself part of the gameplay. It is not a scripting language or an engine for one. The runtime simulates cores, memory banks, ports, and interrupts, with cycle counts derived from each instruction's microcode. Instruction sets are not fixed: they are written in microcode assembly, and each core can run its own.
 
-This project depends only on the Game Bits shared C++ library (location defined by the GB_DIR environment variable), which must be present on the machine. It is developed on Windows, built with Visual Studio 2022 Community and CMake, and also builds and passes its tests on Linux with clang (see Linux below), where the `ozzyterm` app runs in a terminal. Nothing else builds against OZ-3, so it is developed freely in parallel git worktrees (see Local sessions), or in cloud sessions (see Cloud sessions).
+This project depends only on the Game Bits shared C++ library (location defined by the GB_DIR environment variable), which must be present on the machine. It is developed on Windows with VS Code, built with CMake and LLVM's clang-cl (using MSVC's libraries from the Build Tools for Visual Studio 2026), and also builds and passes its tests on Linux with clang (see Linux below), where the `ozzyterm` app runs in a terminal. Nothing else builds against OZ-3, so it is developed freely in parallel git worktrees (see Local sessions), or in cloud sessions (see Cloud sessions).
 
 See README.md for an overview, and the manual (see Manual) for the specification.
 
@@ -76,32 +76,32 @@ Programs depend on the default instruction set's code words, so they never chang
 
 ## Commands
 
-Everything is driven directly by CMake using the Ninja generator, which is exactly what Visual Studio's "open a local folder" CMake integration does (see CMakeSettings.json). Command line builds, IDE builds, and CI all use the same build.
+Everything is driven directly by CMake using the Ninja generator, with the configurations in `CMakePresets.json` (the same presets as Game Bits'), which VS Code's CMake Tools uses too. Command line builds, IDE builds, and CI all use the same build. README.md ("On Windows") lists what a Windows machine needs installed.
 
 ### Developer environment (once per shell)
 
-CMake and Ninja need an x64 MSVC developer environment; nothing below works without it.
+On Windows, CMake and Ninja need the Build Tools' x64 developer environment, for MSVC's libraries and the Windows SDK; nothing below works without it. Entering it prints that `vswhere.exe` is not recognized, which is harmless.
 
 ```
 # PowerShell
-Import-Module "C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
-Enter-VsDevShell -VsInstallPath "C:\Program Files\Microsoft Visual Studio\2022\Community" -DevCmdArguments "-arch=x64 -host_arch=x64" -SkipAutomaticLocation
+Import-Module "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+Enter-VsDevShell -VsInstallPath "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools" -DevCmdArguments "-arch=x64 -host_arch=x64" -SkipAutomaticLocation
 ```
 
 To also run Debug test binaries, add the debug CRT to PATH in the same shell (see Test below).
 
 ### Configure
 
-These match the `x64-Debug` and `x64-Release` configurations in CMakeSettings.json, so the IDE picks up whatever the command line configures and vice versa. Note that Visual Studio's "x64-Release" is `RelWithDebInfo`, not `Release`.
+Each preset builds in `out/build/<preset>`. `x64-Debug` and `x64-Release` build with clang-cl, from LLVM on the PATH; `msvc-Debug` and `msvc-Release` build with MSVC's own compiler (cl.exe), as most of CI's Windows jobs do. The release presets are `RelWithDebInfo`, not `Release`.
 
 ```
-cmake -G Ninja -DCMAKE_BUILD_TYPE=Debug -S . -B out/build/x64-Debug
-cmake -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -S . -B out/build/x64-Release
+cmake --preset x64-Debug
+cmake --preset x64-Release
 ```
 
-Configuring takes a few seconds. CMake re-runs it automatically when a `CMakeLists.txt` changes.
+Configuring a new tree takes under a minute. CMake re-runs it automatically when a `CMakeLists.txt` changes.
 
-If configure or build fails with a missing `cl.exe`, `rc.exe`, or Windows SDK path, the tree's cache is left over from an older Visual Studio or Windows SDK version. Delete the build tree and configure again (in the IDE this is "Delete Cache and Reconfigure").
+If configure or build fails with a missing compiler, `rc.exe`, or Windows SDK path, the tree's cache is left over from an older toolset, or from another compiler (`x64-Debug` and `x64-Release` built with MSVC's compiler before they moved to clang-cl). Delete the build tree and configure again (in VS Code this is "CMake: Delete Cache and Reconfigure").
 
 ### Build
 
@@ -133,18 +133,18 @@ Debug binaries link the non-redistributable debug CRT, which is not on PATH even
 
 ```
 # PowerShell
-$env:PATH = "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Redist\MSVC\14.44.35112\debug_nonredist\x64\Microsoft.VC143.DebugCRT;" + $env:PATH
+$env:PATH = "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Redist\MSVC\14.52.37025\debug_nonredist\x64\Microsoft.VC145.DebugCRT;" + $env:PATH
 ```
 
-The `14.44.35112` version directory changes with Visual Studio updates. Only Debug needs this; the release CRT is already in System32.
+The `14.52.37025` version directory changes with Build Tools updates, and `VC145` with the toolset. Only Debug needs this; the release CRT is already in System32.
 
 ### Linux
 
 OZ-3 also builds and passes its tests on Linux with clang, as Game Bits does (see Linux in Game Bits' CLAUDE.md). It needs clang, CMake, and Ninja (Ubuntu's `clang`, `cmake`, and `ninja-build` packages), and no developer environment or PATH changes:
 
 ```
-cmake -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -S . -B out/build/linux-clang-Debug
-cmake -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -S . -B out/build/linux-clang-RelWithDebInfo
+cmake --preset linux-clang-Debug
+cmake --preset linux-clang-RelWithDebInfo
 cmake --build out/build/linux-clang-Debug
 ctest --test-dir out/build/linux-clang-Debug --output-on-failure
 out/build/linux-clang-Debug/oz3/instructions/oz3_instructions_test --gtest_filter=InstructionTest.*
@@ -152,25 +152,25 @@ out/build/linux-clang-Debug/oz3/instructions/oz3_instructions_test --gtest_filte
 
 Game Bits is found through `GB_DIR` as on Windows, or, when it isn't set, beside this checkout as `../game-bits` (see the root `CMakeLists.txt`), with its submodules checked out. A full build is about 430 steps, Game Bits' libraries included, and takes about 3 minutes on 4 cores. Executables and test binaries have no `.exe`. Every file is portable apart from the console: `win_console.cc` is only built on Windows, and `posix_console.cc`, a terminal with termios, everywhere else.
 
-Clang rejects some things MSVC accepts, such as narrowing a non-constant in a braced initializer, braces around a scalar, and a `switch` over an enum that doesn't name every value, so a change made on Windows can still fail here (and in CI).
+Clang rejects some things MSVC's compiler accepts, such as narrowing a non-constant in a braced initializer, braces around a scalar, and a `switch` over an enum that doesn't name every value. clang-cl accepts some of MSVC's extensions, and warns differently (its `/W3` turns on `-Wall`, which the Linux build doesn't), so a change that builds on Windows can still fail here (and in CI), and the other way around.
 
 ### Format
 
-The reference clang-format is the one that ships with Visual Studio (currently 19.1.5), which is also what Visual Studio's Format Document uses:
+The reference clang-format is 19.1.5, installed from PyPI (`python -m pip install --user clang-format==19.1.5`), as cloud sessions also do (see Cloud sessions):
 
 ```
 # PowerShell
-$clangFormat = "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\Llvm\x64\bin\clang-format.exe"
+$clangFormat = "$env:APPDATA\Python\Python314\Scripts\clang-format.exe"
 & $clangFormat -i <files>                  # format in place
 & $clangFormat --dry-run -Werror <files>   # check only
 ```
 
-A `clang-format` on PATH may be a different version, so use this one. A cloud session installs the same version from PyPI (see Cloud sessions). Style comes from `oz3/.clang-format` (Google style); clang-format finds it automatically for any file under `oz3/`. Only format files you actually touch.
+`Python314` changes with the Python version. The `clang-format` on PATH is LLVM's, a different version, so use this one. Style comes from `oz3/.clang-format` (Google style); clang-format finds it automatically for any file under `oz3/`. Only format files you actually touch.
 
 ### Checks
 
 Every change is checked as follows:
-- It builds cleanly (warnings are errors) in both Debug and Release.
+- It builds cleanly (warnings are errors) in both Debug and Release, with clang-cl on Windows (`x64-Debug` and `x64-Release`). CI also builds with MSVC's compiler.
 - `ctest` passes in Debug.
 - A local session checks these on Windows, and a cloud session on Linux, leaving Windows to CI (see Cloud sessions).
 - Touched files pass the clang-format check (see Format above).
@@ -213,7 +213,7 @@ These add to the C++ style in the workflow.
 - Unit tests live next to the code they test as `<file>_test.cc`, written with GoogleTest/GoogleMock inside `namespace oz3 { namespace { ... } }`. Tests of the default instruction set are split by instruction group (`instruction_test_<group>.cc`), built on `InstructionTest` in `instruction_test.h`, and check results, flags, and exact cycle counts.
 - Game Bits' libraries are in `$GB_DIR/src/gb/` (such as `gb/container`, `gb/file`, and `gb/parse`), and the third-party libraries it vendors are in `$GB_DIR/third_party/`.
 - Some code predates the workflow's C++ style (`size_t` in a couple of places). Bring it in line when otherwise changing it, rather than in sweeping cleanups.
-- C++20, built with MSVC on Windows and clang on Linux.
+- C++20, built with clang-cl (and MSVC's compiler, in CI) on Windows and clang on Linux.
 
 ## Local sessions
 
@@ -229,7 +229,7 @@ These add to Cloud sessions in the workflow, which a cloud session reads from `.
 - Game Bits is cloned beside this clone, as `../game-bits`, at `origin/main`, with its submodules: `git clone https://github.com/jpursey/game-bits ../game-bits`, then `git -C ../game-bits submodule update --init --depth 1`. CMake finds it there without `GB_DIR`. Game Bits' own docs changes (a backlog item or the workflow) are PRs in Game Bits, which needs it attached to the session for push.
 - It runs as root, so it runs the tests as an ordinary user it adds, who owns the build tree, as Game Bits does: `useradd -m gbtest` once, then `chown -R gbtest out/build/linux-clang-Debug` and `su gbtest -c "ctest --test-dir out/build/linux-clang-Debug --output-on-failure"` from the clone. Root ignores read-only permissions, so a test of a read-only file passes as root when it shouldn't, as in Game Bits.
 - It formats with clang-format 19.1.5 from PyPI, installed in a virtual environment in the session's scratchpad: `python3 -m venv <dir>`, then `<dir>/bin/pip install clang-format==19.1.5`, then `<dir>/bin/clang-format` as in Format above.
-- CI (`.github/workflows/cmake.yml`) builds and tests in Debug and Release on both Windows and Linux (with clang), as four parallel jobs (`build-windows-debug`, `build-windows-release`, `build-linux-debug`, `build-linux-release`), each against Game Bits' `main`. It runs by itself for pushes to `main` that change more than docs. On a PR's branch it runs only when started by hand (a `workflow_dispatch` run of the CMake workflow on that branch), which the session does as the workflow's Pull requests describes. A comment on the PR says that anything checked by running `ozzyterm` by hand is left for the user.
+- CI (`.github/workflows/cmake.yml`) builds and tests in Debug and Release on both Windows (with MSVC's compiler) and Linux (with clang), and in Debug on Windows with clang-cl, as five parallel jobs (`build-windows-debug`, `build-windows-release`, `build-windows-clang-debug`, `build-linux-debug`, `build-linux-release`), each against Game Bits' `main`. It runs by itself for pushes to `main` that change more than docs. On a PR's branch it runs only when started by hand (a `workflow_dispatch` run of the CMake workflow on that branch), which the session does as the workflow's Pull requests describes. A comment on the PR says that anything checked by running `ozzyterm` by hand is left for the user.
 
 ## Don't
 - Don't add or modify code outside `oz3/` without asking. Game Bits code is changed only in Game Bits sessions (see the workflow).

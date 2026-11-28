@@ -475,7 +475,7 @@ void CpuCore::ReturnFromInterrupt() {
   DCHECK(lock_ != nullptr && locked_bank_ == STACK);
   banks_[STACK]->SetAddress(*lock_, r_[BS] + r_[SP]);
   banks_[STACK]->LoadWord(*lock_, msr_);
-  r_[ST] = r_[ST] & 0xFF00 | (msr_ & 0x00FF);
+  r_[ST] = (r_[ST] & 0xFF00) | (msr_ & 0x00FF);
   banks_[STACK]->LoadWord(*lock_, r_[IP]);
   lock_ = nullptr;
   locked_bank_ = -1;
@@ -582,10 +582,10 @@ void CpuCore::RunInstruction() {
   const uint16_t shift2 =                                                 \
       (code.arg2 & kRegMaskNibbles) >> (kRegMaskShift - 2);               \
   const uint16_t mask2 = 0xF << shift2
-#define OZ3_MATH_OP(dst, src, func) \
-  const uint16_t a1 = (dst);        \
-  const uint16_t a2 = (src);        \
-  const uint16_t r = (func);        \
+#define OZ3_MATH_OP(dst, src, func)           \
+  [[maybe_unused]] const uint16_t a1 = (dst); \
+  [[maybe_unused]] const uint16_t a2 = (src); \
+  const uint16_t r = (func);                  \
   const uint16_t rs = (r >> 15)
 #define OZ3_Z ((r == 0) << ZShift)
 #define OZ3_S (rs << SShift)
@@ -613,7 +613,7 @@ void CpuCore::RunInstructionLoop() {
       case kMicro_MSM: {
         OZ3_INIT_VAL1(5);
         OZ3_INIT_REG2;
-        mst_ = (mst_ & ~val1) | r_[reg2] & val1;
+        mst_ = (mst_ & ~val1) | (r_[reg2] & val1);
         exec_cycles_ += kCpuCoreCycles_MSM;
       } break;
       case kMicro_MSR: {

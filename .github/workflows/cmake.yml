@@ -18,8 +18,9 @@ concurrency:
 
 # OZ-3 builds against Game Bits' main, checked out beside it, where the root
 # CMakeLists.txt finds it. Each platform builds and tests in both Debug and
-# Release, as four jobs that run in parallel. One failing doesn't cancel the
-# others, so a run shows every configuration that fails.
+# Release, and Windows also in Debug with clang-cl, as five jobs that run in
+# parallel. One failing doesn't cancel the others, so a run shows every
+# configuration that fails.
 jobs:
   build-windows:
     name: build-windows-${{ matrix.config }}
@@ -30,8 +31,14 @@ jobs:
         include:
         - config: debug
           build_type: Debug
+          compiler: cl
         - config: release
           build_type: Release
+          compiler: cl
+        # clang-cl with MSVC's libraries.
+        - config: clang-debug
+          build_type: Debug
+          compiler: clang-cl
 
     steps:
     - uses: actions/checkout@v7
@@ -47,15 +54,22 @@ jobs:
     # Debug binaries link the debug CRT, which isn't on PATH even after
     # vcvars64, so it is added from the toolset's redist directory and the
     # Windows SDK (ucrtbased.dll). Release doesn't need it, and isn't affected.
+    # clang-cl comes from Visual Studio's own LLVM ("C++ Clang tools"), a
+    # version its standard library accepts. The standalone LLVM on the runner's
+    # PATH can be older than the standard library requires (STL1000).
     - name: Build and test OZ-3
       shell: cmd
       working-directory: ${{github.workspace}}/oz-3
+      env:
+        OZ3_COMPILER: ${{ matrix.compiler }}
       run: |
         for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSPATH=%%i"
         call "%VSPATH%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+        if "%OZ3_COMPILER%"=="clang-cl" if not exist "%VCINSTALLDIR%Tools\Llvm\x64\bin\clang-cl.exe" echo Visual Studio has no C++ Clang tools & exit /b 1
+        if "%OZ3_COMPILER%"=="clang-cl" set "PATH=%VCINSTALLDIR%Tools\Llvm\x64\bin;%PATH%"
         for /d %%d in ("%VCToolsRedistDir%debug_nonredist\x64\Microsoft.VC*.DebugCRT") do set "PATH=%%~d;%PATH%"
         set "PATH=%WindowsSdkVerBinPath%x64\ucrt;%PATH%"
-        cmake -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -S . -B out/build/ci || exit /b 1
+        cmake -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DCMAKE_C_COMPILER=%OZ3_COMPILER% -DCMAKE_CXX_COMPILER=%OZ3_COMPILER% -S . -B out/build/ci || exit /b 1
         cmake --build out/build/ci || exit /b 1
         ctest --test-dir out/build/ci --output-on-failure -j 4 || exit /b 1
 
