@@ -70,7 +70,7 @@ bin/oz3ism.exe oz3/instructions/default_instruction_set.izm oz3/instructions/def
 
 On Linux the executable is `bin/oz3ism`, with no `.exe`, and needs nothing on PATH. It writes the same `.inc` byte for byte.
 
-The build doesn't do this step, as running a Debug `oz3ism` needs the debug CRT. `oz3ism` doesn't link `oz3_instructions` (nor does `oz3_cli_microasm`, its command line), so it still builds when the `.inc` doesn't compile. Debug and Release both write `bin/oz3ism.exe`, so it is whichever was built last; a Debug one needs the debug CRT on PATH (see Test below).
+The build doesn't do this step, as running a Debug `oz3ism` needs the debug CRT, which not every machine has (see Test below). `oz3ism` doesn't link `oz3_instructions` (nor does `oz3_cli_microasm`, its command line), so it still builds when the `.inc` doesn't compile. Debug and Release both write `bin/oz3ism.exe`, so it is whichever was built last.
 
 Programs depend on the default instruction set's code words, so they never change. Opcodes are numbered in the order instructions appear in the `.izm`, and each variant's code word comes from its instruction's argument and macro layout. So existing instructions are never reordered, removed, or given new variants, and their arguments and macros keep their layout. A new instruction goes at the end of the `.izm`, after the last opcode. `default_instruction_set_test.cc` fails if a pinned instruction's code words change, and new instructions are pinned too by raising `kPinnedInstructionCount` and updating `kPinnedFingerprint`. Microcode changes that keep every code word (fixes, cycle changes) are fine.
 
@@ -87,8 +87,6 @@ On Windows, CMake and Ninja need the Build Tools' x64 developer environment, for
 Import-Module "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
 Enter-VsDevShell -VsInstallPath "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools" -DevCmdArguments "-arch=x64 -host_arch=x64" -SkipAutomaticLocation
 ```
-
-To also run Debug test binaries, add the debug CRT to PATH in the same shell (see Test below).
 
 ### Configure
 
@@ -129,14 +127,12 @@ To use GoogleTest flags, run the binary directly:
 out/build/x64-Debug/oz3/instructions/oz3_instructions_test.exe --gtest_filter=InstructionTest.*
 ```
 
-Debug binaries link the non-redistributable debug CRT, which is not on PATH even in a developer shell, so every test exits with `0xc0000135` (DLL not found) until it is added:
+Debug binaries link the non-redistributable debug CRT (`vcruntime140d.dll`, `msvcp140d.dll`, and the Windows SDK's `ucrtbased.dll`). On a machine with the Build Tools it is in System32, at the toolset's version, as the release CRT is, so Debug programs and tests run from anywhere with nothing added to PATH. Where it isn't (as on CI's runners), they exit with `0xc0000135` (DLL not found); add the Build Tools' copy to PATH in a developer shell, as CI does:
 
 ```
 # PowerShell
-$env:PATH = "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Redist\MSVC\14.52.37025\debug_nonredist\x64\Microsoft.VC145.DebugCRT;" + $env:PATH
+$env:PATH = (Get-Item "$env:VCToolsRedistDir\debug_nonredist\x64\Microsoft.VC*.DebugCRT").FullName + ";" + $env:PATH
 ```
-
-The `14.52.37025` version directory changes with Build Tools updates, and `VC145` with the toolset. `.vscode/launch.json` names the same directory for `ozzyterm`'s Windows debug configurations, so it changes with them. Only Debug needs this; the release CRT is already in System32.
 
 ### Linux
 

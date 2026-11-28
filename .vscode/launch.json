@@ -16,16 +16,7 @@
       "program": "${input:ozzytermPath}",
       "args": [],
       "cwd": "${workspaceFolder}",
-      "console": "newExternalWindow",
-      // The debug CRT, which a Debug build needs to start (see Test in
-      // CLAUDE.md), and a Release build ignores. Its directory is named for
-      // the Build Tools' version, so it changes when they update.
-      "environment": [
-        {
-          "name": "PATH",
-          "value": "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\VC\\Redist\\MSVC\\14.52.37025\\debug_nonredist\\x64\\Microsoft.VC145.DebugCRT;${env:PATH}"
-        }
-      ]
+      "console": "newExternalWindow"
     },
     {
       "name": "ozzyterm: console.ozzy (Windows)",
@@ -34,16 +25,7 @@
       "program": "${input:ozzytermPath}",
       "args": ["configs/console.ozzy"],
       "cwd": "${workspaceFolder}",
-      "console": "newExternalWindow",
-      // The debug CRT, which a Debug build needs to start (see Test in
-      // CLAUDE.md), and a Release build ignores. Its directory is named for
-      // the Build Tools' version, so it changes when they update.
-      "environment": [
-        {
-          "name": "PATH",
-          "value": "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\VC\\Redist\\MSVC\\14.52.37025\\debug_nonredist\\x64\\Microsoft.VC145.DebugCRT;${env:PATH}"
-        }
-      ]
+      "console": "newExternalWindow"
     },
     {
       "name": "ozzyterm: teletype.ozzy (Windows)",
@@ -52,16 +34,7 @@
       "program": "${input:ozzytermPath}",
       "args": ["configs/teletype.ozzy"],
       "cwd": "${workspaceFolder}",
-      "console": "newExternalWindow",
-      // The debug CRT, which a Debug build needs to start (see Test in
-      // CLAUDE.md), and a Release build ignores. Its directory is named for
-      // the Build Tools' version, so it changes when they update.
-      "environment": [
-        {
-          "name": "PATH",
-          "value": "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\VC\\Redist\\MSVC\\14.52.37025\\debug_nonredist\\x64\\Microsoft.VC145.DebugCRT;${env:PATH}"
-        }
-      ]
+      "console": "newExternalWindow"
     },
     {
       "name": "ozzyterm (Linux)",
