@@ -14,8 +14,9 @@ command lines libraries of their own so they are tested, and replaces the chain
 with tiers, as Game Bits' README describes its own: a library depends freely on
 lower tiers, as little as possible within its tier, and never on a higher one.
 
-There is no change in behavior. Every executable takes the same command line
-and does the same thing. Headers move, so every include of a moved header
+There is no change in behavior, apart from CL13's two fixes to `oz3asm`'s
+command line. Every executable takes the same command line and does the same
+thing. Headers move, so every include of a moved header
 changes, as does its include guard.
 
 ## Design
@@ -357,3 +358,28 @@ Depends on: CL10, CL11.
   path, as before.
 - Regenerating the default instruction set's `.inc` gives the same bytes.
 - `bin/oz3asm --help` and `bin/oz3ism --help` give what they did before.
+
+### CL13 [x] cli/asm: oz3asm's command line checks the instruction set and constant names
+
+Depends on: CL10.
+
+The backlog item of the same name, done now rather than left for later.
+- `ValidatePaths()` (was `ValidateOutputPaths()`) in `oz3/cli/asm/oz3asm.cc`
+  checks the `--instruction-set` path with the others, normalized as they are,
+  so `oz3asm -i set.izm prog.oza set.izm` is a usage error rather than writing
+  the program over `set.izm`.
+- `ParseAsmConstant` validates a constant's name as the assembler does, with
+  the assembler's own rule (`ReadAsmConstantName()` in
+  `oz3/asm/program_assembler.cc`, which `DefineHostConstants()` uses too), so
+  `-D 1A` and `-D R1` are usage errors (exit code 2), as `-D A=zz` is, rather
+  than failed assemblies (1). A name given twice is still the assembler's
+  error, as each `-D` is checked alone.
+
+**Verify**
+- Standard checks.
+- Unit tests: `ParseAsmConstant` rejects a name that isn't one or is reserved;
+  `oz3asm` rejects, as usage errors, an instruction set that is the source
+  file, the program file, or the listing (written differently too), and a
+  `-D` whose name isn't one or is reserved.
+- `bin/oz3asm -i set.izm prog.oza set.izm` and `bin/oz3asm -D 1A prog.oza`
+  exit with 2 and leave every file as it was.

@@ -3277,16 +3277,31 @@ TEST_F(ProgramAssemblerTest, ParseAsmConstant) {
   for (const Parsed& parsed :
        {Parsed{"DEBUG", "DEBUG", 1}, Parsed{"cores=2", "cores", 2},
         Parsed{"M=0Fh", "M", 15}, Parsed{"B=1111b", "B", 15},
-        Parsed{"X=0", "X", 0}, Parsed{"BIG=0FFFFFFFFh", "BIG", 0xFFFFFFFF},
-        Parsed{"=5", "", 5}}) {
+        Parsed{"X=0", "X", 0}, Parsed{"BIG=0FFFFFFFFh", "BIG", 0xFFFFFFFF}}) {
     absl::StatusOr<AsmConstant> constant = ParseAsmConstant(parsed.text);
     ASSERT_TRUE(constant.ok()) << parsed.text << ": " << constant.status();
     EXPECT_EQ(constant->name, parsed.name) << parsed.text;
     EXPECT_EQ(constant->value, parsed.value) << parsed.text;
   }
 
-  // The name is validated by the assembler, but the value must be a number
-  // that fits a dword.
+  // The name must be a name, as the source reads one, which isn't reserved.
+  struct Invalid {
+    std::string_view text;
+    std::string_view message;
+  };
+  for (const Invalid& invalid :
+       {Invalid{"1A", "The constant \"1A\" isn't a name"},
+        Invalid{"=5", "The constant \"\" isn't a name"},
+        Invalid{"A;=5", "The constant \"A;\" isn't a name"},
+        Invalid{"A B", "The constant \"A B\" isn't a name"},
+        Invalid{"r1", "The constant R1 is reserved"},
+        Invalid{"D0=2", "The constant D0 is reserved"}}) {
+    absl::StatusOr<AsmConstant> constant = ParseAsmConstant(invalid.text);
+    ASSERT_FALSE(constant.ok()) << invalid.text;
+    EXPECT_EQ(constant.status().message(), invalid.message) << invalid.text;
+  }
+
+  // The value must be a number that fits a dword.
   for (std::string_view text :
        {"A=", "A=x", "A=1 2", "A= 1", "A='a'", "A=1=2", "A=-1"}) {
     absl::StatusOr<AsmConstant> constant = ParseAsmConstant(text);
