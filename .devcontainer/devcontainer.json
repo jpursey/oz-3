@@ -54,78 +54,27 @@
   // is when the code command is there, so a change to it arrives on the next
   // attach.
   "postAttachCommand": "python3 editors/vscode/package_vsix.py && code --install-extension out/oz3-languages.vsix --force",
-  // VS Code's settings in the container only, so they never change a local
-  // checkout's IDE setup.
+  // VS Code's extensions in the container, and its settings that apply only
+  // here. Settings shared with local checkouts are in .vscode/settings.json.
   "customizations": {
     "vscode": {
       // CMake Tools builds, runs, debugs, and tests from the CMake panel and
-      // the status bar. C/C++ debugs with gdb. C++ TestMate lists each
-      // GoogleTest case in the Testing view, to run or debug on its own, where
-      // CMake Tools only knows each test binary as a whole.
+      // the status bar. C/C++ debugs with gdb. clangd gives code completion and
+      // errors. C++ TestMate lists each GoogleTest case in the Testing view, to
+      // run or debug on its own, where CMake Tools only knows each test binary
+      // as a whole.
       "extensions": [
         "ms-vscode.cpptools",
         "ms-vscode.cmake-tools",
+        "llvm-vs-code-extensions.vscode-clangd",
         "matepek.vscode-catch2-test-adapter"
       ],
       "settings": {
-        // The build directories CLAUDE.md uses on Linux, with clang whichever
-        // kit is chosen.
-        "cmake.generator": "Ninja",
-        "cmake.buildDirectory": "${workspaceFolder}/out/build/linux-clang-${buildType}",
-        "cmake.configureSettings": {
-          "CMAKE_C_COMPILER": "clang",
-          "CMAKE_CXX_COMPILER": "clang++"
-        },
-        // ozzy, debugged from Run and Debug, is built first and then runs in a
-        // terminal of its own on the desktop, which gets every key, where VS
-        // Code's own terminal keeps the keys it has shortcuts for. There is one
-        // configuration for the default Ozzy, and one for each config in
-        // configs/. Other programs debug from CMake Tools as usual.
-        "launch": {
-          "version": "0.2.0",
-          "configurations": [
-            {
-              "name": "ozzyterm",
-              "type": "cppdbg",
-              "request": "launch",
-              "program": "${input:ozzytermPath}",
-              "args": [],
-              "cwd": "${workspaceFolder}",
-              "externalConsole": true,
-              "MIMode": "gdb"
-            },
-            {
-              "name": "ozzyterm: console.ozzy",
-              "type": "cppdbg",
-              "request": "launch",
-              "program": "${input:ozzytermPath}",
-              "args": ["configs/console.ozzy"],
-              "cwd": "${workspaceFolder}",
-              "externalConsole": true,
-              "MIMode": "gdb"
-            },
-            {
-              "name": "ozzyterm: teletype.ozzy",
-              "type": "cppdbg",
-              "request": "launch",
-              "program": "${input:ozzytermPath}",
-              "args": ["configs/teletype.ozzy"],
-              "cwd": "${workspaceFolder}",
-              "externalConsole": true,
-              "MIMode": "gdb"
-            }
-          ],
-          "inputs": [
-            {
-              "id": "ozzytermPath",
-              "type": "command",
-              "command": "cmake.launchTargetPath",
-              "args": { "targetName": "ozzyterm" }
-            }
-          ]
-        },
+        // CMake Tools builds with CMakePresets.json's linux-clang presets, so
+        // it needs no settings of its own here. ozzyterm's debug
+        // configurations (.vscode/launch.json) run it in Tilix, a terminal of
+        // its own on the desktop.
         "terminal.external.linuxExec": "tilix",
-        "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
         "C_Cpp.clang_format_path": "/usr/local/bin/clang-format"
       }
     }

@@ -1,0 +1,8 @@
+// VS Code settings for every checkout of OZ-3, local or in a devcontainer.
+{
+  // clangd gives code completion and errors, from the compile_commands.json of
+  // the active preset's build, which CMake Tools copies to the checkout's root,
+  // where clangd finds it. C/C++ only debugs, so its own IntelliSense is off.
+  "cmake.copyCompileCommands": "${workspaceFolder}/compile_commands.json",
+  "C_Cpp.intelliSenseEngine": "disabled"
+}

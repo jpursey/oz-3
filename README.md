@@ -19,7 +19,26 @@ This repository has everything to write, build, and run OZ-3 programs. The sourc
 
 ## Building OZ-3 code
 
-The OZ-3 project is built using [GameBits](https://github.com/jpursey/game-bits), with CMake and Ninja. It builds on Windows with Visual Studio 2022, and on Linux with clang, where everything builds and passes its tests, and `ozzyterm` runs in a terminal. In order to build any OZ-3 code, you must have GameBits downloaded, either beside this repository as `game-bits`, or anywhere with the `GB_DIR` environment variable set to its root directory. CLAUDE.md has the build and test commands for each platform.
+The OZ-3 project is built using [GameBits](https://github.com/jpursey/game-bits), with CMake and Ninja. It builds on Windows with LLVM's clang-cl and MSVC's libraries (MSVC's own compiler builds it too), and on Linux with clang, where everything builds and passes its tests, and `ozzyterm` runs in a terminal. In order to build any OZ-3 code, you must have GameBits downloaded, either beside this repository as `game-bits`, or anywhere with the `GB_DIR` environment variable set to its root directory. CLAUDE.md has the build and test commands for each platform.
+
+[CMakePresets.json](CMakePresets.json) defines the build configurations, the same as Game Bits', for VS Code's CMake Tools extension and the command line alike. Each builds in `out/build/<preset>`, and only those for the machine's OS are listed:
+- Windows: `x64-Debug` and `x64-Release` with clang-cl, and `msvc-Debug` and `msvc-Release` with MSVC's compiler. CMake Tools sets up the Build Tools' developer environment for these itself.
+- Linux: `linux-clang-Debug` and `linux-clang-RelWithDebInfo` with clang.
+
+The release configurations are `RelWithDebInfo` builds. Every configuration writes the `compile_commands.json` that clangd reads, in its build directory.
+
+### On Windows
+
+OZ-3 needs the same tools as Game Bits on Windows (see "Windows tools" in Game Bits' README.md): the Build Tools for Visual Studio 2026 with the "Desktop development with C++" workload, LLVM (clang 22 or later) with its `bin` directory on the PATH, CMake 3.25 or later and Ninja, the Vulkan SDK, and clang-format 19.1.5 from PyPI.
+
+In VS Code, the CMake Tools extension builds, runs, debugs, and tests from its CMake panel and the status bar. Configure from its Configure entry, choosing a preset the first time. A Debug build's programs, tests included, use the debug CRT that the Build Tools put in System32 (see Test in CLAUDE.md).
+
+To debug `ozzyterm`, choose "ozzyterm (Windows)" in the Run and Debug view, or "ozzyterm: console.ozzy (Windows)" or "ozzyterm: teletype.ozzy (Windows)" for one of the configs in [configs](configs), rather than debugging it from the CMake panel, which runs it in VS Code's terminal, where it can't show a screen. Each of these ([.vscode/launch.json](.vscode/launch.json)) builds `ozzyterm` with the active preset, then runs it in a console window of its own. The "(Linux)" configurations are for the devcontainer.
+
+VS Code offers to install the extensions this needs, which [.vscode/extensions.json](.vscode/extensions.json) lists by their IDs, as Game Bits does (see "Using VS Code" in Game Bits' README.md):
+- CMake Tools (`ms-vscode.cmake-tools`).
+- Microsoft's C/C++ (`ms-vscode.cpptools`), whose debuggers CMake Tools debugs with: cppvsdbg on Windows, and gdb on Linux.
+- clangd (`llvm-vs-code-extensions.vscode-clangd`), for code completion and errors, from the `compile_commands.json` each preset writes. CMake Tools copies the active preset's to the checkout's root, where clangd finds it ([.vscode/settings.json](.vscode/settings.json)), so clangd follows the preset chosen in the CMake panel. A file opened before the project was configured keeps flags clangd guessed for it, which can show errors the build doesn't have, until clangd restarts ("clangd: Restart language server"). C/C++'s own IntelliSense is turned off. clangd itself comes from LLVM on Windows, and from Ubuntu's `clangd` package in the devcontainer.
 
 ### In a devcontainer
 
@@ -27,7 +46,7 @@ The OZ-3 project is built using [GameBits](https://github.com/jpursey/game-bits)
 
 It also runs a light desktop, viewed in the browser. Open the forwarded "Desktop" port (6080) from the Ports panel, choose Connect, and enter the password `vscode`. The desktop is 1920x1080, so in a smaller browser window, set noVNC's Scaling mode (in its settings) to Local scaling. Right-click the desktop for its menu, where OZ-3 Terminal opens a terminal in the checkout, with the same build environment as VS Code's. Run `ozzyterm` there rather than in VS Code's terminal, which keeps the keys VS Code has shortcuts for: the desktop's window manager takes no keys, and its terminal only Ctrl+Shift+C and Ctrl+Shift+V to copy and paste, and Shift+Insert to paste. Keys the browser or your own computer take for themselves (such as Ctrl+W, or Alt+Tab) still don't reach it. A graphical program run from either terminal appears on the desktop in a window of its own, rendered on the CPU with Mesa's lavapipe driver.
 
-In VS Code, the CMake Tools extension builds, runs, debugs, and tests from its CMake panel and the status bar. On its first configure, choose the [Unspecified] kit, which uses clang. It builds in the same directories as the Linux commands in CLAUDE.md. To debug `ozzyterm`, choose "ozzyterm" in the Run and Debug view, or "ozzyterm: console.ozzy" or "ozzyterm: teletype.ozzy" for one of the configs in [configs](configs): it builds `ozzyterm`, then runs it in a terminal of its own on the desktop, so it gets the desktop's keys while VS Code debugs it. Command line programs debug from CMake Tools as usual, in VS Code's terminal. The Testing view lists each test, to run or debug on its own, once the tests are built. `.oza` and `.izm` files are highlighted by the [OZ-3 Languages](editors/vscode) extension, which the container packages from the checkout and installs each time VS Code attaches. These settings are in `devcontainer.json`, so they apply only in the container.
+In VS Code, the CMake Tools extension builds, runs, debugs, and tests from its CMake panel and the status bar, with the `linux-clang-Debug` and `linux-clang-RelWithDebInfo` presets, which build in the same directories as the Linux commands in CLAUDE.md. To debug `ozzyterm`, choose "ozzyterm (Linux)" in the Run and Debug view, or "ozzyterm: console.ozzy (Linux)" or "ozzyterm: teletype.ozzy (Linux)" for one of the configs in [configs](configs), rather than debugging it from the CMake panel, which runs it in VS Code's terminal: it builds `ozzyterm`, then runs it in a terminal of its own on the desktop, so it gets the desktop's keys and its own size while VS Code debugs it. Command line programs debug from CMake Tools as usual, in VS Code's terminal. The Testing view lists each test, to run or debug on its own, once the tests are built. `.oza` and `.izm` files are highlighted by the [OZ-3 Languages](editors/vscode) extension, which the container packages from the checkout and installs each time VS Code attaches. clangd works as on Windows (see [On Windows](#on-windows)). TestMate, and Tilix as the terminal the debug configurations run in, are set in `devcontainer.json`, so they apply only in the container.
 
 ## Documentation
 

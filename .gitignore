@@ -9,5 +9,8 @@ out/
 # Output directories
 /bin/
 
+# The active build's compile commands, which CMake Tools copies here for clangd
+/compile_commands.json
+
 # Local files
 *.sublime-workspace

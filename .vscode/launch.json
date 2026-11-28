@@ -1,0 +1,78 @@
+// Debug configurations for ozzyterm, from Run and Debug, for every checkout of
+// OZ-3, local or in a devcontainer. Each builds ozzyterm with the active preset,
+// then runs it in a console window of its own, which gets every key and its own
+// size, where VS Code's terminal keeps the keys it has shortcuts for (and on
+// Windows, can't run a screen at all). There is one configuration for the
+// default Ozzy, and one for each config in configs/, for each OS, as a
+// configuration's debugger can't differ by OS. Other programs, and the tests,
+// debug from CMake Tools' panel as usual.
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "ozzyterm (Windows)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${input:ozzytermPath}",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "console": "newExternalWindow"
+    },
+    {
+      "name": "ozzyterm: console.ozzy (Windows)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${input:ozzytermPath}",
+      "args": ["configs/console.ozzy"],
+      "cwd": "${workspaceFolder}",
+      "console": "newExternalWindow"
+    },
+    {
+      "name": "ozzyterm: teletype.ozzy (Windows)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${input:ozzytermPath}",
+      "args": ["configs/teletype.ozzy"],
+      "cwd": "${workspaceFolder}",
+      "console": "newExternalWindow"
+    },
+    {
+      "name": "ozzyterm (Linux)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${input:ozzytermPath}",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "externalConsole": true,
+      "MIMode": "gdb"
+    },
+    {
+      "name": "ozzyterm: console.ozzy (Linux)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${input:ozzytermPath}",
+      "args": ["configs/console.ozzy"],
+      "cwd": "${workspaceFolder}",
+      "externalConsole": true,
+      "MIMode": "gdb"
+    },
+    {
+      "name": "ozzyterm: teletype.ozzy (Linux)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${input:ozzytermPath}",
+      "args": ["configs/teletype.ozzy"],
+      "cwd": "${workspaceFolder}",
+      "externalConsole": true,
+      "MIMode": "gdb"
+    }
+  ],
+  "inputs": [
+    {
+      "id": "ozzytermPath",
+      "type": "command",
+      "command": "cmake.launchTargetPath",
+      "args": { "targetName": "ozzyterm" }
+    }
+  ]
+}

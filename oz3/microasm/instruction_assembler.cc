@@ -351,7 +351,6 @@ bool InstructionSetAssembler::AssembleMacro(
     }
   }
   const int max_bits = (fixed_bits > 0 ? fixed_bits : 8);
-  const int max_values = 1 << max_bits;
 
   int sum_values = 0;
   int total_bits = std::max(fixed_bits, 1);
