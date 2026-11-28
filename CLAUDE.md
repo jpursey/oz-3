@@ -217,44 +217,19 @@ These add to the C++ style in the workflow.
 
 ## Local sessions
 
-These add to Local sessions in the workflow. A cloud session follows Cloud sessions below instead.
-
-### Parallel sessions
-
-These add to Parallel sessions in the workflow. Nothing builds against OZ-3's checkout, and there is nothing that only the main checkout can test, so work isn't tied to it:
-- A session may work in the main checkout, or in its own git worktree. Use a worktree whenever another session may be working at the same time.
-- Each session lands its own commits. Once the user approves a change and it is committed on the worktree's branch, land it on `main` from the main checkout: `git merge --ff-only <branch>`, or a cherry-pick if `main` has moved. Then tell the session named in the prompt, if there is one, as the workflow describes.
-
-#### Worktrees
-
-Create the worktree from the local `main`, not `origin/main`, which is behind whenever the user hasn't pushed. Then switch the session into it (EnterWorktree with its `path`; EnterWorktree's `name` form branches from `origin/main`):
-
-```
-git worktree add -b <branch> .claude/worktrees/<branch> main
-```
+These add to Local sessions in the workflow. A cloud session follows Cloud sessions below instead. Nothing builds against OZ-3's checkout, so any work can be done in its own worktree, and several sessions can run at once. CI on a PR's branch is started as Cloud sessions below describes.
 
 EnterWorktree looks for the worktree in the repository that holds the session's working directory, and a `cd` in the shell moves that directory. Game Bits is a separate repository, so run git in it with `git -C <dir>` instead of `cd`. If the shell has left the main checkout, `cd` back before calling EnterWorktree.
 
 The worktree builds against Game Bits through `GB_DIR` like the main checkout, so it needs no other setup. It has its own `out/` and `bin/`, so its first build in each configuration is a full build.
 
-To land the change, leave the worktree first, keeping it (ExitWorktree with `keep`), since a session in a worktree can't run git against the main checkout. Then merge from the main checkout as above.
-
-Once landed, remove the worktree from the main checkout. First check that `git status` in the worktree is clean, and that no shell is still inside it:
-
-```
-git worktree remove .claude/worktrees/<branch>
-git branch -d <branch>
-```
-
-If removal fails with "Permission denied", git has already unregistered the worktree. Delete the leftover folder, then run `git worktree prune`.
-
 ## Cloud sessions
 
-These add to Cloud sessions in the workflow, which a cloud session reads from `../game-bits/docs/workflow.md` (see Workflow). It works in its own clone, so it needs no worktree, and its PRs reach `main` when the user merges them. It builds and tests on Linux with the commands above (see Linux), leaving Windows to CI:
+These add to Cloud sessions in the workflow, which a cloud session reads from `../game-bits/docs/workflow.md` (see Workflow). It works in its own clone, so it needs no worktree. It builds and tests on Linux with the commands above (see Linux), leaving Windows to CI:
 - Game Bits is cloned beside this clone, as `../game-bits`, at `origin/main`, with its submodules: `git clone https://github.com/jpursey/game-bits ../game-bits`, then `git -C ../game-bits submodule update --init --depth 1`. CMake finds it there without `GB_DIR`. Game Bits' own docs changes (a backlog item or the workflow) are PRs in Game Bits, which needs it attached to the session for push.
 - It runs as root, so it runs the tests as an ordinary user it adds, who owns the build tree, as Game Bits does: `useradd -m gbtest` once, then `chown -R gbtest out/build/linux-clang-Debug` and `su gbtest -c "ctest --test-dir out/build/linux-clang-Debug --output-on-failure"` from the clone. Root ignores read-only permissions, so a test of a read-only file passes as root when it shouldn't, as in Game Bits.
 - It formats with clang-format 19.1.5 from PyPI, installed in a virtual environment in the session's scratchpad: `python3 -m venv <dir>`, then `<dir>/bin/pip install clang-format==19.1.5`, then `<dir>/bin/clang-format` as in Format above.
-- CI (`.github/workflows/cmake.yml`) builds and tests in Debug and Release on both Windows and Linux (with clang), as four parallel jobs (`build-windows-debug`, `build-windows-release`, `build-linux-debug`, `build-linux-release`), each against Game Bits' `main`. It runs by itself for pushes to `main` that change more than docs. On a PR's branch it runs only when started by hand (a `workflow_dispatch` run of the CMake workflow on that branch), which the session does as the workflow's Cloud sessions describes. A comment on the PR says that anything checked by running `ozzyterm` by hand is left for the user.
+- CI (`.github/workflows/cmake.yml`) builds and tests in Debug and Release on both Windows and Linux (with clang), as four parallel jobs (`build-windows-debug`, `build-windows-release`, `build-linux-debug`, `build-linux-release`), each against Game Bits' `main`. It runs by itself for pushes to `main` that change more than docs. On a PR's branch it runs only when started by hand (a `workflow_dispatch` run of the CMake workflow on that branch), which the session does as the workflow's Pull requests describes. A comment on the PR says that anything checked by running `ozzyterm` by hand is left for the user.
 
 ## Don't
 - Don't add or modify code outside `oz3/` without asking. Game Bits code is changed only in Game Bits sessions (see the workflow).
