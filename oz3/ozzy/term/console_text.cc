@@ -244,16 +244,4 @@ std::string DrawConsoleLines(absl::Span<const std::string> lines) {
                       absl::StrJoin(lines, "\r\n"));
 }
 
-std::string GetTeletypeText(std::string_view output) {
-  std::string text;
-  text.reserve(output.size());
-  for (const char character : output) {
-    if ((character >= 0x20 && character < 0x7F) ||
-        (character >= '\a' && character <= '\n') || character == '\r') {
-      text.push_back(character);
-    }
-  }
-  return text;
-}
-
 }  // namespace oz3

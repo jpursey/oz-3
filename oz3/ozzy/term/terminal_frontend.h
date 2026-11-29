@@ -34,9 +34,8 @@ class TerminalFrontend final : public Frontend {
   // Construction / Destruction
   //----------------------------------------------------------------------------
 
-  // Presents an app in `console`, whose mode must be the one
-  // GetOzzyConsoleMode returns for the Ozzys it shows. Destroying the frontend
-  // gives the console back.
+  // Presents an app in `console`. Destroying the frontend gives the console
+  // back.
   explicit TerminalFrontend(std::unique_ptr<Console> console);
 
   //----------------------------------------------------------------------------
@@ -68,18 +67,12 @@ class TerminalFrontend final : public Frontend {
 // Console::Create).
 class TerminalFrontendFactory final : public FrontendFactory {
  public:
-  // Creates frontends over the console in `mode`.
-  explicit TerminalFrontendFactory(ConsoleMode mode) : mode_(mode) {}
-
   //----------------------------------------------------------------------------
   // FrontendFactory interface
   //----------------------------------------------------------------------------
 
   // Takes over the console, or returns why it can't.
   absl::StatusOr<std::unique_ptr<Frontend>> Create() override;
-
- private:
-  const ConsoleMode mode_;
 };
 
 //==============================================================================
@@ -99,8 +92,7 @@ class TerminalFrontendType final : public FrontendType {
   absl::Span<const gb::CliAnyFlag> GetFlags() const override;
 
   // The console shows the screen's cells as text, so the screen draws no
-  // pixels, and the console's mode is the one GetOzzyConsoleMode returns for
-  // `settings`.
+  // pixels.
   absl::StatusOr<std::unique_ptr<FrontendFactory>> Configure(
       OzzySettings* settings, const gb::CliCommandLine& command_line) override;
 };

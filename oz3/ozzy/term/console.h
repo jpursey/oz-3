@@ -16,20 +16,6 @@
 
 namespace oz3 {
 
-// How a Console shows what is written to it.
-enum class ConsoleMode {
-  // A screen, drawn in the console's alternate screen buffer, so the
-  // console's own text is back once the Console is destroyed. Rows don't wrap,
-  // so a row wider than the console is cut off at its edge.
-  kScreen,
-
-  // Lines, as a teletype prints them, in the console's own buffer, so they are
-  // still there once the Console is destroyed. Lines wrap at the console's
-  // edge. A last line left unended is ended when the Console is destroyed, so
-  // what writes to the console next starts on a line of its own.
-  kLines,
-};
-
 // The size of a console's window, in characters.
 struct ConsoleSize {
   bool operator==(const ConsoleSize&) const = default;
@@ -48,7 +34,8 @@ inline bool IsQuitKey(uint16_t key) {
 }
 
 // The host's text console, which the ozzy app runs an Ozzy in: it draws the
-// screen's picture as text, and its key presses are the keyboard's.
+// screen's picture or the teletype's lines as text, and its key presses are
+// the keyboard's.
 //
 // Each platform implements this in its own file: win_console.cc for the
 // Windows console, and posix_console.cc for a terminal on any other platform.
@@ -58,12 +45,14 @@ class Console {
   // Construction / Destruction
   //----------------------------------------------------------------------------
 
-  // Takes over the console, to show text in `mode`: virtual terminal output
-  // in UTF-8, and raw key input, so that every key (Ctrl+C too) is a key
-  // press. Returns an error if the standard input and output aren't a
-  // console, or a Console already exists, as there is only one. The console is
-  // given back as it was when the Console is destroyed.
-  static absl::StatusOr<std::unique_ptr<Console>> Create(ConsoleMode mode);
+  // Takes over the console: virtual terminal output in UTF-8, in the
+  // console's alternate screen buffer, and raw key input, so that every key
+  // (Ctrl+C too) is a key press. Rows don't wrap, so a row wider than the
+  // console is cut off at its edge. Returns an error if the standard input and
+  // output aren't a console, or a Console already exists, as there is only
+  // one. The console is given back as it was when the Console is destroyed,
+  // with its own text back, and nothing written to it left.
+  static absl::StatusOr<std::unique_ptr<Console>> Create();
 
   Console(const Console&) = delete;
   Console& operator=(const Console&) = delete;
@@ -72,9 +61,6 @@ class Console {
   //----------------------------------------------------------------------------
   // Console interface
   //----------------------------------------------------------------------------
-
-  // Returns the mode the console shows text in, as it was created with.
-  virtual ConsoleMode GetMode() const = 0;
 
   // Writes `text`, which is UTF-8 and may hold virtual terminal sequences.
   virtual void Write(std::string_view text) = 0;

@@ -6,42 +6,34 @@
 #include "oz3/ozzy/term/console_display.h"
 
 #include <cstdint>
+#include <memory>
 #include <string>
 
-#include "absl/log/check.h"
 #include "absl/strings/str_cat.h"
 #include "oz3/ozzy/term/console.h"
 #include "oz3/ozzy/term/console_text.h"
+#include "oz3/ozzy/term/teletype_view.h"
 
 namespace oz3 {
-
-ConsoleMode GetOzzyConsoleMode(const OzzySettings& settings) {
-  return settings.screen.has_value() ? ConsoleMode::kScreen
-                                     : ConsoleMode::kLines;
-}
 
 void ShowOzzyShutDown(Console& console, int exit_code) {
   const std::string lines[] = {
       absl::StrCat("Ozzy shut down, exit code ", exit_code, "."),
       "Ctrl+Alt+Q quits.",
   };
-  if (console.GetMode() == ConsoleMode::kScreen) {
-    console.Write(DrawConsoleLines(lines));
-    return;
-  }
-
-  // The teletype's last line may be unended.
-  console.Write(absl::StrCat("\r\n", lines[0], " ", lines[1], "\r\n"));
+  console.Write(DrawConsoleLines(lines));
 }
 
 ConsoleDisplay::ConsoleDisplay(Ozzy* ozzy, Console* console)
     : console_(console),
       screen_(ozzy->GetScreen()),
       teletype_(ozzy->GetTeletype()) {
-  CHECK((console_->GetMode() == ConsoleMode::kScreen) == (screen_ != nullptr))
-      << "The console's mode isn't the Ozzy's";
-  if (screen_ == nullptr && teletype_ == nullptr) {
-    console_->Write("This Ozzy has neither a screen nor a teletype.\r\n");
+  if (screen_ == nullptr && teletype_ != nullptr) {
+    teletype_view_ = std::make_unique<TeletypeView>();
+  } else if (screen_ == nullptr) {
+    const std::string lines[] = {
+        "This Ozzy has neither a screen nor a teletype."};
+    console_->Write(DrawConsoleLines(lines));
   }
 }
 
@@ -50,15 +42,21 @@ void ConsoleDisplay::Update() {
   // fill up and stall the program writing it.
   if (teletype_ != nullptr) {
     const std::string output = teletype_->TakeOutput();
-    if (screen_ == nullptr) {
-      console_->Write(GetTeletypeText(output));
+    if (teletype_view_ != nullptr) {
+      teletype_view_->Print(output);
+      if (const std::string text = teletype_view_->Draw(console_->GetSize());
+          !text.empty()) {
+        console_->Write(text);
+      }
     }
   }
-
-  // Nothing is drawn before the first refresh.
-  if (screen_ == nullptr) {
-    return;
+  if (screen_ != nullptr) {
+    UpdateScreen();
   }
+}
+
+void ConsoleDisplay::UpdateScreen() {
+  // Nothing is drawn before the first refresh.
   const int64_t frame_count = screen_->GetFrameCount();
   if (frame_count == 0) {
     return;

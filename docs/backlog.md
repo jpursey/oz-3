@@ -39,38 +39,12 @@ The OS, in OZ-3 assembly: the loader in the boot area, the calls, the program
 loader, running programs in the foreground and in parallel on other cores, and
 the shell.
 
-## Teletype view
-
-- **Layers:** ozzy, apps, manual
-- **Size:** small
-- **Feature workflow:** no
-- **Depends on:** *App structure*
-- **Background:** [ozzy_design.md](ozzy_design.md) (`ozzyterm`),
-  [app-structure.md](worklog/app-structure.md);
-  `oz3/ozzy/term/terminal_frontend.h`, `oz3/ozzy/term/console_display.h`
-
-The terminal app's console (`TerminalFrontend`, in `ozzy/term`) is chosen by
-its command line, its factory's flags, rather than inferred from the Ozzy's
-devices: without `--headless`, it always takes the
-whole console, and only `--headless` writes lines as they come (see
-*Headless ozzyterm*). An Ozzy without a screen shows its teletype in a view
-the size of the console, which the Ozzy doesn't know of: the teletype's output
-wraps at the console's width, scrolls up from the bottom, and is drawn whole
-again on a resize, as the screen's picture is. An Ozzy with neither shows the
-message it does now. As the console no longer depends on the config, `OzzyApp`
-powers the Ozzy on before creating the frontend, so an Ozzy that fails to
-create never touches the console. The shutdown message takes the view's place as it
-does the screen's, so `ShowOzzyShutDown` has one form. The teletype's lines no
-longer stay in the terminal once the app quits, as the console is given back
-as it was found; `--headless`'s standard output is the transcript instead. The
-manual's Ozzy Computer page changes to match.
-
 ## Panel
 
 - **Layers:** ozzy, apps, manual
 - **Size:** medium
 - **Feature workflow:** yes
-- **Depends on:** *Teletype view*
+- **Depends on:** nothing
 - **Background:** [ozzy_design.md](ozzy_design.md) (Host application),
   [ozzy-drives.md](worklog/ozzy-drives.md); [disk_design.md](disk_design.md)
   (Open questions)

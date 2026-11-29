@@ -37,9 +37,9 @@ using ::testing::StartsWith;
 // Tests of a frontend over a fake console, which the test keeps a pointer to.
 class TerminalFrontendTest : public ::testing::Test {
  protected:
-  // Creates `frontend_` over `console_`, in `mode`.
-  void CreateFrontend(ConsoleMode mode = ConsoleMode::kScreen) {
-    auto console = std::make_unique<FakeConsole>(mode);
+  // Creates `frontend_` over `console_`.
+  void CreateFrontend() {
+    auto console = std::make_unique<FakeConsole>();
     console_ = console.get();
     frontend_ = std::make_unique<TerminalFrontend>(std::move(console));
   }
@@ -89,7 +89,7 @@ TEST_F(TerminalFrontendTest, DetachShowsTheLastChanges) {
 }
 
 TEST_F(TerminalFrontendTest, DetachWithAnExitCodeShowsTheShutDown) {
-  CreateFrontend(ConsoleMode::kLines);
+  CreateFrontend();
   std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(GetTeletypeSettings(9600));
   ASSERT_NE(ozzy, nullptr);
   frontend_->Attach(ozzy.get());
@@ -97,10 +97,10 @@ TEST_F(TerminalFrontendTest, DetachWithAnExitCodeShowsTheShutDown) {
   frontend_->Detach(7);
 
   // The teletype's last output is shown before the shutdown.
-  FakeConsole expected(ConsoleMode::kLines);
+  FakeConsole expected;
   ShowOzzyShutDown(expected, 7);
   const std::string text = console_->TakeText();
-  EXPECT_THAT(text, StartsWith(kBootVersion));
+  EXPECT_THAT(text, HasSubstr(kBootVersion));
   EXPECT_THAT(text, EndsWith(expected.TakeText()));
 }
 

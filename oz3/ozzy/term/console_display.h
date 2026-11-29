@@ -7,28 +7,23 @@
 #define OZ3_OZZY_TERM_CONSOLE_DISPLAY_H_
 
 #include <cstdint>
+#include <memory>
 
 #include "oz3/devices/screen/screen.h"
 #include "oz3/devices/teletype/teletype.h"
 #include "oz3/ozzy/machine/ozzy.h"
-#include "oz3/ozzy/machine/ozzy_settings.h"
 #include "oz3/ozzy/term/console.h"
+#include "oz3/ozzy/term/teletype_view.h"
 
 namespace oz3 {
 
-// Returns the mode of the Console that shows an Ozzy with `settings`: a screen
-// if it has one, or else lines.
-ConsoleMode GetOzzyConsoleMode(const OzzySettings& settings);
-
-// Shows in `console` that the Ozzy shut down with `exit_code`, and how to quit:
-// in place of the screen, or in lines, on a line of its own after the
-// teletype's.
+// Shows in `console` that the Ozzy shut down with `exit_code`, and how to quit,
+// in place of what the console showed.
 void ShowOzzyShutDown(Console& console, int exit_code);
 
-// Shows an Ozzy in a Console, which must be in the mode GetOzzyConsoleMode
-// returns: its screen's picture, or without a screen, its teletype's output.
-// With a screen, the teletype's output is dropped, as the console shows only
-// one of them.
+// Shows an Ozzy in a Console, taking the whole console: its screen's picture,
+// or without a screen, its teletype's lines in a TeletypeView. With a screen,
+// the teletype's output is dropped, as the console shows only one of them.
 class ConsoleDisplay final {
  public:
   //----------------------------------------------------------------------------
@@ -49,10 +44,11 @@ class ConsoleDisplay final {
 
   // Shows what changed since the last call: the screen's picture, if it was
   // refreshed, or the teletype's output. Called between Ozzy::Run calls.
+  // Whatever is shown is drawn whole again whenever the console resizes.
   //
   // While the console is smaller than the screen, it shows a message in place
   // of the picture, saying how big the console needs to be. Once the console
-  // is big enough, or whenever it resizes, the picture is drawn whole.
+  // is big enough, the picture is drawn whole.
   void Update();
 
  private:
@@ -63,9 +59,15 @@ class ConsoleDisplay final {
   // Shows the message for a console of `size` too small for `picture`.
   void ShowTooSmall(ConsoleSize size, const ScreenPicture& picture);
 
+  // Shows what changed in the screen's picture.
+  void UpdateScreen();
+
   Console* const console_;
   Screen* const screen_;
   Teletype* const teletype_;
+
+  // The teletype's lines, which are shown only without a screen, or null.
+  std::unique_ptr<TeletypeView> teletype_view_;
 
   // The screen's frame count when last drawn, which is 0 until the first
   // refresh, so nothing is drawn before it.

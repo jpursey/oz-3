@@ -427,17 +427,18 @@ struct OzzyAppStats {
   the Ozzy, `Update` updates it while there is one, and `Detach` updates
   it once more, so what a program wrote just before shutting down is shown,
   then destroys it, and with an exit code, calls `ShowOzzyShutDown`.
-- A `Console` knows the mode it was created in (`GetMode`), so the frontend
-  and `ShowOzzyShutDown` take it from the console rather than being told it,
-  and `ConsoleDisplay` checks it is the Ozzy's.
+- A `Console` always takes the whole console, in its alternate screen, so
+  how an Ozzy is shown depends on nothing but its devices: its screen's
+  picture, or without one, its teletype's lines in a `TeletypeView` the size
+  of the console (the *Teletype view*, which replaced a mode that printed the
+  teletype's lines in the console's own buffer). `ShowOzzyShutDown` takes the
+  place of either.
 - `TerminalFrontendType` gives `ozzyterm`'s name and help, and its flags, of which there are none yet. Its `Configure`
   turns off the screen's pixels, and returns a `TerminalFrontendFactory`,
-  which creates the console in the mode the settings give
-  (`GetOzzyConsoleMode`).
+  which creates the console.
 - `TerminalFrontend` takes the `Console` it is given, so its tests use the fake
   console that was in `console_display_test.cc`, moved to `fake_console.h`.
-- The *Teletype view* and *Headless ozzyterm* change only this library and
-  the type's flags: the view replaces the lines mode, and
+- *Headless ozzyterm* changes only this library and the type's flags:
   `--headless` makes a frontend with no console.
 
 ## Testing

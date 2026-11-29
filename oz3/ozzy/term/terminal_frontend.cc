@@ -61,7 +61,7 @@ void TerminalFrontend::Detach(std::optional<int> exit_code) {
 //==============================================================================
 
 absl::StatusOr<std::unique_ptr<Frontend>> TerminalFrontendFactory::Create() {
-  absl::StatusOr<std::unique_ptr<Console>> console = Console::Create(mode_);
+  absl::StatusOr<std::unique_ptr<Console>> console = Console::Create();
   if (!console.ok()) {
     return absl::Status(console.status().code(),
                         absl::StrCat("Failed to take over the console: ",
@@ -98,8 +98,7 @@ TerminalFrontendType::Configure(OzzySettings* settings,
   if (settings->screen.has_value()) {
     settings->screen->draw_pixels = false;
   }
-  return std::make_unique<TerminalFrontendFactory>(
-      GetOzzyConsoleMode(*settings));
+  return std::make_unique<TerminalFrontendFactory>();
 }
 
 }  // namespace oz3

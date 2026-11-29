@@ -44,11 +44,6 @@ OzzySettings TeletypeOnlySettings() {
   return settings;
 }
 
-TEST(ConsoleDisplayTest, ModeFollowsTheScreen) {
-  EXPECT_EQ(GetOzzyConsoleMode(OzzySettings()), ConsoleMode::kScreen);
-  EXPECT_EQ(GetOzzyConsoleMode(TeletypeOnlySettings()), ConsoleMode::kLines);
-}
-
 TEST(ConsoleDisplayTest, NothingBeforeTheFirstRefresh) {
   std::unique_ptr<Ozzy> ozzy = CreateTestOzzy();
   ASSERT_NE(ozzy, nullptr);
@@ -200,23 +195,49 @@ TEST(ConsoleDisplayTest, NothingBeforeTheFirstRefreshInASmallConsole) {
   EXPECT_EQ(console.TakeText(), "");
 }
 
-TEST(ConsoleDisplayTest, TeletypeOutputWritten) {
+TEST(ConsoleDisplayTest, TeletypeShownInAView) {
   std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(TeletypeOnlySettings());
   ASSERT_NE(ozzy, nullptr);
-  FakeConsole console(ConsoleMode::kLines);
+  FakeConsole console;
   ConsoleDisplay display(ozzy.get(), &console);
   ozzy->Run(kBootTime);
   display.Update();
-  EXPECT_THAT(console.TakeText(), HasSubstr(kBootVersion));
+
+  // The first is drawn whole, and the prompt's line is the bottom row.
+  std::string text = console.TakeText();
+  EXPECT_THAT(text, HasSubstr(kBootVersion));
+  EXPECT_THAT(text, HasSubstr(absl::StrCat("\x1B[", kDefaultScreenSize.rows,
+                                           ";1HPress Enter to Boot...")));
+
+  // Nothing changes without output.
+  display.Update();
+  EXPECT_EQ(console.TakeText(), "");
 
   ozzy->GetKeyboard()->TypeKey(kKeyEnter);
   ozzy->Run(kKeyTime);
   display.Update();
-  EXPECT_EQ(console.TakeText(), absl::StrCat("\r\nLoading...\r\n", kNoDrive,
-                                             "\r\n\r\nPress Enter to Boot..."));
+  text = console.TakeText();
+  EXPECT_THAT(text, HasSubstr(kNoDrive));
+  EXPECT_THAT(text, Not(HasSubstr("\x1B[2J")));
 }
 
-TEST(ConsoleDisplayTest, ShutDownInPlaceOfTheScreen) {
+TEST(ConsoleDisplayTest, TeletypeDrawnWholeWhenTheConsoleResizes) {
+  std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(TeletypeOnlySettings());
+  ASSERT_NE(ozzy, nullptr);
+  FakeConsole console;
+  ConsoleDisplay display(ozzy.get(), &console);
+  ozzy->Run(kBootTime);
+  display.Update();
+  console.TakeText();
+
+  console.SetSize({.columns = 12, .rows = 5});
+  display.Update();
+  const std::string text = console.TakeText();
+  EXPECT_THAT(text, HasSubstr("\x1B[2J"));
+  EXPECT_THAT(text, HasSubstr("\x1B[5;1Hto Boot..."));
+}
+
+TEST(ConsoleDisplayTest, ShutDownInPlaceOfWhatWasShown) {
   FakeConsole console;
   ShowOzzyShutDown(console, -3);
   const std::string lines[] = {"Ozzy shut down, exit code -3.",
@@ -224,22 +245,16 @@ TEST(ConsoleDisplayTest, ShutDownInPlaceOfTheScreen) {
   EXPECT_EQ(console.TakeText(), DrawConsoleLines(lines));
 }
 
-TEST(ConsoleDisplayTest, ShutDownOnALineAfterTheTeletype) {
-  FakeConsole console(ConsoleMode::kLines);
-  ShowOzzyShutDown(console, 7);
-  EXPECT_EQ(console.TakeText(),
-            "\r\nOzzy shut down, exit code 7. Ctrl+Alt+Q quits.\r\n");
-}
-
 TEST(ConsoleDisplayTest, NeitherScreenNorTeletype) {
   OzzySettings settings;
   settings.screen.reset();
   std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(settings);
   ASSERT_NE(ozzy, nullptr);
-  FakeConsole console(ConsoleMode::kLines);
+  FakeConsole console;
   ConsoleDisplay display(ozzy.get(), &console);
-  EXPECT_EQ(console.TakeText(),
-            "This Ozzy has neither a screen nor a teletype.\r\n");
+  const std::string lines[] = {
+      "This Ozzy has neither a screen nor a teletype."};
+  EXPECT_EQ(console.TakeText(), DrawConsoleLines(lines));
   ozzy->Run(kBootTime);
   display.Update();
   EXPECT_EQ(console.TakeText(), "");
