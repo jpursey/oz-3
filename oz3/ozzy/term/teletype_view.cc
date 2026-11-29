@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/log/check.h"
 #include "oz3/devices/screen/screen.h"
 #include "oz3/ozzy/term/console.h"
 
@@ -20,17 +21,27 @@ namespace oz3 {
 TeletypeView::TeletypeView() { lines_.emplace_back(); }
 
 void TeletypeView::Print(std::string_view output) {
+  // Each character that changes neither the lines nor the print position
+  // continues, so only changes are counted.
   for (const char character : output) {
     switch (character) {
       case '\a':
         bell_ = true;
         continue;
       case '\b':
-        column_ = std::max(column_ - 1, 0);
+        if (column_ == 0) {
+          continue;
+        }
+        --column_;
         break;
-      case '\t':
-        column_ = std::min((column_ / 8 + 1) * 8, kMaxColumns - 1);
+      case '\t': {
+        const int column = std::min((column_ / 8 + 1) * 8, kMaxColumns - 1);
+        if (column == column_) {
+          continue;
+        }
+        column_ = column;
         break;
+      }
       case '\n':
         lines_.emplace_back();
         if (static_cast<int>(lines_.size()) > kMaxLines) {
@@ -38,6 +49,9 @@ void TeletypeView::Print(std::string_view output) {
         }
         break;
       case '\r':
+        if (column_ == 0) {
+          continue;
+        }
         column_ = 0;
         break;
       default: {
@@ -45,11 +59,16 @@ void TeletypeView::Print(std::string_view output) {
           continue;
         }
         std::string& line = lines_.back();
+        const int next_column = std::min(column_ + 1, kMaxColumns - 1);
+        if (next_column == column_ && column_ < static_cast<int>(line.size()) &&
+            line[column_] == character) {
+          continue;
+        }
         if (static_cast<int>(line.size()) <= column_) {
           line.resize(column_ + 1, ' ');
         }
         line[column_] = character;
-        column_ = std::min(column_ + 1, kMaxColumns - 1);
+        column_ = next_column;
         break;
       }
     }
@@ -60,6 +79,7 @@ void TeletypeView::Print(std::string_view output) {
 bool TeletypeView::TakeBell() { return std::exchange(bell_, false); }
 
 ScreenPicture TeletypeView::GetPicture(ConsoleSize size) const {
+  CHECK(size.columns > 0 && size.rows > 0) << "The view is empty";
   ScreenPicture picture = {
       .columns = size.columns,
       .rows = size.rows,

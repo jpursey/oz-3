@@ -141,8 +141,29 @@ TEST(TeletypeViewTest, ChangeCountCountsWhatChangedTheView) {
   EXPECT_EQ(view.GetChangeCount(), 0);
   view.Print(std::string_view("\a\x01\x00", 3));
   EXPECT_EQ(view.GetChangeCount(), 0);
+
+  // A carriage return or backspace at the line's start moves nothing.
+  view.Print("\r\b");
+  EXPECT_EQ(view.GetChangeCount(), 0);
   view.Print("a\r\n\b\t");
-  EXPECT_EQ(view.GetChangeCount(), 5);
+  EXPECT_EQ(view.GetChangeCount(), 4);
+
+  // At the margin, only a different character changes the line, and a tab
+  // moves nothing.
+  view.Print(std::string(TeletypeView::kMaxColumns, 'x'));
+  const int64_t count = view.GetChangeCount();
+  view.Print("x\t");
+  EXPECT_EQ(view.GetChangeCount(), count);
+  view.Print("y");
+  EXPECT_EQ(view.GetChangeCount(), count + 1);
+
+  // A tab to the margin leaves the line short, so a character there changes
+  // it.
+  view.Print("\r\n");
+  view.Print(std::string(TeletypeView::kMaxColumns / 8 + 1, '\t'));
+  const int64_t tabbed_count = view.GetChangeCount();
+  view.Print("x");
+  EXPECT_EQ(view.GetChangeCount(), tabbed_count + 1);
 }
 
 TEST(TeletypeViewTest, BellIsTakenOnce) {

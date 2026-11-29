@@ -56,8 +56,8 @@ class TeletypeView final {
   // characters are dropped.
   void Print(std::string_view output);
 
-  // Returns the number of times what Print printed changed the lines or the
-  // print position, so a host draws the view again only when it changes.
+  // Returns the number of characters Print printed that changed the lines or
+  // the print position, so a host draws the view again only when it changes.
   int64_t GetChangeCount() const { return change_count_; }
 
   // Returns whether a bell was printed since the last call.
