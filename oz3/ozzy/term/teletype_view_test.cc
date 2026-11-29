@@ -14,7 +14,6 @@
 #include "gtest/gtest.h"
 #include "oz3/devices/screen/screen.h"
 #include "oz3/ozzy/term/console.h"
-#include "oz3/ozzy/term/console_text.h"
 
 namespace oz3 {
 namespace {
@@ -43,80 +42,81 @@ ScreenPicture MakeView(ConsoleSize size, const std::vector<std::string>& rows,
   return picture;
 }
 
-// Returns what a view drawn first in a console of `size` draws after printing
-// `output`.
-std::string DrawFirst(std::string_view output, ConsoleSize size) {
+// Returns the picture at `size` of a view that printed `output`.
+ScreenPicture GetPrinted(std::string_view output, ConsoleSize size) {
   TeletypeView view;
   view.Print(output);
-  return view.Draw(size);
+  return view.GetPicture(size);
 }
 
 TEST(TeletypeViewTest, NothingPrintedHasTheCursorAtTheBottom) {
-  EXPECT_EQ(DrawFirst("", {.columns = 5, .rows = 2}),
-            DrawConsoleText(MakeView({5, 2}, {}, 0, 1), nullptr));
+  EXPECT_EQ(GetPrinted("", {.columns = 5, .rows = 2}),
+            MakeView({5, 2}, {}, 0, 1));
 }
 
 TEST(TeletypeViewTest, LinesScrollUpFromTheBottom) {
-  EXPECT_EQ(DrawFirst("a\r\nb", {.columns = 5, .rows = 3}),
-            DrawConsoleText(MakeView({5, 3}, {"", "a", "b"}, 1, 2), nullptr));
-  EXPECT_EQ(DrawFirst("a\r\nb\r\nc\r\nd", {.columns = 5, .rows = 3}),
-            DrawConsoleText(MakeView({5, 3}, {"b", "c", "d"}, 1, 2), nullptr));
+  EXPECT_EQ(GetPrinted("a\r\nb", {.columns = 5, .rows = 3}),
+            MakeView({5, 3}, {"", "a", "b"}, 1, 2));
+  EXPECT_EQ(GetPrinted("a\r\nb\r\nc\r\nd", {.columns = 5, .rows = 3}),
+            MakeView({5, 3}, {"b", "c", "d"}, 1, 2));
 }
 
 TEST(TeletypeViewTest, LinesWrapAtTheWidth) {
-  EXPECT_EQ(DrawFirst("abcdefg\r\nh", {.columns = 3, .rows = 4}),
-            DrawConsoleText(MakeView({3, 4}, {"abc", "def", "g", "h"}, 1, 3),
-                            nullptr));
+  EXPECT_EQ(GetPrinted("abcdefg\r\nh", {.columns = 3, .rows = 4}),
+            MakeView({3, 4}, {"abc", "def", "g", "h"}, 1, 3));
+
+  // The same view is wrapped again at another width.
+  TeletypeView view;
+  view.Print("abcdef");
+  EXPECT_EQ(view.GetPicture({.columns = 5, .rows = 2}),
+            MakeView({5, 2}, {"abcde", "f"}, 1, 1));
+  EXPECT_EQ(view.GetPicture({.columns = 4, .rows = 2}),
+            MakeView({4, 2}, {"abcd", "ef"}, 2, 1));
 }
 
 TEST(TeletypeViewTest, CursorPastAFullRowIsOnTheNext) {
-  EXPECT_EQ(DrawFirst("abc", {.columns = 3, .rows = 2}),
-            DrawConsoleText(MakeView({3, 2}, {"abc"}, 0, 1), nullptr));
+  EXPECT_EQ(GetPrinted("abc", {.columns = 3, .rows = 2}),
+            MakeView({3, 2}, {"abc"}, 0, 1));
 }
 
 TEST(TeletypeViewTest, CursorAboveTheViewIsOff) {
-  EXPECT_EQ(DrawFirst("abcdef\r", {.columns = 3, .rows = 1}),
-            DrawConsoleText(MakeView({3, 1}, {"def"}, 0, -1), nullptr));
+  EXPECT_EQ(GetPrinted("abcdef\r", {.columns = 3, .rows = 1}),
+            MakeView({3, 1}, {"def"}, 0, -1));
 }
 
 TEST(TeletypeViewTest, LineFeedKeepsTheColumn) {
-  EXPECT_EQ(DrawFirst("ab\ncd", {.columns = 5, .rows = 2}),
-            DrawConsoleText(MakeView({5, 2}, {"ab", "  cd"}, 4, 1), nullptr));
+  EXPECT_EQ(GetPrinted("ab\ncd", {.columns = 5, .rows = 2}),
+            MakeView({5, 2}, {"ab", "  cd"}, 4, 1));
 }
 
 TEST(TeletypeViewTest, CarriageReturnPrintsOver) {
-  EXPECT_EQ(DrawFirst("abc\rX", {.columns = 5, .rows = 1}),
-            DrawConsoleText(MakeView({5, 1}, {"Xbc"}, 1, 0), nullptr));
+  EXPECT_EQ(GetPrinted("abc\rX", {.columns = 5, .rows = 1}),
+            MakeView({5, 1}, {"Xbc"}, 1, 0));
 }
 
 TEST(TeletypeViewTest, BackspaceAndTabMove) {
-  EXPECT_EQ(DrawFirst("\bab\bX\tY\t", {.columns = 20, .rows = 1}),
-            DrawConsoleText(MakeView({20, 1}, {"aX      Y"}, 16, 0), nullptr));
+  EXPECT_EQ(GetPrinted("\bab\bX\tY\t", {.columns = 20, .rows = 1}),
+            MakeView({20, 1}, {"aX      Y"}, 16, 0));
 }
 
 TEST(TeletypeViewTest, OtherCharactersAreDropped) {
-  EXPECT_EQ(DrawFirst(std::string_view("a\x1B[2J\x00\x01\x0B\x0C\x7F\xC1", 12),
-                      {.columns = 8, .rows = 1}),
-            DrawConsoleText(MakeView({8, 1}, {"a[2J"}, 4, 0), nullptr));
+  EXPECT_EQ(GetPrinted(std::string_view("a\x1B[2J\x00\x01\x0B\x0C\x7F\xC1", 12),
+                       {.columns = 8, .rows = 1}),
+            MakeView({8, 1}, {"a[2J"}, 4, 0));
 }
 
 TEST(TeletypeViewTest, MarginPrintsOverTheLastColumn) {
   constexpr int kColumns = TeletypeView::kMaxColumns;
   const std::string line(kColumns + 2, 'a');
+  const ScreenPicture expected =
+      MakeView({kColumns, 1}, {absl::StrCat(line.substr(0, kColumns - 1), "b")},
+               kColumns - 1, 0);
   EXPECT_EQ(
-      DrawFirst(absl::StrCat(line, "b"), {.columns = kColumns, .rows = 1}),
-      DrawConsoleText(
-          MakeView({kColumns, 1},
-                   {absl::StrCat(line.substr(0, kColumns - 1), "b")},
-                   kColumns - 1, 0),
-          nullptr));
+      GetPrinted(absl::StrCat(line, "b"), {.columns = kColumns, .rows = 1}),
+      expected);
   EXPECT_EQ(
-      DrawFirst(absl::StrCat(line, "\tb"), {.columns = kColumns, .rows = 1}),
-      DrawConsoleText(
-          MakeView({kColumns, 1},
-                   {absl::StrCat(line.substr(0, kColumns - 1), "b")},
-                   kColumns - 1, 0),
-          nullptr));
+      GetPrinted(absl::StrCat(line, "\tb"), {.columns = kColumns, .rows = 1}),
+      expected);
 }
 
 TEST(TeletypeViewTest, OldestLinesAreDropped) {
@@ -130,54 +130,27 @@ TEST(TeletypeViewTest, OldestLinesAreDropped) {
   absl::StrAppend(&output, "x\r\n");
   rows.push_back("");
   ASSERT_EQ(static_cast<int>(rows.size()), kRows);
-  EXPECT_EQ(DrawFirst(output, {.columns = 5, .rows = kRows}),
-            DrawConsoleText(MakeView({5, kRows}, rows, 0, kRows - 1), nullptr));
+  EXPECT_EQ(GetPrinted(output, {.columns = 5, .rows = kRows}),
+            MakeView({5, kRows}, rows, 0, kRows - 1));
 }
 
-TEST(TeletypeViewTest, OnlyChangesAreDrawn) {
+TEST(TeletypeViewTest, ChangeCountCountsWhatChangedTheView) {
   TeletypeView view;
-  view.Print("ab\r\ncd");
-  view.Draw({.columns = 5, .rows = 2});
-  EXPECT_EQ(view.Draw({.columns = 5, .rows = 2}), "");
-
-  view.Print("e");
-  const ScreenPicture last = MakeView({5, 2}, {"ab", "cd"}, 2, 1);
-  EXPECT_EQ(view.Draw({.columns = 5, .rows = 2}),
-            DrawConsoleText(MakeView({5, 2}, {"ab", "cde"}, 3, 1), &last));
+  EXPECT_EQ(view.GetChangeCount(), 0);
+  view.Print("");
+  EXPECT_EQ(view.GetChangeCount(), 0);
+  view.Print(std::string_view("\a\x01\x00", 3));
+  EXPECT_EQ(view.GetChangeCount(), 0);
+  view.Print("a\r\n\b\t");
+  EXPECT_EQ(view.GetChangeCount(), 5);
 }
 
-TEST(TeletypeViewTest, DrawnWholeWhenTheSizeChanges) {
+TEST(TeletypeViewTest, BellIsTakenOnce) {
   TeletypeView view;
-  view.Print("abcdef");
-  EXPECT_EQ(view.Draw({.columns = 5, .rows = 2}),
-            DrawConsoleText(MakeView({5, 2}, {"abcde", "f"}, 1, 1), nullptr));
-  EXPECT_EQ(view.Draw({.columns = 4, .rows = 2}),
-            DrawConsoleText(MakeView({4, 2}, {"abcd", "ef"}, 2, 1), nullptr));
-}
-
-TEST(TeletypeViewTest, BellRingsAtTheNextDraw) {
-  TeletypeView view;
-  view.Draw({.columns = 5, .rows = 1});
-  view.Print("\a\a");
-  EXPECT_EQ(view.Draw({.columns = 5, .rows = 1}), "\a");
-  EXPECT_EQ(view.Draw({.columns = 5, .rows = 1}), "");
-
-  view.Print("a\a");
-  const ScreenPicture last = MakeView({5, 1}, {}, 0, 0);
-  EXPECT_EQ(view.Draw({.columns = 5, .rows = 1}),
-            absl::StrCat(
-                "\a", DrawConsoleText(MakeView({5, 1}, {"a"}, 1, 0), &last)));
-}
-
-TEST(TeletypeViewTest, EmptyConsoleDrawsNothing) {
-  TeletypeView view;
-  view.Print("a\a");
-  EXPECT_EQ(view.Draw({.columns = 0, .rows = 0}), "\a");
-  EXPECT_EQ(view.Draw({.columns = 5, .rows = 0}), "");
-
-  // It is drawn whole once the console has a size.
-  EXPECT_EQ(view.Draw({.columns = 5, .rows = 1}),
-            DrawConsoleText(MakeView({5, 1}, {"a"}, 1, 0), nullptr));
+  EXPECT_FALSE(view.TakeBell());
+  view.Print("\aa\a");
+  EXPECT_TRUE(view.TakeBell());
+  EXPECT_FALSE(view.TakeBell());
 }
 
 }  // namespace

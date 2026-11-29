@@ -6,6 +6,7 @@
 #ifndef OZ3_OZZY_TERM_TELETYPE_VIEW_H_
 #define OZ3_OZZY_TERM_TELETYPE_VIEW_H_
 
+#include <cstdint>
 #include <deque>
 #include <string>
 #include <string_view>
@@ -15,9 +16,9 @@
 
 namespace oz3 {
 
-// The lines a teletype printed, shown in a console as a view the size of the
-// console: the lines wrap at the console's width, and the line being printed
-// is at the bottom, with the lines before it above, as on a teletype's paper.
+// The lines a teletype printed, as a view of any size: the lines wrap at the
+// view's width, and the line being printed is at the bottom, with the lines
+// before it above, as on a teletype's paper.
 class TeletypeView final {
  public:
   //----------------------------------------------------------------------------
@@ -51,39 +52,33 @@ class TeletypeView final {
   // there, moving it right, and the control characters a teletype acts on. A
   // carriage return moves to the line's start, a line feed to a new line
   // without changing the column, a backspace one column left, and a tab to the
-  // next column that is a multiple of 8. A bell rings at the next Draw. Other
+  // next column that is a multiple of 8. A bell rings (see TakeBell). Other
   // characters are dropped.
   void Print(std::string_view output);
 
-  // Returns the text that draws the view in a console of `size`, as
-  // DrawConsoleText does: only the rows that changed since the last Draw, or
-  // every row, after clearing the console, the first time and whenever the
-  // size changes. The console's cursor is at the print position, unless it is
-  // above the view. It is empty if nothing changed, and starts with a bell if
-  // one was printed since the last Draw.
-  std::string Draw(ConsoleSize size);
+  // Returns the number of times what Print printed changed the lines or the
+  // print position, so a host draws the view again only when it changes.
+  int64_t GetChangeCount() const { return change_count_; }
+
+  // Returns whether a bell was printed since the last call.
+  bool TakeBell();
+
+  // Returns the view at `size`, which isn't empty, as a picture of its
+  // characters with no attributes. The cursor is at the print position, a
+  // slowly blinking block, or off if that is above the view.
+  ScreenPicture GetPicture(ConsoleSize size) const;
 
  private:
   //----------------------------------------------------------------------------
   // Implementation
   //----------------------------------------------------------------------------
 
-  // Returns the view in a console of `size`, which isn't empty.
-  ScreenPicture MakePicture(ConsoleSize size) const;
-
   // The lines, oldest first, and the last is the one being printed, so there is
   // always one. Each holds its columns up to the last printed on.
   std::deque<std::string> lines_;
   int column_ = 0;  // The print position in the last line.
-
-  // Whether a bell was printed, or anything changed the lines or the print
-  // position, since the last Draw.
+  int64_t change_count_ = 0;
   bool bell_ = false;
-  bool changed_ = false;
-
-  // The view last drawn, which is 0 by 0 before the first, so the first is
-  // drawn whole.
-  ScreenPicture last_;
 };
 
 }  // namespace oz3

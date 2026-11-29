@@ -12,10 +12,8 @@
 #include <utility>
 #include <vector>
 
-#include "absl/strings/str_cat.h"
 #include "oz3/devices/screen/screen.h"
 #include "oz3/ozzy/term/console.h"
-#include "oz3/ozzy/term/console_text.h"
 
 namespace oz3 {
 
@@ -55,30 +53,13 @@ void TeletypeView::Print(std::string_view output) {
         break;
       }
     }
-    changed_ = true;
+    ++change_count_;
   }
 }
 
-std::string TeletypeView::Draw(ConsoleSize size) {
-  std::string text;
-  if (bell_) {
-    text = "\a";
-    bell_ = false;
-  }
-  if (size.columns <= 0 || size.rows <= 0) {
-    return text;
-  }
-  if (!changed_ && size.columns == last_.columns && size.rows == last_.rows) {
-    return text;
-  }
-  ScreenPicture picture = MakePicture(size);
-  absl::StrAppend(&text, DrawConsoleText(picture, &last_));
-  last_ = std::move(picture);
-  changed_ = false;
-  return text;
-}
+bool TeletypeView::TakeBell() { return std::exchange(bell_, false); }
 
-ScreenPicture TeletypeView::MakePicture(ConsoleSize size) const {
+ScreenPicture TeletypeView::GetPicture(ConsoleSize size) const {
   ScreenPicture picture = {
       .columns = size.columns,
       .rows = size.rows,
@@ -92,16 +73,16 @@ ScreenPicture TeletypeView::MakePicture(ConsoleSize size) const {
   const int last_index = static_cast<int>(lines_.size()) - 1;
   for (int index = last_index; index >= 0 && row > 0; --index) {
     const std::string& line = lines_[index];
-    int length = static_cast<int>(line.size());
-    if (index == last_index) {
-      length = std::max(length, column_ + 1);
-    }
+    const int line_length = static_cast<int>(line.size());
+    const int length =
+        index == last_index ? std::max(line_length, column_ + 1) : line_length;
     const int line_rows =
         std::max((length + size.columns - 1) / size.columns, 1);
     if (index == last_index) {
-      picture.cursor_row = row - line_rows + column_ / size.columns;
-      picture.cursor_column = column_ % size.columns;
-      if (picture.cursor_row >= 0) {
+      const int cursor_row = row - line_rows + column_ / size.columns;
+      if (cursor_row >= 0) {
+        picture.cursor_column = column_ % size.columns;
+        picture.cursor_row = cursor_row;
         picture.cursor_mode = ScreenCursorMode::kSlowBlink;
       }
     }

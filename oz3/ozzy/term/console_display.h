@@ -7,7 +7,7 @@
 #define OZ3_OZZY_TERM_CONSOLE_DISPLAY_H_
 
 #include <cstdint>
-#include <memory>
+#include <optional>
 
 #include "oz3/devices/screen/screen.h"
 #include "oz3/devices/teletype/teletype.h"
@@ -59,26 +59,32 @@ class ConsoleDisplay final {
   // Shows the message for a console of `size` too small for `picture`.
   void ShowTooSmall(ConsoleSize size, const ScreenPicture& picture);
 
-  // Shows what changed in the screen's picture.
-  void UpdateScreen();
+  // Shows what changed in the teletype's view, or the screen's picture, in a
+  // console of `size`, which is `resized` since the last Update.
+  void UpdateTeletype(ConsoleSize size, bool resized);
+  void UpdateScreen(ConsoleSize size, bool resized);
+
+  // Draws `picture`, which `count` counts the changes of, whole, or else only
+  // where it differs from the last picture drawn.
+  void Draw(ScreenPicture picture, int64_t count, bool whole);
 
   Console* const console_;
   Screen* const screen_;
   Teletype* const teletype_;
 
-  // The teletype's lines, which are shown only without a screen, or null.
-  std::unique_ptr<TeletypeView> teletype_view_;
+  // The teletype's lines, which are shown only without a screen.
+  std::optional<TeletypeView> teletype_view_;
 
-  // The screen's frame count when last drawn, which is 0 until the first
-  // refresh, so nothing is drawn before it.
-  int64_t frame_count_ = 0;
+  // The count of the picture last drawn: the screen's frame count, which is 0
+  // until the first refresh, so nothing is drawn before it, or the view's
+  // change count.
+  int64_t drawn_count_ = 0;
 
   // The last picture drawn, which is 0 by 0 before the first, so the first is
   // drawn whole.
   ScreenPicture last_;
 
-  // The console's size when the picture or the message was last drawn, which
-  // is 0 by 0 before either is.
+  // The console's size at the last Update, which is 0 by 0 before the first.
   ConsoleSize size_;
 
   // Whether the message is shown in place of the picture.

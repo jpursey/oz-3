@@ -6,8 +6,8 @@
 #include "oz3/ozzy/term/console_display.h"
 
 #include <cstdint>
-#include <memory>
 #include <string>
+#include <utility>
 
 #include "absl/strings/str_cat.h"
 #include "oz3/ozzy/term/console.h"
@@ -29,7 +29,7 @@ ConsoleDisplay::ConsoleDisplay(Ozzy* ozzy, Console* console)
       screen_(ozzy->GetScreen()),
       teletype_(ozzy->GetTeletype()) {
   if (screen_ == nullptr && teletype_ != nullptr) {
-    teletype_view_ = std::make_unique<TeletypeView>();
+    teletype_view_.emplace();
   } else if (screen_ == nullptr) {
     const std::string lines[] = {
         "This Ozzy has neither a screen nor a teletype."};
@@ -42,32 +42,46 @@ void ConsoleDisplay::Update() {
   // fill up and stall the program writing it.
   if (teletype_ != nullptr) {
     const std::string output = teletype_->TakeOutput();
-    if (teletype_view_ != nullptr) {
+    if (teletype_view_.has_value()) {
       teletype_view_->Print(output);
-      if (const std::string text = teletype_view_->Draw(console_->GetSize());
-          !text.empty()) {
-        console_->Write(text);
+      if (teletype_view_->TakeBell()) {
+        console_->Write("\a");
       }
     }
   }
-  if (screen_ != nullptr) {
-    UpdateScreen();
-  }
-}
-
-void ConsoleDisplay::UpdateScreen() {
-  // Nothing is drawn before the first refresh.
-  const int64_t frame_count = screen_->GetFrameCount();
-  if (frame_count == 0) {
+  if (screen_ == nullptr && !teletype_view_.has_value()) {
     return;
   }
-  const ScreenPicture& picture = screen_->GetPicture();
 
   // Whatever is shown is drawn whole again when the console resizes, as the
   // console may lose or move what was drawn.
   const ConsoleSize size = console_->GetSize();
   const bool resized = size != size_;
   size_ = size;
+  if (teletype_view_.has_value()) {
+    UpdateTeletype(size, resized);
+  } else {
+    UpdateScreen(size, resized);
+  }
+}
+
+void ConsoleDisplay::UpdateTeletype(ConsoleSize size, bool resized) {
+  // The view is the console's size, so it is drawn whole after a resize.
+  const int64_t change_count = teletype_view_->GetChangeCount();
+  if (size.columns <= 0 || size.rows <= 0 ||
+      (!resized && change_count == drawn_count_)) {
+    return;
+  }
+  Draw(teletype_view_->GetPicture(size), change_count, /*whole=*/resized);
+}
+
+void ConsoleDisplay::UpdateScreen(ConsoleSize size, bool resized) {
+  // Nothing is drawn before the first refresh.
+  const int64_t frame_count = screen_->GetFrameCount();
+  if (frame_count == 0) {
+    return;
+  }
+  const ScreenPicture& picture = screen_->GetPicture();
   if (size.columns < picture.columns || size.rows < picture.rows) {
     if (resized || !message_shown_) {
       ShowTooSmall(size, picture);
@@ -79,13 +93,17 @@ void ConsoleDisplay::UpdateScreen() {
   // The picture changes only at a refresh, but it is drawn whole over the
   // message, or after a resize.
   const bool whole = resized || message_shown_;
-  if (!whole && frame_count == frame_count_) {
+  if (!whole && frame_count == drawn_count_) {
     return;
   }
-  frame_count_ = frame_count;
-  console_->Write(DrawConsoleText(picture, whole ? nullptr : &last_));
-  last_ = picture;
+  Draw(picture, frame_count, whole);
   message_shown_ = false;
+}
+
+void ConsoleDisplay::Draw(ScreenPicture picture, int64_t count, bool whole) {
+  console_->Write(DrawConsoleText(picture, whole ? nullptr : &last_));
+  last_ = std::move(picture);
+  drawn_count_ = count;
 }
 
 void ConsoleDisplay::ShowTooSmall(ConsoleSize size,

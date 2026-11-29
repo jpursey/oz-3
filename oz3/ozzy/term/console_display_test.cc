@@ -237,6 +237,24 @@ TEST(ConsoleDisplayTest, TeletypeDrawnWholeWhenTheConsoleResizes) {
   EXPECT_THAT(text, HasSubstr("\x1B[5;1Hto Boot..."));
 }
 
+TEST(ConsoleDisplayTest, TeletypeNotDrawnInAnEmptyConsole) {
+  std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(TeletypeOnlySettings());
+  ASSERT_NE(ozzy, nullptr);
+  FakeConsole console;
+  console.SetSize({});
+  ConsoleDisplay display(ozzy.get(), &console);
+  ozzy->Run(kBootTime);
+  display.Update();
+  EXPECT_EQ(console.TakeText(), "");
+
+  // It is drawn whole once the console has a size.
+  console.SetSize(kDefaultScreenSize);
+  display.Update();
+  const std::string text = console.TakeText();
+  EXPECT_THAT(text, HasSubstr("\x1B[2J"));
+  EXPECT_THAT(text, HasSubstr(kBootVersion));
+}
+
 TEST(ConsoleDisplayTest, ShutDownInPlaceOfWhatWasShown) {
   FakeConsole console;
   ShowOzzyShutDown(console, -3);

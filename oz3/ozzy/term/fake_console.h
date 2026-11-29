@@ -26,8 +26,6 @@ inline const ConsoleSize kDefaultScreenSize = {
 // is set.
 class FakeConsole final : public Console {
  public:
-  FakeConsole() = default;
-
   // Returns what was written since the last call.
   std::string TakeText() { return std::exchange(text_, {}); }
 
