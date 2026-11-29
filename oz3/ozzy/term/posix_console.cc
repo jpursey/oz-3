@@ -24,7 +24,6 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/frontend_keys.h"
 #include "oz3/ozzy/term/console.h"
 #include "oz3/ozzy/term/terminal_keys.h"
@@ -81,14 +80,11 @@ class PosixConsole final : public Console {
   ~PosixConsole() override;
 
   // Takes over the terminal, as Console::Create describes.
-  absl::Status TakeOver(ConsoleMode mode);
+  absl::Status TakeOver();
 
   //----------------------------------------------------------------------------
   // Console implementation
   //----------------------------------------------------------------------------
-
-  // Only Create returns a console, once it has taken over.
-  ConsoleMode GetMode() const override { return *mode_; }
 
   void Write(std::string_view text) override;
   ConsoleSize GetSize() override;
@@ -100,24 +96,15 @@ class PosixConsole final : public Console {
   // Implementation
   //----------------------------------------------------------------------------
 
-  // Follows where `text` leaves the cursor on its line, so the destructor
-  // knows whether the line is unended, as a terminal can't be read back.
-  void FollowLine(std::string_view text);
-
   const int input_;
   const termios input_mode_;
   const int output_;
-  std::optional<ConsoleMode> mode_;  // Once it has taken over.
-  ConsoleSize size_;                 // The size last read.
+  bool taken_over_ = false;  // Once TakeOver succeeds.
+  ConsoleSize size_;         // The size last read.
   TerminalKeyReader key_reader_;
 
   // The quit signals' actions before, once it has taken over.
   std::array<struct sigaction, std::size(kQuitSignals)> old_actions_ = {};
-
-  // In lines, the cursor's column as written, ignoring the edge, and whether
-  // there is text on its line, as a carriage return alone leaves.
-  int column_ = 0;
-  bool line_has_text_ = false;
 };
 
 PosixConsole::PosixConsole(int input, const termios& input_mode, int output)
@@ -127,12 +114,10 @@ PosixConsole::PosixConsole(int input, const termios& input_mode, int output)
 }
 
 PosixConsole::~PosixConsole() {
-  if (mode_ == ConsoleMode::kScreen) {
+  if (taken_over_) {
     // The default style, the cursor's default shape, shown, and wrapping
     // again, before going back to the main screen and its cursor.
     Write("\x1B[0m\x1B[0 q\x1B[?25h\x1B[?7h\x1B[?1049l");
-  } else if (mode_ == ConsoleMode::kLines && (column_ != 0 || line_has_text_)) {
-    Write("\r\n");
   }
 
   // Keys not taken are dropped, rather than left for whatever runs next.
@@ -140,7 +125,7 @@ PosixConsole::~PosixConsole() {
   // which TCSAFLUSH would leave.
   tcflush(input_, TCIFLUSH);
   tcsetattr(input_, TCSADRAIN, &input_mode_);
-  if (mode_.has_value()) {
+  if (taken_over_) {
     for (int i = 0; i < static_cast<int>(std::size(kQuitSignals)); ++i) {
       sigaction(kQuitSignals[i], &old_actions_[i], nullptr);
     }
@@ -148,7 +133,7 @@ PosixConsole::~PosixConsole() {
   g_console_exists = false;
 }
 
-absl::Status PosixConsole::TakeOver(ConsoleMode mode) {
+absl::Status PosixConsole::TakeOver() {
   // Keys are read as the bytes the terminal sends, without echoing them, and
   // without the terminal acting on any (such as Ctrl+C, Ctrl+Z, or Ctrl+S), so
   // every key is a key. A read returns at once with the bytes there are. A
@@ -174,9 +159,7 @@ absl::Status PosixConsole::TakeOver(ConsoleMode mode) {
 
   // Without wrapping, a row wider than the terminal is cut off at its edge,
   // rather than continuing on the next.
-  if (mode == ConsoleMode::kScreen) {
-    Write("\x1B[?1049h\x1B[?7l");
-  }
+  Write("\x1B[?1049h\x1B[?7l");
 
   // The quit signals are handled last, once nothing can fail, as the
   // destructor gives back their actions only once it has taken over.
@@ -186,14 +169,11 @@ absl::Status PosixConsole::TakeOver(ConsoleMode mode) {
   for (int i = 0; i < static_cast<int>(std::size(kQuitSignals)); ++i) {
     sigaction(kQuitSignals[i], &action, &old_actions_[i]);
   }
-  mode_ = mode;
+  taken_over_ = true;
   return absl::OkStatus();
 }
 
 void PosixConsole::Write(std::string_view text) {
-  if (mode_ == ConsoleMode::kLines) {
-    FollowLine(text);
-  }
   while (!text.empty()) {
     const int64_t written = write(output_, text.data(), text.size());
     if (written < 0 && errno == EINTR) {
@@ -203,48 +183,6 @@ void PosixConsole::Write(std::string_view text) {
       return;
     }
     text.remove_prefix(written);
-  }
-}
-
-void PosixConsole::FollowLine(std::string_view text) {
-  const int size = static_cast<int>(text.size());
-  for (int i = 0; i < size; ++i) {
-    const int byte = static_cast<unsigned char>(text[i]);
-    switch (byte) {
-      case kKeyEscape:
-        // A control sequence ends at its final byte, and other escape
-        // sequences at the byte after the escape.
-        if (i + 1 < size && text[i + 1] == '[') {
-          i += 2;
-          while (i < size && (text[i] < 0x40 || text[i] > 0x7E)) {
-            ++i;
-          }
-        } else {
-          ++i;
-        }
-        break;
-      case '\r':
-        column_ = 0;
-        break;
-      case '\n':
-        line_has_text_ = false;
-        break;
-      case '\b':
-        if (column_ > 0) {
-          --column_;
-        }
-        break;
-      case '\t':
-        column_ = (column_ / 8 + 1) * 8;
-        break;
-      default:
-        // Each character is one column, which is its first byte in UTF-8.
-        if (byte >= 0x20 && byte != 0x7F && (byte & 0xC0) != 0x80) {
-          ++column_;
-          line_has_text_ = true;
-        }
-        break;
-    }
   }
 }
 
@@ -289,8 +227,8 @@ FrontendKeys PosixConsole::TakeKeys() {
 // Console
 //==============================================================================
 
-absl::StatusOr<std::unique_ptr<Console>> CreateTerminalConsole(
-    int input, int output, ConsoleMode mode) {
+absl::StatusOr<std::unique_ptr<Console>> CreateTerminalConsole(int input,
+                                                               int output) {
   if (g_console_exists) {
     return absl::FailedPreconditionError("a console already exists");
   }
@@ -302,14 +240,14 @@ absl::StatusOr<std::unique_ptr<Console>> CreateTerminalConsole(
 
   // The console gives back what it changed, even if taking over fails.
   auto console = std::make_unique<PosixConsole>(input, input_mode, output);
-  if (absl::Status status = console->TakeOver(mode); !status.ok()) {
+  if (absl::Status status = console->TakeOver(); !status.ok()) {
     return status;
   }
   return console;
 }
 
-absl::StatusOr<std::unique_ptr<Console>> Console::Create(ConsoleMode mode) {
-  return CreateTerminalConsole(STDIN_FILENO, STDOUT_FILENO, mode);
+absl::StatusOr<std::unique_ptr<Console>> Console::Create() {
+  return CreateTerminalConsole(STDIN_FILENO, STDOUT_FILENO);
 }
 
 }  // namespace oz3

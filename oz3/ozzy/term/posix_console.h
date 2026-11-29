@@ -17,8 +17,8 @@ namespace oz3 {
 // Console::Create does for the standard input and output, which it calls this
 // with. They must be the same terminal, as its mode is set through `input`,
 // and stay open until the Console is destroyed.
-absl::StatusOr<std::unique_ptr<Console>> CreateTerminalConsole(
-    int input, int output, ConsoleMode mode);
+absl::StatusOr<std::unique_ptr<Console>> CreateTerminalConsole(int input,
+                                                               int output);
 
 }  // namespace oz3
 

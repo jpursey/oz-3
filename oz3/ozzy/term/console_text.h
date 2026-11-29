@@ -42,13 +42,6 @@ std::string DrawConsoleText(const ScreenPicture& picture,
 // the console's style to be the default, and leaves it so.
 std::string DrawConsoleLines(absl::Span<const std::string> lines);
 
-// Returns the teletype's `output` (see Teletype::TakeOutput) as text for a
-// console: its printable characters, and the control characters a teletype
-// acts on (bell, backspace, tab, line feed, and carriage return). Other
-// control characters are dropped, as a console would take some as the start
-// of a sequence that changes it.
-std::string GetTeletypeText(std::string_view output);
-
 }  // namespace oz3
 
 #endif  // OZ3_OZZY_TERM_CONSOLE_TEXT_H_

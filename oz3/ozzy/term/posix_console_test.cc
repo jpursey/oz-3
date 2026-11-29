@@ -20,7 +20,6 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/devices/keyboard/keyboard.h"
@@ -59,9 +58,9 @@ class PosixTerminalTest : public ::testing::Test {
   }
 
   // Returns a console on the terminal, or null after failing the test.
-  std::unique_ptr<Console> CreateConsole(ConsoleMode mode) {
+  std::unique_ptr<Console> CreateConsole() {
     absl::StatusOr<std::unique_ptr<Console>> console =
-        CreateTerminalConsole(terminal_, terminal_, mode);
+        CreateTerminalConsole(terminal_, terminal_);
     EXPECT_TRUE(console.ok()) << console.status();
     return console.ok() ? *std::move(console) : nullptr;
   }
@@ -98,32 +97,26 @@ class PosixTerminalTest : public ::testing::Test {
 TEST_F(PosixTerminalTest, NotATerminal) {
   int pipe_ends[2];
   ASSERT_EQ(pipe(pipe_ends), 0);
-  EXPECT_EQ(CreateTerminalConsole(pipe_ends[0], terminal_, ConsoleMode::kLines)
-                .status()
-                .code(),
+  EXPECT_EQ(CreateTerminalConsole(pipe_ends[0], terminal_).status().code(),
             absl::StatusCode::kFailedPrecondition);
-  EXPECT_EQ(CreateTerminalConsole(terminal_, pipe_ends[1], ConsoleMode::kLines)
-                .status()
-                .code(),
+  EXPECT_EQ(CreateTerminalConsole(terminal_, pipe_ends[1]).status().code(),
             absl::StatusCode::kFailedPrecondition);
   close(pipe_ends[0]);
   close(pipe_ends[1]);
 }
 
 TEST_F(PosixTerminalTest, OnlyOneConsole) {
-  std::unique_ptr<Console> console = CreateConsole(ConsoleMode::kLines);
+  std::unique_ptr<Console> console = CreateConsole();
   ASSERT_NE(console, nullptr);
-  EXPECT_EQ(CreateTerminalConsole(terminal_, terminal_, ConsoleMode::kLines)
-                .status()
-                .code(),
+  EXPECT_EQ(CreateTerminalConsole(terminal_, terminal_).status().code(),
             absl::StatusCode::kFailedPrecondition);
   console.reset();
-  console = CreateConsole(ConsoleMode::kLines);
+  console = CreateConsole();
   EXPECT_NE(console, nullptr);
 }
 
 TEST_F(PosixTerminalTest, RawModeIsGivenBack) {
-  std::unique_ptr<Console> console = CreateConsole(ConsoleMode::kLines);
+  std::unique_ptr<Console> console = CreateConsole();
   ASSERT_NE(console, nullptr);
   const termios raw = GetMode();
   EXPECT_EQ(raw.c_lflag & (ECHO | ICANON | ISIG | IEXTEN), 0);
@@ -138,16 +131,8 @@ TEST_F(PosixTerminalTest, RawModeIsGivenBack) {
   EXPECT_EQ(given_back.c_cc[VMIN], mode_.c_cc[VMIN]);
 }
 
-TEST_F(PosixTerminalTest, ModeIsAsCreated) {
-  for (ConsoleMode mode : {ConsoleMode::kScreen, ConsoleMode::kLines}) {
-    std::unique_ptr<Console> console = CreateConsole(mode);
-    ASSERT_NE(console, nullptr);
-    EXPECT_EQ(console->GetMode(), mode);
-  }
-}
-
-TEST_F(PosixTerminalTest, ScreenIsTheAlternateScreen) {
-  std::unique_ptr<Console> console = CreateConsole(ConsoleMode::kScreen);
+TEST_F(PosixTerminalTest, TakesTheAlternateScreen) {
+  std::unique_ptr<Console> console = CreateConsole();
   ASSERT_NE(console, nullptr);
   EXPECT_EQ(ReadOutput(), "\x1B[?1049h\x1B[?7l");
   console->Write("Hi\n");
@@ -156,31 +141,10 @@ TEST_F(PosixTerminalTest, ScreenIsTheAlternateScreen) {
   EXPECT_EQ(ReadOutput(), "\x1B[0m\x1B[0 q\x1B[?25h\x1B[?7h\x1B[?1049l");
 }
 
-TEST_F(PosixTerminalTest, LinesEndTheLastLine) {
-  for (std::string_view text : {"Hi", "Hi\r", "Hi\n", "\t", "Hi\r\nA\b"}) {
-    std::unique_ptr<Console> console = CreateConsole(ConsoleMode::kLines);
-    ASSERT_NE(console, nullptr);
-    console->Write(text);
-    console.reset();
-    EXPECT_EQ(ReadOutput(), absl::StrCat(text, "\r\n")) << text;
-  }
-}
-
-TEST_F(PosixTerminalTest, LinesEndedAreLeft) {
-  for (std::string_view text :
-       {"", "Hi\r\n", "Hi\r\n\x1B[1mBold\x1B[0m\r\n", "Hi\b\b\r\n"}) {
-    std::unique_ptr<Console> console = CreateConsole(ConsoleMode::kLines);
-    ASSERT_NE(console, nullptr);
-    console->Write(text);
-    console.reset();
-    EXPECT_EQ(ReadOutput(), text) << text;
-  }
-}
-
 TEST_F(PosixTerminalTest, Size) {
   winsize size = {.ws_row = 24, .ws_col = 80};
   ASSERT_EQ(ioctl(main_, TIOCSWINSZ, &size), 0);
-  std::unique_ptr<Console> console = CreateConsole(ConsoleMode::kScreen);
+  std::unique_ptr<Console> console = CreateConsole();
   ASSERT_NE(console, nullptr);
   EXPECT_EQ(console->GetSize(), (ConsoleSize{.columns = 80, .rows = 24}));
 
@@ -190,8 +154,9 @@ TEST_F(PosixTerminalTest, Size) {
 }
 
 TEST_F(PosixTerminalTest, KeysAreTypedAndTapped) {
-  std::unique_ptr<Console> console = CreateConsole(ConsoleMode::kLines);
+  std::unique_ptr<Console> console = CreateConsole();
   ASSERT_NE(console, nullptr);
+  ReadOutput();
   EXPECT_THAT(console->TakeKeys().typed, IsEmpty());
 
   // Ctrl+C and Ctrl+Z are keys, as is Enter, which isn't a line feed.
@@ -207,17 +172,17 @@ TEST_F(PosixTerminalTest, KeysAreTypedAndTapped) {
 }
 
 TEST_F(PosixTerminalTest, KeysNotTakenAreDropped) {
-  std::unique_ptr<Console> console = CreateConsole(ConsoleMode::kLines);
+  std::unique_ptr<Console> console = CreateConsole();
   ASSERT_NE(console, nullptr);
   Type("abc");
   console.reset();
-  console = CreateConsole(ConsoleMode::kLines);
+  console = CreateConsole();
   ASSERT_NE(console, nullptr);
   EXPECT_THAT(console->TakeKeys().typed, IsEmpty());
 }
 
 TEST_F(PosixTerminalTest, CtrlAltQQuits) {
-  std::unique_ptr<Console> console = CreateConsole(ConsoleMode::kLines);
+  std::unique_ptr<Console> console = CreateConsole();
   ASSERT_NE(console, nullptr);
   Type("a\x1B\x11");
   const FrontendKeys keys = console->TakeKeys();
@@ -235,14 +200,14 @@ TEST_F(PosixTerminalTest, CtrlAltQQuits) {
 
   // A new console starts without a quit.
   console.reset();
-  console = CreateConsole(ConsoleMode::kLines);
+  console = CreateConsole();
   ASSERT_NE(console, nullptr);
   EXPECT_FALSE(console->IsQuitRequested());
 }
 
 TEST_F(PosixTerminalTest, QuitSignals) {
   for (const int signal : {SIGHUP, SIGINT, SIGQUIT, SIGTERM}) {
-    std::unique_ptr<Console> console = CreateConsole(ConsoleMode::kLines);
+    std::unique_ptr<Console> console = CreateConsole();
     ASSERT_NE(console, nullptr);
     EXPECT_FALSE(console->IsQuitRequested());
     ASSERT_EQ(raise(signal), 0);

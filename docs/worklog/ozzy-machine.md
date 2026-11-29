@@ -424,6 +424,12 @@ both sides.
 
 ### ozzy: the console frontend
 
+The *Teletype view* later took the console's modes out: a `Console` always
+takes the whole console, and an Ozzy without a screen shows its teletype in a
+`TeletypeView` the size of the console, so `ConsoleMode`, `GetOzzyConsoleMode`,
+and `GetTeletypeText` below are gone (see
+[app-structure.md](app-structure.md)).
+
 ```
 // console_text.h
 // Returns the UTF-8 text closest to the built-in character set's character.
