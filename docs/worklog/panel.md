@@ -78,18 +78,22 @@ From the bottom up, as they are drawn:
 | `error`   | Floating  | Bold   | Modal: all keys   | From an error until it is dismissed, panel or not   |
 
 - **The machine view** is the Ozzy's screen or teletype, as `ozzyterm` shows it
-  now, in the space the other tiled views leave it. Given less than the
-  screen's size, it shows the part of the screen around the cursor, rather than
-  the message saying how big the console must be, so the machine can still be
-  watched with the panel open in a console the screen's size. While the machine
-  is off, it says `The Ozzy is off.` and that Ctrl+Alt+P opens the panel. The
+  now, in the space the other tiled views leave it. A screen is centered in it,
+  with a single-line frame around it where there is room. Where the screen
+  doesn't fit, it says so, as now: how much room there is, how big the screen
+  is, and to make the console bigger. With the panel open, that is so in a
+  console the screen's size, which needs a row more for the status and another
+  for the prompt to show the screen too. A teletype has no fixed size, so its
+  lines fill the view from the top left, at any size. While the machine is
+  off, it says `The Ozzy is off.` and that Ctrl+Alt+P opens the panel. The
   shutdown message that took its place before is now in the log. It keeps
   running while the error covers it, and a teletype's lines are laid out again
   at each size, so none are lost.
 - **The status** is whether the machine is on, its clock rate, how fast it is
   running (the cycles of the last second as a percent of the clock rate, shown
   once a second has run since power on), and each drive's image by file name.
-  It is shown in inverse, and cut off at its width.
+  It is on the left, in inverse across the whole width, and cut off at its
+  width.
 - **The log** holds what commands say and what the app does (`The Ozzy shut
   down, exit code 3.`, `The Ozzy restarted.`), the last 1000 lines. Each line
   entered at the prompt is added to it as `> <line>`. It takes a third of the
@@ -101,7 +105,7 @@ From the bottom up, as they are drawn:
   follows: `help (Ctrl+H) lists the commands`.
 - **The error** is the message of a command that failed, or of a power on that
   failed. It is also added to the log, and is shown in a box sized to it, at
-  most 60 columns wide. Enter or Escape dismisses it. A new error replaces the
+  most 60 columns wide, each line centered. Enter or Escape dismisses it. A new error replaces the
   one shown.
 
 `ozzyterm` places them as a tiling window manager does. The views above and
@@ -438,6 +442,20 @@ class ViewSet final {
   const View* GetInputView() const;
   int64_t GetStamp() const;
 };
+
+// Writing text content, which views lay out their text with, cut at the
+// content's edges. Each code point of `text` is one cell.
+TextContent MakeTextContent(TextSize size);  // Every cell a space.
+void WriteText(TextContent& content, TextPosition position,
+               std::string_view text, uint8_t attributes = 0);
+void WriteCenteredText(TextContent& content, int row, std::string_view text,
+                       uint8_t attributes = 0);
+void SetTextAttributes(TextContent& content, int row, uint8_t attributes);
+
+// Writes a frame of box characters (single-line for kNormal, double-line for
+// kBold) around the area at `position` of `size`, in the cells just outside it.
+void WriteTextFrame(TextContent& content, TextPosition position, TextSize size,
+                    ViewBorder border);
 ```
 
 - **The size isn't stored in a view.** Each `GetText` is given it, as
@@ -466,6 +484,14 @@ class ViewSet final {
   makes it take the keys, and hiding it gives them back. Focus can't land on a
   hidden view: hiding the focused view moves focus to the next shown view that
   takes keys.
+- **Alignment is each view's own.** A view is given its whole area, and lays
+  out its content in it as suits it: the machine's screen centered, the
+  status, prompt, and log on the left, and the error's lines centered. A
+  frontend never aligns text, so the terminal and the window app can't differ
+  on it, and no set of alignments has to fit every view. The writing functions
+  above are what views share. An image is the exception: only a frontend knows
+  its pixels, so it scales an image to fit the view's area, keeping its aspect,
+  and centers it.
 - **Text in cells, not lines,** so the machine view's screen keeps its
   attributes and every view is drawn the same way. Each code point is one cell.
   Wide characters (two cells) aren't handled.
@@ -488,12 +514,15 @@ handles declared after views).
   given:
   - With a screen: the screen's cells as of its last refresh, each character as
     the Unicode character closest to its glyph (`GetCharacterText`, moved from
-    `ozzy/term`), with its attributes and the screen's cursor. Given fewer
-    columns or rows than the screen, it shows those that fit, from the top
-    left, shifted as little as keeps the cursor's cell in view.
+    `ozzy/term`), with its attributes and the screen's cursor, centered
+    in the view. Where there are two columns and two rows more than the
+    screen, a single-line frame is drawn around it (`WriteTextFrame`), so its
+    edge shows. Where the screen doesn't fit, the message `ConsoleDisplay`
+    shows now, centered, saying how many cells there are and how big the
+    screen is.
   - Without a screen: the teletype's lines laid out at the size (`TeletypeView`,
     moved from `ozzy/term`).
-  - With neither, or while the Ozzy is off: a message saying so.
+  - With neither, or while the Ozzy is off: a message saying so, centered.
 - **Its image** is the screen's pixels as gray levels, when the screen draws
   them (`draw_pixels`), made at each refresh. `ozzyterm` turns them off, as now,
   so the terminal never sees one.
@@ -513,16 +542,19 @@ handles declared after views).
   it is offered, at least 3 rows. Its text is the newest lines wrapped at its
   width, bottom aligned, scrolled back by the lines from the bottom it
   keeps, which scrolling keys change and an added line clears.
-- **`PromptView`** (`kBelow`, one row): the line being typed. `HandleKey` edits it, and
-  `TakeLine()` returns a line entered with Enter, if one was, which the app
-  runs. Its text is `> ` and the end of the line that fits, with the cursor
-  after it, and the faint hint while the line is empty.
+- **`PromptView`** (`kBelow`, one row): the line being typed. `HandleKey`
+  edits it, and `TakeLine()` returns a line entered with Enter, if one was,
+  which the app runs. Its text is `> ` and the end of the line that fits, on
+  the left, with the cursor after it, and the faint hint while the line is
+  empty.
 - **`StatusView`** (`kAbove`, one row): `SetText(std::string_view text)`,
-  which stamps only when the text differs, so it changes once a second at most. Its text is in
-  inverse, cut at its width.
+  which stamps only when the text differs, so it changes once a second at
+  most. Its text is on the left, cut at its width, and the whole row is in
+  inverse.
 - **`ErrorView`** (`kFloating`, bold border, modal):
-  `SetMessage(std::string_view message)`. Its preferred size fits the message wrapped at most at 60 columns.
-  Enter and Escape dismiss it: `TakeDismissed()` returns whether one did since
+  `SetMessage(std::string_view message)`. Its preferred size fits the message
+  wrapped at most at 60 columns, and each line is centered in it. Enter and
+  Escape dismiss it: `TakeDismissed()` returns whether one did since
   it was last asked, and the app hides it, as it runs the prompt's line.
 - None of them knows what the machine is. The app writes what they say.
 
@@ -610,8 +642,7 @@ to unregister.
 - **The console's picture is composed**, rather than drawn piece by piece: each
   frame something is newer than the stamp drawn, or the console resized, the
   terminal makes one picture of the console's cells. Each shown view's text is
-  put at its place, bottom up, with its border's box characters (single for
-  normal, double for bold). Then it draws only the rows that differ from the
+  put at its place, bottom up, with its border (`WriteTextFrame`). Then it draws only the rows that differ from the
   last composed picture, as `DrawConsoleText` does now. So a floating view
   never fights the machine's own redraws, and hiding a view redraws only the
   rows that changed. The cursor is the set's input view's.
@@ -753,7 +784,8 @@ Depends on: nothing.
 
 - `view.h` and `view.cc`: `TextSize`, `TextPosition`, `TextCell`,
   `TextContent`, `ImageContent`, `ViewPlacement`, `ViewBorder`, `ViewInput`,
-  `View`, `ViewSet`, and `ViewRegistration`.
+  `View`, `ViewSet`, `ViewRegistration`, and the functions that write text
+  content.
 - Unused, so no visible change.
 
 **Verify**
@@ -763,8 +795,12 @@ Depends on: nothing.
   that take keys, forward and back, and moving off a view that hides; a shown
   modal view takes every key, the topmost of two, and its cursor is the one
   shown, and hiding it gives keys back to the focused view; keys to the focused
-  view, and none when nothing takes them; stamps from one sequence, newest across views, and for showing,
-  hiding, and focus.
+  view, and none when nothing takes them; stamps from one sequence, newest
+  across views, and for showing, hiding, and focus.
+- `view_test.cc`, for writing text content: text cut at each edge, a code
+  point per cell (UTF-8 of several bytes), centered text of odd and even
+  widths and wider than the content, a row's attributes, and each frame, with
+  an area at the content's edge cut off.
 
 ### CL5 [ ] ozzy/app, ozzy/term: The machine view
 
@@ -779,9 +815,10 @@ Depends on: CL4.
 **Verify**
 - Standard checks.
 - `machine_view_test.cc`: a screen's cells as text with their attributes and
-  cursor, after a refresh and not before; a size smaller than the screen shows
-  the part around the cursor, at each corner of the screen;
-  the teletype's lines at several sizes; neither device, and no Ozzy; output
+  cursor, after a refresh and not before; the screen centered at a larger
+  size, with its frame where there is room for one and without where there
+  isn't; the message, centered, at a size smaller than the screen in either
+  direction; the teletype's lines at several sizes; neither device, and no Ozzy; output
   and refreshes taken in `Update` stamp a change; typed keys and key changes
   reach the keyboard; `ReleaseKeys` releases what is held; the image is the
   screen's pixels as gray levels when drawn, and none otherwise.
@@ -836,8 +873,8 @@ Depends on: CL5.
 - `ozzy/term`: `console_layout.*` (`ConsoleLayout`), the composed picture in
   `console_text.*`, and `TerminalFrontend` drawing the set. `ConsoleDisplay`,
   and `ShowOzzyShutDown`, go.
-- Visible changes: the shutdown message's wording, and a console smaller than
-  the screen shows the part of it around the cursor rather than a message.
+- Visible changes: the shutdown message's wording, and a console larger than
+  the screen shows it centered, with a frame where there is room.
 
 **Verify**
 - Standard checks.
@@ -885,7 +922,7 @@ Depends on: CL2, CL3, CL6, CL7, CL8.
     the error shown, and the app runs on.
   - The status has the speed once a second has run, and each drive's disk.
 - `terminal_frontend_test.cc`: the panel's views tiled around the screen and
-  the teletype, the machine view's part of the screen around the cursor, the
+  the teletype, the machine view's message in a console the screen's size, the
   error floating with its border, and the machine drawn whole again once the
   panel closes.
 - By hand (left for the user): `ozzyterm` with `configs/console.ozzy` and
