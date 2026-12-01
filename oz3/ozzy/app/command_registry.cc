@@ -6,6 +6,8 @@
 #include "oz3/ozzy/app/command_registry.h"
 
 #include <algorithm>
+#include <memory>
+#include <string>
 #include <utility>
 
 #include "absl/algorithm/container.h"
@@ -21,7 +23,7 @@
 #include "gb/parse/lexer_program.h"
 #include "gb/parse/parser.h"
 #include "gb/parse/token.h"
-#include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/app/frontend_keys.h"
 
 namespace oz3 {
 
@@ -68,82 +70,19 @@ std::string GetCommandRule(std::string_view name) {
 // Returns whether `name` is a lower case identifier, which the lexer reads the
 // same in any case.
 bool IsCommandName(std::string_view name) {
-  if (name.empty() || !absl::ascii_islower(name[0])) {
+  std::unique_ptr<gb::Lexer> lexer = gb::Lexer::Create(GetLexerProgram());
+  const gb::LexerContentId content = lexer->AddContent(std::string(name));
+  if (content == gb::kNoLexerContent) {
     return false;
   }
-  return std::all_of(name.begin(), name.end(), [](char ch) {
-    return absl::ascii_islower(ch) || absl::ascii_isdigit(ch) || ch == '_';
-  });
+  const gb::Token token = lexer->NextToken(content);
+  return token.IsIdent(name) && lexer->GetTokenText(token) == name &&
+         lexer->NextToken(content).IsEnd();
 }
 
 std::string UnknownCommandMessage(std::string_view name) {
   return absl::StrFormat(
       "Unknown command \"%s\". Type help to list the commands.", name);
-}
-
-//==============================================================================
-// Hot keys
-//==============================================================================
-
-struct KeyName {
-  uint16_t key;
-  std::string_view name;
-};
-
-constexpr KeyName kKeyNames[] = {
-    {kKeyBackspace, "Backspace"},
-    {kKeyTab, "Tab"},
-    {kKeyEnter, "Enter"},
-    {kKeyEscape, "Escape"},
-    {' ', "Space"},
-    {kKeyDelete, "Delete"},
-    {kKeyUp, "Up"},
-    {kKeyDown, "Down"},
-    {kKeyLeft, "Left"},
-    {kKeyRight, "Right"},
-    {kKeyHome, "Home"},
-    {kKeyEnd, "End"},
-    {kKeyPageUp, "PageUp"},
-    {kKeyPageDown, "PageDown"},
-    {kKeyInsert, "Insert"},
-};
-
-// Returns the name of the typed key event `key`, such as "Ctrl+L" or "F1".
-std::string GetKeyName(uint16_t key) {
-  std::string name;
-  if ((key & kKeyCtrl) != 0) {
-    name = "Ctrl+";
-  }
-  if ((key & kKeyAlt) != 0) {
-    absl::StrAppend(&name, "Alt+");
-  }
-  if ((key & kKeyShift) != 0) {
-    absl::StrAppend(&name, "Shift+");
-  }
-  const int code = key & 0xFF;
-
-  // Ctrl with A to Z is the control codes, which include Backspace, Tab, and
-  // Enter, so with Ctrl they are named as the letters.
-  if ((key & kKeyCtrl) != 0 && code >= 1 && code <= 'Z' - 'A' + 1) {
-    name.push_back(static_cast<char>('A' + code - 1));
-    return name;
-  }
-  if (code >= kKeyF1 && code <= kKeyF12) {
-    absl::StrAppend(&name, "F", code - kKeyF1 + 1);
-    return name;
-  }
-  for (const KeyName& key_name : kKeyNames) {
-    if (key_name.key == code) {
-      absl::StrAppend(&name, key_name.name);
-      return name;
-    }
-  }
-  if (code > ' ' && code < kKeyDelete) {
-    name.push_back(static_cast<char>(code));
-    return name;
-  }
-  absl::StrAppend(&name, absl::Hex(code, absl::kZeroPad2), "h");
-  return name;
 }
 
 std::string GetHotKeyNames(const CommandDef& def) {
@@ -213,11 +152,10 @@ CommandRegistration CommandRegistry::Register(std::unique_ptr<CommandDef> def) {
   CHECK(def->run != nullptr)
       << "Command \"" << def->name << "\" has no handler";
   for (uint16_t key : def->hot_keys) {
-    for (const auto& command : commands_) {
-      CHECK(!absl::c_linear_search(command->hot_keys, key))
-          << "Hot key " << GetKeyName(key) << " of command \"" << def->name
-          << "\" is command \"" << command->name << "\"'s";
-    }
+    const CommandDef* other = FindHotKey(key);
+    CHECK(other == nullptr)
+        << "Hot key " << GetKeyName(key) << " of command \"" << def->name
+        << "\" is command \"" << other->name << "\"'s";
   }
   const CommandDef* registered = def.get();
   commands_.push_back(std::move(def));
@@ -238,6 +176,15 @@ void CommandRegistry::Unregister(const CommandDef* def) {
 CommandDef* CommandRegistry::FindCommand(std::string_view name) const {
   for (const auto& command : commands_) {
     if (command->name == name) {
+      return command.get();
+    }
+  }
+  return nullptr;
+}
+
+CommandDef* CommandRegistry::FindHotKey(uint16_t hot_key) const {
+  for (const auto& command : commands_) {
+    if (absl::c_linear_search(command->hot_keys, hot_key)) {
       return command.get();
     }
   }
@@ -289,12 +236,11 @@ absl::StatusOr<std::string> CommandRegistry::Run(std::string_view line) {
 
 std::optional<absl::StatusOr<std::string>> CommandRegistry::RunHotKey(
     uint16_t hot_key) {
-  for (const auto& command : commands_) {
-    if (absl::c_linear_search(command->hot_keys, hot_key)) {
-      return command->run(CommandArgs());
-    }
+  CommandDef* def = FindHotKey(hot_key);
+  if (def == nullptr) {
+    return std::nullopt;
   }
-  return std::nullopt;
+  return def->run(CommandArgs());
 }
 
 std::string CommandRegistry::GetHelp() const {

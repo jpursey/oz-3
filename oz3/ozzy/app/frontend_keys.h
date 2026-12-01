@@ -7,6 +7,7 @@
 #define OZ3_OZZY_APP_FRONTEND_KEYS_H_
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace oz3 {
@@ -24,6 +25,13 @@ struct FrontendKeys {
   std::vector<uint16_t> typed;     // Typed key events (see keyboard.h).
   std::vector<KeyChange> changes;  // Keys pressed and released.
 };
+
+// Returns the name of the typed key event `key` (see keyboard.h), as help
+// names it: its modifiers, then its key, such as "Ctrl+L", "Shift+F6", or
+// "PageUp". Ctrl with A to Z is named as the letter (Ctrl+H, not
+// Ctrl+Backspace), a printable character as itself, and a key with no name as
+// its code in hex ("01h").
+std::string GetKeyName(uint16_t key);
 
 }  // namespace oz3
 

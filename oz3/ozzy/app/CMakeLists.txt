@@ -6,7 +6,7 @@
 set(oz3_ozzy_app_SOURCE
   command_registry.cc command_registry.h
   frontend.h
-  frontend_keys.h
+  frontend_keys.cc frontend_keys.h
   ozzy_app.cc ozzy_app.h
   ozzy_host.cc ozzy_host.h
 )
@@ -40,6 +40,7 @@ set(oz3_ozzy_app_LIBS
 set(oz3_ozzy_app_TEST_SOURCE
   command_registry_test.cc
   fake_frontend.h
+  frontend_keys_test.cc
   ozzy_app_test.cc
   ozzy_host_test.cc
 )

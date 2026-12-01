@@ -32,10 +32,6 @@ class CommandArgs final {
   // Creates arguments with no values, as a hot key runs a command with.
   CommandArgs() = default;
 
-  // Creates arguments from `item`, the command's parsed line, which must
-  // outlive this.
-  explicit CommandArgs(const gb::ParsedItem* item) : item_(item) {}
-
   CommandArgs(const CommandArgs&) = delete;
   CommandArgs& operator=(const CommandArgs&) = delete;
   ~CommandArgs() = default;
@@ -47,6 +43,12 @@ class CommandArgs final {
   std::string_view GetText(std::string_view name) const;
 
  private:
+  friend class CommandRegistry;
+
+  // Creates arguments from `item`, the command's parsed line, which must
+  // outlive this.
+  explicit CommandArgs(const gb::ParsedItem* item) : item_(item) {}
+
   const gb::ParsedItem* const item_ = nullptr;
 };
 
@@ -172,6 +174,7 @@ class CommandRegistry final {
   friend class CommandRegistration;
 
   CommandDef* FindCommand(std::string_view name) const;
+  CommandDef* FindHotKey(uint16_t hot_key) const;
   void Unregister(const CommandDef* def);
   std::shared_ptr<const gb::ParserProgram> GetProgram();
 

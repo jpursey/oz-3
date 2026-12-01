@@ -258,17 +258,11 @@ TEST_F(CommandRegistryTest, HelpForEveryCommand) {
   CommandRegistration log = Register("log", "", {}, {CtrlKey('L')});
   CommandRegistration help = Register("help", "[$command=%ident]", {"command"},
                                       {CtrlKey('H'), kKeyF1});
-  CommandRegistration keys =
-      Register("keys", "", {},
-               {kKeyF12 | kKeyShift, kKeyPageDown | kKeyAlt,
-                'q' | kKeyCtrl | kKeyAlt, kKeyEscape, ' ', '?', 0x01});
 
   EXPECT_EQ(registry_.GetHelp(),
             "insert <drive> \"<image>\"  Puts the image in the drive.\n"
             "log                       Runs log. (Ctrl+L)\n"
-            "help                      Runs help. (Ctrl+H, F1)\n"
-            "keys                      Runs keys. (Shift+F12, Alt+PageDown, "
-            "Ctrl+Alt+q, Escape, Space, ?, 01h)");
+            "help                      Runs help. (Ctrl+H, F1)");
 }
 
 TEST_F(CommandRegistryTest, HelpForOneCommand) {
