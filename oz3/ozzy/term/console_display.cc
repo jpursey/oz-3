@@ -10,11 +10,36 @@
 #include <utility>
 
 #include "absl/strings/str_cat.h"
+#include "oz3/devices/screen/screen.h"
+#include "oz3/ozzy/app/teletype_view.h"
+#include "oz3/ozzy/app/view.h"
 #include "oz3/ozzy/term/console.h"
 #include "oz3/ozzy/term/console_text.h"
-#include "oz3/ozzy/term/teletype_view.h"
 
 namespace oz3 {
+
+namespace {
+
+// Returns `view` at `size` as a picture. A teletype prints only ASCII, which
+// is the screen's characters' too.
+ScreenPicture GetTeletypePicture(const TeletypeView& view, ConsoleSize size) {
+  TextContent content;
+  ResetTextContent(content, {.columns = size.columns, .rows = size.rows});
+  view.LayOut(content);
+  ScreenPicture picture = {.columns = size.columns, .rows = size.rows};
+  picture.cells.reserve(content.cells.size());
+  for (const TextCell& cell : content.cells) {
+    picture.cells.push_back(static_cast<uint16_t>(cell.code_point));
+  }
+  if (content.cursor.has_value()) {
+    picture.cursor_column = content.cursor->column;
+    picture.cursor_row = content.cursor->row;
+    picture.cursor_mode = ScreenCursorMode::kSlowBlink;
+  }
+  return picture;
+}
+
+}  // namespace
 
 void ShowOzzyShutDown(Console& console, int exit_code) {
   const std::string lines[] = {
@@ -72,7 +97,8 @@ void ConsoleDisplay::UpdateTeletype(ConsoleSize size, bool resized) {
       (!resized && change_count == drawn_count_)) {
     return;
   }
-  Draw(teletype_view_->GetPicture(size), change_count, /*whole=*/resized);
+  Draw(GetTeletypePicture(*teletype_view_, size), change_count,
+       /*whole=*/resized);
 }
 
 void ConsoleDisplay::UpdateScreen(ConsoleSize size, bool resized) {

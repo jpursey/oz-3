@@ -3,7 +3,7 @@
 // Use of this source code is governed by an MIT-style License that can be found
 // in the LICENSE file or at https://opensource.org/licenses/MIT.
 
-#include "oz3/ozzy/term/teletype_view.h"
+#include "oz3/ozzy/app/teletype_view.h"
 
 #include <cstdint>
 #include <string>
@@ -12,46 +12,52 @@
 
 #include "absl/strings/str_cat.h"
 #include "gtest/gtest.h"
-#include "oz3/devices/screen/screen.h"
-#include "oz3/ozzy/term/console.h"
+#include "oz3/ozzy/app/view.h"
 
 namespace oz3 {
 namespace {
 
-// Returns the picture of a view of `size` showing `rows`, from the top, each
-// padded with spaces to the width, with the cursor at `cursor_column` and
-// `cursor_row`, or off if `cursor_row` is -1.
-ScreenPicture MakeView(ConsoleSize size, const std::vector<std::string>& rows,
-                       int cursor_column, int cursor_row) {
-  ScreenPicture picture = {
-      .columns = size.columns,
-      .rows = size.rows,
-      .cells = std::vector<uint16_t>(size.columns * size.rows, ' '),
-  };
+// Returns the content of `size` showing `rows`, from the top, each padded with
+// spaces to the width, with the cursor at `cursor_column` and `cursor_row`, or
+// none if `cursor_row` is -1.
+TextContent MakeView(TextSize size, const std::vector<std::string>& rows,
+                     int cursor_column, int cursor_row) {
+  TextContent content;
+  ResetTextContent(content, size);
   for (int row = 0; row < static_cast<int>(rows.size()); ++row) {
-    for (int column = 0; column < static_cast<int>(rows[row].size());
-         ++column) {
-      picture.cells[row * size.columns + column] = rows[row][column];
-    }
+    WriteText(content, {.column = 0, .row = row}, rows[row]);
   }
   if (cursor_row >= 0) {
-    picture.cursor_column = cursor_column;
-    picture.cursor_row = cursor_row;
-    picture.cursor_mode = ScreenCursorMode::kSlowBlink;
+    content.cursor = {.column = cursor_column, .row = cursor_row};
   }
-  return picture;
+  return content;
 }
 
-// Returns the picture at `size` of a view that printed `output`.
-ScreenPicture GetPrinted(std::string_view output, ConsoleSize size) {
+// Returns `view` laid out at `size`.
+TextContent LayOut(const TeletypeView& view, TextSize size) {
+  TextContent content;
+  ResetTextContent(content, size);
+  view.LayOut(content);
+  return content;
+}
+
+// Returns the content at `size` of a view that printed `output`.
+TextContent GetPrinted(std::string_view output, TextSize size) {
   TeletypeView view;
   view.Print(output);
-  return view.GetPicture(size);
+  return LayOut(view, size);
 }
 
 TEST(TeletypeViewTest, NothingPrintedHasTheCursorAtTheBottom) {
   EXPECT_EQ(GetPrinted("", {.columns = 5, .rows = 2}),
             MakeView({5, 2}, {}, 0, 1));
+}
+
+TEST(TeletypeViewTest, NothingInEmptyContent) {
+  EXPECT_EQ(GetPrinted("abc", {.columns = 0, .rows = 2}),
+            MakeView({0, 2}, {}, 0, -1));
+  EXPECT_EQ(GetPrinted("abc", {.columns = 3, .rows = 0}),
+            MakeView({3, 0}, {}, 0, -1));
 }
 
 TEST(TeletypeViewTest, LinesScrollUpFromTheBottom) {
@@ -68,9 +74,9 @@ TEST(TeletypeViewTest, LinesWrapAtTheWidth) {
   // The same view is wrapped again at another width.
   TeletypeView view;
   view.Print("abcdef");
-  EXPECT_EQ(view.GetPicture({.columns = 5, .rows = 2}),
+  EXPECT_EQ(LayOut(view, {.columns = 5, .rows = 2}),
             MakeView({5, 2}, {"abcde", "f"}, 1, 1));
-  EXPECT_EQ(view.GetPicture({.columns = 4, .rows = 2}),
+  EXPECT_EQ(LayOut(view, {.columns = 4, .rows = 2}),
             MakeView({4, 2}, {"abcd", "ef"}, 2, 1));
 }
 
@@ -108,7 +114,7 @@ TEST(TeletypeViewTest, OtherCharactersAreDropped) {
 TEST(TeletypeViewTest, MarginPrintsOverTheLastColumn) {
   constexpr int kColumns = TeletypeView::kMaxColumns;
   const std::string line(kColumns + 2, 'a');
-  const ScreenPicture expected =
+  const TextContent expected =
       MakeView({kColumns, 1}, {absl::StrCat(line.substr(0, kColumns - 1), "b")},
                kColumns - 1, 0);
   EXPECT_EQ(

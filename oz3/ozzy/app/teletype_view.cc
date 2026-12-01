@@ -3,18 +3,15 @@
 // Use of this source code is governed by an MIT-style License that can be found
 // in the LICENSE file or at https://opensource.org/licenses/MIT.
 
-#include "oz3/ozzy/term/teletype_view.h"
+#include "oz3/ozzy/app/teletype_view.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
-#include "absl/log/check.h"
-#include "oz3/devices/screen/screen.h"
-#include "oz3/ozzy/term/console.h"
+#include "oz3/ozzy/app/view.h"
 
 namespace oz3 {
 
@@ -78,13 +75,11 @@ void TeletypeView::Print(std::string_view output) {
 
 bool TeletypeView::TakeBell() { return std::exchange(bell_, false); }
 
-ScreenPicture TeletypeView::GetPicture(ConsoleSize size) const {
-  CHECK(size.columns > 0 && size.rows > 0) << "The view is empty";
-  ScreenPicture picture = {
-      .columns = size.columns,
-      .rows = size.rows,
-      .cells = std::vector<uint16_t>(size.columns * size.rows, ' '),
-  };
+void TeletypeView::LayOut(TextContent& content) const {
+  const TextSize size = content.size;
+  if (size.columns <= 0 || size.rows <= 0) {
+    return;
+  }
 
   // Lines fill the rows from the bottom up, from the last line back, each in
   // as many rows as it wraps to. The last line's rows reach the print
@@ -101,21 +96,19 @@ ScreenPicture TeletypeView::GetPicture(ConsoleSize size) const {
     if (index == last_index) {
       const int cursor_row = row - line_rows + column_ / size.columns;
       if (cursor_row >= 0) {
-        picture.cursor_column = column_ % size.columns;
-        picture.cursor_row = cursor_row;
-        picture.cursor_mode = ScreenCursorMode::kSlowBlink;
+        content.cursor = {.column = column_ % size.columns, .row = cursor_row};
       }
     }
     for (int part = line_rows - 1; part >= 0 && row > 0; --part) {
       --row;
-      const int start = part * size.columns;
-      const int end =
-          std::min(start + size.columns, static_cast<int>(line.size()));
-      std::copy(line.begin() + std::min(start, end), line.begin() + end,
-                picture.cells.begin() + row * size.columns);
+      const int start = std::min(part * size.columns, line_length);
+      const int end = std::min(start + size.columns, line_length);
+      TextCell* const cells = &content.cells[row * size.columns];
+      for (int column = start; column < end; ++column) {
+        cells[column - start].code_point = static_cast<uint8_t>(line[column]);
+      }
     }
   }
-  return picture;
 }
 
 }  // namespace oz3
