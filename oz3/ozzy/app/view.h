@@ -47,8 +47,9 @@ inline constexpr uint8_t kTextBlink = kScreenBlink >> 8;
 inline constexpr uint8_t kTextUnderline = kScreenLineBottom >> 8;
 inline constexpr uint8_t kTextOverline = kScreenLineTop >> 8;
 
-// A cell of text content: one code point, and its attributes (the kText
-// constants above). A frontend encodes the code point as it draws it.
+// A cell of text content: one code point (a Unicode scalar value, as the
+// writing functions always give), and its attributes (the kText constants
+// above). A frontend encodes the code point as it draws it.
 struct TextCell {
   bool operator==(const TextCell&) const = default;
 
@@ -145,7 +146,8 @@ enum class ViewInput { kFocused, kModal };
 //
 // Every change to what a view shows must call Changed(), or a frontend won't
 // draw it, and GetText keeps the text laid out before it. A view is in at most
-// one ViewSet at a time, and must outlive its registration there.
+// one ViewSet at a time, and must outlive its registration there. Views are
+// used on one thread, the app's: GetText's layout is cached in the view.
 class View {
  public:
   View(const View&) = delete;
@@ -191,8 +193,9 @@ class View {
 
   // Returns the view's image, such as the screen's pixels, or null if it has
   // none (the default). Its size is its own: a frontend scales it to the
-  // view's area. The view owns it, and it is valid until the view's next
-  // Update or change.
+  // view's area. The view owns it, and it is valid while the view lives (and
+  // while it returns it), its levels changing in place at Update or a
+  // change.
   virtual const ImageContent* GetImage() const;
 
   //----------------------------------------------------------------------------
@@ -205,8 +208,9 @@ class View {
   // untouched. So a resize is only a new size, and asking when nothing
   // changed costs nothing.
   //
-  // The content is valid until the view's next GetText, or its destruction: a
-  // frontend uses it while drawing, and doesn't keep it.
+  // A view keeps one layout, at the last size asked for, so the content is
+  // valid until the view's next GetText, or its destruction: a frontend asks
+  // at one size, uses it while drawing, and doesn't keep it.
   const TextContent& GetText(TextSize size) const;
 
  protected:

@@ -414,14 +414,15 @@ class View {
   // Returns the view's text laid out at `size`, which the view owns. It is
   // laid out again (see LayOutText) only when the size differs from the last
   // call's, or the view changed since; otherwise it is the same content,
-  // untouched. Valid until the view's next GetText, or its destruction: a
-  // frontend uses it while drawing, and doesn't keep it.
+  // untouched. A view keeps one layout, at the last size asked for, so it is
+  // valid until the view's next GetText, or its destruction: a frontend asks at
+  // one size, uses it while drawing, and doesn't keep it.
   const TextContent& GetText(TextSize size) const;
 
   // Returns the view's image, or null if it has none (the default), such as
   // the screen's pixels. Its size is its own: a frontend scales it to the
-  // view's area. The view owns it, and it is valid until the view's next
-  // Update or change.
+  // view's area. The view owns it, and it is valid while the view lives (and
+  // returns it), its levels changing in place at Update or a change.
   virtual const ImageContent* GetImage() const;
 
   // Returns the stamp of the view's last change (see ViewSet::GetStamp), or 0
@@ -533,7 +534,9 @@ void WriteTextFrame(TextContent& content, TextPosition position, TextSize size,
   maximum size is needed: a larger size grows the storage once. Each layout
   starts from blank content, so no view has to clear what it wrote before.
   `ImageContent` is the view's own in the same way, with its levels updated in
-  place. `GetText` is const, so the cached content is `mutable`.
+  place. `GetText` is const, so the cached content is `mutable`, and views are
+  used on the app's thread only. A view keeps one layout, so one frontend asks
+  at one size; two at different sizes would lay it out at each call.
 - **Stamps rather than dirty flags.** Reading a stamp clears nothing, so any
   number of frontends (or tests) can read them, with no "draw, then clear" to
   pair up. A sequence rather than the frame count, so a change made after the

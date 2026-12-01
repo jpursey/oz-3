@@ -5,6 +5,8 @@
 
 #include "oz3/ozzy/app/view.h"
 
+#include <cstdint>
+#include <limits>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -80,6 +82,7 @@ void SetCell(TextContent& content, TextPosition position, char32_t code_point,
 
 void ResetTextContent(TextContent& content, TextSize size) {
   CHECK(size.columns >= 0 && size.rows >= 0);
+  CHECK_LE(int64_t{size.columns} * size.rows, std::numeric_limits<int>::max());
   content.size = size;
   content.cells.assign(size.columns * size.rows, TextCell());
   content.cursor.reset();
@@ -108,6 +111,8 @@ void SetTextAttributes(TextContent& content, int row, uint8_t attributes) {
   if (row < 0 || row >= content.size.rows) {
     return;
   }
+  DCHECK_EQ(static_cast<int>(content.cells.size()),
+            content.size.columns * content.size.rows);
   const int start = row * content.size.columns;
   for (int column = 0; column < content.size.columns; ++column) {
     content.cells[start + column].attributes = attributes;
@@ -168,6 +173,9 @@ const TextContent& View::GetText(TextSize size) const {
   if (!text_current_ || text_.size != size) {
     ResetTextContent(text_, size);
     LayOutText(text_);
+    DCHECK(text_.size == size &&
+           static_cast<int>(text_.cells.size()) == size.columns * size.rows)
+        << "LayOutText changed the size of view \"" << name_ << "\"";
     text_current_ = true;
   }
   return text_;

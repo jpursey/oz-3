@@ -80,6 +80,7 @@ class TestView final : public View {
   void Change() { Changed(); }
 
   // Sets the text the view lays out on its top row, with its cursor after it.
+  // The cursor's column counts bytes, so tests give it ASCII.
   void SetText(std::string_view text) {
     text_ = text;
     Changed();
