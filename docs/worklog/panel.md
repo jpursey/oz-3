@@ -2,19 +2,23 @@
 
 The host's controls for the machine, from [ozzy_design.md](../ozzy_design.md)
 (Host application), as the switches and drive slots on the front of a machine
-were. Ctrl+Alt+P opens the panel: a set of views laid over the machine, which
-keeps running. These are a command prompt that pops up from the bottom, a status
-bar above the machine, and a log that can be shown. An error pops up over
-everything until it is dismissed. In `ozzyterm`:
+were. Ctrl+Alt+P opens the panel: views tiled around the machine, which keeps
+running in the space left to it. These are a command prompt below the machine,
+a status line above it, and a log that can be shown between the machine and the
+prompt. An error floats over everything until it is dismissed. In `ozzyterm`:
 
 ```
 Ozzy: on, 1 MHz, 100%   A: system.ozd   B: empty              <- status
-(the Ozzy's screen or teletype, still running)
+(the Ozzy's screen or teletype, still running)                <- machine
 
           ╔══════════════════════════════════════════╗
           ║ Failed to open "nope.ozd": No such file  ║        <- error
           ╚══════════════════════════════════════════╝
 
+┌─────────────────────────────────────────────────────────┐   <- log
+│ > drives                                                │
+│ A: config:/disks/system.ozd                             │
+└─────────────────────────────────────────────────────────┘
 > insert B: "config:disks/work.ozd"_                          <- prompt
 ```
 
@@ -68,25 +72,28 @@ From the bottom up, as they are drawn:
 | View      | Placement | Border | Takes keys        | Shown                                               |
 | --------- | --------- | ------ | ----------------- | --------------------------------------------------- |
 | `machine` | Main      | None   | Yes: the keyboard | Always                                              |
-| `status`  | Top       | None   | No                | While the panel is open, unless `status` hid it     |
-| `log`     | Overlay   | Normal | Yes: scrolling    | While the panel is open, once `log` showed it       |
-| `prompt`  | Bottom    | None   | Yes: the line     | While the panel is open                             |
-| `error`   | Dialog    | Bold   | Modal             | From an error until it is dismissed, panel or not   |
+| `status`  | Above     | None   | No                | While the panel is open, unless `status` hid it     |
+| `log`     | Below     | Normal | Yes: scrolling    | While the panel is open, once `log` showed it       |
+| `prompt`  | Below     | None   | Yes: the line     | While the panel is open                             |
+| `error`   | Floating  | Bold   | Modal: all keys   | From an error until it is dismissed, panel or not   |
 
 - **The machine view** is the Ozzy's screen or teletype, as `ozzyterm` shows it
-  now. It still says how big the console must be when it is too small for the
-  screen. While the machine is off, it says `The Ozzy is off.` and that
-  Ctrl+Alt+P opens the panel. The shutdown message that took its place before
-  is now in the log. It keeps running underneath the other views: a teletype's
-  output while the log covers it is in its lines once the log is hidden, and
-  the bell still rings.
+  now, in the space the other tiled views leave it. Given less than the
+  screen's size, it shows the part of the screen around the cursor, rather than
+  the message saying how big the console must be, so the machine can still be
+  watched with the panel open in a console the screen's size. While the machine
+  is off, it says `The Ozzy is off.` and that Ctrl+Alt+P opens the panel. The
+  shutdown message that took its place before is now in the log. It keeps
+  running while the error covers it, and a teletype's lines are laid out again
+  at each size, so none are lost.
 - **The status** is whether the machine is on, its clock rate, how fast it is
   running (the cycles of the last second as a percent of the clock rate, shown
   once a second has run since power on), and each drive's image by file name.
   It is shown in inverse, and cut off at its width.
 - **The log** holds what commands say and what the app does (`The Ozzy shut
   down, exit code 3.`, `The Ozzy restarted.`), the last 1000 lines. Each line
-  entered at the prompt is added to it as `> <line>`. It shows its newest lines
+  entered at the prompt is added to it as `> <line>`. It takes a third of the
+  rows the machine would otherwise have (at least 3), and shows its newest lines
   at the bottom, wrapped at its width. While it has focus, Up, Down, PageUp,
   PageDown, Home, and End scroll it, and a line added scrolls it to the bottom.
 - **The prompt** is `> ` and the line being typed, with the cursor after it. A
@@ -97,11 +104,12 @@ From the bottom up, as they are drawn:
   most 60 columns wide. Enter or Escape dismisses it. A new error replaces the
   one shown.
 
-`ozzyterm` places them: the main view in the whole console, the top and bottom
-bars on its first and last rows, an overlay on the rows between them (several
-overlays share those rows), and a dialog centered. Each over the views below
-it. Borders are box characters (single for normal, double for bold), outside the
-view's size.
+`ozzyterm` places them as a tiling window manager does. The views above and
+below the main view take their preferred heights from the console's edges
+inward (the prompt at the bottom, the log just above it), and the main view
+gets the rows left. A floating view is drawn over them, centered at its
+preferred size. Borders are box characters (single for normal, double for bold),
+outside the view's size, so a view's content never allows for one.
 
 ### Keys
 
@@ -200,11 +208,19 @@ which isn't shown unless it was. A command's error goes to the error view.
   view's image outgrows, `FrontendView`, which is longer and says nothing more
   (only frontends draw views), and `Window`, which the window app's windows will
   be. Recommended: `View`.
-- **`ViewSet`**: the views an app shows, in order, with which one has focus and
-  which is modal.
-- **`TextPicture`** and **`TextCell`**: a view's text at a size, beside
-  `ScreenPicture`, the screen's. **`ViewSize`** and **`ViewPosition`**: in
-  cells, as `ConsoleSize` is the console's.
+- **`ViewSet`**: the views an app shows, in order, with which are shown and
+  which one has focus.
+- **`TextContent`** and **`ImageContent`**: a view's content as text and as an
+  image, the two forms a frontend draws. `ScreenPicture` stays the screen
+  device's own (cells, cursor mode, and pixels), which the machine view turns
+  into both.
+- **`TextCell`**, **`TextSize`**, and **`TextPosition`**: a cell of text
+  content, and a size and position in cells, as `ConsoleSize` is the console's.
+  An image's size is in pixels, in `ImageContent`. Other candidates:
+  `TextViewSize` and `TextViewPosition`, which read as belonging to a
+  `TextView` type, which there isn't, and `CellSize`, which reads as one cell's
+  size in pixels. Recommended: `TextSize` and `TextPosition`, which go with
+  `TextContent` and `TextCell`.
 - **`ViewPlacement`** and **`ViewBorder`**: how a frontend places a view it
   doesn't know by name, and its frame.
 - **`MachineView`**, **`LogView`**, **`PromptView`**, **`StatusView`**, and
@@ -297,84 +313,104 @@ behind. `OzzyHost`'s comment says to change disks through the host.
 
 ```
 // A size, and a position from the top left, in cells.
-struct ViewSize { int columns = 0; int rows = 0; };
-struct ViewPosition { int column = 0; int row = 0; };
+struct TextSize { int columns = 0; int rows = 0; };
+struct TextPosition { int column = 0; int row = 0; };
 
-// A cell of a view's text: one code point, as UTF-8, and the screen's
+// A cell of text content: one code point, as UTF-8, and the screen's
 // attributes (ScreenAttributes: inverse, faint, blink, underline, overline).
 struct TextCell {
   std::string text = " ";
   uint8_t attributes = 0;
 };
 
-// A view's text at a size: size.columns * size.rows cells, row by row, and
-// the cursor, if the view has one where it is shown.
-struct TextPicture {
-  ViewSize size;
+// A view's content as text at a size: size.columns * size.rows cells, row by
+// row, and the cursor, if the view has one where it is shown.
+struct TextContent {
+  TextSize size;
   std::vector<TextCell> cells;
-  std::optional<ViewPosition> cursor;
+  std::optional<TextPosition> cursor;
   ScreenCursorStyle cursor_style = ScreenCursorStyle::kBlock;
   bool cursor_blinks = true;
 };
 
-// How a frontend places a view it doesn't know by name.
+// A view's content as an image: width * height gray levels (0 black to 255
+// full), row by row from the top, which a frontend tints and scales. A pixel
+// is `pixel_aspect` times as tall as it is wide.
+struct ImageContent {
+  int width = 0;
+  int height = 0;
+  float pixel_aspect = 1.0f;
+  std::vector<uint8_t> levels;
+};
+
+// How a frontend places a view it doesn't know by name, as a tiling window
+// manager does. The tiled views (main, above, and below) share the area
+// without overlapping, and a floating view is drawn over them.
 enum class ViewPlacement {
-  kMain,     // The whole area, under everything else.
-  kTop,      // A bar along the top, of its preferred height.
-  kBottom,   // A bar along the bottom, of its preferred height.
-  kOverlay,  // The area between the bars, over the main view, shared among
-             // the overlays shown.
-  kDialog,   // Centered, at its preferred size.
+  kMain,      // Tiled: the area the other tiled views leave.
+  kAbove,     // Tiled: above the main view, at its preferred height.
+  kBelow,     // Tiled: below the main view, at its preferred height.
+  kFloating,  // Over the tiled views, centered at its preferred size.
 };
 
 // The frame a frontend draws around a view, outside its size.
 enum class ViewBorder { kNone, kNormal, kBold };
 
+// Whether a shown view takes every key, ahead of the focused view.
+enum class ViewInput { kFocused, kModal };
+
 // Something an app shows. A view lays out its content as text at the size a
 // frontend gives it, and may also have an image, which a frontend that draws
-// pixels uses in place of the text. It takes keys while it has focus.
+// pixels uses in place of the text. It takes keys while it has focus, or while
+// it is shown if it is modal.
 class View {
  public:
   virtual ~View() = default;
 
-  std::string_view GetName() const;  // Unique in its set, such as "log".
+  // What the view is, which never changes: its name, unique in its set (such
+  // as "log"), its placement, its border, and whether it is modal.
+  std::string_view GetName() const;
   ViewPlacement GetPlacement() const;
   ViewBorder GetBorder() const;
+  bool IsModal() const;
 
   // Called once a frame, before the views are drawn, whether or not it is
   // shown. Does nothing by default.
   virtual void Update();
 
-  // Input, while the view has focus. Each returns whether the view took the
-  // key. A view that takes no keys never has focus.
+  // Input, while the view has focus or is modal. Each returns whether the view
+  // took the key. A view that takes no keys never has focus.
   virtual bool TakesKeys() const;  // False by default.
   virtual bool HandleKey(uint16_t key);
   virtual bool HandleKeyChange(const KeyChange& change);
 
-  // Returns the size the view wants within `max`, for the bars' heights and a
-  // dialog's size. The default is `max`.
-  virtual ViewSize GetPreferredSize(ViewSize max) const;
+  // Returns the text size the view wants within `max`: its height for a view
+  // above or below the main view, and its size for a floating view. The
+  // default is `max`.
+  virtual TextSize GetPreferredTextSize(TextSize max) const;
 
   // Returns the view's text laid out at `size`. A frontend asks again whenever
   // the size, or the view's stamp, changes, so a resize is only a new size.
-  virtual TextPicture GetText(ViewSize size) const = 0;
+  virtual TextContent GetText(TextSize size) const = 0;
 
   // Returns the view's image, or null if it has none (the default), such as
-  // the screen's pixels. Its size is the image's own: a frontend scales it.
-  virtual const ScreenPicture* GetImage() const;
+  // the screen's pixels. Its size is its own: a frontend scales it to the
+  // view's area.
+  virtual const ImageContent* GetImage() const;
 
   // Returns the stamp of the view's last change (see ViewSet::GetStamp).
   int64_t GetStamp() const;
 
  protected:
-  View(std::string_view name, ViewPlacement placement, ViewBorder border);
+  View(std::string_view name, ViewPlacement placement, ViewBorder border,
+       ViewInput input = ViewInput::kFocused);
 
   // Stamps a change of the view's text or image, which every change calls.
   void Changed();
 };
 
-// The views an app shows, in drawing order (bottom up), which are shown, which
-// has focus, and which is modal.
+// The views an app shows, in drawing order (bottom up), which are shown, and
+// which has focus.
 class ViewSet final {
  public:
   // Adds `view` on top of the others, hidden. It is removed when the handle is
@@ -384,22 +420,22 @@ class ViewSet final {
   void SetShown(View* view, bool shown);
   void SetFocus(View* view);         // Must be shown and take keys.
   void FocusNext(bool backward);     // Among the shown views that take keys.
-  void SetModal(View* view);         // Null for none. Takes every key.
 
-  // Gives `key` to the modal view, or else the focused view. Returns whether
-  // one took it.
+  // Gives `key` to the topmost shown modal view, or else the focused view.
+  // Returns whether one took it.
   bool HandleKey(uint16_t key);
   bool HandleKeyChange(const KeyChange& change);
 
   // Calls every view's Update.
   void Update();
 
-  // Returns the shown views, bottom up, the focused view, and the newest
-  // stamp of any view, or of a change to what is shown or focused. Stamps
-  // come from one sequence for the whole set, so a frontend keeps a single
-  // number: the newest stamp it drew.
+  // Returns the shown views, bottom up, the view whose cursor is shown (the
+  // topmost shown modal view, or else the focused view), and the newest stamp
+  // of any view, or of a change to what is shown or focused. Stamps come from
+  // one sequence for the whole set, so a frontend keeps a single number: the
+  // newest stamp it drew.
   std::vector<const View*> GetShown() const;
-  const View* GetFocus() const;
+  const View* GetInputView() const;
   int64_t GetStamp() const;
 };
 ```
@@ -414,16 +450,28 @@ class ViewSet final {
   frontend drew in the same frame isn't missed, and views need no frame. The
   set gives each view its sequence when it is added (a view is in one set at a
   time).
+- **Tiled and floating.** Tiled views never overlap, so a frontend draws each
+  in its own area, and only a floating view is drawn over others. Several views
+  with one placement stack outward from the main view in the set's order, so
+  the log, added before the prompt, is between the machine and the prompt.
+  `kLeft` and `kRight` come when a view needs them (the debugger's registers,
+  say). A floating view isn't modal unless it says so, so a later floating view
+  that only shows something (a watch) doesn't take the keys.
 - **Placement by name or by placement.** A frontend can place a view it knows by
   name specially, and places the rest by their placement, so a new view (such as
   a debugger's) needs no frontend change.
 - **Input.** The set does only the modal and focus part. Global keys and a
   mode's hot keys come before it, which the app does (see The app's panel).
-  Focus can't land on a hidden view: hiding the focused view moves focus to the
-  next shown view that takes keys.
+  Modal is the view's own, fixed when it is made, so showing it is all that
+  makes it take the keys, and hiding it gives them back. Focus can't land on a
+  hidden view: hiding the focused view moves focus to the next shown view that
+  takes keys.
 - **Text in cells, not lines,** so the machine view's screen keeps its
   attributes and every view is drawn the same way. Each code point is one cell.
   Wide characters (two cells) aren't handled.
+- **An image in gray levels,** as the screen has three (off, dim, and bright),
+  which the machine view makes 0, 128, and 255, and a frontend picks the color.
+  Colors come when a device has them.
 
 **Brittleness:** every change to a view's text must be stamped, or a frontend
 won't draw it. The content is private to each view, and each setter calls
@@ -440,17 +488,18 @@ handles declared after views).
   given:
   - With a screen: the screen's cells as of its last refresh, each character as
     the Unicode character closest to its glyph (`GetCharacterText`, moved from
-    `ozzy/term`), with its attributes and the screen's cursor. A size smaller
-    than the screen gives the message saying how big it must be.
+    `ozzy/term`), with its attributes and the screen's cursor. Given fewer
+    columns or rows than the screen, it shows those that fit, from the top
+    left, shifted as little as keeps the cursor's cell in view.
   - Without a screen: the teletype's lines laid out at the size (`TeletypeView`,
     moved from `ozzy/term`).
   - With neither, or while the Ozzy is off: a message saying so.
-- **Its image** is the screen's picture with its pixels, when the screen draws
-  them (`draw_pixels`). `ozzyterm` turns them off, as now, so the terminal never
-  sees one.
+- **Its image** is the screen's pixels as gray levels, when the screen draws
+  them (`draw_pixels`), made at each refresh. `ozzyterm` turns them off, as now,
+  so the terminal never sees one.
 - **`Update`** takes the teletype's output into its lines, and notes a screen
   refresh, each stamping a change, whether or not it is shown. So nothing is
-  lost while another view covers it.
+  lost while the error covers it.
 - **Keys:** it takes keys while the Ozzy is on and has a keyboard. Typed keys
   and key changes go to the keyboard. It keeps the keys it holds down, and
   `ReleaseKeys()` releases them, which the app calls when it loses focus or the
@@ -459,20 +508,22 @@ handles declared after views).
 
 ### The panel's views (ozzy/app)
 
-- **`LogView`** (`kOverlay`, normal border): `AddLines(std::string_view text)`,
-  a line each, keeping the last 1000. Its text is the newest lines wrapped at
-  its width, bottom aligned, scrolled back by the lines from the bottom it
+- **`LogView`** (`kBelow`, normal border): `AddLines(std::string_view text)`,
+  a line each, keeping the last 1000. Its preferred height is a third of what
+  it is offered, at least 3 rows. Its text is the newest lines wrapped at its
+  width, bottom aligned, scrolled back by the lines from the bottom it
   keeps, which scrolling keys change and an added line clears.
-- **`PromptView`** (`kBottom`): the line being typed. `HandleKey` edits it, and
+- **`PromptView`** (`kBelow`, one row): the line being typed. `HandleKey` edits it, and
   `TakeLine()` returns a line entered with Enter, if one was, which the app
   runs. Its text is `> ` and the end of the line that fits, with the cursor
   after it, and the faint hint while the line is empty.
-- **`StatusView`** (`kTop`): `SetText(std::string_view text)`, which stamps only
-  when the text differs, so it changes once a second at most. Its text is in
+- **`StatusView`** (`kAbove`, one row): `SetText(std::string_view text)`,
+  which stamps only when the text differs, so it changes once a second at most. Its text is in
   inverse, cut at its width.
-- **`ErrorView`** (`kDialog`, bold border): `Show(std::string_view message)`,
-  `Dismiss()`, and `IsShown()`. Its preferred size fits the message wrapped at
-  most at 60 columns. Enter and Escape dismiss it.
+- **`ErrorView`** (`kFloating`, bold border, modal):
+  `SetMessage(std::string_view message)`. Its preferred size fits the message wrapped at most at 60 columns.
+  Enter and Escape dismiss it: `TakeDismissed()` returns whether one did since
+  it was last asked, and the app hides it, as it runs the prompt's line.
 - None of them knows what the machine is. The app writes what they say.
 
 ### The command registry (ozzy/app)
@@ -548,19 +599,22 @@ to unregister.
 ### Views in the terminal (ozzy/term)
 
 - **`ConsoleLayout`** places the shown views in a console of a size, by their
-  placement: the main view in the whole console, the top and bottom bars on the
-  first and last rows (their preferred height), the overlays on the rows
-  between them, split evenly among them, and a dialog centered at its preferred
-  size within the console less its border. A border takes a cell on each side,
-  from the view's area. Views it knows by name get nothing special yet.
+  placement. The views above the main view take their preferred heights from
+  the top row down, and those below it from the bottom row up, each in the
+  set's order, nearest the main view first. Each is offered what is left, so on
+  a console too short for them all, the last to be placed get fewer rows, or
+  none. The main view gets the rows left between them. A floating view is
+  centered at its preferred size, within the console less its border. A border
+  takes a cell on each side from the view's area. Views it knows by name get
+  nothing special yet.
 - **The console's picture is composed**, rather than drawn piece by piece: each
   frame something is newer than the stamp drawn, or the console resized, the
   terminal makes one picture of the console's cells. Each shown view's text is
   put at its place, bottom up, with its border's box characters (single for
   normal, double for bold). Then it draws only the rows that differ from the
-  last composed picture, as `DrawConsoleText` does now. So a view laid over the
-  machine never fights the machine's own redraws, and hiding a view redraws
-  only the rows it covered. The cursor is the focused view's.
+  last composed picture, as `DrawConsoleText` does now. So a floating view
+  never fights the machine's own redraws, and hiding a view redraws only the
+  rows that changed. The cursor is the set's input view's.
 - `DrawConsoleText` draws a picture of `TextCell`s rather than a
   `ScreenPicture`. `ConsoleDisplay` goes: what it laid out is the machine
   view's, and what it drew is the composed picture. `TerminalFrontend` rings the
@@ -579,7 +633,7 @@ to unregister.
 - **`OzzyApp`** owns the views, the set, the registry, and its registrations,
   and whether the panel is open. In `Update`, it:
   1. Takes the frontend's keys and gives each typed key to the first that takes
-     it, as the Keys section says: the panel key, the set's modal view, the
+     it, as the Keys section says: the panel key, a shown modal view, the
      panel's hot keys while it is open, then the set's focused view. It runs
      the line the prompt entered, if any, or the hot key's command, adding what
      it says to the log, or showing its error.
@@ -611,8 +665,8 @@ to unregister.
   `OnEnter` to `OnExit`. Views and commands are registered through handles so
   that a state can own them with no change to the set or the registry. Whether
   the debugger replaces views or adds its own is decided then.
-- **The window app** places the same views its own way (windows or overlays),
-  drawing the machine view's image and the others' text in its font.
+- **The window app** places the same views its own way (tiled panes and
+  floating windows), drawing the machine view's image and the others' text in its font.
 - **Prompt editing:** completion with Tab, moving within the line (Left, Right,
   Home, End), and a history of lines (Up, Down). **Focus by name:** a `focus
   <view>` command. Each goes to the backlog when the feature is summarized, if
@@ -697,18 +751,19 @@ Depends on: nothing.
 
 Depends on: nothing.
 
-- `view.h` and `view.cc`: `ViewSize`, `ViewPosition`, `TextCell`,
-  `TextPicture`, `ViewPlacement`, `ViewBorder`, `View`, `ViewSet`, and
-  `ViewRegistration`.
+- `view.h` and `view.cc`: `TextSize`, `TextPosition`, `TextCell`,
+  `TextContent`, `ImageContent`, `ViewPlacement`, `ViewBorder`, `ViewInput`,
+  `View`, `ViewSet`, and `ViewRegistration`.
 - Unused, so no visible change.
 
 **Verify**
 - Standard checks.
 - `view_test.cc`, with test views: adding, showing, and the shown views in
   order; a registration destroyed removes its view; focus among the shown views
-  that take keys, forward and back, and moving off a view that hides; a modal
-  view takes every key; keys to the focused view, and none when nothing takes
-  them; stamps from one sequence, newest across views, and for showing,
+  that take keys, forward and back, and moving off a view that hides; a shown
+  modal view takes every key, the topmost of two, and its cursor is the one
+  shown, and hiding it gives keys back to the focused view; keys to the focused
+  view, and none when nothing takes them; stamps from one sequence, newest across views, and for showing,
   hiding, and focus.
 
 ### CL5 [ ] ozzy/app, ozzy/term: The machine view
@@ -724,11 +779,12 @@ Depends on: CL4.
 **Verify**
 - Standard checks.
 - `machine_view_test.cc`: a screen's cells as text with their attributes and
-  cursor, after a refresh and not before; too small a size gives the message;
+  cursor, after a refresh and not before; a size smaller than the screen shows
+  the part around the cursor, at each corner of the screen;
   the teletype's lines at several sizes; neither device, and no Ozzy; output
   and refreshes taken in `Update` stamp a change; typed keys and key changes
   reach the keyboard; `ReleaseKeys` releases what is held; the image is the
-  screen's pixels when drawn, and none otherwise.
+  screen's pixels as gray levels when drawn, and none otherwise.
 - The moved tests pass in their new library.
 
 ### CL6 [ ] ozzy/app: The panel's views
@@ -780,14 +836,17 @@ Depends on: CL5.
 - `ozzy/term`: `console_layout.*` (`ConsoleLayout`), the composed picture in
   `console_text.*`, and `TerminalFrontend` drawing the set. `ConsoleDisplay`,
   and `ShowOzzyShutDown`, go.
-- No visible change, but the shutdown message's wording.
+- Visible changes: the shutdown message's wording, and a console smaller than
+  the screen shows the part of it around the cursor rather than a message.
 
 **Verify**
 - Standard checks.
 - `console_layout_test.cc`: each placement's place and size, at a typical
-  size and a small one, overlays sharing the rows, a dialog with its border.
+  size and a small one; two views below stacking in order; a console too short
+  for them all; a floating view centered with its border.
 - `console_text_test.cc`: views composed bottom up with their borders, and only
-  changed rows drawn; a view hidden redraws its rows from the views below.
+  changed rows drawn; a floating view hidden redraws its rows from the views
+  below it.
 - `terminal_frontend_test.cc`: the screen and the teletype drawn as before,
   through the machine view; the bell rung; nothing drawn when no stamp is newer.
 - `ozzy_app_test.cc`: the machine view attached at power on and detached
@@ -825,9 +884,10 @@ Depends on: CL2, CL3, CL6, CL7, CL8.
     that fails at a restart, or as the app starts, leaves the machine off with
     the error shown, and the app runs on.
   - The status has the speed once a second has run, and each drive's disk.
-- `terminal_frontend_test.cc`: the panel's views drawn in their places over the
-  screen and the teletype, with their borders, and the machine drawn again
-  where a view was hidden.
+- `terminal_frontend_test.cc`: the panel's views tiled around the screen and
+  the teletype, the machine view's part of the screen around the cursor, the
+  error floating with its border, and the machine drawn whole again once the
+  panel closes.
 - By hand (left for the user): `ozzyterm` with `configs/console.ozzy` and
   `configs/teletype.ozzy`: open and close the panel, run each command, insert
   and eject a disk while a program runs, show and scroll the log, move focus to
