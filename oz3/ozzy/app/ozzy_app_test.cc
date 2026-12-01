@@ -212,7 +212,7 @@ class OzzyAppTest : public ::testing::Test {
  private:
   void PowerOn(Ozzy& ozzy) {
     state().calls.push_back("PowerOn");
-    if (on_power_on_) {
+    if (on_power_on_ != nullptr) {
       on_power_on_(ozzy);
     }
   }

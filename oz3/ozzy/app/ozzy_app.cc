@@ -151,7 +151,7 @@ bool OzzyApp::Init(const std::vector<std::string_view>& args) {
   // The context's callback is an input, so it outlives the app.
   if (OzzyPowerOnCallback* const callback =
           context_.GetPtr<OzzyPowerOnCallback>();
-      callback != nullptr && *callback) {
+      callback != nullptr && *callback != nullptr) {
     power_on_callback_ = [callback](Ozzy& ozzy) { (*callback)(ozzy); };
   }
 
