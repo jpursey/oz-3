@@ -397,6 +397,25 @@ TEST(MachineViewTest, TeletypeBell) {
   EXPECT_FALSE(view.TakeBell());
 }
 
+TEST(MachineViewTest, TeletypeBellAtDetach) {
+  // A bell printed in the Ozzy's last run, and not yet taken by Update, still
+  // rings once it is detached.
+  std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(GetTeletypeSettings(9600));
+  ASSERT_NE(ozzy, nullptr);
+  ASSERT_TRUE(LoadOnCore0(*ozzy, R"---(
+      .STACK 0
+      OUTS.IW 2, 7
+      HALT
+  )---"));
+  MachineView view;
+  view.Attach(ozzy.get());
+  ASSERT_TRUE(RunUntilCore0Halts(*ozzy));
+  ozzy->Run(absl::Milliseconds(10));
+  view.Detach(std::nullopt);
+  EXPECT_TRUE(view.TakeBell());
+  EXPECT_FALSE(view.TakeBell());
+}
+
 //==============================================================================
 // Keys
 //==============================================================================

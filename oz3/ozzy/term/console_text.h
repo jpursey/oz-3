@@ -18,7 +18,8 @@ namespace oz3 {
 // Makes `picture` the console's of `size`, from `places` (see LayOutConsole),
 // bottom up: each view's text at its place, with its border around it. Its
 // cursor is `input_view`'s (see ViewSet::GetInputView), if it is placed and
-// has one. The cells' storage is reused, as with ResetTextContent.
+// has one, and no view placed after it covers the cursor. The cells' storage is
+// reused, as with ResetTextContent.
 void ComposeConsoleText(absl::Span<const ConsoleViewPlace> places,
                         const View* input_view, ConsoleSize size,
                         TextContent& picture);

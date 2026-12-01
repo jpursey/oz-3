@@ -98,6 +98,15 @@ void AppendCursor(const TextContent& picture, std::string& text) {
   absl::StrAppend(&text, kCsi, shape, " q", kCsi, "?25h");
 }
 
+// Returns whether `place`, with its border, covers `cell`.
+bool Covers(const ConsoleViewPlace& place, TextPosition cell) {
+  const int border = place.view->GetBorder() == ViewBorder::kNone ? 0 : 1;
+  return cell.column >= place.position.column - border &&
+         cell.column < place.position.column + place.size.columns + border &&
+         cell.row >= place.position.row - border &&
+         cell.row < place.position.row + place.size.rows + border;
+}
+
 }  // namespace
 
 //==============================================================================
@@ -119,6 +128,9 @@ void ComposeConsoleText(absl::Span<const ConsoleViewPlace> places,
     }
     WriteTextFrame(picture, place.position, place.size,
                    place.view->GetBorder());
+    if (picture.cursor.has_value() && Covers(place, *picture.cursor)) {
+      picture.cursor.reset();
+    }
     if (place.view == input_view && text.cursor.has_value()) {
       picture.cursor = {.column = place.position.column + text.cursor->column,
                         .row = place.position.row + text.cursor->row};

@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/log/check.h"
 #include "absl/strings/str_cat.h"
@@ -58,6 +59,7 @@ void MachineView::Attach(Ozzy* ozzy) {
 
 void MachineView::Detach(std::optional<int> exit_code) {
   CHECK(ozzy_ != nullptr) << "No Ozzy is attached";
+  Update();
   ReleaseKeys();
   ozzy_ = nullptr;
   exit_code_ = exit_code;
@@ -79,9 +81,7 @@ void MachineView::ReleaseKeys() {
   held_keys_.reset();
 }
 
-bool MachineView::TakeBell() {
-  return teletype_view_.has_value() && teletype_view_->TakeBell();
-}
+bool MachineView::TakeBell() { return std::exchange(bell_, false); }
 
 void MachineView::Update() {
   if (ozzy_ == nullptr) {
@@ -97,6 +97,9 @@ void MachineView::Update() {
       teletype_view_->Print(output);
       if (teletype_view_->GetChangeCount() != change_count) {
         Changed();
+      }
+      if (teletype_view_->TakeBell()) {
+        bell_ = true;
       }
     }
   }

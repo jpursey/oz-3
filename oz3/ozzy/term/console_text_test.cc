@@ -313,6 +313,28 @@ TEST_F(ComposeConsoleTextTest, CursorIsTheInputViews) {
   EXPECT_EQ(Compose({.columns = 8, .rows = 8}).cursor, std::nullopt);
 }
 
+TEST_F(ComposeConsoleTextTest, CursorCoveredByALaterViewIsHidden) {
+  // The machine's cursor is in the middle, where a floating view that isn't
+  // modal covers it.
+  FakeView watch("watch", ViewPlacement::kFloating, ViewBorder::kNormal);
+  watch.SetPreferredSize(TextSize{.columns = 2, .rows = 1});
+  const ViewRegistration watch_registration = set_.Add(&watch);
+  machine_.SetCursor(TextPosition{.column = 2, .row = 2});
+  set_.SetShown(&machine_, true);
+  set_.SetFocus(&machine_);
+  EXPECT_EQ(Compose({.columns = 6, .rows = 5}).cursor,
+            (TextPosition{.column = 2, .row = 2}));
+  set_.SetShown(&watch, true);
+  EXPECT_EQ(Compose({.columns = 6, .rows = 5}).cursor, std::nullopt);
+
+  // Its border covers the cell too.
+  machine_.SetCursor(TextPosition{.column = 1, .row = 1});
+  EXPECT_EQ(Compose({.columns = 6, .rows = 5}).cursor, std::nullopt);
+  machine_.SetCursor(TextPosition{.column = 0, .row = 0});
+  EXPECT_EQ(Compose({.columns = 6, .rows = 5}).cursor,
+            (TextPosition{.column = 0, .row = 0}));
+}
+
 TEST_F(ComposeConsoleTextTest, StorageIsReused) {
   set_.SetShown(&machine_, true);
   TextContent picture;
