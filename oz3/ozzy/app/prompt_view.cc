@@ -102,6 +102,7 @@ void PromptView::LayOutText(TextContent& content) const {
     cursor_column += static_cast<int>(shown.size());
   }
   if (cursor_column < content.size.columns && content.size.rows > 0) {
+    content.cursor_mode = TextCursorMode::kFocus;
     content.cursor = {.column = cursor_column, .row = 0};
   }
 }

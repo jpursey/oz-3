@@ -68,21 +68,23 @@ void AppendMove(int column, int row, std::string& text) {
 
 // Returns whether `a` and `b` have the same cursor.
 bool IsSameCursor(const TextContent& a, const TextContent& b) {
-  if (!a.cursor.has_value() || !b.cursor.has_value()) {
-    return a.cursor.has_value() == b.cursor.has_value();
+  const bool a_shown = a.cursor_mode == TextCursorMode::kFocus;
+  const bool b_shown = b.cursor_mode == TextCursorMode::kFocus;
+  if (!a_shown || !b_shown) {
+    return a_shown == b_shown;
   }
-  return *a.cursor == *b.cursor && a.cursor_style == b.cursor_style &&
+  return a.cursor == b.cursor && a.cursor_style == b.cursor_style &&
          a.cursor_blinks == b.cursor_blinks;
 }
 
 // Appends the sequences that put the console's cursor where `picture`'s is,
 // with its shape and blinking, or hide it.
 void AppendCursor(const TextContent& picture, std::string& text) {
-  if (!picture.cursor.has_value()) {
+  if (picture.cursor_mode != TextCursorMode::kFocus) {
     absl::StrAppend(&text, kCsi, "?25l");
     return;
   }
-  AppendMove(picture.cursor->column, picture.cursor->row, text);
+  AppendMove(picture.cursor.column, picture.cursor.row, text);
 
   // The cursor shapes, each blinking and then steady. The console has no
   // inverse cursor, so it is a block.
@@ -107,6 +109,24 @@ bool Covers(const ConsoleViewPlace& place, TextPosition cell) {
          cell.row < place.position.row + place.size.rows + border;
 }
 
+// Draws a custom cursor of `style` in `cell` with its attributes: a block or
+// left edge as inverse (as the console can't draw a left edge), an inverse
+// cursor inverting the cell, and an underline as underline.
+void DrawCustomCursor(ScreenCursorStyle style, TextCell& cell) {
+  switch (style) {
+    case ScreenCursorStyle::kBlock:
+    case ScreenCursorStyle::kLeftEdge:
+      cell.attributes |= kTextInverse;
+      return;
+    case ScreenCursorStyle::kInverse:
+      cell.attributes ^= kTextInverse;
+      return;
+    case ScreenCursorStyle::kUnderline:
+      cell.attributes |= kTextUnderline;
+      return;
+  }
+}
+
 }  // namespace
 
 //==============================================================================
@@ -128,12 +148,28 @@ void ComposeConsoleText(absl::Span<const ConsoleViewPlace> places,
     }
     WriteTextFrame(picture, place.position, place.size,
                    place.view->GetBorder());
-    if (picture.cursor.has_value() && Covers(place, *picture.cursor)) {
-      picture.cursor.reset();
+    if (picture.cursor_mode == TextCursorMode::kFocus &&
+        Covers(place, picture.cursor)) {
+      picture.cursor_mode = TextCursorMode::kNone;
     }
-    if (place.view == input_view && text.cursor.has_value()) {
-      picture.cursor = {.column = place.position.column + text.cursor->column,
-                        .row = place.position.row + text.cursor->row};
+
+    // A custom cursor is drawn in the cells, so a view placed later covers it
+    // as it does the rest of them.
+    if (text.cursor_mode == TextCursorMode::kNone ||
+        (text.cursor_mode == TextCursorMode::kFocus &&
+         place.view != input_view)) {
+      continue;
+    }
+    const TextPosition cursor = {
+        .column = place.position.column + text.cursor.column,
+        .row = place.position.row + text.cursor.row};
+    if (text.cursor_mode == TextCursorMode::kCustom) {
+      DrawCustomCursor(
+          text.cursor_style,
+          picture.cells[cursor.row * size.columns + cursor.column]);
+    } else {
+      picture.cursor_mode = TextCursorMode::kFocus;
+      picture.cursor = cursor;
       picture.cursor_style = text.cursor_style;
       picture.cursor_blinks = text.cursor_blinks;
     }

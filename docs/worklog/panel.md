@@ -149,7 +149,12 @@ Each typed key goes to the first that takes it:
   reach the keyboard. When the machine view loses focus, the app releases every
   key it holds in the keyboard, so no key stays held while the program can't
   see its release.
-- Only the focused view's cursor is shown.
+- **Cursors.** A view's cursor is a focus cursor or a custom one. A focus
+  cursor is where typing goes (the teletype's line, and the prompt's), which a
+  frontend shows with its own cursor (the terminal's), only while the view is
+  the input view. A custom cursor is part of what the view shows (the
+  screen's), drawn in the view's cells whatever has focus, so the screen's
+  shows with or without a keyboard.
 
 ### The commands
 
@@ -353,16 +358,25 @@ struct TextCell {
   uint8_t attributes = 0;
 };
 
+// How text content's cursor is shown: none; a focus cursor, where typing
+// goes, which a frontend shows with its own cursor only while the view is the
+// input view, blinking if `cursor_blinks`; or a custom cursor, part of what
+// the view shows, which a frontend draws in the view's cells in its style
+// whatever has focus, and which a view blinks by changing between kNone and
+// kCustom.
+enum class TextCursorMode { kNone, kFocus, kCustom };
+
 // A view's content as text at a size: size.columns * size.rows cells, row by
-// row, and the cursor, if the view has one where it is shown. Content is kept
-// and written in place (see ResetTextContent), so its cells' storage is reused
+// row, and its cursor, if it has one where it is shown. Content is kept and
+// written in place (see ResetTextContent), so its cells' storage is reused
 // from one layout to the next.
 struct TextContent {
   TextSize size;
   std::vector<TextCell> cells;
-  std::optional<TextPosition> cursor;
+  TextCursorMode cursor_mode = TextCursorMode::kNone;
+  TextPosition cursor;  // Meaningless while cursor_mode is kNone.
   ScreenCursorStyle cursor_style = ScreenCursorStyle::kBlock;
-  bool cursor_blinks = true;
+  bool cursor_blinks = true;  // For kFocus only.
 };
 
 // A view's content as an image: width * height gray levels (0 black to 255
@@ -577,8 +591,8 @@ void WriteTextFrame(TextContent& content, TextPosition position, TextSize size,
 - **Focus and whether a view takes keys.** `TakesKeys` can change (the machine
   view takes keys only while the Ozzy is on), so focus is on a shown view
   whatever it takes now. A focused view that takes no keys keeps focus, is
-  given no keys, and isn't the input view (whose cursor is shown) until it
-  takes them again. So closing the panel focuses the machine view even while
+  given no keys, and isn't the input view (whose focus cursor is shown) until
+  it takes them again. So closing the panel focuses the machine view even while
   the Ozzy is off, and it has the keys once the Ozzy is on.
 - **Alignment is each view's own.** A view is given its whole area, and lays
   out its content in it as suits it: the machine's screen centered, the
@@ -619,8 +633,9 @@ sets, a name used twice, and adding or removing a view during
   - With a screen: the screen's cells as of its last refresh, each character as
     the Unicode code point closest to its glyph (`GetCharacterCodePoint`, from
     `ozzy/term`'s `GetCharacterText`, moved and returning a `char32_t`, as a
-    cell holds), with its attributes and the screen's cursor, centered
-    in the view. Where there are two columns and two rows more than the
+    cell holds), with its attributes and the screen's cursor (a custom cursor
+    while the screen draws it this frame, `Screen::IsCursorOn`, so it blinks
+    as the screen's does), centered in the view. Where there are two columns and two rows more than the
     screen, a single-line frame is drawn around it (`WriteTextFrame`), so its
     edge shows. Where the screen doesn't fit, the message `ConsoleDisplay`
     shows now, centered, saying how many cells there are and how big the
@@ -749,7 +764,10 @@ to unregister.
   draws only the rows that differ from the last composed picture, as
   `DrawConsoleText` does now. So a floating view never fights the machine's
   own redraws, and hiding a view redraws only the
-  rows that changed. The cursor is the set's input view's.
+  rows that changed. Each view's custom cursor is drawn in its cell (a block,
+  inverse, or left edge as inverse, and an underline as underline), so a view
+  placed later covers it. The terminal's cursor is the input view's focus
+  cursor, unless a view placed later covers it, or else hidden.
 - `DrawConsoleText` draws a picture of `TextCell`s rather than a
   `ScreenPicture`, encoding each cell's code point as UTF-8. `ConsoleDisplay` goes: what it laid out is the machine
   view's, and what it drew is the composed picture. `TerminalFrontend` rings the
@@ -982,11 +1000,16 @@ Depends on: CL5.
   frontend was. A program's shutdown shows the machine view's off message,
   with the exit code in it until the panel's log holds it (CL9).
   `fake_frontend.h` records the set's shown views and stamps.
-- `ozzy/term`: `console_layout.*` (`ConsoleLayout`), the composed picture in
+- `ozzy/term`: `console_layout.*` (`LayOutConsole`), the composed picture in
   `console_text.*`, and `TerminalFrontend` drawing the set. `ConsoleDisplay`,
   and `ShowOzzyShutDown`, go.
-- Visible changes: the shutdown message's wording, and a console larger than
-  the screen shows it centered, with a frame where there is room.
+- `view.h`: `TextCursorMode`, which the teletype and prompt views give as
+  focus cursors, and the machine view the screen's as a custom one.
+  `Screen::IsCursorOn` is public.
+- Visible changes: the shutdown message's wording, a console larger than the
+  screen shows it centered, with a frame where there is room, and the screen's
+  cursor is drawn in its cell, blinking as the screen's does, with or without a
+  keyboard.
 
 **Verify**
 - Standard checks.
@@ -995,7 +1018,10 @@ Depends on: CL5.
   for them all; a floating view centered with its border.
 - `console_text_test.cc`: views composed bottom up with their borders, and only
   changed rows drawn; a floating view hidden redraws its rows from the views
-  below it.
+  below it; a custom cursor drawn in each style whatever has focus, a focus
+  cursor shown only for the input view, and either hidden by a view over it.
+- `machine_view_test.cc`: the screen's cursor custom while drawn, through a
+  blink, without a keyboard, and none when off; the teletype's a focus cursor.
 - `terminal_frontend_test.cc`: the screen and the teletype drawn as before,
   through the machine view; the bell rung; nothing drawn when no stamp is newer.
 - `ozzy_app_test.cc`: the machine view attached at power on and detached

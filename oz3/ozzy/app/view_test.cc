@@ -70,6 +70,7 @@ class TestView final : public View {
     ++lay_out_count_;
     WriteText(content, {}, text_);
     if (!text_.empty()) {
+      content.cursor_mode = TextCursorMode::kFocus;
       content.cursor = {.column = static_cast<int>(text_.size()), .row = 0};
       content.cursor_style = ScreenCursorStyle::kUnderline;
     }
@@ -135,6 +136,7 @@ TEST(ViewTest, GetTextLaysOutOnlyAfterChangeOrResize) {
   EXPECT_EQ(view.GetLayOutCount(), 1);
   EXPECT_EQ(text.size, (TextSize{.columns = 4, .rows = 2}));
   EXPECT_THAT(GetRows(text), ElementsAre("ab  ", "    "));
+  EXPECT_EQ(text.cursor_mode, TextCursorMode::kFocus);
   EXPECT_EQ(text.cursor, (TextPosition{.column = 2, .row = 0}));
   EXPECT_EQ(text.cursor_style, ScreenCursorStyle::kUnderline);
 
@@ -150,7 +152,7 @@ TEST(ViewTest, GetTextLaysOutOnlyAfterChangeOrResize) {
   EXPECT_EQ(view.GetLayOutCount(), 2);
   EXPECT_EQ(text.cells.data(), cells);
   EXPECT_THAT(GetRows(text), ElementsAre("    ", "    "));
-  EXPECT_FALSE(text.cursor.has_value());
+  EXPECT_EQ(text.cursor_mode, TextCursorMode::kNone);
   EXPECT_EQ(text.cursor_style, ScreenCursorStyle::kBlock);
 
   // So does a new size, and then the same one again.
@@ -607,10 +609,12 @@ TEST(TextContentTest, ResetTextContent) {
   for (const TextCell& cell : content.cells) {
     EXPECT_EQ(cell, (TextCell{.code_point = U' ', .attributes = 0}));
   }
-  EXPECT_FALSE(content.cursor.has_value());
+  EXPECT_EQ(content.cursor_mode, TextCursorMode::kNone);
+  EXPECT_EQ(content.cursor, TextPosition());
 
   // Resetting written content clears it, and its cursor, reusing its storage.
   WriteText(content, {}, "abc", kTextInverse);
+  content.cursor_mode = TextCursorMode::kCustom;
   content.cursor = TextPosition{.column = 1, .row = 1};
   content.cursor_style = ScreenCursorStyle::kLeftEdge;
   content.cursor_blinks = false;
@@ -618,7 +622,8 @@ TEST(TextContentTest, ResetTextContent) {
   ResetTextContent(content, {.columns = 2, .rows = 2});
   EXPECT_EQ(content.cells.data(), cells);
   EXPECT_EQ(content, MakeContent({.columns = 2, .rows = 2}));
-  EXPECT_FALSE(content.cursor.has_value());
+  EXPECT_EQ(content.cursor_mode, TextCursorMode::kNone);
+  EXPECT_EQ(content.cursor, TextPosition());
   EXPECT_EQ(content.cursor_style, ScreenCursorStyle::kBlock);
   EXPECT_TRUE(content.cursor_blinks);
 

@@ -192,11 +192,13 @@ void MachineView::LayOutScreen(TextContent& content) const {
                    {.columns = picture.columns, .rows = picture.rows},
                    ViewBorder::kNormal);
   }
-  if (picture.cursor_mode != ScreenCursorMode::kOff) {
+  // The cursor is drawn as the screen draws it this frame, so it blinks as the
+  // screen's does.
+  if (ozzy_->GetScreen()->IsCursorOn()) {
+    content.cursor_mode = TextCursorMode::kCustom;
     content.cursor = {.column = origin.column + picture.cursor_column,
                       .row = origin.row + picture.cursor_row};
     content.cursor_style = picture.cursor_style;
-    content.cursor_blinks = picture.cursor_mode != ScreenCursorMode::kOn;
   }
 }
 

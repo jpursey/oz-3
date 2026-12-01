@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -27,6 +28,7 @@
 #include "oz3/ozzy/machine/ozzy_settings.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
 #include "oz3/ozzy/term/console.h"
+#include "oz3/ozzy/term/console_layout.h"
 #include "oz3/ozzy/term/console_text.h"
 #include "oz3/ozzy/term/fake_console.h"
 
@@ -34,6 +36,7 @@ namespace oz3 {
 namespace {
 
 using ::testing::ElementsAre;
+using ::testing::EndsWith;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
@@ -73,14 +76,20 @@ class TerminalFrontendTest : public ::testing::Test {
     return console_->TakeText();
   }
 
-  // Returns the text that draws the machine view whole in the console.
-  std::string DrawMachineWhole() {
-    return DrawConsoleText(machine_.GetText(GetConsoleTextSize()), nullptr);
+  // Returns the console's picture of the set's views, as the frontend
+  // composes it.
+  TextContent ComposePicture() {
+    const ConsoleSize size = console_->GetSize();
+    const std::vector<const View*> shown = set_.GetShown();
+    TextContent picture;
+    ComposeConsoleText(LayOutConsole(shown, size), set_.GetInputView(), size,
+                       picture);
+    return picture;
   }
 
-  TextSize GetConsoleTextSize() {
-    const ConsoleSize size = console_->GetSize();
-    return {.columns = size.columns, .rows = size.rows};
+  // Returns the text that draws the console's picture whole.
+  std::string DrawMachineWhole() {
+    return DrawConsoleText(ComposePicture(), nullptr);
   }
 
   FakeConsole* console_ = nullptr;  // Owned by `frontend_`.
@@ -106,8 +115,8 @@ TEST_F(TerminalFrontendTest, ScreenDrawnThroughTheMachineView) {
   EXPECT_EQ(text, DrawMachineWhole());
   EXPECT_THAT(text, HasSubstr(kBootVersion));
 
-  // The machine view is the input view, so its cursor is the console's.
-  ASSERT_TRUE(machine_.GetText(GetConsoleTextSize()).cursor.has_value());
+  // The screen's cursor is drawn in the cells, so the console's is hidden.
+  EXPECT_THAT(text, EndsWith("\x1B[?25l"));
 }
 
 TEST_F(TerminalFrontendTest, OnlyChangedRowsDrawn) {
@@ -117,12 +126,11 @@ TEST_F(TerminalFrontendTest, OnlyChangedRowsDrawn) {
   // Nothing is drawn without a refresh.
   EXPECT_EQ(Update(), "");
 
-  const TextContent before = machine_.GetText(GetConsoleTextSize());
+  const TextContent before = ComposePicture();
   ozzy_->GetKeyboard()->TypeKey(kKeyEnter);
   ozzy_->Run(kKeyTime);
   const std::string text = Update();
-  EXPECT_EQ(text,
-            DrawConsoleText(machine_.GetText(GetConsoleTextSize()), &before));
+  EXPECT_EQ(text, DrawConsoleText(ComposePicture(), &before));
   EXPECT_THAT(text, HasSubstr(kNoDrive));
   EXPECT_THAT(text, Not(HasSubstr(kBootVersion)));
 }
@@ -153,6 +161,10 @@ TEST_F(TerminalFrontendTest, TeletypeDrawnThroughTheMachineView) {
   EXPECT_THAT(text, HasSubstr(kBootVersion));
   EXPECT_THAT(text, HasSubstr(absl::StrCat("\x1B[", kDefaultScreenSize.rows,
                                            ";1HPress Enter to Boot...")));
+
+  // The teletype's cursor is the console's, as the machine view is the input
+  // view.
+  EXPECT_THAT(text, EndsWith("\x1B[?25h"));
 
   // The lines are laid out again at a new size.
   console_->SetSize({.columns = 12, .rows = 5});

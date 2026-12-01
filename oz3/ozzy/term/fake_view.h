@@ -11,13 +11,14 @@
 #include <optional>
 #include <string_view>
 
+#include "oz3/devices/screen/screen.h"
 #include "oz3/ozzy/app/view.h"
 
 namespace oz3 {
 
-// A view for tests, whose text is one character in every cell, and a cursor if
-// one is set, and which prefers the size a test sets. It takes every key, and
-// drops it.
+// A view for tests, whose text is one character in every cell, and a cursor of
+// any mode if one is set, and which prefers the size a test sets. It takes
+// every key, and drops it.
 class FakeView final : public View {
  public:
   FakeView(std::string_view name, ViewPlacement placement,
@@ -37,8 +38,13 @@ class FakeView final : public View {
     preferred_size_ = size;
   }
 
-  void SetCursor(std::optional<TextPosition> cursor) {
+  // Sets the cursor, which is none (kNone) if `cursor` is.
+  void SetCursor(std::optional<TextPosition> cursor,
+                 TextCursorMode mode = TextCursorMode::kFocus,
+                 ScreenCursorStyle style = ScreenCursorStyle::kBlock) {
     cursor_ = cursor;
+    cursor_mode_ = mode;
+    cursor_style_ = style;
     Changed();
   }
 
@@ -60,13 +66,19 @@ class FakeView final : public View {
  protected:
   void LayOutText(TextContent& content) const override {
     std::fill(content.cells.begin(), content.cells.end(), fill_);
-    content.cursor = cursor_;
+    if (cursor_.has_value()) {
+      content.cursor_mode = cursor_mode_;
+      content.cursor = *cursor_;
+      content.cursor_style = cursor_style_;
+    }
   }
 
  private:
   TextCell fill_ = {.code_point = U'.'};
   std::optional<TextSize> preferred_size_;
   std::optional<TextPosition> cursor_;
+  TextCursorMode cursor_mode_ = TextCursorMode::kNone;
+  ScreenCursorStyle cursor_style_ = ScreenCursorStyle::kBlock;
   mutable TextSize offered_;
 };
 

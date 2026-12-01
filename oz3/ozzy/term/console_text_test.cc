@@ -159,8 +159,16 @@ TEST(ConsoleTextTest, DrawsOnlyChangedRows) {
                          Csi("0m"), Csi("?25l")));
 }
 
+TEST(ConsoleTextTest, OnlyAFocusCursorIsShown) {
+  // A picture's custom cursor is already in its cells.
+  TextContent picture = MakePicture({"ab"});
+  picture.cursor_mode = TextCursorMode::kCustom;
+  EXPECT_EQ(DrawConsoleText(picture, nullptr), DrawAll({"ab"}));
+}
+
 TEST(ConsoleTextTest, NothingChanged) {
   TextContent picture = MakePicture({"ab", "cd"});
+  picture.cursor_mode = TextCursorMode::kFocus;
   picture.cursor = TextPosition{.column = 1, .row = 1};
   EXPECT_EQ(DrawConsoleText(picture, &picture), "");
 }
@@ -196,6 +204,7 @@ TEST(ConsoleTextTest, CursorShapes) {
   for (const Case& test_case : kCases) {
     SCOPED_TRACE(test_case.shape);
     TextContent picture = MakePicture({"abcd", "efgh"});
+    picture.cursor_mode = TextCursorMode::kFocus;
     picture.cursor = TextPosition{.column = 3, .row = 1};
     picture.cursor_blinks = test_case.blinks;
     picture.cursor_style = test_case.style;
@@ -209,10 +218,11 @@ TEST(ConsoleTextTest, CursorShapes) {
 TEST(ConsoleTextTest, CursorChangedAlone) {
   // The cursor moves, or hides, without drawing any rows.
   TextContent last = MakePicture({"ab", "cd"});
+  last.cursor_mode = TextCursorMode::kFocus;
   last.cursor = TextPosition{.column = 0, .row = 0};
   last.cursor_blinks = false;
   TextContent picture = last;
-  picture.cursor->column = 1;
+  picture.cursor.column = 1;
   EXPECT_EQ(DrawConsoleText(picture, &last),
             absl::StrCat(Csi("1;2H"), Csi("2 q"), Csi("?25h")));
 
@@ -222,7 +232,7 @@ TEST(ConsoleTextTest, CursorChangedAlone) {
             absl::StrCat(Csi("1;1H"), Csi("4 q"), Csi("?25h")));
 
   picture = last;
-  picture.cursor.reset();
+  picture.cursor_mode = TextCursorMode::kNone;
   EXPECT_EQ(DrawConsoleText(picture, &last), Csi("?25l"));
   EXPECT_EQ(DrawConsoleText(last, &picture),
             absl::StrCat(Csi("1;1H"), Csi("2 q"), Csi("?25h")));
@@ -232,6 +242,7 @@ TEST(ConsoleTextTest, CursorShownAfterChangedRows) {
   // Drawing rows moves the console's cursor, so it is put back, even where the
   // picture's cursor didn't change.
   TextContent last = MakePicture({"ab", "cd"});
+  last.cursor_mode = TextCursorMode::kFocus;
   last.cursor = TextPosition{.column = 0, .row = 0};
   last.cursor_style = ScreenCursorStyle::kUnderline;
   TextContent picture = last;
@@ -254,6 +265,16 @@ class ComposeConsoleTextTest : public ::testing::Test {
     log_.SetPreferredSize(TextSize{.columns = 100, .rows = 1});
     error_.SetFill(U'e', kTextInverse);
     error_.SetPreferredSize(TextSize{.columns = 2, .rows = 1});
+  }
+
+  // Returns the focus cursor of the console's picture of `size` with the shown
+  // views, if it has one.
+  std::optional<TextPosition> ComposeFocusCursor(ConsoleSize size) {
+    const TextContent picture = Compose(size);
+    if (picture.cursor_mode != TextCursorMode::kFocus) {
+      return std::nullopt;
+    }
+    return picture.cursor;
   }
 
   // Returns the console's picture of `size` with the shown views.
@@ -302,15 +323,15 @@ TEST_F(ComposeConsoleTextTest, CursorIsTheInputViews) {
   set_.SetShown(&machine_, true);
   set_.SetShown(&log_, true);
   set_.SetFocus(&log_);
-  EXPECT_EQ(Compose({.columns = 8, .rows = 8}).cursor,
+  EXPECT_EQ(ComposeFocusCursor({.columns = 8, .rows = 8}),
             (TextPosition{.column = 4, .row = 6}));
   set_.SetFocus(&machine_);
-  EXPECT_EQ(Compose({.columns = 8, .rows = 8}).cursor,
+  EXPECT_EQ(ComposeFocusCursor({.columns = 8, .rows = 8}),
             (TextPosition{.column = 1, .row = 2}));
 
   // A modal view without a cursor takes the keys, so none is shown.
   set_.SetShown(&error_, true);
-  EXPECT_EQ(Compose({.columns = 8, .rows = 8}).cursor, std::nullopt);
+  EXPECT_EQ(ComposeFocusCursor({.columns = 8, .rows = 8}), std::nullopt);
 }
 
 TEST_F(ComposeConsoleTextTest, CursorCoveredByALaterViewIsHidden) {
@@ -322,17 +343,60 @@ TEST_F(ComposeConsoleTextTest, CursorCoveredByALaterViewIsHidden) {
   machine_.SetCursor(TextPosition{.column = 2, .row = 2});
   set_.SetShown(&machine_, true);
   set_.SetFocus(&machine_);
-  EXPECT_EQ(Compose({.columns = 6, .rows = 5}).cursor,
+  EXPECT_EQ(ComposeFocusCursor({.columns = 6, .rows = 5}),
             (TextPosition{.column = 2, .row = 2}));
   set_.SetShown(&watch, true);
-  EXPECT_EQ(Compose({.columns = 6, .rows = 5}).cursor, std::nullopt);
+  EXPECT_EQ(ComposeFocusCursor({.columns = 6, .rows = 5}), std::nullopt);
 
   // Its border covers the cell too.
   machine_.SetCursor(TextPosition{.column = 1, .row = 1});
-  EXPECT_EQ(Compose({.columns = 6, .rows = 5}).cursor, std::nullopt);
+  EXPECT_EQ(ComposeFocusCursor({.columns = 6, .rows = 5}), std::nullopt);
   machine_.SetCursor(TextPosition{.column = 0, .row = 0});
-  EXPECT_EQ(Compose({.columns = 6, .rows = 5}).cursor,
+  EXPECT_EQ(ComposeFocusCursor({.columns = 6, .rows = 5}),
             (TextPosition{.column = 0, .row = 0}));
+}
+
+TEST_F(ComposeConsoleTextTest, CustomCursorDrawnInEachStyle) {
+  // The machine's custom cursor is drawn though the log has focus.
+  struct Case {
+    ScreenCursorStyle style;
+    uint8_t fill_attributes;
+    uint8_t attributes;
+  };
+  const Case kCases[] = {
+      {ScreenCursorStyle::kBlock, 0, kTextInverse},
+      {ScreenCursorStyle::kBlock, kTextInverse, kTextInverse},
+      {ScreenCursorStyle::kInverse, 0, kTextInverse},
+      {ScreenCursorStyle::kInverse, kTextInverse, 0},
+      {ScreenCursorStyle::kUnderline, kTextBlink, kTextBlink | kTextUnderline},
+      {ScreenCursorStyle::kLeftEdge, 0, kTextInverse},
+  };
+  set_.SetShown(&machine_, true);
+  set_.SetShown(&log_, true);
+  set_.SetFocus(&log_);
+  for (const Case& test_case : kCases) {
+    SCOPED_TRACE(static_cast<int>(test_case.style));
+    machine_.SetFill(U'.', test_case.fill_attributes);
+    machine_.SetCursor(TextPosition{.column = 1, .row = 2},
+                       TextCursorMode::kCustom, test_case.style);
+    const TextContent picture = Compose({.columns = 8, .rows = 8});
+    EXPECT_EQ(picture.cells[2 * 8 + 1].attributes, test_case.attributes);
+    EXPECT_EQ(picture.cells[2 * 8 + 2].attributes, test_case.fill_attributes);
+    EXPECT_EQ(picture.cursor_mode, TextCursorMode::kNone);
+  }
+}
+
+TEST_F(ComposeConsoleTextTest, CustomCursorCoveredByALaterView) {
+  // The error's border covers the machine's cursor.
+  machine_.SetCursor(TextPosition{.column = 2, .row = 1},
+                     TextCursorMode::kCustom);
+  set_.SetShown(&machine_, true);
+  TextContent picture = Compose({.columns = 6, .rows = 5});
+  EXPECT_EQ(picture.cells[1 * 6 + 2].attributes, kTextInverse);
+  set_.SetShown(&error_, true);
+  picture = Compose({.columns = 6, .rows = 5});
+  EXPECT_EQ(picture.cells[1 * 6 + 2],
+            (TextCell{.code_point = U'\u2550', .attributes = 0}));
 }
 
 TEST_F(ComposeConsoleTextTest, StorageIsReused) {

@@ -49,6 +49,7 @@ TEST(PromptViewTest, HintWhileEmpty) {
   attributes[0] = attributes[1] = 0;
   attributes[hint_columns + 2] = attributes[hint_columns + 3] = 0;
   EXPECT_EQ(GetRowAttributes(text, 0), attributes);
+  EXPECT_EQ(text.cursor_mode, TextCursorMode::kFocus);
   EXPECT_EQ(text.cursor, (TextPosition{.column = 2, .row = 0}));
 
   // The hint is cut at the view's width.
@@ -68,6 +69,7 @@ TEST(PromptViewTest, TypedCharacters) {
   const TextContent& text = prompt.GetText({.columns = 10, .rows = 1});
   EXPECT_THAT(GetRows(text), ElementsAre("> aB ~@   "));
   EXPECT_THAT(GetRowAttributes(text, 0), Each(0));
+  EXPECT_EQ(text.cursor_mode, TextCursorMode::kFocus);
   EXPECT_EQ(text.cursor, (TextPosition{.column = 7, .row = 0}));
 }
 
@@ -154,27 +156,31 @@ TEST(PromptViewTest, ShowsEndOfWideLine) {
   }
   const TextContent* text = &prompt.GetText({.columns = 8, .rows = 1});
   EXPECT_THAT(GetRows(*text), ElementsAre("> defgh "));
+  EXPECT_EQ(text->cursor_mode, TextCursorMode::kFocus);
   EXPECT_EQ(text->cursor, (TextPosition{.column = 7, .row = 0}));
 
   text = &prompt.GetText({.columns = 12, .rows = 1});
   EXPECT_THAT(GetRows(*text), ElementsAre("> abcdefgh  "));
+  EXPECT_EQ(text->cursor_mode, TextCursorMode::kFocus);
   EXPECT_EQ(text->cursor, (TextPosition{.column = 10, .row = 0}));
 
   text = &prompt.GetText({.columns = 11, .rows = 1});
   EXPECT_THAT(GetRows(*text), ElementsAre("> abcdefgh "));
+  EXPECT_EQ(text->cursor_mode, TextCursorMode::kFocus);
   EXPECT_EQ(text->cursor, (TextPosition{.column = 10, .row = 0}));
 
   // With no room for the line, there is still the cursor.
   text = &prompt.GetText({.columns = 3, .rows = 1});
   EXPECT_THAT(GetRows(*text), ElementsAre(">  "));
+  EXPECT_EQ(text->cursor_mode, TextCursorMode::kFocus);
   EXPECT_EQ(text->cursor, (TextPosition{.column = 2, .row = 0}));
 
   // With no room for the cursor, there is none.
   text = &prompt.GetText({.columns = 2, .rows = 1});
   EXPECT_THAT(GetRows(*text), ElementsAre("> "));
-  EXPECT_EQ(text->cursor, std::nullopt);
+  EXPECT_EQ(text->cursor_mode, TextCursorMode::kNone);
   text = &prompt.GetText({.columns = 8, .rows = 0});
-  EXPECT_EQ(text->cursor, std::nullopt);
+  EXPECT_EQ(text->cursor_mode, TextCursorMode::kNone);
 }
 
 }  // namespace

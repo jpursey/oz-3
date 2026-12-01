@@ -12,6 +12,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/strings/str_format.h"
 #include "absl/time/time.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -27,8 +28,8 @@ namespace oz3 {
 namespace {
 
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
-using ::testing::Optional;
 
 //==============================================================================
 // Helpers
@@ -112,6 +113,8 @@ TEST(MachineViewTest, OffWithNoOzzy) {
                           "      The Ozzy is off.       ",
                           " Ctrl+Alt+P opens the panel. ",
                           "                             "));
+  EXPECT_EQ(view.GetText({.columns = 29, .rows = 4}).cursor_mode,
+            TextCursorMode::kNone);
   EXPECT_FALSE(view.TakesKeys());
   EXPECT_EQ(view.GetImage(), nullptr);
 }
@@ -138,9 +141,9 @@ TEST(MachineViewTest, ScreenCellsAfterARefresh) {
   EXPECT_THAT(GetRowAttributes(content, 0),
               ElementsAre(kTextUnderline, 0, kTextInverse, 0));
   EXPECT_THAT(GetRowAttributes(content, 1), ElementsAre(0, 0, 0, 0));
-  EXPECT_THAT(content.cursor, Optional(TextPosition{.column = 1, .row = 1}));
+  EXPECT_EQ(content.cursor_mode, TextCursorMode::kCustom);
+  EXPECT_EQ(content.cursor, (TextPosition{.column = 1, .row = 1}));
   EXPECT_EQ(content.cursor_style, ScreenCursorStyle::kUnderline);
-  EXPECT_TRUE(content.cursor_blinks);
 }
 
 TEST(MachineViewTest, SteadyCursor) {
@@ -160,9 +163,82 @@ TEST(MachineViewTest, SteadyCursor) {
   view.Attach(ozzy.get());
   view.Update();
   const TextContent& content = view.GetText(kScreenSize);
-  EXPECT_THAT(content.cursor, Optional(TextPosition{.column = 0, .row = 0}));
+  EXPECT_EQ(content.cursor_mode, TextCursorMode::kCustom);
+  EXPECT_EQ(content.cursor, (TextPosition{.column = 0, .row = 0}));
   EXPECT_EQ(content.cursor_style, ScreenCursorStyle::kInverse);
-  EXPECT_FALSE(content.cursor_blinks);
+}
+
+// Returns an Ozzy with a screen whose cursor the program set to `cursor` (the
+// cursor word: its mode and style), with `settings`, or null after failing the
+// test.
+std::unique_ptr<Ozzy> CreateCursorOzzy(
+    uint16_t cursor, const OzzySettings& settings = GetScreenSettings()) {
+  std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(settings);
+  if (ozzy == nullptr ||
+      !LoadOnCore0(*ozzy, absl::StrFormat(R"---(
+          .STACK 0
+          MVQ R3, 0
+          MOV R7, 0F000h
+          RST SELF, EXTRA
+          MOV E(0FF7h), %d
+          HALT
+      )---",
+                                          cursor)) ||
+      !RunUntilCore0Halts(*ozzy)) {
+    ADD_FAILURE() << "The program didn't run";
+    return nullptr;
+  }
+  return ozzy;
+}
+
+TEST(MachineViewTest, CursorBlinksAsTheScreenDrawsIt) {
+  // A fast blinking block, refreshed frame by frame: the cursor is custom
+  // while the screen draws it, and there is none between.
+  std::unique_ptr<Ozzy> ozzy = CreateCursorOzzy(0x0003);
+  ASSERT_NE(ozzy, nullptr);
+  Screen* const screen = ozzy->GetScreen();
+  MachineView view;
+  view.Attach(ozzy.get());
+  std::string modes;
+  for (int frame = 0; frame < 30; ++frame) {
+    const int64_t frame_count = screen->GetFrameCount();
+    while (screen->GetFrameCount() == frame_count) {
+      ozzy->Run(absl::Milliseconds(1));
+    }
+    view.Update();
+    const TextContent& content = view.GetText(kScreenSize);
+    ASSERT_EQ(content.cursor_mode, screen->IsCursorOn()
+                                       ? TextCursorMode::kCustom
+                                       : TextCursorMode::kNone);
+    modes += content.cursor_mode == TextCursorMode::kCustom ? '1' : '0';
+  }
+  EXPECT_THAT(modes, HasSubstr("10"));
+  EXPECT_THAT(modes, HasSubstr("01"));
+}
+
+TEST(MachineViewTest, CursorOffIsNone) {
+  std::unique_ptr<Ozzy> ozzy = CreateCursorOzzy(0x0000);
+  ASSERT_NE(ozzy, nullptr);
+  ozzy->Run(kRefreshTime);
+  MachineView view;
+  view.Attach(ozzy.get());
+  view.Update();
+  EXPECT_EQ(view.GetText(kScreenSize).cursor_mode, TextCursorMode::kNone);
+}
+
+TEST(MachineViewTest, CursorWithoutAKeyboard) {
+  OzzySettings settings = GetScreenSettings();
+  settings.keyboard = false;
+  std::unique_ptr<Ozzy> ozzy = CreateCursorOzzy(0x0001, settings);
+  ASSERT_NE(ozzy, nullptr);
+  ozzy->Run(kRefreshTime);
+  MachineView view;
+  view.Attach(ozzy.get());
+  view.Update();
+  EXPECT_FALSE(view.TakesKeys());
+  const TextContent& content = view.GetText(kScreenSize);
+  EXPECT_EQ(content.cursor_mode, TextCursorMode::kCustom);
+  EXPECT_EQ(content.cursor_style, ScreenCursorStyle::kBlock);
 }
 
 TEST(MachineViewTest, ScreenCenteredWithAFrame) {
@@ -183,7 +259,7 @@ TEST(MachineViewTest, ScreenCenteredWithAFrame) {
                   Utf8(U"\u2514\u2500\u2500\u2500\u2500\u2518 "), "       "));
   EXPECT_THAT(GetRowAttributes(content, 1),
               ElementsAre(0, kTextUnderline, 0, kTextInverse, 0, 0, 0));
-  EXPECT_THAT(content.cursor, Optional(TextPosition{.column = 2, .row = 2}));
+  EXPECT_EQ(content.cursor, (TextPosition{.column = 2, .row = 2}));
 }
 
 TEST(MachineViewTest, ScreenCenteredWithoutRoomForAFrame) {
@@ -203,7 +279,7 @@ TEST(MachineViewTest, ScreenCenteredWithoutRoomForAFrame) {
   EXPECT_THAT(GetRows(content),
               ElementsAre("     ", GetWrittenRows()[0] + " ",
                           GetWrittenRows()[1] + " ", "     "));
-  EXPECT_THAT(content.cursor, Optional(TextPosition{.column = 1, .row = 2}));
+  EXPECT_EQ(content.cursor, (TextPosition{.column = 1, .row = 2}));
 }
 
 TEST(MachineViewTest, MessageWhereTheScreenDoesNotFit) {
@@ -226,7 +302,7 @@ TEST(MachineViewTest, MessageWhereTheScreenDoesNotFit) {
                           "        Make the console bigger        ",
                           "          to see the screen.           ",
                           std::string(39, ' ')));
-  EXPECT_EQ(narrow.cursor, std::nullopt);
+  EXPECT_EQ(narrow.cursor_mode, TextCursorMode::kNone);
 
   // Too short.
   EXPECT_EQ(GetRowText(view.GetText({.columns = 50, .rows = 9}), 2),
@@ -261,10 +337,11 @@ TEST(MachineViewTest, TeletypeLines) {
   // The lines are laid out again at each size.
   TextContent content = view.GetText({.columns = 4, .rows = 3});
   EXPECT_THAT(GetRows(content), ElementsAre("    ", "abc ", "d   "));
-  EXPECT_THAT(content.cursor, Optional(TextPosition{.column = 1, .row = 2}));
+  EXPECT_EQ(content.cursor_mode, TextCursorMode::kFocus);
+  EXPECT_EQ(content.cursor, (TextPosition{.column = 1, .row = 2}));
   content = view.GetText({.columns = 2, .rows = 3});
   EXPECT_THAT(GetRows(content), ElementsAre("ab", "c ", "d "));
-  EXPECT_THAT(content.cursor, Optional(TextPosition{.column = 1, .row = 2}));
+  EXPECT_EQ(content.cursor, (TextPosition{.column = 1, .row = 2}));
   EXPECT_THAT(GetRows(view.GetText({.columns = 3, .rows = 1})),
               ElementsAre("d  "));
   EXPECT_EQ(view.GetImage(), nullptr);
@@ -291,6 +368,8 @@ TEST(MachineViewTest, DetachShowsOff) {
   view.Detach(std::nullopt);
   EXPECT_EQ(GetRowText(view.GetText({.columns = 16, .rows = 1}), 0),
             "The Ozzy is off.");
+  EXPECT_EQ(view.GetText({.columns = 16, .rows = 1}).cursor_mode,
+            TextCursorMode::kNone);
 
   // A detached view can be attached again, and shows nothing until a refresh
   // is noted.

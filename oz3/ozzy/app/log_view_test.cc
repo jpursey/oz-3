@@ -201,7 +201,8 @@ TEST(LogViewTest, ScrollsWrappedLinesByLine) {
 TEST(LogViewTest, NoCursor) {
   LogView log;
   log.AddLines("text");
-  EXPECT_EQ(log.GetText({.columns = 5, .rows = 2}).cursor, std::nullopt);
+  EXPECT_EQ(log.GetText({.columns = 5, .rows = 2}).cursor_mode,
+            TextCursorMode::kNone);
 }
 
 }  // namespace

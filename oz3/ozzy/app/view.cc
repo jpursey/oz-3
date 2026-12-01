@@ -82,7 +82,8 @@ void ResetTextContent(TextContent& content, TextSize size) {
   CHECK_LE(int64_t{size.columns} * size.rows, std::numeric_limits<int>::max());
   content.size = size;
   content.cells.assign(size.columns * size.rows, TextCell());
-  content.cursor.reset();
+  content.cursor_mode = TextCursorMode::kNone;
+  content.cursor = {};
   content.cursor_style = ScreenCursorStyle::kBlock;
   content.cursor_blinks = true;
 }

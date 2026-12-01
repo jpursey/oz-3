@@ -19,8 +19,8 @@ namespace oz3 {
 namespace {
 
 // Returns the content of `size` showing `rows`, from the top, each padded with
-// spaces to the width, with the cursor at `cursor_column` and `cursor_row`, or
-// none if `cursor_row` is -1.
+// spaces to the width, with a focus cursor at `cursor_column` and
+// `cursor_row`, or none if `cursor_row` is -1.
 TextContent MakeView(TextSize size, const std::vector<std::string>& rows,
                      int cursor_column, int cursor_row) {
   TextContent content = MakeContent(size);
@@ -28,6 +28,7 @@ TextContent MakeView(TextSize size, const std::vector<std::string>& rows,
     WriteText(content, {.column = 0, .row = row}, rows[row]);
   }
   if (cursor_row >= 0) {
+    content.cursor_mode = TextCursorMode::kFocus;
     content.cursor = {.column = cursor_column, .row = cursor_row};
   }
   return content;

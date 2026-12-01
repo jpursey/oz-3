@@ -16,10 +16,12 @@
 namespace oz3 {
 
 // Makes `picture` the console's of `size`, from `places` (see LayOutConsole),
-// bottom up: each view's text at its place, with its border around it. Its
-// cursor is `input_view`'s (see ViewSet::GetInputView), if it is placed and
-// has one, and no view placed after it covers the cursor. The cells' storage is
-// reused, as with ResetTextContent.
+// bottom up: each view's text at its place, with its border around it, and
+// its custom cursor (kCustom) drawn in its cell, a block, inverse, or left
+// edge as inverse, and an underline as underline. The picture's cursor is the
+// focus cursor (kFocus) of `input_view` (see ViewSet::GetInputView), if it is
+// placed and has one, and no view placed after it covers the cursor; it has
+// no other. The cells' storage is reused, as with ResetTextContent.
 void ComposeConsoleText(absl::Span<const ConsoleViewPlace> places,
                         const View* input_view, ConsoleSize size,
                         TextContent& picture);
@@ -31,10 +33,10 @@ void ComposeConsoleText(absl::Span<const ConsoleViewPlace> places,
 //
 // Each cell's code point is drawn as UTF-8, with inverse, faint, blink,
 // underline, and overline; the other attributes can't be shown as text, so
-// they are left out. The console's cursor is put at the picture's, with its
-// shape and whether it blinks, or hidden if the picture has none. The text
-// expects the console's style (its colors and attributes) to be the default,
-// and leaves it so.
+// they are left out. The console's cursor is put at the picture's focus
+// cursor (kFocus), with its shape and whether it blinks, or hidden for any
+// other mode. The text expects the console's style (its colors and attributes)
+// to be the default, and leaves it so.
 std::string DrawConsoleText(const TextContent& picture,
                             const TextContent* last);
 
