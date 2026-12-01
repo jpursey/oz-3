@@ -10,6 +10,7 @@ set(oz3_ozzy_app_SOURCE
   frontend_keys.cc frontend_keys.h
   ozzy_app.cc ozzy_app.h
   ozzy_host.cc ozzy_host.h
+  view.cc view.h
 )
 set(oz3_ozzy_app_DEPS
   absl::algorithm_container
@@ -31,6 +32,7 @@ set(oz3_ozzy_app_DEPS
   oz3_devices_disk_drive
   oz3_devices_keyboard
   oz3_devices_power_control
+  oz3_devices_screen
   oz3_disk
   oz3_ozzy_machine
 )
@@ -45,13 +47,13 @@ set(oz3_ozzy_app_TEST_SOURCE
   frontend_keys_test.cc
   ozzy_app_test.cc
   ozzy_host_test.cc
+  view_test.cc
 )
 set(oz3_ozzy_app_TEST_DEPS
   absl::algorithm_container
   absl::any_invocable
   gb_cli
   gb_file
-  oz3_devices_screen
   oz3_disk_testing
   oz3_ozzy_testing
 )

@@ -330,19 +330,33 @@ behind. `OzzyHost`'s comment says to change disks through the host.
 ### Views (ozzy/app)
 
 ```
-// A size, and a position from the top left, in cells.
+// A size, and a position from the top left, in cells. These and the content
+// structs below have a defaulted operator==, for tests and for comparing rows.
 struct TextSize { int columns = 0; int rows = 0; };
 struct TextPosition { int column = 0; int row = 0; };
 
-// A cell of text content: one code point, as UTF-8, and the screen's
-// attributes (ScreenAttributes: inverse, faint, blink, underline, overline).
+// The attributes of a text cell, which are a screen cell's high byte, so the
+// machine view copies a screen's cells' attributes as they are. These are the
+// ones text shows; a frontend leaves out the rest (the alternate glyphs, and
+// the left and right lines).
+inline constexpr uint8_t kTextInverse = kScreenInverse >> 8;
+inline constexpr uint8_t kTextFaint = kScreenHalfIntensity >> 8;
+inline constexpr uint8_t kTextBlink = kScreenBlink >> 8;
+inline constexpr uint8_t kTextUnderline = kScreenLineBottom >> 8;
+inline constexpr uint8_t kTextOverline = kScreenLineTop >> 8;
+
+// A cell of text content: one code point, and its attributes (the kText
+// constants). 8 bytes, with no allocation; a frontend encodes the code point
+// as it draws it.
 struct TextCell {
-  std::string text = " ";
+  char32_t code_point = U' ';
   uint8_t attributes = 0;
 };
 
 // A view's content as text at a size: size.columns * size.rows cells, row by
-// row, and the cursor, if the view has one where it is shown.
+// row, and the cursor, if the view has one where it is shown. Content is kept
+// and written in place (see ResetTextContent), so its cells' storage is reused
+// from one layout to the next.
 struct TextContent {
   TextSize size;
   std::vector<TextCell> cells;
@@ -353,7 +367,8 @@ struct TextContent {
 
 // A view's content as an image: width * height gray levels (0 black to 255
 // full), row by row from the top, which a frontend tints and scales. A pixel
-// is `pixel_aspect` times as tall as it is wide.
+// is `pixel_aspect` times as tall as it is wide. A view keeps its own, and
+// updates its levels in place.
 struct ImageContent {
   int width = 0;
   int height = 0;
@@ -396,9 +411,12 @@ class View {
   // shown. Does nothing by default.
   virtual void Update();
 
+  // Whether the view takes keys now, which may change. A view that doesn't is
+  // given none, and focus moves past it. False by default.
+  virtual bool TakesKeys() const;
+
   // Input, while the view has focus or is modal. Each returns whether the view
-  // took the key. A view that takes no keys never has focus.
-  virtual bool TakesKeys() const;  // False by default.
+  // took the key.
   virtual bool HandleKey(uint16_t key);
   virtual bool HandleKeyChange(const KeyChange& change);
 
@@ -407,16 +425,22 @@ class View {
   // default is `max`.
   virtual TextSize GetPreferredTextSize(TextSize max) const;
 
-  // Returns the view's text laid out at `size`. A frontend asks again whenever
-  // the size, or the view's stamp, changes, so a resize is only a new size.
-  virtual TextContent GetText(TextSize size) const = 0;
+  // Returns the view's text laid out at `size`, which the view owns. It is
+  // laid out again (see LayOutText) only when the size differs from the last
+  // call's, or the view changed since; otherwise it is the same content,
+  // untouched. A view keeps one layout, at the last size asked for, so it is
+  // valid until the view's next GetText, or its destruction: a frontend asks at
+  // one size, uses it while drawing, and doesn't keep it.
+  const TextContent& GetText(TextSize size) const;
 
   // Returns the view's image, or null if it has none (the default), such as
   // the screen's pixels. Its size is its own: a frontend scales it to the
-  // view's area.
+  // view's area. The view owns it, and it is valid while the view lives (and
+  // returns it), its levels changing in place at Update or a change.
   virtual const ImageContent* GetImage() const;
 
-  // Returns the stamp of the view's last change (see ViewSet::GetStamp).
+  // Returns the stamp of the view's last change (see ViewSet::GetStamp), or 0
+  // if it has never been in a set.
   int64_t GetStamp() const;
 
  protected:
@@ -424,58 +448,109 @@ class View {
        ViewInput input = ViewInput::kFocused);
 
   // Stamps a change of the view's text or image, which every change calls.
+  // The text is laid out again at the next GetText.
   void Changed();
+
+  // Lays out the view's text in `content`, which ResetTextContent has made the
+  // size asked for, all spaces with no cursor.
+  virtual void LayOutText(TextContent& content) const = 0;
+};
+
+// Keeps a view in its ViewSet, and removes it when destroyed. Move-only; an
+// empty one (default constructed, moved from, or reset) holds nothing. It must
+// be destroyed before both the view and the set.
+class ViewRegistration final {
+ public:
+  ViewRegistration() = default;
+  ViewRegistration(ViewRegistration&& other);
+  ViewRegistration& operator=(ViewRegistration&& other);
+  ~ViewRegistration();
+
+  void Reset();  // Removes the view it holds, if any.
 };
 
 // The views an app shows, in drawing order (bottom up), which are shown, and
-// which has focus.
+// which has focus. It must outlive every registration it gives.
 class ViewSet final {
  public:
   // Adds `view` on top of the others, hidden. It is removed when the handle is
-  // destroyed, which must be before `view` is.
+  // destroyed, which must be before `view` is, and focus moves as if it were
+  // hidden. `view` must not be in a set, and its name must not be another's.
   ViewRegistration Add(View* view);
 
+  // Hiding the focused view moves focus as FocusNext does, or to none.
   void SetShown(View* view, bool shown);
-  void SetFocus(View* view);         // Must be shown and take keys.
-  void FocusNext(bool backward);     // Among the shown views that take keys.
 
-  // Gives `key` to the topmost shown modal view, or else the focused view.
-  // Returns whether one took it.
+  // Focus is on a shown view, or none. A focused view that doesn't take keys
+  // at the moment keeps focus, and is given keys once it does.
+  void SetFocus(View* view);  // Must be shown, or null.
+  View* GetFocus() const;
+
+  // Among the shown views that take keys and aren't modal (a modal view takes
+  // keys without focus), wrapping around. Unchanged if there is no other.
+  void FocusNext(bool backward);
+
+  // Gives `key` to the topmost shown modal view, or else the focused view if
+  // it takes keys. Returns whether one took it. A modal view that doesn't take
+  // a key still keeps it from the focused view.
   bool HandleKey(uint16_t key);
   bool HandleKeyChange(const KeyChange& change);
 
-  // Calls every view's Update.
+  // Calls every view's Update, bottom up. A view's Update must not add or
+  // remove views.
   void Update();
 
   // Returns the shown views, bottom up, the view whose cursor is shown (the
-  // topmost shown modal view, or else the focused view), and the newest stamp
-  // of any view, or of a change to what is shown or focused. Stamps come from
-  // one sequence for the whole set, so a frontend keeps a single number: the
-  // newest stamp it drew.
+  // one keys go to: the topmost shown modal view, or else the focused view if
+  // it takes keys), and the newest stamp of any view, or of a change to which
+  // views are in the set, shown, or focused. Stamps come from one sequence for
+  // the whole set, so a frontend keeps a single number: the newest stamp it
+  // drew.
   std::vector<const View*> GetShown() const;
   const View* GetInputView() const;
   int64_t GetStamp() const;
 };
 
 // Writing text content, which views lay out their text with, cut at the
-// content's edges. Each code point of `text` is one cell.
-TextContent MakeTextContent(TextSize size);  // Every cell a space.
+// content's edges. Each code point of `text` is one cell, and a byte that
+// isn't valid UTF-8 is one cell of U+FFFD.
+
+// Makes `content` of `size`, every cell a space with no attributes, and no
+// cursor. Its cells' storage is reused, so it allocates only to grow.
+void ResetTextContent(TextContent& content, TextSize size);
 void WriteText(TextContent& content, TextPosition position,
                std::string_view text, uint8_t attributes = 0);
+
+// Centered in the content's width, with any odd cell on the right. Text wider
+// than the content shows its middle.
 void WriteCenteredText(TextContent& content, int row, std::string_view text,
                        uint8_t attributes = 0);
 void SetTextAttributes(TextContent& content, int row, uint8_t attributes);
 
 // Writes a frame of box characters (single-line for kNormal, double-line for
-// kBold) around the area at `position` of `size`, in the cells just outside it.
+// kBold) around the area at `position` of `size`, in the cells just outside it,
+// with no attributes.
 void WriteTextFrame(TextContent& content, TextPosition position, TextSize size,
                     ViewBorder border);
 ```
 
-- **The size isn't stored in a view.** Each `GetText` is given it, as
+- **The size isn't stored in a view's state.** Each `GetText` is given it, as
   `TeletypeView::GetPicture(ConsoleSize)` is. A view that keeps state that
   depends on the size (the log's scroll position) keeps it in a form that
   doesn't (lines from the bottom), so a resize can't leave it stale.
+- **A view owns its laid out text,** and the caching is the base class's, so no
+  view can get it wrong. `GetText` is not virtual: it lays the text out again,
+  through the protected `LayOutText`, only when the size or the view changed,
+  into the same `TextContent`, whose cells' storage is reused. So a screen that
+  changes every frame is written in place with no allocation, and one that
+  doesn't change costs nothing to ask for. The reference is valid until the
+  next `GetText`, so a frontend uses it while drawing and doesn't keep it. No
+  maximum size is needed: a larger size grows the storage once. Each layout
+  starts from blank content, so no view has to clear what it wrote before.
+  `ImageContent` is the view's own in the same way, with its levels updated in
+  place. `GetText` is const, so the cached content is `mutable`, and views are
+  used on the app's thread only. A view keeps one layout, so one frontend asks
+  at one size; two at different sizes would lay it out at each call.
 - **Stamps rather than dirty flags.** Reading a stamp clears nothing, so any
   number of frontends (or tests) can read them, with no "draw, then clear" to
   pair up. A sequence rather than the frame count, so a change made after the
@@ -495,9 +570,16 @@ void WriteTextFrame(TextContent& content, TextPosition position, TextSize size,
 - **Input.** The set does only the modal and focus part. Global keys and a
   mode's hot keys come before it, which the app does (see The app's panel).
   Modal is the view's own, fixed when it is made, so showing it is all that
-  makes it take the keys, and hiding it gives them back. Focus can't land on a
-  hidden view: hiding the focused view moves focus to the next shown view that
-  takes keys.
+  makes it take the keys, and hiding it gives them back. A modal view takes
+  keys without focus, so focus never moves onto one. Focus can't land on a
+  hidden view: hiding or removing the focused view moves focus to the next
+  shown view that takes keys and isn't modal, or to none.
+- **Focus and whether a view takes keys.** `TakesKeys` can change (the machine
+  view takes keys only while the Ozzy is on), so focus is on a shown view
+  whatever it takes now. A focused view that takes no keys keeps focus, is
+  given no keys, and isn't the input view (whose cursor is shown) until it
+  takes them again. So closing the panel focuses the machine view even while
+  the Ozzy is off, and it has the keys once the Ozzy is on.
 - **Alignment is each view's own.** A view is given its whole area, and lays
   out its content in it as suits it: the machine's screen centered, the
   status, prompt, and log on the left, and the error's lines centered. A
@@ -507,8 +589,13 @@ void WriteTextFrame(TextContent& content, TextPosition position, TextSize size,
   its pixels, so it scales an image to fit the view's area, keeping its aspect,
   and centers it.
 - **Text in cells, not lines,** so the machine view's screen keeps its
-  attributes and every view is drawn the same way. Each code point is one cell.
-  Wide characters (two cells) aren't handled.
+  attributes and every view is drawn the same way, and any cell can be written
+  in place. Each code point is one cell, held as a `char32_t` rather than as
+  UTF-8, so a cell is 8 bytes with nothing on the heap. The writing functions
+  decode UTF-8 once, and a frontend encodes each cell it draws
+  (`gb::AppendUtf8`). A cell could be packed into 4 bytes (21 bits of code
+  point and 8 of attributes), at the cost of accessors, if size ever matters
+  more. Wide characters (two cells) aren't handled.
 - **An image in gray levels,** as the screen has three (off, dim, and bright),
   which the machine view makes 0, 128, and 255, and a frontend picks the color.
   Colors come when a device has them.
@@ -517,7 +604,10 @@ void WriteTextFrame(TextContent& content, TextPosition position, TextSize size,
 won't draw it. The content is private to each view, and each setter calls
 `Changed()`. A view must outlive its registration in the set, which the handle
 ties to the owner of both (the app owns its views and their handles together,
-handles declared after views).
+handles declared after views and the set). Misuse is a `CHECK` failure: a view
+destroyed while in a set, a set destroyed with views in it, a view added to two
+sets, a name used twice, and adding or removing a view during
+`ViewSet::Update`.
 
 ### The machine view (ozzy/app)
 
@@ -527,8 +617,9 @@ handles declared after views).
 - **Its text** is what `ConsoleDisplay` draws today, laid out at the size it is
   given:
   - With a screen: the screen's cells as of its last refresh, each character as
-    the Unicode character closest to its glyph (`GetCharacterText`, moved from
-    `ozzy/term`), with its attributes and the screen's cursor, centered
+    the Unicode code point closest to its glyph (`GetCharacterCodePoint`, from
+    `ozzy/term`'s `GetCharacterText`, moved and returning a `char32_t`, as a
+    cell holds), with its attributes and the screen's cursor, centered
     in the view. Where there are two columns and two rows more than the
     screen, a single-line frame is drawn around it (`WriteTextFrame`), so its
     edge shows. Where the screen doesn't fit, the message `ConsoleDisplay`
@@ -538,7 +629,7 @@ handles declared after views).
     moved from `ozzy/term`).
   - With neither, or while the Ozzy is off: a message saying so, centered.
 - **Its image** is the screen's pixels as gray levels, when the screen draws
-  them (`draw_pixels`), made at each refresh. `ozzyterm` turns them off, as now,
+  them (`draw_pixels`), updated in place at each refresh. `ozzyterm` turns them off, as now,
   so the terminal never sees one.
 - **`Update`** takes the teletype's output into its lines, and notes a screen
   refresh, each stamping a change, whether or not it is shown. So nothing is
@@ -652,14 +743,15 @@ to unregister.
   nothing special yet.
 - **The console's picture is composed**, rather than drawn piece by piece: each
   frame something is newer than the stamp drawn, or the console resized, the
-  terminal makes one picture of the console's cells. Each shown view's text is
-  put at its place, bottom up, with its border (`WriteTextFrame`). Then it
+  terminal makes one picture of the console's cells, which it keeps and resets
+  in place (`ResetTextContent`), as views do. Each shown view's text is put at
+  its place, bottom up, with its border (`WriteTextFrame`). Then it
   draws only the rows that differ from the last composed picture, as
   `DrawConsoleText` does now. So a floating view never fights the machine's
   own redraws, and hiding a view redraws only the
   rows that changed. The cursor is the set's input view's.
 - `DrawConsoleText` draws a picture of `TextCell`s rather than a
-  `ScreenPicture`. `ConsoleDisplay` goes: what it laid out is the machine
+  `ScreenPicture`, encoding each cell's code point as UTF-8. `ConsoleDisplay` goes: what it laid out is the machine
   view's, and what it drew is the composed picture. `TerminalFrontend` rings the
   console's bell when the machine view has one.
 
@@ -795,7 +887,7 @@ Depends on: nothing.
   another drive, an image that doesn't open, and ejecting an empty drive, each
   changing nothing; a relative path is made absolute.
 
-### CL4 [ ] ozzy/app: Views
+### CL4 [x] ozzy/app: Views
 
 Depends on: nothing.
 
@@ -813,7 +905,8 @@ Depends on: nothing.
   modal view takes every key, the topmost of two, and its cursor is the one
   shown, and hiding it gives keys back to the focused view; keys to the focused
   view, and none when nothing takes them; stamps from one sequence, newest
-  across views, and for showing, hiding, and focus.
+  across views, and for showing, hiding, and focus; `GetText` laid out again
+  only after a change or a new size, into the same content and storage.
 - `view_test.cc`, for writing text content: text cut at each edge, a code
   point per cell (UTF-8 of several bytes), centered text of odd and even
   widths and wider than the content, a row's attributes, and each frame, with
@@ -825,7 +918,8 @@ Depends on: CL4.
 
 - `machine_view.h` and `machine_view.cc`: `MachineView`.
 - `teletype_view.*` and the character text of `console_text.*`
-  (`GetCharacterText`) move from `ozzy/term` to `ozzy/app`, with their tests.
+  (`GetCharacterText`) move from `ozzy/term` to `ozzy/app`, with their tests,
+  the latter as `GetCharacterCodePoint`, returning a `char32_t`.
 - Unused by the app yet: the terminal still draws with `ConsoleDisplay`, so no
   visible change.
 
