@@ -729,7 +729,7 @@ to unregister.
 
 ## CLs
 
-### CL1 [ ] ozzy/machine, manual: Image paths with a protocol are kept as written
+### CL1 [x] ozzy/machine, manual: Image paths with a protocol are kept as written
 
 Depends on: nothing.
 

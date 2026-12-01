@@ -350,7 +350,12 @@ void OzzySettingsReader::ReadImage(const gb::ConfigReader& image,
     image.Reject(absl::StrCat("isn't a valid path: ", text));
     return;
   }
-  if (!gb::IsPathAbsolute(*path)) {
+
+  // A path with a protocol is kept as written: a relative one is from its
+  // protocol's current folder when it is opened.
+  std::string_view protocol;
+  gb::RemoveProtocol(*path, &protocol);
+  if (protocol.empty() && !gb::IsPathAbsolute(*path)) {
     *path = gb::NormalizePath(gb::JoinPath(folder_, *path));
     if (path->empty()) {
       image.Reject(absl::StrCat("isn't a path in the config's folder: ", text));
