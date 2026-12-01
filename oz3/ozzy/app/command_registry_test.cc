@@ -144,6 +144,10 @@ TEST_F(CommandRegistryTest, UnknownCommand) {
   EXPECT_EQ(result.status().message(),
             "Unknown command \":\". Type help to list the commands.");
 
+  result = registry_.Run("on\nnow");
+  EXPECT_EQ(result.status().code(), absl::StatusCode::kInvalidArgument);
+  EXPECT_EQ(result.status().message(), "A command is one line.");
+
   result = registry_.Run("");
   EXPECT_EQ(result.status().code(), absl::StatusCode::kInvalidArgument);
   EXPECT_EQ(result.status().message(), "Type help to list the commands.");

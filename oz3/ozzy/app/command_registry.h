@@ -144,7 +144,7 @@ class CommandRegistry final {
   // Registers `def`, which is unregistered when the returned handle is
   // destroyed. Its name, and each of its hot keys, must not be another
   // registered command's, and it must have a handler. Its arguments' grammar
-  // must be valid, which is only checked when the commands are next run.
+  // must be valid.
   [[nodiscard]] CommandRegistration Register(std::unique_ptr<CommandDef> def);
 
   // Parses `line` with the grammar of the command its first word names, and

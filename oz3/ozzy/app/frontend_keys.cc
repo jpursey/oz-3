@@ -53,9 +53,11 @@ std::string GetKeyName(uint16_t key) {
   }
   const int code = key & 0xFF;
 
-  // Ctrl with A to Z is the control codes, which include Backspace, Tab, and
-  // Enter, so with Ctrl they are named as the letters.
-  if ((key & kKeyCtrl) != 0 && code >= 1 && code <= 'Z' - 'A' + 1) {
+  // Ctrl with A to Z is the control codes, which include Backspace, so Ctrl
+  // with it is named as the letter. Tab and Enter keep their names, as Ctrl
+  // with them is more likely what was pressed than Ctrl with I or M.
+  if ((key & kKeyCtrl) != 0 && code >= 1 && code <= 'Z' - 'A' + 1 &&
+      code != kKeyTab && code != kKeyEnter) {
     name.push_back(static_cast<char>('A' + code - 1));
     return name;
   }

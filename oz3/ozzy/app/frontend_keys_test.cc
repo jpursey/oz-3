@@ -28,6 +28,8 @@ TEST(FrontendKeysTest, KeyNames) {
 TEST(FrontendKeysTest, KeyNamesWithModifiers) {
   EXPECT_EQ(GetKeyName(0x0C | kKeyCtrl), "Ctrl+L");
   EXPECT_EQ(GetKeyName(kKeyBackspace | kKeyCtrl), "Ctrl+H");
+  EXPECT_EQ(GetKeyName(kKeyTab | kKeyCtrl), "Ctrl+Tab");
+  EXPECT_EQ(GetKeyName(kKeyEnter | kKeyCtrl), "Ctrl+Enter");
   EXPECT_EQ(GetKeyName(0x11 | kKeyCtrl | kKeyAlt), "Ctrl+Alt+Q");
   EXPECT_EQ(GetKeyName(kKeyF6 | kKeyShift), "Shift+F6");
   EXPECT_EQ(GetKeyName(kKeyPageUp | kKeyAlt), "Alt+PageUp");

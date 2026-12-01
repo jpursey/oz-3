@@ -152,6 +152,9 @@ CommandRegistration CommandRegistry::Register(std::unique_ptr<CommandDef> def) {
   CHECK(def->run != nullptr)
       << "Command \"" << def->name << "\" has no handler";
   for (uint16_t key : def->hot_keys) {
+    CHECK(absl::c_count(def->hot_keys, key) == 1)
+        << "Hot key " << GetKeyName(key) << " of command \"" << def->name
+        << "\" is listed more than once";
     const CommandDef* other = FindHotKey(key);
     CHECK(other == nullptr)
         << "Hot key " << GetKeyName(key) << " of command \"" << def->name
@@ -159,7 +162,11 @@ CommandRegistration CommandRegistry::Register(std::unique_ptr<CommandDef> def) {
   }
   const CommandDef* registered = def.get();
   commands_.push_back(std::move(def));
+
+  // The grammar is built now, so one that is wrong fails where it is
+  // registered.
   program_.reset();
+  GetProgram();
   return CommandRegistration(this, registered);
 }
 
@@ -210,6 +217,9 @@ std::shared_ptr<const gb::ParserProgram> CommandRegistry::GetProgram() {
 }
 
 absl::StatusOr<std::string> CommandRegistry::Run(std::string_view line) {
+  if (line.find('\n') != std::string_view::npos) {
+    return absl::InvalidArgumentError("A command is one line.");
+  }
   std::shared_ptr<gb::Lexer> lexer = gb::Lexer::Create(GetLexerProgram());
   const gb::LexerContentId content = lexer->AddContent(std::string(line));
   if (content == gb::kNoLexerContent) {

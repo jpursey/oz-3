@@ -590,7 +590,8 @@ class CommandRegistry final {
   // destroyed. Its name, and its hot keys, must not be another's.
   CommandRegistration Register(std::unique_ptr<CommandDef> def);
 
-  // Parses `line` with every command's grammar and runs the one it names.
+  // Parses `line` with the grammar of the command its first word names, and
+  // runs it.
   // Returns what the command said, or the parse error, or the command's error.
   absl::StatusOr<std::string> Run(std::string_view line);
 
