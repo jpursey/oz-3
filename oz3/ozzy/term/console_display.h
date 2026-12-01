@@ -11,9 +11,9 @@
 
 #include "oz3/devices/screen/screen.h"
 #include "oz3/devices/teletype/teletype.h"
+#include "oz3/ozzy/app/teletype_view.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/term/console.h"
-#include "oz3/ozzy/term/teletype_view.h"
 
 namespace oz3 {
 

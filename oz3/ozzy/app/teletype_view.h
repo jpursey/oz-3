@@ -3,22 +3,21 @@
 // Use of this source code is governed by an MIT-style License that can be found
 // in the LICENSE file or at https://opensource.org/licenses/MIT.
 
-#ifndef OZ3_OZZY_TERM_TELETYPE_VIEW_H_
-#define OZ3_OZZY_TERM_TELETYPE_VIEW_H_
+#ifndef OZ3_OZZY_APP_TELETYPE_VIEW_H_
+#define OZ3_OZZY_APP_TELETYPE_VIEW_H_
 
 #include <cstdint>
 #include <deque>
 #include <string>
 #include <string_view>
 
-#include "oz3/devices/screen/screen.h"
-#include "oz3/ozzy/term/console.h"
+#include "oz3/ozzy/app/view.h"
 
 namespace oz3 {
 
-// The lines a teletype printed, as a view of any size: the lines wrap at the
-// view's width, and the line being printed is at the bottom, with the lines
-// before it above, as on a teletype's paper.
+// The lines a teletype printed, laid out at any size: the lines wrap at the
+// width, and the line being printed is at the bottom, with the lines before it
+// above, as on a teletype's paper.
 class TeletypeView final {
  public:
   //----------------------------------------------------------------------------
@@ -57,16 +56,17 @@ class TeletypeView final {
   void Print(std::string_view output);
 
   // Returns the number of characters Print printed that changed the lines or
-  // the print position, so a host draws the view again only when it changes.
+  // the print position, so a host lays them out again only when they change.
   int64_t GetChangeCount() const { return change_count_; }
 
   // Returns whether a bell was printed since the last call.
   bool TakeBell();
 
-  // Returns the view at `size`, which isn't empty, as a picture of its
-  // characters with no attributes. The cursor is at the print position, a
-  // slowly blinking block, or off if that is above the view.
-  ScreenPicture GetPicture(ConsoleSize size) const;
+  // Lays out the lines in `content`, at its size, which ResetTextContent has
+  // made all spaces with no cursor. The cells have no attributes. The cursor
+  // is at the print position, a blinking block, or none if that is above the
+  // content.
+  void LayOut(TextContent& content) const;
 
  private:
   //----------------------------------------------------------------------------
@@ -83,4 +83,4 @@ class TeletypeView final {
 
 }  // namespace oz3
 
-#endif  // OZ3_OZZY_TERM_TELETYPE_VIEW_H_
+#endif  // OZ3_OZZY_APP_TELETYPE_VIEW_H_

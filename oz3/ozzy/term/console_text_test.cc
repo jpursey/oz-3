@@ -6,8 +6,6 @@
 #include "oz3/ozzy/term/console_text.h"
 
 #include <cstdint>
-#include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -28,17 +26,6 @@ namespace {
 // Returns a control sequence: `sequence`, after the escape and '['.
 std::string Csi(std::string_view sequence) {
   return absl::StrCat("\x1B[", sequence);
-}
-
-// Returns the code point of the text of `character`, or 0 if it isn't UTF-8
-// for one code point.
-int GetCharacterCodePoint(int character) {
-  std::string_view text = GetCharacterText(static_cast<uint8_t>(character));
-  const std::optional<char32_t> code_point = gb::ConsumeCodePoint(&text);
-  if (!code_point.has_value() || !text.empty()) {
-    return 0;
-  }
-  return static_cast<int>(*code_point);
 }
 
 // Returns a picture of `rows` of plain characters, all the same width, with
@@ -71,78 +58,6 @@ std::string DrawAll(const std::vector<std::string_view>& rows,
 }
 
 //==============================================================================
-// GetCharacterText
-//==============================================================================
-
-TEST(ConsoleTextTest, EveryCharacterIsOnePrintableCharacter) {
-  for (int character = 0; character < 256; ++character) {
-    SCOPED_TRACE(character);
-    const int code_point = GetCharacterCodePoint(character);
-    EXPECT_GE(code_point, 0x20);
-    EXPECT_NE(code_point, 0x7F);
-    EXPECT_FALSE(code_point >= 0x80 && code_point < 0xA0) << "A C1 control";
-  }
-}
-
-TEST(ConsoleTextTest, AsciiIsItself) {
-  for (int character = 0x20; character < 0x7F; ++character) {
-    EXPECT_EQ(GetCharacterText(static_cast<uint8_t>(character)),
-              std::string(1, static_cast<char>(character)));
-  }
-}
-
-TEST(ConsoleTextTest, Graphics) {
-  EXPECT_EQ(GetCharacterCodePoint(0x00), 0x25AF);
-  EXPECT_EQ(GetCharacterCodePoint(0x01), 0x258C);
-  EXPECT_EQ(GetCharacterCodePoint(0x0C), 0x254B);
-  EXPECT_EQ(GetCharacterCodePoint(0x13), 0x00BC);
-  EXPECT_EQ(GetCharacterCodePoint(0x16), 0x2588);
-  EXPECT_EQ(GetCharacterCodePoint(0x1D), 0x00BD);
-  EXPECT_EQ(GetCharacterCodePoint(0x1F), 0x251B);
-  EXPECT_EQ(GetCharacterCodePoint(0x7F), 0x2592);
-}
-
-TEST(ConsoleTextTest, Sextants) {
-  // The blank, the halves, and the full sextant are other characters, and
-  // Unicode's sextants are the rest, in order.
-  EXPECT_EQ(GetCharacterCodePoint(0x80), 0x0020);
-  EXPECT_EQ(GetCharacterCodePoint(0x81), 0x1FB00);
-  EXPECT_EQ(GetCharacterCodePoint(0x94), 0x1FB13);
-  EXPECT_EQ(GetCharacterCodePoint(0x95), 0x258C);
-  EXPECT_EQ(GetCharacterCodePoint(0x96), 0x1FB14);
-  EXPECT_EQ(GetCharacterCodePoint(0xA9), 0x1FB27);
-  EXPECT_EQ(GetCharacterCodePoint(0xAA), 0x2590);
-  EXPECT_EQ(GetCharacterCodePoint(0xAB), 0x1FB28);
-  EXPECT_EQ(GetCharacterCodePoint(0xBE), 0x1FB3B);
-  EXPECT_EQ(GetCharacterCodePoint(0xBF), 0x2588);
-
-  // Each sextant is its own character.
-  std::set<int> sextants;
-  for (int character = 0x80; character <= 0xBF; ++character) {
-    sextants.insert(GetCharacterCodePoint(character));
-  }
-  EXPECT_EQ(sextants.size(), 64);
-}
-
-TEST(ConsoleTextTest, Symbols) {
-  EXPECT_EQ(GetCharacterCodePoint(0xC0), 0x2500);
-  EXPECT_EQ(GetCharacterCodePoint(0xCA), 0x253C);
-  EXPECT_EQ(GetCharacterCodePoint(0xCB), 0x2550);
-  EXPECT_EQ(GetCharacterCodePoint(0xD5), 0x256C);
-  EXPECT_EQ(GetCharacterCodePoint(0xD6), 0x2574);
-  EXPECT_EQ(GetCharacterCodePoint(0xDA), 0x256D);
-  EXPECT_EQ(GetCharacterCodePoint(0xDE), 0x2591);
-  EXPECT_EQ(GetCharacterCodePoint(0xE1), 0x2580);
-  EXPECT_EQ(GetCharacterCodePoint(0xE3), 0x2571);
-  EXPECT_EQ(GetCharacterCodePoint(0xE6), 0x25E2);
-  EXPECT_EQ(GetCharacterCodePoint(0xEA), 0x2190);
-  EXPECT_EQ(GetCharacterCodePoint(0xEE), 0x2660);
-  EXPECT_EQ(GetCharacterCodePoint(0xF2), 0x2022);
-  EXPECT_EQ(GetCharacterCodePoint(0xFC), 0x00A3);
-  EXPECT_EQ(GetCharacterCodePoint(0xFF), 0x2195);
-}
-
-//==============================================================================
 // Drawing rows
 //==============================================================================
 
@@ -154,9 +69,8 @@ TEST(ConsoleTextTest, DrawsEveryRowFirst) {
 TEST(ConsoleTextTest, DrawsCharactersAsText) {
   ScreenPicture picture = MakePicture({"ab"});
   picture.cells = {0xC0, 0x81};
-  EXPECT_EQ(
-      DrawConsoleText(picture, nullptr),
-      DrawAll({absl::StrCat(GetCharacterText(0xC0), GetCharacterText(0x81))}));
+  EXPECT_EQ(DrawConsoleText(picture, nullptr),
+            DrawAll({gb::ToUtf8(U"\u2500\U0001FB00")}));
 }
 
 TEST(ConsoleTextTest, Attributes) {

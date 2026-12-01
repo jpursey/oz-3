@@ -912,7 +912,7 @@ Depends on: nothing.
   widths and wider than the content, a row's attributes, and each frame, with
   an area at the content's edge cut off.
 
-### CL5 [ ] ozzy/app, ozzy/term: The machine view
+### CL5 [x] ozzy/app, ozzy/term: The machine view
 
 Depends on: CL4.
 
