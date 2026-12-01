@@ -180,7 +180,8 @@ class CommandRegistry final {
 
   std::vector<std::unique_ptr<CommandDef>> commands_;
 
-  // Built from the commands when they are next run after they change.
+  // Built from the commands when one is registered, and after one is
+  // unregistered, when a command is next run.
   std::shared_ptr<const gb::ParserProgram> program_;
 };
 
