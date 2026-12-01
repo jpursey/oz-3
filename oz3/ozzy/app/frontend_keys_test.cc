@@ -38,13 +38,13 @@ TEST(FrontendKeysTest, KeyNamesWithModifiers) {
 }
 
 TEST(FrontendKeysTest, PanelKey) {
-  constexpr uint16_t kCtrlP = 'P' - 'A' + 1;
-  EXPECT_TRUE(IsPanelKey(kCtrlP | kKeyCtrl | kKeyAlt));
-  EXPECT_TRUE(IsPanelKey(kCtrlP | kKeyCtrl | kKeyAlt | kKeyShift));
-  EXPECT_FALSE(IsPanelKey(kCtrlP | kKeyCtrl));
-  EXPECT_FALSE(IsPanelKey(kCtrlP | kKeyAlt));
+  EXPECT_EQ(CtrlKey('P'), 0x10 | kKeyCtrl);
+  EXPECT_TRUE(IsPanelKey(CtrlKey('P') | kKeyAlt));
+  EXPECT_TRUE(IsPanelKey(CtrlKey('P') | kKeyAlt | kKeyShift));
+  EXPECT_FALSE(IsPanelKey(CtrlKey('P')));
+  EXPECT_FALSE(IsPanelKey(0x10 | kKeyAlt));
   EXPECT_FALSE(IsPanelKey('p' | kKeyCtrl | kKeyAlt));
-  EXPECT_FALSE(IsPanelKey(('Q' - 'A' + 1) | kKeyCtrl | kKeyAlt));
+  EXPECT_FALSE(IsPanelKey(CtrlKey('Q') | kKeyAlt));
 }
 
 }  // namespace

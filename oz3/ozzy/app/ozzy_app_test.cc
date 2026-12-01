@@ -54,11 +54,6 @@ using ::testing::IsEmpty;
 using ::testing::Not;
 using ::testing::Optional;
 
-// Returns Ctrl with `letter`, as a typed key event.
-constexpr uint16_t CtrlKey(char letter) {
-  return static_cast<uint16_t>((letter - 'A' + 1) | kKeyCtrl);
-}
-
 // The keys of the panel.
 constexpr uint16_t kPanelKey = CtrlKey('P') | kKeyAlt;
 constexpr uint16_t kLogKey = CtrlKey('L');
@@ -235,20 +230,6 @@ class OzzyAppTest : public ::testing::Test {
       return s_no_frame;
     }
     return state().frames[index];
-  }
-
-  // Returns the machine view's text at the last Update, a line per row, or
-  // "<not shown>" if it wasn't shown then.
-  std::string GetLastMachineText() {
-    if (state().frames.empty()) {
-      return "<not shown>";
-    }
-    for (const FakeShownView& view : state().frames.back().shown) {
-      if (view.name == MachineView::kName) {
-        return absl::StrJoin(view.rows, "\n");
-      }
-    }
-    return "<not shown>";
   }
 
   // Adds a frame whose typed keys are `typed`, and whose key changes are
@@ -617,7 +598,8 @@ TEST_F(OzzyAppTest, FrontendShowsTheMachineView) {
     EXPECT_EQ(frame.shown[0].name, MachineView::kName);
   }
   EXPECT_GT(state().frames[0].stamp, 0);
-  EXPECT_THAT(GetLastMachineText(), Not(HasSubstr("The Ozzy is off.")));
+  EXPECT_THAT(GetViewText(MachineView::kName),
+              Not(HasSubstr("The Ozzy is off.")));
 }
 
 TEST_F(OzzyAppTest, TeletypesBellRingsAfterTheFrontendUpdates) {
@@ -678,7 +660,7 @@ TEST_F(OzzyAppTest, RestartPowersOnANewOzzy) {
   LoadAtFirstPowerOn(kRestart);
   EXPECT_EQ(RunApp({}), 0);
   EXPECT_THAT(state().calls, ElementsAre("PowerOn", "PowerOn", "Update"));
-  EXPECT_THAT(GetLastMachineText(), Not(HasSubstr("The Ozzy")));
+  EXPECT_THAT(GetViewText(MachineView::kName), Not(HasSubstr("The Ozzy")));
 }
 
 TEST_F(OzzyAppTest, RestartIsLogged) {

@@ -21,6 +21,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/app/frontend_keys.h"
 
 namespace oz3 {
 namespace {
@@ -28,10 +29,6 @@ namespace {
 using ::testing::ElementsAre;
 
 // A typed Ctrl with a letter, as a terminal reads it (see keyboard.h).
-constexpr uint16_t CtrlKey(char letter) {
-  return static_cast<uint16_t>((letter - 'A' + 1) | kKeyCtrl);
-}
-
 // Returns what a command said, or its error's message after "Error: ".
 std::string Said(const absl::StatusOr<std::string>& result) {
   if (!result.ok()) {

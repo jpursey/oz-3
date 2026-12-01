@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "oz3/devices/keyboard/keyboard.h"
+
 namespace oz3 {
 
 // A key pressed or released, by its key code (see keyboard.h).
@@ -25,6 +27,12 @@ struct FrontendKeys {
   std::vector<uint16_t> typed;     // Typed key events (see keyboard.h).
   std::vector<KeyChange> changes;  // Keys pressed and released.
 };
+
+// Returns the typed key event of Ctrl with `letter` (A to Z), which is the
+// letter's control code with Ctrl held (see keyboard.h).
+constexpr uint16_t CtrlKey(char letter) {
+  return static_cast<uint16_t>((letter - 'A' + 1) | kKeyCtrl);
+}
 
 // Returns whether the typed key event `key` (see keyboard.h) is the one that
 // opens and closes an app's panel: Ctrl+Alt+P, with or without Shift. AltGr is

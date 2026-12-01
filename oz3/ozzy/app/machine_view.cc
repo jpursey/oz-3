@@ -6,7 +6,6 @@
 #include "oz3/ozzy/app/machine_view.h"
 
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>

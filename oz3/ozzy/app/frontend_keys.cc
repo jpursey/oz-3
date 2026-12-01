@@ -41,8 +41,7 @@ constexpr KeyName kKeyNames[] = {
 }  // namespace
 
 bool IsPanelKey(uint16_t key) {
-  constexpr uint16_t kCtrlP = 'P' - 'A' + 1;
-  return (key & ~kKeyShift) == (kCtrlP | kKeyCtrl | kKeyAlt);
+  return (key & ~kKeyShift) == (CtrlKey('P') | kKeyAlt);
 }
 
 std::string GetKeyName(uint16_t key) {

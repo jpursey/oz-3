@@ -155,8 +155,8 @@ constexpr uint16_t kFocusNextKey = kKeyF6;
 constexpr uint16_t kFocusPreviousKey = kKeyF6 | kKeyShift;
 
 // The hot keys of the log and help commands.
-constexpr uint16_t kLogKey = ('L' - 'A' + 1) | kKeyCtrl;
-constexpr uint16_t kHelpKey = ('H' - 'A' + 1) | kKeyCtrl;
+constexpr uint16_t kLogKey = CtrlKey('L');
+constexpr uint16_t kHelpKey = CtrlKey('H');
 
 // The error a command returns for the user.
 absl::Status CommandError(std::string_view message) {
@@ -233,7 +233,7 @@ bool OzzyApp::Update(absl::Duration delta_time) {
   ++stats_.frames;
   stats_.time += delta_time;
   stats_.cycles += result.cycles;
-  UpdateSpeed(result.cycles, delta_time);
+  UpdateSpeed();
   if (result.power_request.has_value()) {
     DoPowerRequest(*result.power_request);
   }
@@ -351,15 +351,14 @@ absl::Status OzzyApp::PowerOn() {
   Ozzy* const ozzy = host_->GetOzzy();
   power_on_callback_(*ozzy);
   machine_view_.Attach(ozzy);
-  speed_cycles_ = 0;
-  speed_time_ = absl::ZeroDuration();
-  speed_percent_.reset();
+  speed_start_ = stats_;
   return absl::OkStatus();
 }
 
 void OzzyApp::PowerOff() {
   machine_view_.Detach();
   host_->PowerOff();
+  speed_percent_.reset();
 }
 
 void OzzyApp::ShowPowerOnError(const absl::Status& status) {
@@ -388,18 +387,17 @@ void OzzyApp::DoPowerRequest(const PowerRequest& request) {
   }
 }
 
-void OzzyApp::UpdateSpeed(Cycles cycles, absl::Duration time) {
-  speed_cycles_ += cycles;
-  speed_time_ += time;
-  if (speed_time_ < absl::Seconds(1)) {
+void OzzyApp::UpdateSpeed() {
+  const absl::Duration time = stats_.time - speed_start_.time;
+  if (time < absl::Seconds(1)) {
     return;
   }
-  const double expected_cycles = static_cast<double>(host_->GetClockHz()) *
-                                 absl::ToDoubleSeconds(speed_time_);
-  speed_percent_ = static_cast<int>(std::lround(
-      100.0 * static_cast<double>(speed_cycles_) / expected_cycles));
-  speed_cycles_ = 0;
-  speed_time_ = absl::ZeroDuration();
+  const double expected_cycles =
+      static_cast<double>(host_->GetClockHz()) * absl::ToDoubleSeconds(time);
+  const Cycles cycles = stats_.cycles - speed_start_.cycles;
+  speed_percent_ = static_cast<int>(
+      std::lround(100.0 * static_cast<double>(cycles) / expected_cycles));
+  speed_start_ = stats_;
 }
 
 //------------------------------------------------------------------------------
@@ -510,7 +508,7 @@ void OzzyApp::UpdateShownViews() {
 std::string OzzyApp::GetStatusText() const {
   std::string text = absl::StrCat("Ozzy: ", host_->IsOn() ? "on" : "off", ", ",
                                   FormatClockRate(host_->GetClockHz()));
-  if (host_->IsOn() && speed_percent_.has_value()) {
+  if (speed_percent_.has_value()) {
     absl::StrAppend(&text, ", ", *speed_percent_, "%");
   }
   for (int drive = 0; drive < host_->GetDriveCount(); ++drive) {
@@ -636,11 +634,7 @@ absl::StatusOr<std::string> OzzyApp::RunOn() {
   if (host_->IsOn()) {
     return CommandError("The Ozzy is on already.");
   }
-  if (const absl::Status status = PowerOn(); !status.ok()) {
-    return status;
-  }
-  SetPanelOpen(false);
-  return "The Ozzy is on.";
+  return RunRestart();
 }
 
 absl::StatusOr<std::string> OzzyApp::RunOff() {
@@ -708,7 +702,7 @@ absl::StatusOr<std::string> OzzyApp::RunStats() const {
       stats_.frames == 0 ? "The Ozzy hasn't run yet.\n" : FormatStats(stats_);
   absl::StrAppend(&text, "The clock rate is ",
                   FormatClockRate(host_->GetClockHz()));
-  if (host_->IsOn() && speed_percent_.has_value()) {
+  if (speed_percent_.has_value()) {
     absl::StrAppend(&text, ", and the Ozzy ran at ", *speed_percent_,
                     "% of it over the last second.");
   } else {

@@ -189,8 +189,9 @@ class OzzyApp final : public gb::Game {
   // Does what a program's power request asks.
   void DoPowerRequest(const PowerRequest& request);
 
-  // Adds a frame's cycles and time to the speed over the last second.
-  void UpdateSpeed(Cycles cycles, absl::Duration time);
+  // Measures the speed again once a second has run since it was last
+  // measured.
+  void UpdateSpeed();
 
   //----------------------------------------------------------------------------
   // Keys and views
@@ -295,10 +296,10 @@ class OzzyApp final : public gb::Game {
 
   OzzyAppStats stats_;
 
-  // The cycles and time run since the speed was last measured, and the speed
-  // as a percent of the clock rate, once a second has run since power on.
-  Cycles speed_cycles_ = 0;
-  absl::Duration speed_time_;
+  // The stats when the speed was last measured (or the Ozzy powered on), and
+  // the speed, as the cycles of the last second as a percent of the clock
+  // rate, while the Ozzy is on and once a second has run since power on.
+  OzzyAppStats speed_start_;
   std::optional<int> speed_percent_;
 };
 
