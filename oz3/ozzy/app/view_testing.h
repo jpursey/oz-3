@@ -58,6 +58,25 @@ inline std::vector<uint8_t> GetRowAttributes(const TextContent& content,
   return attributes;
 }
 
+// Keeps a view in a set of its own, so its changes are stamped.
+class ViewInSet {
+ public:
+  explicit ViewInSet(View* view) : registration_(set_.Add(view)) {}
+
+  // Returns whether the view changed since the last call.
+  bool Changed() {
+    const int64_t stamp = set_.GetStamp();
+    const bool changed = stamp != last_stamp_;
+    last_stamp_ = stamp;
+    return changed;
+  }
+
+ private:
+  ViewSet set_;
+  ViewRegistration registration_;
+  int64_t last_stamp_ = 0;
+};
+
 }  // namespace oz3
 
 #endif  // OZ3_OZZY_APP_VIEW_TESTING_H_
