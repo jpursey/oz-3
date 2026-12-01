@@ -41,12 +41,10 @@ std::string Csi(std::string_view sequence) {
 // no cursor.
 TextContent MakePicture(const std::vector<std::string_view>& rows) {
   TextContent picture;
-  picture.size = {.columns = static_cast<int>(rows[0].size()),
-                  .rows = static_cast<int>(rows.size())};
-  for (std::string_view row : rows) {
-    for (char character : row) {
-      picture.cells.push_back({.code_point = static_cast<char32_t>(character)});
-    }
+  ResetTextContent(picture, {.columns = static_cast<int>(rows[0].size()),
+                             .rows = static_cast<int>(rows.size())});
+  for (int row = 0; row < static_cast<int>(rows.size()); ++row) {
+    WriteText(picture, {.row = row}, rows[row]);
   }
   return picture;
 }

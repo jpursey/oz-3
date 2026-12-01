@@ -21,6 +21,35 @@ int GetBorderCells(const View& view) {
   return view.GetBorder() == ViewBorder::kNone ? 0 : 1;
 }
 
+// Returns the size `view` prefers within `max`, cut to it.
+TextSize GetPreferredSize(const View& view, TextSize max) {
+  const TextSize preferred = view.GetPreferredTextSize(max);
+  return {.columns = std::clamp(preferred.columns, 0, max.columns),
+          .rows = std::clamp(preferred.rows, 0, max.rows)};
+}
+
+// Returns the place of `view` centered in the area of the console's rows from
+// `top` of `rows`, a console's `columns` wide, less its border: at its
+// preferred size if `preferred`, or else the whole area. It has no view if
+// there is no room.
+ConsoleViewPlace PlaceCentered(const View* view, int top, int rows, int columns,
+                               bool preferred) {
+  const int border = GetBorderCells(*view);
+  const TextSize max = {.columns = columns - 2 * border,
+                        .rows = rows - 2 * border};
+  if (max.columns <= 0 || max.rows <= 0) {
+    return {};
+  }
+  const TextSize area = preferred ? GetPreferredSize(*view, max) : max;
+  if (area.columns <= 0 || area.rows <= 0) {
+    return {};
+  }
+  return {.view = view,
+          .position = {.column = (max.columns - area.columns) / 2 + border,
+                       .row = top + (max.rows - area.rows) / 2 + border},
+          .size = area};
+}
+
 }  // namespace
 
 std::vector<ConsoleViewPlace> LayOutConsole(absl::Span<const View* const> views,
@@ -44,8 +73,7 @@ std::vector<ConsoleViewPlace> LayOutConsole(absl::Span<const View* const> views,
       if (max.columns <= 0 || max.rows <= 0) {
         continue;
       }
-      const int rows =
-          std::clamp(view->GetPreferredTextSize(max).rows, 0, max.rows);
+      const int rows = GetPreferredSize(*view, max).rows;
       if (rows == 0) {
         continue;
       }
@@ -65,32 +93,11 @@ std::vector<ConsoleViewPlace> LayOutConsole(absl::Span<const View* const> views,
 
   for (int index = 0; index < count; ++index) {
     const View* const view = views[index];
-    const int border = GetBorderCells(*view);
     if (view->GetPlacement() == ViewPlacement::kMain) {
-      const TextSize area = {.columns = size.columns - 2 * border,
-                             .rows = bottom - top - 2 * border};
-      if (area.columns > 0 && area.rows > 0) {
-        places[index] = {.view = view,
-                         .position = {.column = border, .row = top + border},
-                         .size = area};
-      }
+      places[index] =
+          PlaceCentered(view, top, bottom - top, size.columns, false);
     } else if (view->GetPlacement() == ViewPlacement::kFloating) {
-      const TextSize max = {.columns = size.columns - 2 * border,
-                            .rows = size.rows - 2 * border};
-      if (max.columns <= 0 || max.rows <= 0) {
-        continue;
-      }
-      const TextSize preferred = view->GetPreferredTextSize(max);
-      const TextSize area = {
-          .columns = std::clamp(preferred.columns, 0, max.columns),
-          .rows = std::clamp(preferred.rows, 0, max.rows)};
-      if (area.columns > 0 && area.rows > 0) {
-        places[index] = {
-            .view = view,
-            .position = {.column = (max.columns - area.columns) / 2 + border,
-                         .row = (max.rows - area.rows) / 2 + border},
-            .size = area};
-      }
+      places[index] = PlaceCentered(view, 0, size.rows, size.columns, true);
     }
   }
 

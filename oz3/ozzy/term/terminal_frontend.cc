@@ -45,19 +45,18 @@ void TerminalFrontend::Update(const ViewSet& views) {
   // Everything is drawn whole again when the console resizes, as the console
   // may lose or move what was drawn.
   const ConsoleSize size = console_->GetSize();
-  const bool resized = size != drawn_size_;
-  if (drawn_ && !resized && views.GetStamp() == drawn_stamp_) {
+  const bool resized = last_picture_.size !=
+                       TextSize{.columns = size.columns, .rows = size.rows};
+  if (!resized && drawn_stamp_ == views.GetStamp()) {
     return;
   }
   const std::vector<const View*> shown = views.GetShown();
   ComposeConsoleText(LayOutConsole(shown, size), views.GetInputView(), size,
                      picture_);
-  console_->Write(
-      DrawConsoleText(picture_, drawn_ && !resized ? &last_picture_ : nullptr));
+  console_->Write(DrawConsoleText(
+      picture_, drawn_stamp_.has_value() ? &last_picture_ : nullptr));
   std::swap(picture_, last_picture_);
-  drawn_ = true;
   drawn_stamp_ = views.GetStamp();
-  drawn_size_ = size;
 }
 
 void TerminalFrontend::RingBell() { console_->Write("\a"); }

@@ -33,15 +33,18 @@ namespace oz3 {
 // FakeFrame
 //==============================================================================
 
-// What a fake frontend was given at an Update.
-struct FakeFrame {
-  // The set's stamp.
-  int64_t stamp = 0;
+// A view shown at a fake frontend's Update: its name, and the rows of its text
+// laid out at FakeFrontendState::text_size.
+struct FakeShownView {
+  std::string name;
+  std::vector<std::string> rows;
+};
 
-  // The names of the shown views, bottom up, and the rows of each one's text
-  // laid out at FakeFrontendState::text_size.
-  std::vector<std::string> shown;
-  std::vector<std::vector<std::string>> text;
+// What a fake frontend was given at an Update: the set's stamp, and the shown
+// views, bottom up.
+struct FakeFrame {
+  int64_t stamp = 0;
+  std::vector<FakeShownView> shown;
 };
 
 //==============================================================================
@@ -121,8 +124,9 @@ class FakeFrontend final : public Frontend {
     FakeFrame& frame = state_->frames.emplace_back();
     frame.stamp = views.GetStamp();
     for (const View* view : views.GetShown()) {
-      frame.shown.emplace_back(view->GetName());
-      frame.text.push_back(GetRows(view->GetText(state_->text_size)));
+      frame.shown.push_back(
+          {.name = std::string(view->GetName()),
+           .rows = GetRows(view->GetText(state_->text_size))});
     }
   }
 

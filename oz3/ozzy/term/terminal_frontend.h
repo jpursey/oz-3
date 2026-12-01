@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string_view>
 
 #include "absl/status/statusor.h"
@@ -60,14 +61,11 @@ class TerminalFrontend final : public Frontend {
 
   const std::unique_ptr<Console> console_;
 
-  // Whether anything was drawn, and the set's stamp and the console's size
-  // when it last was.
-  bool drawn_ = false;
-  int64_t drawn_stamp_ = 0;
-  ConsoleSize drawn_size_;
+  // The set's stamp when the console was last drawn, or none before the first.
+  std::optional<int64_t> drawn_stamp_;
 
-  // The picture last drawn, and the one being drawn, kept so their cells'
-  // storage is reused.
+  // The picture last drawn (at the console's size then), and the one being
+  // drawn, kept so their cells' storage is reused.
   TextContent last_picture_;
   TextContent picture_;
 };

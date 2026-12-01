@@ -187,10 +187,9 @@ class OzzyAppTest : public ::testing::Test {
     if (state().frames.empty()) {
       return "<not shown>";
     }
-    const FakeFrame& frame = state().frames.back();
-    for (int index = 0; index < static_cast<int>(frame.shown.size()); ++index) {
-      if (frame.shown[index] == MachineView::kName) {
-        return absl::StrJoin(frame.text[index], "\n");
+    for (const FakeShownView& view : state().frames.back().shown) {
+      if (view.name == MachineView::kName) {
+        return absl::StrJoin(view.rows, "\n");
       }
     }
     return "<not shown>";
@@ -473,8 +472,10 @@ TEST_F(OzzyAppTest, FrontendShowsTheMachineView) {
   state().quit_after_updates = 2;
   EXPECT_EQ(RunApp({}), 0);
   ASSERT_EQ(state().frames.size(), 2);
-  EXPECT_THAT(state().frames[0].shown, ElementsAre(MachineView::kName));
-  EXPECT_THAT(state().frames[1].shown, ElementsAre(MachineView::kName));
+  for (const FakeFrame& frame : state().frames) {
+    ASSERT_EQ(frame.shown.size(), 1);
+    EXPECT_EQ(frame.shown[0].name, MachineView::kName);
+  }
   EXPECT_GT(state().frames[0].stamp, 0);
   EXPECT_THAT(GetLastMachineText(), Not(HasSubstr("The Ozzy is off.")));
 }
@@ -548,8 +549,9 @@ TEST_F(OzzyAppTest, ShutDownShowsTheExitCodeUntilQuit) {
   EXPECT_THAT(state().calls,
               ElementsAre("PowerOn", "Update", "Update", "Update"));
   for (const FakeFrame& frame : state().frames) {
-    ASSERT_THAT(frame.shown, ElementsAre(MachineView::kName));
-    EXPECT_THAT(absl::StrJoin(frame.text[0], "\n"),
+    ASSERT_EQ(frame.shown.size(), 1);
+    EXPECT_EQ(frame.shown[0].name, MachineView::kName);
+    EXPECT_THAT(absl::StrJoin(frame.shown[0].rows, "\n"),
                 HasSubstr(kShutDownWithMinus3Text));
   }
 }

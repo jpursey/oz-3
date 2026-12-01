@@ -102,7 +102,7 @@ class OzzyApp final : public gb::Game {
   static GB_CONTEXT_CONSTRAINT(kConstraintOzzyApp, kScoped, OzzyApp);
 
   // OPTIONAL: Called with each Ozzy the app powers on, before it first runs,
-  // such as for a test to load a program on it.
+  // for whatever embeds the app to prepare it, such as by loading a program.
   static GB_CONTEXT_CONSTRAINT(kConstraintPowerOnCallback, kInOptional,
                                OzzyPowerOnCallback);
 
