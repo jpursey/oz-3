@@ -39,34 +39,6 @@ The OS, in OZ-3 assembly: the loader in the boot area, the calls, the program
 loader, running programs in the foreground and in parallel on other cores, and
 the shell.
 
-## Panel
-
-- **Layers:** ozzy, apps, manual
-- **Size:** medium
-- **Feature workflow:** yes
-- **Depends on:** nothing
-- **Background:** [ozzy_design.md](ozzy_design.md) (Host application),
-  [ozzy-drives.md](worklog/ozzy-drives.md); [disk_design.md](disk_design.md)
-  (Open questions)
-
-The host's controls for the machine, opened and closed with Ctrl+Alt+P, in the
-terminal app: `on`, `off`, `restart`, `insert` and `eject` a disk, `drives`,
-`help`, and `quit`. It takes the whole console, in place of the screen's
-picture or the teletype view, with the machine's status, its messages, and a
-command line. While it is open, keys go to it and the machine keeps running,
-and while the machine is off, it stays open. The commands, and what they do to
-the machine's state, are `OzzyApp`'s (`ozzy/app`), tested against the fake
-frontend, and the `Frontend` gains a call to show the panel, which
-`TerminalFrontend` draws as text, so the window app can present them too.
-`OzzyApp` may need a `gb::GameStateMachine` for it. Paths are as typed at
-a shell, and a `config:` protocol in the file system is the config file's
-folder, which becomes the default for the config's own image paths. A disk
-inserted while the machine is on goes into the running drive and stays in the
-machine's state, so it is still there after a restart. Ejecting is a floppy
-pulled, as `DiskDrive` has it: what the file system hadn't committed is lost,
-and the OS commits with `CLOSE` and `FLUSH`. An image can't go into two drives,
-as in the config.
-
 ## Headless ozzyterm
 
 - **Layers:** ozzy, apps, manual
