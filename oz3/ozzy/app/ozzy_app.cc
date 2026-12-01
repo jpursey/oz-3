@@ -111,10 +111,14 @@ absl::Status RegisterConfigProtocol(gb::FileSystem& file_system,
                                      std::string(folder))
               .Build());
   if (protocol == nullptr || !file_system.Register(std::move(protocol), name)) {
+    if (folder.empty()) {
+      return absl::FailedPreconditionError(
+          absl::StrCat("Failed to make the ", kConfigProtocol,
+                       ": protocol for the current folder"));
+    }
     return absl::FailedPreconditionError(
-        absl::StrCat("Failed to make the ", kConfigProtocol, ": protocol for ",
-                     folder.empty() ? "the current folder"
-                                    : absl::StrCat("the folder ", folder)));
+        absl::StrCat("Failed to make the ", kConfigProtocol,
+                     ": protocol for the folder ", folder));
   }
   return absl::OkStatus();
 }
@@ -227,13 +231,13 @@ bool OzzyApp::Start(const gb::CliCommandLine& command_line) {
   // config file checks that its path normalizes.
   const std::optional<std::string_view> config_file =
       command_line.Get(kConfigFile);
-  const std::string config_path =
-      config_file.has_value() ? gb::NormalizePath(*config_file) : "";
-  absl::StatusOr<OzzySettings> settings =
-      config_file.has_value()
-          ? ReadSettings(file_system,
-                         MakeAbsolutePath(file_system, config_path))
-          : OzzySettings();
+  std::string config_path;
+  absl::StatusOr<OzzySettings> settings = OzzySettings();
+  if (config_file.has_value()) {
+    config_path = gb::NormalizePath(*config_file);
+    settings =
+        ReadSettings(file_system, MakeAbsolutePath(file_system, config_path));
+  }
   if (!settings.ok()) {
     return Fail(settings.status().message());
   }
