@@ -30,10 +30,13 @@ struct FrameCodePoints {
   char32_t horizontal;
   char32_t vertical;
 };
-// ┌ ┐ └ ┘ ─ │
+
+// Box drawing light corners (top left, top right, bottom left, bottom right),
+// then the light horizontal and vertical lines.
 constexpr FrameCodePoints kNormalFrame = {U'\u250C', U'\u2510', U'\u2514',
                                           U'\u2518', U'\u2500', U'\u2502'};
-// ╔ ╗ ╚ ╝ ═ ║
+
+// The same in double lines.
 constexpr FrameCodePoints kBoldFrame = {U'\u2554', U'\u2557', U'\u255A',
                                         U'\u255D', U'\u2550', U'\u2551'};
 
