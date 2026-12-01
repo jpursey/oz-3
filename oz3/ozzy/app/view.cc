@@ -30,8 +30,12 @@ struct FrameCodePoints {
   char32_t horizontal;
   char32_t vertical;
 };
-constexpr FrameCodePoints kNormalFrame = {U'┌', U'┐', U'└', U'┘', U'─', U'│'};
-constexpr FrameCodePoints kBoldFrame = {U'╔', U'╗', U'╚', U'╝', U'═', U'║'};
+// ┌ ┐ └ ┘ ─ │
+constexpr FrameCodePoints kNormalFrame = {U'\u250C', U'\u2510', U'\u2514',
+                                          U'\u2518', U'\u2500', U'\u2502'};
+// ╔ ╗ ╚ ╝ ═ ║
+constexpr FrameCodePoints kBoldFrame = {U'\u2554', U'\u2557', U'\u255A',
+                                        U'\u255D', U'\u2550', U'\u2551'};
 
 // Removes the first cell's code point from the front of `text`, and returns
 // it: the replacement character for a byte that isn't valid UTF-8.

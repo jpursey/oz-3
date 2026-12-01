@@ -25,6 +25,9 @@ using ::testing::IsEmpty;
 // Helpers
 //==============================================================================
 
+// Returns `text` as UTF-8, so tests can write any code point in ASCII source.
+std::string Utf8(std::u32string_view text) { return gb::ToUtf8(text); }
+
 // Returns content of `size`, as ResetTextContent makes it.
 TextContent MakeContent(TextSize size) {
   TextContent content;
@@ -689,23 +692,31 @@ TEST(TextContentTest, WriteTextCodePointPerCell) {
   TextContent content = MakeContent({.columns = 5, .rows = 1});
 
   // A 2, 3, and 4 byte UTF-8 code point, then one cut off at the right edge.
-  WriteText(content, {.column = 1, .row = 0}, "é─😀ab");
+  // "é─😀ab"
+  WriteText(content, {.column = 1, .row = 0},
+            Utf8(U"\u00E9\u2500\U0001F600ab"));
   ASSERT_EQ(content.cells.size(), 5);
   EXPECT_EQ(content.cells[0].code_point, U' ');
-  EXPECT_EQ(content.cells[1].code_point, U'é');
-  EXPECT_EQ(content.cells[2].code_point, U'─');
-  EXPECT_EQ(content.cells[3].code_point, U'😀');
+  // U'é'
+  EXPECT_EQ(content.cells[1].code_point, U'\u00E9');
+  // U'─'
+  EXPECT_EQ(content.cells[2].code_point, U'\u2500');
+  // U'😀'
+  EXPECT_EQ(content.cells[3].code_point, U'\U0001F600');
   EXPECT_EQ(content.cells[4].code_point, U'a');
 
   // Cut off at the left edge, a code point at a time.
-  WriteText(content, {.column = -2, .row = 0}, "é─😀");
-  EXPECT_EQ(GetRowText(content, 0), "😀é─😀a");
+  // "é─😀"
+  WriteText(content, {.column = -2, .row = 0}, Utf8(U"\u00E9\u2500\U0001F600"));
+  // "😀é─😀a"
+  EXPECT_EQ(GetRowText(content, 0), Utf8(U"\U0001F600\u00E9\u2500\U0001F600a"));
 }
 
 TEST(TextContentTest, WriteTextInvalidUtf8) {
   TextContent content = MakeContent({.columns = 4, .rows = 1});
   WriteText(content, {}, "a\xFF\xC3z");
-  EXPECT_EQ(GetRowText(content, 0), "a��z");
+  // "a��z"
+  EXPECT_EQ(GetRowText(content, 0), Utf8(U"a\uFFFD\uFFFDz"));
 }
 
 TEST(TextContentTest, WriteCenteredText) {
@@ -714,9 +725,12 @@ TEST(TextContentTest, WriteCenteredText) {
   // Even and odd space left over: any odd cell is on the right.
   WriteCenteredText(content, 0, "ab");
   WriteCenteredText(content, 1, "abc", kTextFaint);
-  WriteCenteredText(content, 2, "é─😀");
+  // "é─😀"
+  WriteCenteredText(content, 2, Utf8(U"\u00E9\u2500\U0001F600"));
   EXPECT_THAT(GetRows(content),
-              ElementsAre("  ab  ", " abc  ", " é─😀  ", "      "));
+              // " é─😀  "
+              ElementsAre("  ab  ", " abc  ",
+                          Utf8(U" \u00E9\u2500\U0001F600  "), "      "));
   EXPECT_THAT(GetRowAttributes(content, 1),
               ElementsAre(0, kTextFaint, kTextFaint, kTextFaint, 0, 0));
 
@@ -751,7 +765,10 @@ TEST(TextContentTest, WriteTextFrameNormal) {
   WriteTextFrame(content, {.column = 1, .row = 1}, {.columns = 2, .rows = 2},
                  ViewBorder::kNormal);
   EXPECT_THAT(GetRows(content),
-              ElementsAre("┌──┐x", "│  │ ", "│  │ ", "└──┘ "));
+              // "┌──┐x", "│  │ ", "│  │ ", "└──┘ "
+              ElementsAre(Utf8(U"\u250C\u2500\u2500\u2510x"),
+                          Utf8(U"\u2502  \u2502 "), Utf8(U"\u2502  \u2502 "),
+                          Utf8(U"\u2514\u2500\u2500\u2518 ")));
 
   // The frame's cells have no attributes.
   EXPECT_THAT(GetRowAttributes(content, 0),
@@ -762,7 +779,11 @@ TEST(TextContentTest, WriteTextFrameBold) {
   TextContent content = MakeContent({.columns = 5, .rows = 3});
   WriteTextFrame(content, {.column = 1, .row = 1}, {.columns = 3, .rows = 1},
                  ViewBorder::kBold);
-  EXPECT_THAT(GetRows(content), ElementsAre("╔═══╗", "║   ║", "╚═══╝"));
+  // "╔═══╗", "║   ║", "╚═══╝"
+  EXPECT_THAT(GetRows(content),
+              ElementsAre(Utf8(U"\u2554\u2550\u2550\u2550\u2557"),
+                          Utf8(U"\u2551   \u2551"),
+                          Utf8(U"\u255A\u2550\u2550\u2550\u255D")));
 }
 
 TEST(TextContentTest, WriteTextFrameNone) {
@@ -781,13 +802,19 @@ TEST(TextContentTest, WriteTextFrameCutAtEdges) {
   // An area at the top left shows only its bottom and right edges.
   content = MakeContent({.columns = 4, .rows = 3});
   WriteTextFrame(content, {}, {.columns = 2, .rows = 1}, ViewBorder::kBold);
-  EXPECT_THAT(GetRows(content), ElementsAre("  ║ ", "══╝ ", "    "));
+  // "  ║ ", "══╝ "
+  EXPECT_THAT(
+      GetRows(content),
+      ElementsAre(Utf8(U"  \u2551 "), Utf8(U"\u2550\u2550\u255D "), "    "));
 
   // An area past the bottom right shows only its top and left edges.
   content = MakeContent({.columns = 4, .rows = 3});
   WriteTextFrame(content, {.column = 2, .row = 2}, {.columns = 3, .rows = 2},
                  ViewBorder::kNormal);
-  EXPECT_THAT(GetRows(content), ElementsAre("    ", " ┌──", " │  "));
+  // " ┌──", " │  "
+  EXPECT_THAT(
+      GetRows(content),
+      ElementsAre("    ", Utf8(U" \u250C\u2500\u2500"), Utf8(U" \u2502  ")));
 }
 
 }  // namespace
