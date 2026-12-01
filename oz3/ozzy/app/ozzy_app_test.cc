@@ -18,8 +18,11 @@
 #include "gb/base/context.h"
 #include "gb/base/context_builder.h"
 #include "gb/base/fake_clock.h"
+#include "gb/cli/cli_path.h"
 #include "gb/cli/cli_writer.h"
 #include "gb/file/file_system.h"
+#include "gb/file/local_file_protocol.h"
+#include "gb/file/path.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/core/processor_config.h"
@@ -88,25 +91,30 @@ constexpr std::string_view kShutDownWithKeysHeld = R"---(
 
 // Tests of the app, run with a fake frontend and clock, and a file system in
 // memory whose files can be made to fail, which outlive each app a test runs.
+// Its protocol is "config" as well as "mem", so the config protocol is the
+// config file's folder, as the app would make it.
 class OzzyAppTest : public ::testing::Test {
  protected:
   OzzyAppTest() {
     auto protocol = std::make_unique<FaultyFileProtocol>();
     protocol_ = protocol.get();
-    file_system_.Register(std::move(protocol));
+    file_system_.Register(std::move(protocol),
+                          std::vector<std::string>{"mem", "config"});
     file_system_.SetDefaultProtocol("mem");
 
     // The game loop reads the clock until each frame is due.
     clock_.SetAutoAdvance(absl::Microseconds(10));
   }
 
-  // Runs an app with `args`, and returns the exit code it left in its
-  // context.
-  int RunApp(const std::vector<std::string_view>& args) {
+  // Runs an app with `args` in `file_system`, or the test's, and returns the
+  // exit code it left in its context.
+  int RunApp(const std::vector<std::string_view>& args,
+             gb::FileSystem* file_system = nullptr) {
     auto context = std::make_shared<gb::Context>(
         gb::ContextBuilder()
             .SetPtr<gb::Clock>(&clock_)
-            .SetPtr<gb::FileSystem>(&file_system_)
+            .SetPtr<gb::FileSystem>(file_system != nullptr ? file_system
+                                                           : &file_system_)
             .SetPtr<FrontendType>(&type_)
             .SetValue<gb::CliWriter>(
                 [this](gb::CliText type, std::string_view text) {
@@ -256,6 +264,147 @@ TEST_F(OzzyAppTest, FrontendThatFailsIsWritten) {
   EXPECT_EQ(error_, "No frontend");
   EXPECT_FALSE(state().created);
   EXPECT_FALSE(wrote_with_frontend_);
+}
+
+//------------------------------------------------------------------------------
+// The config protocol
+//------------------------------------------------------------------------------
+
+TEST_F(OzzyAppTest, ConfigProtocolOfTheFileSystemIsKept) {
+  MakeTestImage(&file_system_, kImagePath);
+  WriteConfig(
+      R"---(drives: [{ preset: "floppy-360k", image: "config:/a.ozd" }])---");
+  EXPECT_EQ(RunApp({kConfigPath}), 0);
+  ASSERT_TRUE(state().settings.has_value());
+  ASSERT_EQ(state().settings->drives.size(), 1);
+  EXPECT_EQ(state().settings->drives[0].image, "config:/a.ozd");
+  EXPECT_THAT(state().calls, ElementsAre("Attach", "Update", "Detach"));
+  EXPECT_EQ(error_, "");
+}
+
+TEST_F(OzzyAppTest, ConfigProtocolThatCantBeCreatedFails) {
+  // The config file isn't a local file, so no local protocol is rooted at
+  // its folder.
+  gb::FileSystem file_system;
+  file_system.Register(std::make_unique<FaultyFileProtocol>(), "mem");
+  file_system.SetDefaultProtocol("mem");
+  ASSERT_TRUE(file_system.WriteFile(kConfigPath, "clock_hz: 1000"));
+  EXPECT_EQ(RunApp({kConfigPath}, &file_system), 1);
+  EXPECT_THAT(error_, AllOf(HasSubstr("config:"), HasSubstr("mem:/")));
+  EXPECT_FALSE(file_system.IsRegistered("config"));
+  EXPECT_FALSE(state().created);
+}
+
+// Tests of the config protocol the app registers, in a file system that opens
+// paths as the operating system does, as gb_cli's does, with the config files
+// in a new temporary folder, which is the current directory while a test
+// sets it.
+class OzzyAppConfigFolderTest : public OzzyAppTest {
+ protected:
+  OzzyAppConfigFolderTest() : local_(gb::CreateCliFileSystem()) {}
+
+  void SetUp() override {
+    std::unique_ptr<gb::LocalFileProtocol> temp =
+        gb::LocalFileProtocol::CreateTemp("ozzy_app_test");
+    ASSERT_NE(temp, nullptr);
+    folder_ = temp->GetRoot();
+    ASSERT_TRUE(local_->Register(std::move(temp), "temp"));
+    current_folder_ =
+        local_->GetCurrentFolder(local_->GetDefaultProtocolName());
+    ASSERT_FALSE(current_folder_.empty());
+  }
+
+  // The current directory is put back before the file system deletes the
+  // temporary folder, which may not be deleted while it is current.
+  void TearDown() override {
+    if (!current_folder_.empty()) {
+      EXPECT_TRUE(local_->SetCurrentFolder(current_folder_));
+    }
+  }
+
+  // Returns the operating system's path of `name` in the temporary folder.
+  std::string GetPath(std::string_view name) const {
+    return gb::JoinPath(folder_, name);
+  }
+
+  // Writes the file `name` in the temporary folder.
+  void WriteFile(std::string_view name, std::string_view text) {
+    ASSERT_TRUE(local_->WriteFile(GetPath(name), text));
+  }
+
+  // Returns the text of `path`, or "<unreadable>" if it can't be read.
+  std::string ReadFile(std::string_view path) {
+    std::string text;
+    if (!local_->ReadFile(path, &text)) {
+      return "<unreadable>";
+    }
+    return text;
+  }
+
+  std::unique_ptr<gb::FileSystem> local_;
+  std::string folder_;
+
+ private:
+  std::string current_folder_;
+};
+
+TEST_F(OzzyAppConfigFolderTest, ConfigProtocolIsTheConfigFilesFolder) {
+  WriteFile("probe.txt", "probe");
+  MakeTestImage(local_.get(), GetPath("a.ozd"));
+  WriteFile(
+      "test.ozzy",
+      R"---(drives: [{ preset: "floppy-360k", image: "config:/a.ozd" }])---");
+  EXPECT_EQ(RunApp({GetPath("test.ozzy")}, local_.get()), 0);
+  EXPECT_THAT(state().calls, ElementsAre("Attach", "Update", "Detach"));
+  EXPECT_EQ(error_, "");
+  EXPECT_EQ(ReadFile("config:/probe.txt"), "probe");
+}
+
+TEST_F(OzzyAppConfigFolderTest, RelativeConfigFileIsMadeAbsolute) {
+  ASSERT_TRUE(local_->SetCurrentFolder(folder_));
+  const std::string current_folder =
+      local_->GetCurrentFolder(local_->GetDefaultProtocolName());
+  WriteFile("probe.txt", "probe");
+  MakeTestImage(local_.get(), GetPath("a.ozd"));
+  MakeTestImage(local_.get(), GetPath("b.ozd"));
+  WriteFile("test.ozzy", R"---(drives: [
+      { preset: "floppy-360k", image: "a.ozd" },
+      { preset: "floppy-360k", image: "config:/b.ozd" },
+  ])---");
+  EXPECT_EQ(RunApp({"test.ozzy"}, local_.get()), 0);
+  EXPECT_EQ(error_, "");
+
+  // The relative image is joined onto the absolute folder, and the one in the
+  // config protocol is kept as written, as both opened.
+  ASSERT_TRUE(state().settings.has_value());
+  ASSERT_EQ(state().settings->drives.size(), 2);
+  EXPECT_EQ(state().settings->drives[0].image,
+            gb::JoinPath(current_folder, "a.ozd"));
+  EXPECT_TRUE(gb::IsPathAbsolute(state().settings->drives[0].image));
+  EXPECT_EQ(state().settings->drives[1].image, "config:/b.ozd");
+  EXPECT_THAT(state().calls, ElementsAre("Attach", "Update", "Detach"));
+  EXPECT_EQ(ReadFile("config:/probe.txt"), "probe");
+}
+
+TEST_F(OzzyAppConfigFolderTest, RelativeConfigPathIsInvalid) {
+  // Even with the config's folder current, config: has no current folder.
+  ASSERT_TRUE(local_->SetCurrentFolder(folder_));
+  MakeTestImage(local_.get(), GetPath("a.ozd"));
+  WriteFile(
+      "test.ozzy",
+      R"---(drives: [{ preset: "floppy-360k", image: "config:a.ozd" }])---");
+  EXPECT_EQ(RunApp({"test.ozzy"}, local_.get()), 1);
+  EXPECT_THAT(error_, HasSubstr("config:a.ozd"));
+  EXPECT_TRUE(local_->IsRegistered("config"));
+  EXPECT_EQ(ReadFile("config:a.ozd"), "<unreadable>");
+}
+
+TEST_F(OzzyAppConfigFolderTest, NoConfigFileIsTheCurrentDirectory) {
+  ASSERT_TRUE(local_->SetCurrentFolder(folder_));
+  WriteFile("probe.txt", "probe");
+  EXPECT_EQ(RunApp({}, local_.get()), 0);
+  EXPECT_EQ(error_, "");
+  EXPECT_EQ(ReadFile("config:/probe.txt"), "probe");
 }
 
 //------------------------------------------------------------------------------

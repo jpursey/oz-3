@@ -97,7 +97,7 @@ The preset is the drive's kind, and the drive's other settings change what it gi
 | `hd-20m`       | 20 MB hard disk (1984)                  |
 | `hd-40m`       | 40 MB hard disk, AT class (1986)        |
 
-An image is a host file, made with [`oz3dsk`](3.5-Disk-Drive.md#oz3dsk), whose path is written the host's way. A relative path is from the config file's folder, so a config and its disks move together. A path that starts with a protocol, as `file:disks/a.ozd` does, is kept as written, so a relative one is from the current folder instead. Two drives can't have the same image, and while an Ozzy runs, nothing else may change its images (see [Disks coming and going](3.5-Disk-Drive.md#disks-coming-and-going)). A read-only image is a write-protected disk.
+An image is a host file, made with [`oz3dsk`](3.5-Disk-Drive.md#oz3dsk), whose path is written the host's way. A relative path is from the config file's folder, so a config and its disks move together. A path that starts with a protocol, as `file:disks/a.ozd` does, is kept as written, so a relative one is from that protocol's current folder instead. The host may give the config file's folder a protocol of its own: [`ozzyterm`](#running-ozzy) names it `config:`, so `config:/disks/a.ozd` is the same image as `disks/a.ozd`. Two drives can't have the same image, and while an Ozzy runs, nothing else may change its images (see [Disks coming and going](3.5-Disk-Drive.md#disks-coming-and-going)). A read-only image is a write-protected disk.
 
 #### Errors
 
@@ -327,6 +327,8 @@ ozzyterm [--stats] [config file]
 ```
 
 The repository's [configs](../../configs) folder has configs to start from: `console.ozzy`, the default Ozzy written out, and `teletype.ozzy`, an Ozzy with a teletype in place of its screen.
+
+Paths are written the operating system's way, absolute or relative to the current directory. The config file's folder is also the `config:` protocol, or the current directory without a config file, so `config:/disks/a.ozd` is `disks/a.ozd` in the config's folder wherever `ozzyterm` runs from. It has no current folder, so a path in it starts with `/`: `config:disks/a.ozd` doesn't name a file.
 
 It runs at the Ozzy's clock rate, drawing the console 60 times a second. If the host falls behind, the Ozzy slows down rather than racing to catch up. A config file with an error prints it and doesn't run. With `--stats`, once it quits, it says how it ran while the Ozzy was on: the frames it drew a second, the time each took on average to run the Ozzy and draw it, and the Ozzy's cycles a second, which is below its clock rate if the host fell behind.
 

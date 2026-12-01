@@ -19,37 +19,17 @@
 #include "gb/file/path.h"
 #include "oz3/devices/disk_drive/disk_drive.h"
 #include "oz3/disk/disk_image.h"
+#include "oz3/ozzy/app/file_paths.h"
 
 namespace oz3 {
 
 namespace {
 
-// Returns `path` made absolute against its protocol's current folder (or the
-// default protocol's, with none), and normalized. A protocol with no current
-// folder keeps a relative path as it is. Returns empty if `path` isn't a path.
-std::string MakeImagePath(gb::FileSystem* file_system, std::string_view path) {
-  std::string normalized = gb::NormalizePath(path);
-  if (normalized.empty() || gb::IsPathAbsolute(normalized)) {
-    return normalized;
-  }
-  std::string protocol_name;
-  gb::RemoveProtocol(normalized, &protocol_name);
-  if (protocol_name.empty()) {
-    protocol_name = file_system->GetDefaultProtocolName();
-  }
-  const std::string folder = file_system->GetCurrentFolder(protocol_name);
-  if (folder.empty()) {
-    return normalized;
-  }
-  std::string absolute = gb::NormalizePath(gb::JoinPath(folder, normalized));
-  return absolute.empty() ? normalized : absolute;
-}
-
 // Returns the image at `path` as drives' images are compared: made absolute
-// (see MakeImagePath), with its protocol named, so two spellings of one path,
-// such as a relative one and an absolute one, are the same.
+// (see MakeAbsolutePath), with its protocol named, so two spellings of one
+// path, such as a relative one and an absolute one, are the same.
 std::string GetImageKey(gb::FileSystem* file_system, std::string_view path) {
-  std::string key = MakeImagePath(file_system, path);
+  std::string key = MakeAbsolutePath(file_system, path);
   std::string protocol_name;
   gb::RemoveProtocol(key, &protocol_name);
   if (key.empty() || !protocol_name.empty()) {
@@ -137,7 +117,7 @@ absl::Status OzzyHost::InsertDisk(int drive, std::string_view path) {
     return absl::FailedPreconditionError(
         absl::StrCat("There is no file system to open ", path, " in."));
   }
-  std::string image_path = MakeImagePath(file_system, path);
+  std::string image_path = MakeAbsolutePath(file_system, path);
   if (image_path.empty()) {
     return absl::InvalidArgumentError(
         absl::StrCat("\"", path, "\" isn't a path."));

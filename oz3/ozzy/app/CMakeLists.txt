@@ -5,6 +5,7 @@
 
 set(oz3_ozzy_app_SOURCE
   command_registry.cc command_registry.h
+  file_paths.cc file_paths.h
   frontend.h
   frontend_keys.cc frontend_keys.h
   ozzy_app.cc ozzy_app.h
@@ -42,6 +43,7 @@ set(oz3_ozzy_app_LIBS
 set(oz3_ozzy_app_TEST_SOURCE
   command_registry_test.cc
   fake_frontend.h
+  file_paths_test.cc
   frontend_keys_test.cc
   ozzy_app_test.cc
   ozzy_host_test.cc
@@ -50,6 +52,7 @@ set(oz3_ozzy_app_TEST_SOURCE
 set(oz3_ozzy_app_TEST_DEPS
   absl::algorithm_container
   absl::any_invocable
+  gb_cli
   gb_file
   oz3_disk_testing
   oz3_ozzy_testing

@@ -245,17 +245,40 @@ caller ask for one.
 - **Size:** small
 - **Feature workflow:** no
 - **Depends on:** Game Bits *Canonical paths in FileSystem*
-- **Background:** `MakeImagePath()` and `GetImageKey()` in
-  `oz3/ozzy/app/ozzy_host.cc`, [panel.md](worklog/panel.md)
+- **Background:** `MakeAbsolutePath()` in `oz3/ozzy/app/file_paths.h`, and
+  `GetImageKey()` in `oz3/ozzy/app/ozzy_host.cc`,
+  [panel.md](worklog/panel.md)
 
-`OzzyHost::InsertDisk` makes a path absolute against its protocol's current
-folder itself (`MakeImagePath`), repeating what `gb::FileSystem` does privately
-to open a path, and compares drives' images with the protocol named
-(`GetImageKey`). Neither goes through the protocol's canonical path, so a
-drive's own path and its `file:` form aren't seen as one image. Replace both
-with `gb::FileSystem`'s canonical form of a path once it has one. This is
-narrower than *Same-file check through the file system*, which also needs case
-and links resolved.
+`MakeAbsolutePath` makes a path absolute against its protocol's current folder
+itself, repeating what `gb::FileSystem` does privately to open a path. Two
+things use it: `OzzyApp::Start`, for the config file's path before it is read
+(so a config's relative images are joined onto an absolute folder), and
+`OzzyHost::InsertDisk`, for an inserted image's path. The host also compares
+drives' images with the protocol named (`GetImageKey`). Neither goes through
+the protocol's canonical path, so a drive's own path and its `file:` form
+aren't seen as one image. Replace both with `gb::FileSystem`'s canonical form
+of a path once it has one, and remove `file_paths.h` if nothing else uses it.
+This is narrower than *Same-file check through the file system*, which also
+needs case and links resolved.
+
+## Config protocol as a folder protocol
+
+- **Layers:** ozzy
+- **Size:** small
+- **Feature workflow:** no
+- **Depends on:** Game Bits *Folder protocol*
+- **Background:** `RegisterConfigProtocol()` in `oz3/ozzy/app/ozzy_app.cc`,
+  [panel.md](worklog/panel.md)
+
+`OzzyApp::Start` registers `config` as a `gb::LocalFileProtocol` rooted at the
+config file's folder, so the config file's path must be the operating system's,
+and a config named with a protocol (`ozzyterm file:/home/me/a.ozzy`) fails.
+Tests, whose file system is in memory, register their own `config`, which the
+app keeps. Once Game Bits has a folder protocol, register `config` as one, at
+the config file's folder in whatever protocol it was opened from. Then drop the
+skip of an existing `config`, the requirement that the config's path be the
+operating system's, and the `file:` limit, and have the tests derive `config:`
+from their config as normal.
 
 ## Sleeping cores
 
