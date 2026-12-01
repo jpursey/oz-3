@@ -348,7 +348,7 @@ The panel is the host's controls for the Ozzy, as the switches and drive slots o
 | View    | Where                     | What                                                                                                      |
 | ------- | ------------------------- | --------------------------------------------------------------------------------------------------------- |
 | status  | The top row, in inverse   | Whether the Ozzy is on, its clock rate, its speed over the last second (once one has run), and each drive's disk |
-| log     | Above the prompt, framed  | What commands said and what the Ozzy did, the last 1000 lines, newest at the bottom; hidden until `log` shows it |
+| log     | Above the prompt, framed  | What commands said and what the Ozzy did, the last 1000 lines, newest at the bottom; hidden until `log` or `help` shows it, or a program shuts the Ozzy down |
 | prompt  | The bottom row            | `> ` and the command being typed                                                                          |
 | error   | Over everything, framed   | A command's error, or why a power on failed, until Enter or Escape dismisses it, open panel or not        |
 

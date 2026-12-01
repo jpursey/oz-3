@@ -614,7 +614,7 @@ TEST_F(OzzyAppTest, TeletypesBellRingsAfterTheFrontendUpdates) {
 TEST_F(OzzyAppTest, TypedKeysReachTheKeyboard) {
   LoadAtFirstPowerOn(kShutDownWithTypedKey);
   AddFrame({'a'});
-  AddFrame({kLogKey});
+  AddFrame();
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(state().calls, ElementsAre("PowerOn", "Update", "Update"));
   EXPECT_THAT(GetLogLines(), Contains("The Ozzy shut down, exit code 97."));
@@ -623,7 +623,7 @@ TEST_F(OzzyAppTest, TypedKeysReachTheKeyboard) {
 TEST_F(OzzyAppTest, KeyChangesReachTheKeyboard) {
   LoadAtFirstPowerOn(kShutDownWithKeysHeld);
   AddFrame({}, {{.key = 3, .held = true}});
-  AddFrame({kLogKey});
+  AddFrame();
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(state().calls, ElementsAre("PowerOn", "Update", "Update"));
   EXPECT_THAT(GetLogLines(), Contains("The Ozzy shut down, exit code 8."));
@@ -678,12 +678,14 @@ TEST_F(OzzyAppTest, ShutDownLogsTheExitCodeAndOpensThePanel) {
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(state().calls,
               ElementsAre("PowerOn", "Update", "Update", "Update"));
-  EXPECT_THAT(GetShownNames(0), ElementsAre("machine", "status", "prompt"));
-  EXPECT_THAT(GetViewText("machine", 0), HasSubstr("The Ozzy is off."));
-  EXPECT_THAT(GetViewText("prompt", 0), HasSubstr("> "));
-  EXPECT_THAT(GetShownNames(),
+  EXPECT_THAT(GetShownNames(0),
               ElementsAre("machine", "status", "log", "prompt"));
-  EXPECT_THAT(GetLogLines(), ElementsAre(kShutDownWithMinus3Text));
+  EXPECT_THAT(GetViewText("machine", 0), HasSubstr("The Ozzy is off."));
+  EXPECT_THAT(GetViewText("log", 0), kShutDownWithMinus3Text);
+  EXPECT_THAT(GetViewText("prompt", 0), HasSubstr("> "));
+
+  // The log shows until it is hidden.
+  EXPECT_THAT(GetShownNames(), ElementsAre("machine", "status", "prompt"));
 }
 
 TEST_F(OzzyAppTest, FailedPowerOnAsTheAppStartsShowsTheError) {
@@ -758,7 +760,7 @@ TEST_F(OzzyAppTest, KeysGoToThePromptWhileThePanelIsOpen) {
   // panel opened in.
   LoadAtFirstPowerOn(kShutDownWithMinus3);
   AddFrame({kPanelKey, 'o', 'f'});
-  AddFrame({kLogKey});
+  AddFrame();
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_EQ(GetViewText("prompt", 0), "> of");
   EXPECT_THAT(GetLogLines(), ElementsAre(kShutDownWithMinus3Text));
@@ -768,12 +770,14 @@ TEST_F(OzzyAppTest, KeysBeforeAndAfterThePanelKeyGoToEachSide) {
   LoadAtFirstPowerOn(kShutDownWithTypedKey);
   AddFrame({kPanelKey, 'a'});
   AddFrame({'b', kPanelKey, 'c'});
-  AddFrame({kLogKey});
+  AddFrame();
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_EQ(GetViewText("prompt", 0), "> a");
 
-  // The program got 'c', and shut down, which opened the panel again.
-  EXPECT_THAT(GetShownNames(1), ElementsAre("machine", "status", "prompt"));
+  // The program got 'c', and shut down, which opened the panel again, with
+  // the log.
+  EXPECT_THAT(GetShownNames(1),
+              ElementsAre("machine", "status", "log", "prompt"));
   EXPECT_EQ(GetViewText("prompt", 1), "> ab");
   EXPECT_THAT(GetLogLines(), ElementsAre("The Ozzy shut down, exit code 99."));
 }
@@ -783,7 +787,7 @@ TEST_F(OzzyAppTest, KeyChangesInAFrameWithThePanelKeyAreDropped) {
   AddFrame({kPanelKey}, {{.key = 3, .held = true}});
   AddFrame({kPanelKey});
   AddFrame({}, {{.key = 3, .held = true}});
-  AddFrame({kLogKey});
+  AddFrame();
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(GetShownNames(1), ElementsAre("machine"));
   EXPECT_THAT(GetLogLines(), ElementsAre("The Ozzy shut down, exit code 8."));
@@ -793,17 +797,46 @@ TEST_F(OzzyAppTest, FocusMovesToTheMachine) {
   LoadAtFirstPowerOn(kShutDownWithTypedKey);
   AddFrame({kPanelKey});
   AddFrame({kKeyF6, 'a'});
-  AddFrame({kLogKey});
+  AddFrame();
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_EQ(GetViewText("prompt", 1), absl::StrCat("> ", PromptView::kHint));
   EXPECT_THAT(GetLogLines(), ElementsAre("The Ozzy shut down, exit code 97."));
+}
+
+TEST_F(OzzyAppTest, ShutDownGivesThePromptTheKeys) {
+  // The panel is open, but the machine view has the keys, until the Ozzy
+  // shuts down.
+  LoadAtFirstPowerOn(kShutDownWithTypedKey);
+  AddFrame({kPanelKey});
+  AddFrame({kKeyF6, 'a'});
+  AddFrame({'x'});
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_EQ(GetViewText("prompt"), "> x");
+}
+
+TEST_F(OzzyAppTest, StatusClockRateIsExact) {
+  for (const auto& [clock_hz, text] :
+       std::vector<std::pair<std::string_view, std::string_view>>{
+           {"500", "500 Hz"},
+           {"6000", "6 kHz"},
+           {"6500", "6.5 kHz"},
+           {"3579545", "3.579545 MHz"},
+           {"1000001", "1.000001 MHz"},
+           {"2000000", "2 MHz"}}) {
+    SCOPED_TRACE(clock_hz);
+    state() = {};
+    WriteConfig(absl::StrCat("clock_hz: ", clock_hz));
+    AddFrame({kPanelKey});
+    EXPECT_EQ(RunAppForFrames({kConfigPath}), 0);
+    EXPECT_EQ(GetViewText("status"), absl::StrCat("Ozzy: on, ", text));
+  }
 }
 
 TEST_F(OzzyAppTest, FocusMovesBackToTheMachine) {
   LoadAtFirstPowerOn(kShutDownWithTypedKey);
   AddFrame({kPanelKey});
   AddFrame({kKeyF6 | kKeyShift, 'a'});
-  AddFrame({kLogKey});
+  AddFrame();
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(GetLogLines(), ElementsAre("The Ozzy shut down, exit code 97."));
 }
@@ -830,7 +863,7 @@ TEST_F(OzzyAppTest, HeldKeysReleasedWhenTheMachineLosesTheKeys) {
   LoadAtFirstPowerOn(kShutDownWhenKeyReleased);
   AddFrame({}, {{.key = 3, .held = true}});
   AddFrame({kPanelKey});
-  AddFrame({kLogKey});
+  AddFrame();
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(GetLogLines(), ElementsAre("The Ozzy shut down, exit code 0."));
 }

@@ -134,13 +134,25 @@ std::string FormatStats(const OzzyAppStats& stats) {
       stats.cycles / secs);
 }
 
-// Returns the clock rate `hz` for the user, in Hz, kHz, or MHz.
+// Returns `hz` in units of `unit`, which is 10 to the `digits`, exactly, with
+// no trailing zeros after the point, followed by `name`.
+std::string FormatInUnit(int64_t hz, int64_t unit, int digits,
+                         std::string_view name) {
+  std::string fraction = absl::StrFormat("%0*d", digits, hz % unit);
+  while (!fraction.empty() && fraction.back() == '0') {
+    fraction.pop_back();
+  }
+  return absl::StrCat(hz / unit, fraction.empty() ? "" : ".", fraction, " ",
+                      name);
+}
+
+// Returns the clock rate `hz` for the user, exactly, in Hz, kHz, or MHz.
 std::string FormatClockRate(int64_t hz) {
   if (hz >= 1'000'000) {
-    return absl::StrFormat("%g MHz", hz / 1e6);
+    return FormatInUnit(hz, 1'000'000, 6, "MHz");
   }
   if (hz >= 1'000) {
-    return absl::StrFormat("%g kHz", hz / 1e3);
+    return FormatInUnit(hz, 1'000, 3, "kHz");
   }
   return absl::StrCat(hz, " Hz");
 }
@@ -374,6 +386,7 @@ void OzzyApp::DoPowerRequest(const PowerRequest& request) {
       PowerOff();
       log_view_.AddLines(absl::StrCat("The Ozzy shut down, exit code ",
                                       request.exit_code, "."));
+      log_shown_ = true;
       SetPanelOpen(true);
       return;
     case PowerCommand::kRestart:
@@ -490,9 +503,8 @@ void OzzyApp::ShowError(std::string_view message) {
 }
 
 void OzzyApp::SetPanelOpen(bool open) {
-  if (panel_open_ == open) {
-    return;
-  }
+  // Opening an open panel still gives the prompt the keys, which the machine
+  // view may have.
   panel_open_ = open;
   UpdateShownViews();
   views_.SetFocus(open ? static_cast<View*>(&prompt_view_) : &machine_view_);
