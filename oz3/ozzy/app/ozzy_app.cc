@@ -81,6 +81,10 @@ absl::StatusOr<OzzySettings> ReadSettings(gb::FileSystem& file_system,
 // one already, which stays, as a protocol can't be unregistered. Returns the
 // error for the user if it can't be created.
 //
+// A `config` the file system has is for hosts, such as tests, whose file
+// system's paths aren't the operating system's, until Game Bits has a folder
+// protocol (see the backlog's "Config protocol as a folder protocol").
+//
 // It has no current folder, so a relative path in it is invalid.
 absl::Status RegisterConfigProtocol(gb::FileSystem& file_system,
                                     std::string_view folder) {

@@ -261,6 +261,25 @@ of a path once it has one, and remove `file_paths.h` if nothing else uses it.
 This is narrower than *Same-file check through the file system*, which also
 needs case and links resolved.
 
+## Config protocol as a folder protocol
+
+- **Layers:** ozzy
+- **Size:** small
+- **Feature workflow:** no
+- **Depends on:** Game Bits *Folder protocol*
+- **Background:** `RegisterConfigProtocol()` in `oz3/ozzy/app/ozzy_app.cc`,
+  [panel.md](worklog/panel.md)
+
+`OzzyApp::Start` registers `config` as a `gb::LocalFileProtocol` rooted at the
+config file's folder, so the config file's path must be the operating system's,
+and a config named with a protocol (`ozzyterm file:/home/me/a.ozzy`) fails.
+Tests, whose file system is in memory, register their own `config`, which the
+app keeps. Once Game Bits has a folder protocol, register `config` as one, at
+the config file's folder in whatever protocol it was opened from. Then drop the
+skip of an existing `config`, the requirement that the config's path be the
+operating system's, and the `file:` limit, and have the tests derive `config:`
+from their config as normal.
+
 ## Sleeping cores
 
 - **Layers:** core
