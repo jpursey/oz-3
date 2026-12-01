@@ -55,6 +55,7 @@ struct TextCell {
   char32_t code_point = U' ';
   uint8_t attributes = 0;
 };
+static_assert(sizeof(TextCell) <= 8, "A text cell is small, with no heap");
 
 // A view's content as text at a size: size.columns * size.rows cells, row by
 // row, and the cursor, if the view has one where it is shown. Content is kept

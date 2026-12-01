@@ -665,11 +665,6 @@ TEST(TextContentTest, ResetTextContent) {
   EXPECT_THAT(content.cells, IsEmpty());
 }
 
-TEST(TextContentTest, CellIsSmall) {
-  // A cell holds its code point itself, with no allocation.
-  EXPECT_LE(sizeof(TextCell), 8);
-}
-
 TEST(TextContentTest, WriteText) {
   TextContent content = MakeContent({.columns = 6, .rows = 2});
   WriteText(content, {.column = 1, .row = 1}, "abc", kTextInverse);

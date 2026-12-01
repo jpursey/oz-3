@@ -6,7 +6,6 @@
 #include "oz3/ozzy/app/view.h"
 
 #include <optional>
-#include <string>
 #include <string_view>
 #include <utility>
 
@@ -106,12 +105,12 @@ void WriteCenteredText(TextContent& content, int row, std::string_view text,
 }
 
 void SetTextAttributes(TextContent& content, int row, uint8_t attributes) {
+  if (row < 0 || row >= content.size.rows) {
+    return;
+  }
+  const int start = row * content.size.columns;
   for (int column = 0; column < content.size.columns; ++column) {
-    TextCell* cell = GetCell(content, {.column = column, .row = row});
-    if (cell == nullptr) {
-      return;
-    }
-    cell->attributes = attributes;
+    content.cells[start + column].attributes = attributes;
   }
 }
 
