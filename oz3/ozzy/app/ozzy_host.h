@@ -8,6 +8,7 @@
 
 #include <memory>
 #include <optional>
+#include <string_view>
 
 #include "absl/status/status.h"
 #include "absl/time/time.h"
@@ -23,8 +24,15 @@ namespace oz3 {
 // OzzyHost
 //==============================================================================
 
-// The host's side of an Ozzy: its settings, the context it is created in, and
-// whether it is on. The Ozzy exists only while it is on.
+// The host's side of an Ozzy: its settings, the context it is created in,
+// whether it is on, and the disk in each drive. The Ozzy exists only while it
+// is on, while the disks outlive it: each drive's disk is in the settings, so
+// it is in the drive at each power on until it is ejected.
+//
+// Disks are changed only through InsertDisk and EjectDisk, which keep the
+// settings and the running drive together. Attaching or detaching an image
+// through the Ozzy's drive (Ozzy::GetDrive) leaves the settings behind, so the
+// disk changes back at the next power on.
 class OzzyHost final {
  public:
   //----------------------------------------------------------------------------
@@ -38,9 +46,11 @@ class OzzyHost final {
                                PowerRequestCallback);
 
   // Each Ozzy is created in the host's context, so it holds the rest of what
-  // the Ozzy needs from the host (see Ozzy::Contract), such as the file system.
-  // It must outlive the host unless the contract owns it.
-  using Contract = gb::ContextContract<kConstraintPowerRequestCallback>;
+  // the Ozzy needs from the host (see Ozzy::Contract), such as the file system,
+  // which the host also opens the images it inserts in. It must outlive the
+  // host unless the contract owns it.
+  using Contract = gb::ContextContract<kConstraintPowerRequestCallback,
+                                       Ozzy::kConstraintFileSystem>;
 
   //----------------------------------------------------------------------------
   // Types
@@ -80,6 +90,17 @@ class OzzyHost final {
 
   bool IsOn() const { return ozzy_ != nullptr; }
 
+  // Returns the drives, from the settings, which never change.
+  int GetDriveCount() const {
+    return static_cast<int>(settings_.drives.size());
+  }
+
+  // Returns the path of the image in drive `drive` (0 for A:), or empty for
+  // none or a drive the Ozzy doesn't have. It is the settings' until a disk is
+  // inserted or ejected, and stays through restarts. The view is valid until
+  // the drive's disk changes.
+  std::string_view GetDiskImage(int drive) const;
+
   //----------------------------------------------------------------------------
   // Operations
   //----------------------------------------------------------------------------
@@ -101,6 +122,21 @@ class OzzyHost final {
   // them.
   RunResult Run(absl::Duration time);
 
+  // Puts the image at `path` in `drive` (0 for A:), which must be empty: opens
+  // it in the context's file system, and while the Ozzy is on, attaches it to
+  // the running drive. `path` is made absolute against its protocol's current
+  // folder, where the protocol has one, and normalized. Returns an error if the
+  // Ozzy doesn't have the drive, the drive has a disk, `path` isn't a path,
+  // another drive has the image, or it doesn't open as a disk image (see
+  // DiskImage::Open), changing nothing.
+  absl::Status InsertDisk(int drive, std::string_view path);
+
+  // Takes the disk out of `drive` (0 for A:). While the Ozzy is on, that is a
+  // floppy pulled from the running drive, which loses what its file system
+  // hadn't committed (see DiskDrive::DetachImage). Returns an error if the Ozzy
+  // doesn't have the drive, or it is empty.
+  absl::Status EjectDisk(int drive);
+
  private:
   //----------------------------------------------------------------------------
   // Implementation
@@ -111,7 +147,9 @@ class OzzyHost final {
   // Called by the power control, from inside Ozzy::Run.
   void OnPowerRequest(PowerRequest request);
 
-  const OzzySettings settings_;
+  // Each drive's image is the disk in it now, which the Ozzy is created with
+  // at each power on.
+  OzzySettings settings_;
 
   // Each Ozzy is created in this, so it outlives each Ozzy, as the drives write
   // to their images as it is destroyed.

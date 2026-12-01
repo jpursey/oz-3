@@ -7,13 +7,59 @@
 
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 
 #include "absl/log/check.h"
 #include "absl/memory/memory.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "gb/file/file_system.h"
+#include "gb/file/path.h"
+#include "oz3/devices/disk_drive/disk_drive.h"
+#include "oz3/disk/disk_image.h"
 
 namespace oz3 {
+
+namespace {
+
+// Returns `path` made absolute against its protocol's current folder (or the
+// default protocol's, with none), and normalized. A protocol with no current
+// folder keeps a relative path as it is. Returns empty if `path` isn't a path.
+std::string MakeImagePath(gb::FileSystem* file_system, std::string_view path) {
+  std::string normalized = gb::NormalizePath(path);
+  if (normalized.empty() || gb::IsPathAbsolute(normalized)) {
+    return normalized;
+  }
+  std::string protocol_name;
+  gb::RemoveProtocol(normalized, &protocol_name);
+  if (protocol_name.empty()) {
+    protocol_name = file_system->GetDefaultProtocolName();
+  }
+  const std::string folder = file_system->GetCurrentFolder(protocol_name);
+  if (folder.empty()) {
+    return normalized;
+  }
+  std::string absolute = gb::NormalizePath(gb::JoinPath(folder, normalized));
+  return absolute.empty() ? normalized : absolute;
+}
+
+// Returns the name of drive `drive` (0 for A:), as messages give it: its letter
+// and a colon, or its number where it has no letter.
+std::string GetDriveName(int drive) {
+  if (drive < 0 || drive >= 26) {
+    return absl::StrCat("#", drive);
+  }
+  return absl::StrCat(std::string(1, GetOzzyDriveLetter(drive)), ":");
+}
+
+absl::Status NoDriveError(int drive) {
+  return absl::NotFoundError(
+      absl::StrCat("The Ozzy has no drive ", GetDriveName(drive), "."));
+}
+
+}  // namespace
 
 std::unique_ptr<OzzyHost> OzzyHost::Create(OzzySettings settings,
                                            Contract contract) {
@@ -56,6 +102,76 @@ OzzyHost::RunResult OzzyHost::Run(absl::Duration time) {
   result.cycles = ozzy_->Run(time);
   result.power_request = power_request_;
   return result;
+}
+
+std::string_view OzzyHost::GetDiskImage(int drive) const {
+  if (drive < 0 || drive >= GetDriveCount()) {
+    return {};
+  }
+  return settings_.drives[drive].image;
+}
+
+absl::Status OzzyHost::InsertDisk(int drive, std::string_view path) {
+  if (drive < 0 || drive >= GetDriveCount()) {
+    return NoDriveError(drive);
+  }
+  const std::string name = GetDriveName(drive);
+  OzzyDriveSettings& settings = settings_.drives[drive];
+  if (!settings.image.empty()) {
+    return absl::FailedPreconditionError(
+        absl::StrCat(name, " has ", settings.image, "; eject it first."));
+  }
+  gb::FileSystem* const file_system = context_.GetPtr<gb::FileSystem>();
+  if (file_system == nullptr) {
+    return absl::FailedPreconditionError(
+        absl::StrCat("There is no file system to open ", path, " in."));
+  }
+  std::string image_path = MakeImagePath(file_system, path);
+  if (image_path.empty()) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("\"", path, "\" isn't a path."));
+  }
+
+  // Images are compared as normalized text, as ValidateOzzySettings does.
+  const int drive_count = GetDriveCount();
+  for (int i = 0; i < drive_count; ++i) {
+    const std::string& other = settings_.drives[i].image;
+    if (!other.empty() && gb::NormalizePath(other) == image_path) {
+      return absl::FailedPreconditionError(
+          absl::StrCat(image_path, " is in ", GetDriveName(i), "."));
+    }
+  }
+
+  absl::StatusOr<std::unique_ptr<DiskImage>> image =
+      DiskImage::Open(file_system, image_path);
+  if (!image.ok()) {
+    return image.status();
+  }
+  if (ozzy_ != nullptr) {
+    DiskDrive* const disk_drive = ozzy_->GetDrive(GetOzzyDriveLetter(drive));
+    CHECK(disk_drive != nullptr) << "The Ozzy has no drive " << name;
+    disk_drive->AttachImage(*std::move(image));
+  }
+  settings.image = std::move(image_path);
+  return absl::OkStatus();
+}
+
+absl::Status OzzyHost::EjectDisk(int drive) {
+  if (drive < 0 || drive >= GetDriveCount()) {
+    return NoDriveError(drive);
+  }
+  const std::string name = GetDriveName(drive);
+  OzzyDriveSettings& settings = settings_.drives[drive];
+  if (settings.image.empty()) {
+    return absl::FailedPreconditionError(absl::StrCat(name, " is empty."));
+  }
+  if (ozzy_ != nullptr) {
+    DiskDrive* const disk_drive = ozzy_->GetDrive(GetOzzyDriveLetter(drive));
+    CHECK(disk_drive != nullptr) << "The Ozzy has no drive " << name;
+    disk_drive->DetachImage();
+  }
+  settings.image.clear();
+  return absl::OkStatus();
 }
 
 void OzzyHost::OnPowerRequest(PowerRequest request) {
