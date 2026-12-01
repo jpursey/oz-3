@@ -105,8 +105,8 @@ From the bottom up, as they are drawn:
   follows: `help (Ctrl+H) lists the commands`.
 - **The error** is the message of a command that failed, or of a power on that
   failed. It is also added to the log, and is shown in a box sized to it, at
-  most 60 columns wide, each line centered. Enter or Escape dismisses it. A new error replaces the
-  one shown.
+  most 60 columns wide, each line centered. Enter or Escape dismisses it. A
+  new error replaces the one shown.
 
 `ozzyterm` places them as a tiling window manager does. The views above and
 below the main view take their preferred heights from the console's edges
@@ -642,9 +642,10 @@ to unregister.
 - **The console's picture is composed**, rather than drawn piece by piece: each
   frame something is newer than the stamp drawn, or the console resized, the
   terminal makes one picture of the console's cells. Each shown view's text is
-  put at its place, bottom up, with its border (`WriteTextFrame`). Then it draws only the rows that differ from the
-  last composed picture, as `DrawConsoleText` does now. So a floating view
-  never fights the machine's own redraws, and hiding a view redraws only the
+  put at its place, bottom up, with its border (`WriteTextFrame`). Then it
+  draws only the rows that differ from the last composed picture, as
+  `DrawConsoleText` does now. So a floating view never fights the machine's
+  own redraws, and hiding a view redraws only the
   rows that changed. The cursor is the set's input view's.
 - `DrawConsoleText` draws a picture of `TextCell`s rather than a
   `ScreenPicture`. `ConsoleDisplay` goes: what it laid out is the machine
@@ -697,7 +698,8 @@ to unregister.
   that a state can own them with no change to the set or the registry. Whether
   the debugger replaces views or adds its own is decided then.
 - **The window app** places the same views its own way (tiled panes and
-  floating windows), drawing the machine view's image and the others' text in its font.
+  floating windows), drawing the machine view's image and the others' text in
+  its font.
 - **Prompt editing:** completion with Tab, moving within the line (Left, Right,
   Home, End), and a history of lines (Up, Down). **Focus by name:** a `focus
   <view>` command. Each goes to the backlog when the feature is summarized, if
@@ -818,8 +820,8 @@ Depends on: CL4.
   cursor, after a refresh and not before; the screen centered at a larger
   size, with its frame where there is room for one and without where there
   isn't; the message, centered, at a size smaller than the screen in either
-  direction; the teletype's lines at several sizes; neither device, and no Ozzy; output
-  and refreshes taken in `Update` stamp a change; typed keys and key changes
+  direction; the teletype's lines at several sizes; neither device, and no
+  Ozzy; output and refreshes taken in `Update` stamp a change; typed keys and key changes
   reach the keyboard; `ReleaseKeys` releases what is held; the image is the
   screen's pixels as gray levels when drawn, and none otherwise.
 - The moved tests pass in their new library.
