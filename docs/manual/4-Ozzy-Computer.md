@@ -97,7 +97,7 @@ The preset is the drive's kind, and the drive's other settings change what it gi
 | `hd-20m`       | 20 MB hard disk (1984)                  |
 | `hd-40m`       | 40 MB hard disk, AT class (1986)        |
 
-An image is a host file, made with [`oz3dsk`](3.5-Disk-Drive.md#oz3dsk), whose path is written the host's way. A relative path is from the config file's folder, so a config and its disks move together. Two drives can't have the same image, and while an Ozzy runs, nothing else may change its images (see [Disks coming and going](3.5-Disk-Drive.md#disks-coming-and-going)). A read-only image is a write-protected disk.
+An image is a host file, made with [`oz3dsk`](3.5-Disk-Drive.md#oz3dsk), whose path is written the host's way. A relative path is from the config file's folder, so a config and its disks move together. A path that starts with a protocol, as `file:disks/a.ozd` does, is kept as written, so a relative one is from the current folder instead. Two drives can't have the same image, and while an Ozzy runs, nothing else may change its images (see [Disks coming and going](3.5-Disk-Drive.md#disks-coming-and-going)). A read-only image is a write-protected disk.
 
 #### Errors
 

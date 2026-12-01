@@ -204,9 +204,11 @@ absl::Status ValidateOzzySettings(const OzzySettings& settings);
 // first thing to say about it.
 //
 // `path` is the config file's path, which errors begin with, if it isn't
-// empty. Drives' image paths are normalized, and relative ones are made from
-// its folder, so a config and its disks move together. Without a folder (an
-// empty path, or a file name alone), they are kept relative.
+// empty. Drives' image paths are normalized, and relative ones with no
+// protocol are made from its folder, so a config and its disks move together.
+// Without a folder (an empty path, or a file name alone), they are kept
+// relative. One with a protocol (`file:disks/a.ozd`) is kept as written, so it
+// is relative to its protocol's current folder when it is opened.
 //
 // Returns an error naming where the first problem in the text is, by its line
 // and column and its setting, such as `hello.ozzy(12:5): devices[1].port:

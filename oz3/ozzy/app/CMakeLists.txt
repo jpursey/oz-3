@@ -23,9 +23,11 @@ set(oz3_ozzy_app_DEPS
   gb_file
   gb_game
   oz3_core
+  oz3_devices_disk_drive
   oz3_devices_keyboard
   oz3_devices_power_control
   oz3_devices_screen
+  oz3_disk
   oz3_ozzy_machine
 )
 set(oz3_ozzy_app_LIBS

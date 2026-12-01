@@ -196,10 +196,12 @@ bool OzzyApp::Start(const gb::CliCommandLine& command_line) {
   // with it, as the context has no clock for them (see kConstraintHostClock).
   // It is the host's time, so when the Ozzy can't keep up with its clock
   // rate, it drifts from the timer's ticks and milliseconds.
-  host_ = OzzyHost::Create(*std::move(settings), context_);
-  if (host_ == nullptr) {
-    return Fail("Failed to create the Ozzy's host");
+  absl::StatusOr<std::unique_ptr<OzzyHost>> host =
+      OzzyHost::Create(*std::move(settings), context_);
+  if (!host.ok()) {
+    return Fail(host.status().message());
   }
+  host_ = *std::move(host);
 
   // The Ozzy is powered on before the frontend is created, so an Ozzy that
   // fails never touches what the frontend takes over, such as the console.

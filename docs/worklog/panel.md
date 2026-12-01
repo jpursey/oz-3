@@ -784,7 +784,7 @@ to unregister.
 
 ## CLs
 
-### CL1 [ ] ozzy/machine, manual: Image paths with a protocol are kept as written
+### CL1 [x] ozzy/machine, manual: Image paths with a protocol are kept as written
 
 Depends on: nothing.
 
@@ -817,7 +817,7 @@ Depends on: CL1.
   at the config's folder, and with no config file, at the current directory; a
   `config` the file system has is kept.
 
-### CL3 [ ] ozzy/app: OzzyHost holds the disks
+### CL3 [x] ozzy/app: OzzyHost holds the disks
 
 Depends on: nothing.
 
