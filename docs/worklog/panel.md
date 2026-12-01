@@ -229,9 +229,9 @@ which isn't shown unless it was. A command's error goes to the error view.
   doesn't know by name, and its frame.
 - **`MachineView`**, **`LogView`**, **`PromptView`**, **`StatusView`**, and
   **`ErrorView`**: the app's views.
-- **`CommandRegistry`**, **`CommandDef`**, **`CommandArgs`**, and
-  **`CommandRegistration`**: the commands, what defines one, what a run gets,
-  and the handle that keeps one registered. `PanelCommands` was the other
+- **`CommandRegistry`**, **`CommandDef`**, and **`CommandRegistration`**: the
+  commands, what defines one, and the handle that keeps one registered. A run
+  gets the command's parsed line, a `gb::ParsedItem`. `PanelCommands` was the other
   candidate, which ties them to the panel, when the debugger's will be there
   too.
 - **`config:`**: the protocol, as ozzy_design.md names it.
@@ -652,19 +652,13 @@ sets, a name used twice, and adding or removing a view during
 ### The command registry (ozzy/app)
 
 ```
-// What a command's handler gets: the values its grammar named.
-class CommandArgs {
- public:
-  // Returns the text of the identifier or string named `name`, or empty if the
-  // grammar's optional part wasn't given.
-  std::string_view GetText(std::string_view name) const;
-};
-
-// A command: its name, its arguments as a rule body in gb_parse program text
-// (such as `$drive=%ident ":"? $image=%string`), its usage, a one-line
+// A command: its name, its arguments as rule items in gb_parse program text
+// (such as `$drive=%ident [":"] $image=%string`), its usage, a one-line
 // summary and an optional description, and its hot keys, which run it with no
-// arguments while its mode is active. Its handler returns what it says, or an
-// error.
+// arguments while its mode is active. Its handler gets the parsed line and
+// reads what the grammar named from it (`GetString("drive")`, an identifier
+// in lower case or a string's text between its quotes, empty if not given),
+// and returns what it says, or an error. A hot key passes an empty item.
 struct CommandDef {
   std::string name;
   std::string args;         // Program text; empty for none.
@@ -672,7 +666,8 @@ struct CommandDef {
   std::string summary;      // One line, for `help`.
   std::string description;  // More, for `help <command>`; may be empty.
   std::vector<uint16_t> hot_keys;
-  absl::AnyInvocable<absl::StatusOr<std::string>(const CommandArgs& args)> run;
+  absl::AnyInvocable<absl::StatusOr<std::string>(const gb::ParsedItem& args)>
+      run;
 };
 
 class CommandRegistry final {
@@ -681,7 +676,8 @@ class CommandRegistry final {
   // destroyed. Its name, and its hot keys, must not be another's.
   CommandRegistration Register(std::unique_ptr<CommandDef> def);
 
-  // Parses `line` with every command's grammar and runs the one it names.
+  // Parses `line` with the grammar of the command its first word names, and
+  // runs it.
   // Returns what the command said, or the parse error, or the command's error.
   absl::StatusOr<std::string> Run(std::string_view line);
 
@@ -696,9 +692,10 @@ class CommandRegistry final {
 ```
 
 - **One grammar:** the registry builds one `ParserProgram` from every command:
-  a `line` rule that is one of each command's rules, then `%end`, and a rule per
-  command, its name as a literal followed by its arguments. It is built when
-  `Run` is first called after the commands changed, and kept. A command whose
+  a rule per command, its name as a literal followed by its arguments, then
+  `%end`. `Run` parses the rule of the command the line's first word names, so
+  there is no rule that is one of every command's. It is built when a command
+  is first run after the commands changed, and kept. A command whose
   grammar is wrong is a bug, so building `CHECK`s that it succeeds, and the
   app's tests build every command the app registers.
 - **The lexer** forces identifiers to lower case (`kIdentForceLower`), so names
@@ -811,7 +808,8 @@ to unregister.
 - CL3: `FileSystem::GetCurrentFolder` for the memory protocol in tests, which
   may have no current folder. If so, the path is kept as written.
 - CL7: that a literal in a rule matches an identifier forced to lower case, and
-  that a string read without `kDecodeEscape` keeps its backslashes.
+  that a string read without `kDecodeEscape` keeps its backslashes. Checked:
+  both hold, and the string's text is without its quotes.
 - CL8: drawing a composed picture costs no more than now for a screen that
   didn't change.
 - CL9: Ctrl+H, Ctrl+L, F1, F6, and Shift+F6 reach the app as typed keys in both
@@ -938,11 +936,11 @@ Depends on: CL4.
   and no stamp for the same text; the error's preferred size and wrapping, and
   Enter and Escape dismissing it; a stamp for each change, and only then.
 
-### CL7 [ ] ozzy/app: The command registry
+### CL7 [x] ozzy/app: The command registry
 
 Depends on: nothing.
 
-- `command_registry.h` and `command_registry.cc`: `CommandArgs`, `CommandDef`,
+- `command_registry.h` and `command_registry.cc`: `CommandDef`,
   `CommandRegistry`, and `CommandRegistration`.
 - `CMakeLists.txt`: `gb_parse`. CLAUDE.md's entry for `ozzy/app` names the
   registry, the views, and the new dependency.
