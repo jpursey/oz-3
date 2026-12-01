@@ -148,10 +148,11 @@ bool OzzyApp::Init(const std::vector<std::string_view>& args) {
     return false;
   }
   clock_ = context_.GetPtr<gb::Clock>();
-  power_on_callback_ =
-      context_.GetValueOrDefault<OzzyPowerOnCallback>(OzzyPowerOnCallback());
-  if (!power_on_callback_) {
-    power_on_callback_ = [](Ozzy&) {};
+  // The context's callback is an input, so it outlives the app.
+  if (OzzyPowerOnCallback* const callback =
+          context_.GetPtr<OzzyPowerOnCallback>();
+      callback != nullptr && *callback) {
+    power_on_callback_ = [callback](Ozzy& ozzy) { (*callback)(ozzy); };
   }
 
   // The command line is the frontend's name, help, and flags, and the app's
