@@ -4,13 +4,17 @@
 ## in the LICENSE file or at https://opensource.org/licenses/MIT.
 
 set(oz3_ozzy_app_SOURCE
+  command_registry.cc command_registry.h
   frontend.h
   frontend_keys.h
   ozzy_app.cc ozzy_app.h
   ozzy_host.cc ozzy_host.h
 )
 set(oz3_ozzy_app_DEPS
+  absl::algorithm_container
+  absl::any_invocable
   absl::memory
+  absl::no_destructor
   absl::span
   absl::status
   absl::statusor
@@ -21,6 +25,7 @@ set(oz3_ozzy_app_DEPS
   gb_cli
   gb_file
   gb_game
+  gb_parse
   oz3_core
   oz3_devices_disk_drive
   oz3_devices_keyboard
@@ -33,6 +38,7 @@ set(oz3_ozzy_app_LIBS
   absl::log
 )
 set(oz3_ozzy_app_TEST_SOURCE
+  command_registry_test.cc
   fake_frontend.h
   ozzy_app_test.cc
   ozzy_host_test.cc

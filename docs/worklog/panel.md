@@ -569,8 +569,8 @@ class CommandArgs {
   std::string_view GetText(std::string_view name) const;
 };
 
-// A command: its name, its arguments as a rule body in gb_parse program text
-// (such as `$drive=%ident ":"? $image=%string`), its usage, a one-line
+// A command: its name, its arguments as rule items in gb_parse program text
+// (such as `$drive=%ident [":"] $image=%string`), its usage, a one-line
 // summary and an optional description, and its hot keys, which run it with no
 // arguments while its mode is active. Its handler returns what it says, or an
 // error.
@@ -605,9 +605,10 @@ class CommandRegistry final {
 ```
 
 - **One grammar:** the registry builds one `ParserProgram` from every command:
-  a `line` rule that is one of each command's rules, then `%end`, and a rule per
-  command, its name as a literal followed by its arguments. It is built when
-  `Run` is first called after the commands changed, and kept. A command whose
+  a rule per command, its name as a literal followed by its arguments, then
+  `%end`. `Run` parses the rule of the command the line's first word names, so
+  there is no rule that is one of every command's. It is built when a command
+  is first run after the commands changed, and kept. A command whose
   grammar is wrong is a bug, so building `CHECK`s that it succeeds, and the
   app's tests build every command the app registers.
 - **The lexer** forces identifiers to lower case (`kIdentForceLower`), so names
@@ -719,7 +720,8 @@ to unregister.
 - CL3: `FileSystem::GetCurrentFolder` for the memory protocol in tests, which
   may have no current folder. If so, the path is kept as written.
 - CL7: that a literal in a rule matches an identifier forced to lower case, and
-  that a string read without `kDecodeEscape` keeps its backslashes.
+  that a string read without `kDecodeEscape` keeps its backslashes. Checked:
+  both hold, and the string's text is without its quotes.
 - CL8: drawing a composed picture costs no more than now for a screen that
   didn't change.
 - CL9: Ctrl+H, Ctrl+L, F1, F6, and Shift+F6 reach the app as typed keys in both
@@ -844,7 +846,7 @@ Depends on: CL4.
   and no stamp for the same text; the error's preferred size and wrapping, and
   Enter and Escape dismissing it; a stamp for each change, and only then.
 
-### CL7 [ ] ozzy/app: The command registry
+### CL7 [x] ozzy/app: The command registry
 
 Depends on: nothing.
 
