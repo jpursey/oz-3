@@ -29,6 +29,7 @@
 #include "gb/file/local_file_protocol.h"
 #include "gb/file/path.h"
 #include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/app/file_paths.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
 
@@ -63,26 +64,6 @@ const gb::CliArg<std::string_view> kConfigFile = {
 
 // The name of the protocol that is the config file's folder.
 constexpr std::string_view kConfigProtocol = "config";
-
-// Returns `path`, a normalized path in `file_system`, made absolute against
-// the current folder of its protocol, or of the default protocol if it has
-// none. It is returned as it is if it is absolute already, or that protocol
-// has no current folder. This is how gb::FileSystem resolves a relative path
-// (its private GetNormalizedPath), which it doesn't make public.
-std::string MakeAbsolutePath(gb::FileSystem& file_system,
-                             std::string_view path) {
-  if (gb::IsPathAbsolute(path)) {
-    return std::string(path);
-  }
-  std::string_view protocol;
-  gb::RemoveProtocol(path, &protocol);
-  const std::string folder = file_system.GetCurrentFolder(
-      protocol.empty() ? file_system.GetDefaultProtocolName() : protocol);
-  if (folder.empty()) {
-    return std::string(path);
-  }
-  return gb::NormalizePath(gb::JoinPath(folder, path));
-}
 
 // Returns the settings of the Ozzy in the config file at `path`, a normalized
 // path in `file_system`, or the error for the user.
@@ -246,7 +227,7 @@ bool OzzyApp::Start(const gb::CliCommandLine& command_line) {
   if (config_file.has_value()) {
     config_path = gb::NormalizePath(*config_file);
     settings =
-        ReadSettings(file_system, MakeAbsolutePath(file_system, config_path));
+        ReadSettings(file_system, MakeAbsolutePath(&file_system, config_path));
   }
   if (!settings.ok()) {
     return Fail(settings.status().message());

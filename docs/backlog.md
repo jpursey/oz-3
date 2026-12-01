@@ -245,15 +245,19 @@ caller ask for one.
 - **Size:** small
 - **Feature workflow:** no
 - **Depends on:** Game Bits *Canonical paths in FileSystem*
-- **Background:** `MakeImagePath()` and `GetImageKey()` in
-  `oz3/ozzy/app/ozzy_host.cc`, [panel.md](worklog/panel.md)
+- **Background:** `MakeAbsolutePath()` in `oz3/ozzy/app/file_paths.h`, and
+  `GetImageKey()` in `oz3/ozzy/app/ozzy_host.cc`,
+  [panel.md](worklog/panel.md)
 
-`OzzyHost::InsertDisk` makes a path absolute against its protocol's current
-folder itself (`MakeImagePath`), repeating what `gb::FileSystem` does privately
-to open a path, and compares drives' images with the protocol named
-(`GetImageKey`). Neither goes through the protocol's canonical path, so a
-drive's own path and its `file:` form aren't seen as one image. Replace both
-with `gb::FileSystem`'s canonical form of a path once it has one. This is
+`MakeAbsolutePath` makes a path absolute against its protocol's current folder
+itself, repeating what `gb::FileSystem` does privately to open a path. Two
+things use it: `OzzyApp::Start`, for the config file's path before it is read
+(so a config's relative images are joined onto an absolute folder), and
+`OzzyHost::InsertDisk`, for an inserted image's path. The host also compares
+drives' images with the protocol named (`GetImageKey`). Neither goes through
+the protocol's canonical path, so a drive's own path and its `file:` form
+aren't seen as one image. Replace both with `gb::FileSystem`'s canonical form
+of a path once it has one, and remove `file_paths.h` if nothing else uses it. This is
 narrower than *Same-file check through the file system*, which also needs case
 and links resolved.
 
