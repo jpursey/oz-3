@@ -28,8 +28,8 @@
 #include "gb/file/file_system.h"
 #include "gb/file/local_file_protocol.h"
 #include "gb/file/path.h"
-#include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/file_paths.h"
+#include "oz3/ozzy/app/frontend_keys.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
 
@@ -137,12 +137,18 @@ std::string FormatStats(const OzzyAppStats& stats) {
 // OzzyApp
 //==============================================================================
 
+OzzyApp::OzzyApp() : machine_registration_(views_.Add(&machine_view_)) {
+  views_.SetShown(&machine_view_, true);
+  views_.SetFocus(&machine_view_);
+}
+
 bool OzzyApp::Init(const std::vector<std::string_view>& args) {
   context_ = Contract(gb::Game::Context());
   if (!context_.IsValid() || !context_.SetPtr<OzzyApp>(this)) {
     return false;
   }
   clock_ = context_.GetPtr<gb::Clock>();
+  power_on_callback_ = context_.GetPtr<OzzyPowerOnCallback>();
 
   // The command line is the frontend's name, help, and flags, and the app's
   // own flags and arguments. It is a local, which keeps the arrays of its
@@ -171,7 +177,7 @@ bool OzzyApp::Update(absl::Duration delta_time) {
   }
   HandleKeys();
   if (!host_->IsOn()) {
-    frontend_->Update();
+    ShowViews();
     return true;
   }
 
@@ -185,7 +191,7 @@ bool OzzyApp::Update(absl::Duration delta_time) {
       !DoPowerRequest(*result.power_request)) {
     return false;
   }
-  frontend_->Update();
+  ShowViews();
   stats_.frame_time += clock_->Now() - frame_start;
   return true;
 }
@@ -194,10 +200,9 @@ void OzzyApp::CleanUp() {
   if (!context_.IsValid()) {
     return;
   }
-  // The Ozzy is detached from the frontend if it was attached, and the host
-  // powers it off when destroyed, which it is with no frontend if creating the
-  // frontend failed.
-  if (frontend_ != nullptr && host_->IsOn()) {
+  // The Ozzy is detached from the machine view before it powers off, even
+  // where creating the frontend failed.
+  if (host_ != nullptr && host_->IsOn()) {
     PowerOff(std::nullopt);
   }
 
@@ -270,7 +275,7 @@ bool OzzyApp::Start(const gb::CliCommandLine& command_line) {
 
   // The Ozzy is powered on before the frontend is created, so an Ozzy that
   // fails never touches what the frontend takes over, such as the console.
-  if (!PowerOnHost()) {
+  if (!PowerOn()) {
     return false;
   }
   absl::StatusOr<std::unique_ptr<Frontend>> frontend = (*factory)->Create();
@@ -278,7 +283,6 @@ bool OzzyApp::Start(const gb::CliCommandLine& command_line) {
     return Fail(frontend.status().message());
   }
   frontend_ = *std::move(frontend);
-  frontend_->Attach(host_->GetOzzy());
   write_stats_ = command_line.Get(kStats);
   return true;
 }
@@ -289,23 +293,20 @@ bool OzzyApp::Fail(std::string_view message) {
   return false;
 }
 
-bool OzzyApp::PowerOnHost() {
+bool OzzyApp::PowerOn() {
   if (const absl::Status status = host_->PowerOn(); !status.ok()) {
     return Fail(absl::StrCat("Failed to create the Ozzy: ", status.message()));
   }
-  return true;
-}
-
-bool OzzyApp::PowerOn() {
-  if (!PowerOnHost()) {
-    return false;
+  Ozzy* const ozzy = host_->GetOzzy();
+  if (power_on_callback_ != nullptr) {
+    (*power_on_callback_)(*ozzy);
   }
-  frontend_->Attach(host_->GetOzzy());
+  machine_view_.Attach(ozzy);
   return true;
 }
 
 void OzzyApp::PowerOff(std::optional<int> exit_code) {
-  frontend_->Detach(exit_code);
+  machine_view_.Detach(exit_code);
   host_->PowerOff();
 }
 
@@ -323,19 +324,21 @@ bool OzzyApp::DoPowerRequest(const PowerRequest& request) {
 }
 
 void OzzyApp::HandleKeys() {
-  // Keys are taken while the Ozzy is off or has no keyboard too, so they
-  // don't pile up.
+  // Keys are taken while no view takes them too, so they don't pile up.
   const FrontendKeys keys = frontend_->TakeKeys();
-  Keyboard* const keyboard =
-      host_->IsOn() ? host_->GetOzzy()->GetKeyboard() : nullptr;
-  if (keyboard == nullptr) {
-    return;
-  }
   for (const uint16_t key : keys.typed) {
-    keyboard->TypeKey(key);
+    views_.HandleKey(key);
   }
   for (const KeyChange& change : keys.changes) {
-    keyboard->SetKeyState(change.key, change.held);
+    views_.HandleKeyChange(change);
+  }
+}
+
+void OzzyApp::ShowViews() {
+  views_.Update();
+  frontend_->Update(views_);
+  if (machine_view_.TakeBell()) {
+    frontend_->RingBell();
   }
 }
 

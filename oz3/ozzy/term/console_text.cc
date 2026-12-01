@@ -11,11 +11,12 @@
 #include <string_view>
 
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_join.h"
 #include "absl/types/span.h"
 #include "gb/base/unicode.h"
 #include "oz3/devices/screen/screen.h"
-#include "oz3/ozzy/app/character_code_point.h"
+#include "oz3/ozzy/app/view.h"
+#include "oz3/ozzy/term/console.h"
+#include "oz3/ozzy/term/console_layout.h"
 
 namespace oz3 {
 
@@ -30,26 +31,26 @@ constexpr std::string_view kCsi = "\x1B[";
 
 // The attributes text can show, each with its style's parameter.
 struct ShownAttribute {
-  uint16_t attribute;
+  uint8_t attribute;
   std::string_view parameter;
 };
 constexpr ShownAttribute kShownAttributes[] = {
-    {kScreenInverse, "7"},    {kScreenHalfIntensity, "2"}, {kScreenBlink, "5"},
-    {kScreenLineBottom, "4"}, {kScreenLineTop, "53"},
+    {kTextInverse, "7"},   {kTextFaint, "2"},     {kTextBlink, "5"},
+    {kTextUnderline, "4"}, {kTextOverline, "53"},
 };
 
 // Returns the attributes of `cell` that text can show.
-uint16_t GetShownAttributes(uint16_t cell) {
-  uint16_t attributes = 0;
+uint8_t GetShownAttributes(const TextCell& cell) {
+  uint8_t attributes = 0;
   for (const ShownAttribute& shown : kShownAttributes) {
-    attributes |= cell & shown.attribute;
+    attributes |= cell.attributes & shown.attribute;
   }
   return attributes;
 }
 
 // Appends the sequence that sets the console's style to `attributes`, from
 // the default.
-void AppendStyle(uint16_t attributes, std::string& text) {
+void AppendStyle(uint8_t attributes, std::string& text) {
   absl::StrAppend(&text, kCsi, "0");
   for (const ShownAttribute& shown : kShownAttributes) {
     if ((attributes & shown.attribute) != 0) {
@@ -66,19 +67,22 @@ void AppendMove(int column, int row, std::string& text) {
 }
 
 // Returns whether `a` and `b` have the same cursor.
-bool IsSameCursor(const ScreenPicture& a, const ScreenPicture& b) {
-  return a.cursor_column == b.cursor_column && a.cursor_row == b.cursor_row &&
-         a.cursor_mode == b.cursor_mode && a.cursor_style == b.cursor_style;
+bool IsSameCursor(const TextContent& a, const TextContent& b) {
+  if (!a.cursor.has_value() || !b.cursor.has_value()) {
+    return a.cursor.has_value() == b.cursor.has_value();
+  }
+  return *a.cursor == *b.cursor && a.cursor_style == b.cursor_style &&
+         a.cursor_blinks == b.cursor_blinks;
 }
 
 // Appends the sequences that put the console's cursor where `picture`'s is,
 // with its shape and blinking, or hide it.
-void AppendCursor(const ScreenPicture& picture, std::string& text) {
-  if (picture.cursor_mode == ScreenCursorMode::kOff) {
+void AppendCursor(const TextContent& picture, std::string& text) {
+  if (!picture.cursor.has_value()) {
     absl::StrAppend(&text, kCsi, "?25l");
     return;
   }
-  AppendMove(picture.cursor_column, picture.cursor_row, text);
+  AppendMove(picture.cursor->column, picture.cursor->row, text);
 
   // The cursor shapes, each blinking and then steady. The console has no
   // inverse cursor, so it is a block.
@@ -88,7 +92,7 @@ void AppendCursor(const ScreenPicture& picture, std::string& text) {
   } else if (picture.cursor_style == ScreenCursorStyle::kLeftEdge) {
     shape = 5;
   }
-  if (picture.cursor_mode == ScreenCursorMode::kOn) {
+  if (!picture.cursor_blinks) {
     ++shape;
   }
   absl::StrAppend(&text, kCsi, shape, " q", kCsi, "?25h");
@@ -100,10 +104,34 @@ void AppendCursor(const ScreenPicture& picture, std::string& text) {
 // Console text
 //==============================================================================
 
-std::string DrawConsoleText(const ScreenPicture& picture,
-                            const ScreenPicture* last) {
-  const bool draw_all = last == nullptr || last->columns != picture.columns ||
-                        last->rows != picture.rows;
+void ComposeConsoleText(absl::Span<const ConsoleViewPlace> places,
+                        const View* input_view, ConsoleSize size,
+                        TextContent& picture) {
+  ResetTextContent(picture, {.columns = size.columns, .rows = size.rows});
+  for (const ConsoleViewPlace& place : places) {
+    const TextContent& text = place.view->GetText(place.size);
+    for (int row = 0; row < place.size.rows; ++row) {
+      const auto first = text.cells.begin() + row * place.size.columns;
+      std::copy(first, first + place.size.columns,
+                picture.cells.begin() +
+                    (place.position.row + row) * size.columns +
+                    place.position.column);
+    }
+    WriteTextFrame(picture, place.position, place.size,
+                   place.view->GetBorder());
+    if (place.view == input_view && text.cursor.has_value()) {
+      picture.cursor = {.column = place.position.column + text.cursor->column,
+                        .row = place.position.row + text.cursor->row};
+      picture.cursor_style = text.cursor_style;
+      picture.cursor_blinks = text.cursor_blinks;
+    }
+  }
+}
+
+std::string DrawConsoleText(const TextContent& picture,
+                            const TextContent* last) {
+  const bool draw_all = last == nullptr || last->size != picture.size;
+  const int columns = picture.size.columns;
 
   // The cursor is hidden while the rows are drawn, so it doesn't flicker
   // across them, and then put where it belongs.
@@ -111,11 +139,11 @@ std::string DrawConsoleText(const ScreenPicture& picture,
   if (draw_all) {
     absl::StrAppend(&text, kCsi, "?25l", kCsi, "2J");
   }
-  for (int row = 0; row < picture.rows; ++row) {
-    const auto first = picture.cells.begin() + row * picture.columns;
-    const auto end = first + picture.columns;
+  for (int row = 0; row < picture.size.rows; ++row) {
+    const auto first = picture.cells.begin() + row * columns;
+    const auto end = first + columns;
     if (!draw_all &&
-        std::equal(first, end, last->cells.begin() + row * picture.columns)) {
+        std::equal(first, end, last->cells.begin() + row * columns)) {
       continue;
     }
     if (text.empty()) {
@@ -124,14 +152,14 @@ std::string DrawConsoleText(const ScreenPicture& picture,
 
     // The console's style is the default between rows, and after the text.
     AppendMove(0, row, text);
-    uint16_t style = 0;
+    uint8_t style = 0;
     for (auto cell = first; cell != end; ++cell) {
-      const uint16_t attributes = GetShownAttributes(*cell);
+      const uint8_t attributes = GetShownAttributes(*cell);
       if (attributes != style) {
         AppendStyle(attributes, text);
         style = attributes;
       }
-      gb::AppendUtf8(&text, GetCharacterCodePoint(*cell & 0xFF));
+      gb::AppendUtf8(&text, cell->code_point);
     }
     if (style != 0) {
       AppendStyle(0, text);
@@ -142,11 +170,6 @@ std::string DrawConsoleText(const ScreenPicture& picture,
   }
   AppendCursor(picture, text);
   return text;
-}
-
-std::string DrawConsoleLines(absl::Span<const std::string> lines) {
-  return absl::StrCat(kCsi, "?25l", kCsi, "2J", kCsi, "H",
-                      absl::StrJoin(lines, "\r\n"));
 }
 
 }  // namespace oz3

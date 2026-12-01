@@ -13,6 +13,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/functional/any_invocable.h"
 #include "absl/time/time.h"
 #include "gb/base/clock.h"
 #include "gb/base/validated_context.h"
@@ -22,7 +23,10 @@
 #include "oz3/core/core_types.h"
 #include "oz3/devices/power_control/power_control.h"
 #include "oz3/ozzy/app/frontend.h"
+#include "oz3/ozzy/app/machine_view.h"
 #include "oz3/ozzy/app/ozzy_host.h"
+#include "oz3/ozzy/app/view.h"
+#include "oz3/ozzy/machine/ozzy.h"
 
 namespace oz3 {
 
@@ -52,10 +56,14 @@ struct OzzyAppStats {
 // OzzyApp
 //==============================================================================
 
+// Called with each Ozzy an app powers on, before it first runs.
+using OzzyPowerOnCallback = absl::AnyInvocable<void(Ozzy& ozzy)>;
+
 // Runs an Ozzy until the user quits, presented by the frontend of its
 // context's frontend type. It is the whole of an Ozzy app's logic, whichever
 // frontend presents it: its command line, reading the config, the OzzyHost,
-// what a program's power requests do, the frame loop, and the stats.
+// what a program's power requests do, the frame loop, and the stats. It shows
+// the Ozzy as a MachineView, which takes the keys while the Ozzy is on.
 //
 // Each frame runs the Ozzy for the time since the last, at most kMaxRunTime,
 // so a host that falls behind slows the Ozzy rather than racing to catch up.
@@ -93,6 +101,11 @@ class OzzyApp final : public gb::Game {
   // finds it.
   static GB_CONTEXT_CONSTRAINT(kConstraintOzzyApp, kScoped, OzzyApp);
 
+  // OPTIONAL: Called with each Ozzy the app powers on, before it first runs,
+  // such as for a test to load a program on it.
+  static GB_CONTEXT_CONSTRAINT(kConstraintPowerOnCallback, kInOptional,
+                               OzzyPowerOnCallback);
+
   // What the app reads and writes: the above, and gb_cli's file system
   // (gb::kConstraintCliFileSystem), which the config file and the disk images
   // are opened in, and writer (gb::kConstraintCliWriter), which the app's
@@ -103,8 +116,14 @@ class OzzyApp final : public gb::Game {
   // file's path must be the operating system's.
   using Contract = gb::DerivedContextContract<
       GameContract, kConstraintGameClock, kConstraintFrontendType,
-      kConstraintExitCode, kConstraintOzzyApp, gb::kConstraintCliFileSystem,
-      gb::kConstraintCliWriter>;
+      kConstraintExitCode, kConstraintOzzyApp, kConstraintPowerOnCallback,
+      gb::kConstraintCliFileSystem, gb::kConstraintCliWriter>;
+
+  //----------------------------------------------------------------------------
+  // Construction / Destruction
+  //----------------------------------------------------------------------------
+
+  OzzyApp();
 
   //----------------------------------------------------------------------------
   // gb::Game interface
@@ -137,23 +156,23 @@ class OzzyApp final : public gb::Game {
   // once the frontend is gone. Returns false.
   bool Fail(std::string_view message);
 
-  // Powers the host's Ozzy on, or fails, without attaching it to the frontend.
-  // Only Start calls it directly, as it creates the frontend in between.
-  bool PowerOnHost();
-
-  // Powers the Ozzy on and attaches it to the frontend, or fails.
+  // Powers the Ozzy on and attaches it to the machine view, or fails.
   bool PowerOn();
 
-  // Detaches the Ozzy from the frontend, with `exit_code` if a program shut
-  // it down, and powers it off.
+  // Detaches the Ozzy from the machine view, with `exit_code` if a program
+  // shut it down, and powers it off.
   void PowerOff(std::optional<int> exit_code);
 
   // Does what a program's power request asks. Returns false if the app can't
   // go on.
   bool DoPowerRequest(const PowerRequest& request);
 
-  // Gives the frontend's keys to the keyboard, or drops them without one.
+  // Gives the frontend's keys to the views (see ViewSet::HandleKey).
   void HandleKeys();
+
+  // Updates the views, and shows them in the frontend, ringing its bell if
+  // the teletype printed one.
+  void ShowViews();
 
   // Writes the error that stopped the app, if one did, and the stats if they
   // were asked for.
@@ -161,6 +180,12 @@ class OzzyApp final : public gb::Game {
 
   gb::ValidatedContext context_;
   gb::Clock* clock_ = nullptr;
+  OzzyPowerOnCallback* power_on_callback_ = nullptr;  // Null for none.
+
+  // The views, each registered in the set while the app lives.
+  ViewSet views_;
+  MachineView machine_view_;
+  ViewRegistration machine_registration_;
 
   // Set by Start, once it has created them.
   std::unique_ptr<OzzyHost> host_;

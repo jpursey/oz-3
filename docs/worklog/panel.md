@@ -972,7 +972,7 @@ Depends on: nothing.
   a destroyed registration's command is gone, and the grammar is rebuilt; help
   for every command in registration order, and for one, with its description.
 
-### CL8 [ ] ozzy/app, ozzy/term, apps: Frontends draw views
+### CL8 [x] ozzy/app, ozzy/term, apps: Frontends draw views
 
 Depends on: CL5.
 

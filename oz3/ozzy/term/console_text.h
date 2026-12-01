@@ -9,31 +9,33 @@
 #include <string>
 
 #include "absl/types/span.h"
-#include "oz3/devices/screen/screen.h"
+#include "oz3/ozzy/app/view.h"
+#include "oz3/ozzy/term/console.h"
+#include "oz3/ozzy/term/console_layout.h"
 
 namespace oz3 {
+
+// Makes `picture` the console's of `size`, from `places` (see LayOutConsole),
+// bottom up: each view's text at its place, with its border around it. Its
+// cursor is `input_view`'s (see ViewSet::GetInputView), if it is placed and
+// has one. The cells' storage is reused, as with ResetTextContent.
+void ComposeConsoleText(absl::Span<const ConsoleViewPlace> places,
+                        const View* input_view, ConsoleSize size,
+                        TextContent& picture);
 
 // Returns the text that draws `picture` in a console from its top left, with
 // virtual terminal sequences. It redraws only the rows whose cells differ from
 // `last`, the picture drawn before, or clears the console and draws every row
 // if `last` is null or a different size. It is empty if nothing changed.
 //
-// Each cell is drawn as its character's code point (see
-// GetCharacterCodePoint), with inverse, half intensity (faint), blink, the
-// bottom line (underline), and the top line (overline). The left and right
-// lines and the alternate character set can't be shown as text, so they are
-// left out. The console's cursor is put at the picture's, with its shape and
-// whether it blinks, or hidden if the picture's is off. The text expects the
-// console's style (its colors and attributes) to be the default, and leaves it
-// so.
-std::string DrawConsoleText(const ScreenPicture& picture,
-                            const ScreenPicture* last);
-
-// Returns the text that clears the console and draws `lines` from its top left,
-// each as it is, with the cursor hidden. A console showing a screen doesn't
-// wrap them, so each needs to fit. As with DrawConsoleText, the text expects
-// the console's style to be the default, and leaves it so.
-std::string DrawConsoleLines(absl::Span<const std::string> lines);
+// Each cell's code point is drawn as UTF-8, with inverse, faint, blink,
+// underline, and overline; the other attributes can't be shown as text, so
+// they are left out. The console's cursor is put at the picture's, with its
+// shape and whether it blinks, or hidden if the picture has none. The text
+// expects the console's style (its colors and attributes) to be the default,
+// and leaves it so.
+std::string DrawConsoleText(const TextContent& picture,
+                            const TextContent* last);
 
 }  // namespace oz3
 

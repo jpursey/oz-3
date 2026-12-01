@@ -7,7 +7,6 @@
 #define OZ3_OZZY_APP_FRONTEND_H_
 
 #include <memory>
-#include <optional>
 #include <string_view>
 
 #include "absl/status/statusor.h"
@@ -15,7 +14,7 @@
 #include "gb/cli/cli.h"
 #include "gb/cli/cli_command_line.h"
 #include "oz3/ozzy/app/frontend_keys.h"
-#include "oz3/ozzy/machine/ozzy.h"
+#include "oz3/ozzy/app/view.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
 
 namespace oz3 {
@@ -24,13 +23,9 @@ namespace oz3 {
 // Frontend
 //==============================================================================
 
-// How an app is presented: what the user sees of the Ozzy, and the keys and
-// quit the user gives it. It decides nothing about the Ozzy, which is the
-// app's.
-//
-// The app attaches the Ozzy to show, and detaches it before the Ozzy is
-// destroyed, so a frontend that holds the Ozzy's devices lets go of them in
-// time.
+// How an app is presented: what the user sees of the app's views, and the keys
+// and quit the user gives it. It decides nothing about the Ozzy, which the
+// app shows as a view (see MachineView).
 class Frontend {
  public:
   Frontend(const Frontend&) = delete;
@@ -51,23 +46,14 @@ class Frontend {
   // Operations
   //----------------------------------------------------------------------------
 
-  // Shows what changed since the last call, such as the attached Ozzy. The app
-  // must call it every frame, whether or not an Ozzy is attached, and while
-  // one is, between its runs.
-  virtual void Update() = 0;
+  // Shows the shown views of `views`, each placed as it asks (see
+  // ViewPlacement), drawing again only what changed since the last call (see
+  // ViewSet::GetStamp). The app calls it every frame, after updating the
+  // views, with the same set each time.
+  virtual void Update(const ViewSet& views) = 0;
 
-  //----------------------------------------------------------------------------
-  // Attached Ozzy
-  //----------------------------------------------------------------------------
-
-  // Shows `ozzy` until Detach. It must only be called while no Ozzy is
-  // attached, and `ozzy` must stay alive until Detach returns.
-  virtual void Attach(Ozzy* ozzy) = 0;
-
-  // Shows what changed since the last Update, then stops showing the attached
-  // Ozzy. With `exit_code`, it shows that the Ozzy shut down with it, until the
-  // next Attach. It must only be called while an Ozzy is attached.
-  virtual void Detach(std::optional<int> exit_code) = 0;
+  // Rings the bell, such as for a bell the teletype printed.
+  virtual void RingBell() = 0;
 
  protected:
   Frontend() = default;

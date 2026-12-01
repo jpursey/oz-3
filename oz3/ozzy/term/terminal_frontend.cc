@@ -6,9 +6,9 @@
 #include "oz3/ozzy/term/terminal_frontend.h"
 
 #include <memory>
-#include <optional>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/log/check.h"
 #include "absl/status/status.h"
@@ -17,6 +17,12 @@
 #include "absl/types/span.h"
 #include "gb/cli/cli.h"
 #include "gb/cli/cli_command_line.h"
+#include "oz3/ozzy/app/frontend_keys.h"
+#include "oz3/ozzy/app/view.h"
+#include "oz3/ozzy/machine/ozzy_settings.h"
+#include "oz3/ozzy/term/console.h"
+#include "oz3/ozzy/term/console_layout.h"
+#include "oz3/ozzy/term/console_text.h"
 
 namespace oz3 {
 
@@ -35,26 +41,26 @@ bool TerminalFrontend::IsQuitRequested() const {
   return console_->IsQuitRequested();
 }
 
-void TerminalFrontend::Update() {
-  if (display_ != nullptr) {
-    display_->Update();
+void TerminalFrontend::Update(const ViewSet& views) {
+  // Everything is drawn whole again when the console resizes, as the console
+  // may lose or move what was drawn.
+  const ConsoleSize size = console_->GetSize();
+  const bool resized = size != drawn_size_;
+  if (drawn_ && !resized && views.GetStamp() == drawn_stamp_) {
+    return;
   }
+  const std::vector<const View*> shown = views.GetShown();
+  ComposeConsoleText(LayOutConsole(shown, size), views.GetInputView(), size,
+                     picture_);
+  console_->Write(
+      DrawConsoleText(picture_, drawn_ && !resized ? &last_picture_ : nullptr));
+  std::swap(picture_, last_picture_);
+  drawn_ = true;
+  drawn_stamp_ = views.GetStamp();
+  drawn_size_ = size;
 }
 
-void TerminalFrontend::Attach(Ozzy* ozzy) {
-  CHECK(ozzy != nullptr);
-  CHECK(display_ == nullptr) << "An Ozzy is already attached";
-  display_ = std::make_unique<ConsoleDisplay>(ozzy, console_.get());
-}
-
-void TerminalFrontend::Detach(std::optional<int> exit_code) {
-  CHECK(display_ != nullptr) << "No Ozzy is attached";
-  display_->Update();
-  display_.reset();
-  if (exit_code.has_value()) {
-    ShowOzzyShutDown(*console_, *exit_code);
-  }
-}
+void TerminalFrontend::RingBell() { console_->Write("\a"); }
 
 //==============================================================================
 // TerminalFrontendFactory
