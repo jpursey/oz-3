@@ -69,11 +69,14 @@ absl::Status NoDriveError(int drive) {
 
 }  // namespace
 
-std::unique_ptr<OzzyHost> OzzyHost::Create(OzzySettings settings,
-                                           Contract contract) {
+absl::StatusOr<std::unique_ptr<OzzyHost>> OzzyHost::Create(
+    OzzySettings settings, Contract contract) {
   gb::ValidatedContext context(std::move(contract));
   if (!context.IsValid()) {
-    return nullptr;
+    return absl::InvalidArgumentError("The Ozzy's host has an invalid context");
+  }
+  if (absl::Status status = ValidateOzzySettings(settings); !status.ok()) {
+    return status;
   }
   return absl::WrapUnique(
       new OzzyHost(std::move(settings), std::move(context)));

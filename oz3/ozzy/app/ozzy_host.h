@@ -6,12 +6,12 @@
 #ifndef OZ3_OZZY_APP_OZZY_HOST_H_
 #define OZ3_OZZY_APP_OZZY_HOST_H_
 
-#include <algorithm>
 #include <memory>
 #include <optional>
 #include <string_view>
 
 #include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "gb/base/validated_context.h"
 #include "oz3/core/core_types.h"
@@ -72,10 +72,12 @@ class OzzyHost final {
   // Construction / Destruction
   //----------------------------------------------------------------------------
 
-  // Creates a host for an Ozzy with `settings`, which is off, or returns null
-  // if the contract is invalid. The settings are only checked at PowerOn.
-  static std::unique_ptr<OzzyHost> Create(OzzySettings settings,
-                                          Contract contract);
+  // Creates a host for an Ozzy with `settings`, which is off. Returns an
+  // error if the contract is invalid, or the settings are (see
+  // ValidateOzzySettings). What the processor and devices check themselves,
+  // and whether the images open, are checked at PowerOn.
+  static absl::StatusOr<std::unique_ptr<OzzyHost>> Create(OzzySettings settings,
+                                                          Contract contract);
 
   OzzyHost(const OzzyHost&) = delete;
   OzzyHost& operator=(const OzzyHost&) = delete;
@@ -92,10 +94,9 @@ class OzzyHost final {
 
   bool IsOn() const { return ozzy_ != nullptr; }
 
-  // Returns the drives, from the settings, which never change. It is at most
-  // kOzzyDriveCount, as settings with more fail at PowerOn.
+  // Returns the drives, from the settings, which never change.
   int GetDriveCount() const {
-    return std::min(static_cast<int>(settings_.drives.size()), kOzzyDriveCount);
+    return static_cast<int>(settings_.drives.size());
   }
 
   // Returns the path of the image in drive `drive` (0 for A:), or empty for
@@ -147,8 +148,7 @@ class OzzyHost final {
 
   OzzyHost(OzzySettings settings, gb::ValidatedContext context);
 
-  // Returns whether the Ozzy has drive `drive`, which is then also one of
-  // Ozzy::kDriveNames.
+  // Returns whether the Ozzy has drive `drive`.
   bool HasDrive(int drive) const;
 
   // Returns the running Ozzy's drive `drive`, which HasDrive, or null while

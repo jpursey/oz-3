@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "gb/base/context.h"
 #include "gb/base/context_builder.h"
@@ -63,14 +64,22 @@ class OzzyHostTest : public ::testing::Test {
     file_system_.Register(std::make_unique<gb::MemoryFileProtocol>());
   }
 
-  // Returns a host for `settings`, whose context has `file_system_`, failing
-  // the test if it can't be created.
+  // Returns a host for `settings` in `contract`, or null after failing the
+  // test if it can't be created.
+  static std::unique_ptr<OzzyHost> CreateHostIn(OzzySettings settings,
+                                                OzzyHost::Contract contract) {
+    absl::StatusOr<std::unique_ptr<OzzyHost>> host =
+        OzzyHost::Create(std::move(settings), std::move(contract));
+    EXPECT_TRUE(host.ok()) << host.status();
+    return host.ok() ? *std::move(host) : nullptr;
+  }
+
+  // Returns a host for `settings`, whose context has `file_system_`, or null
+  // after failing the test if it can't be created.
   std::unique_ptr<OzzyHost> CreateHost(OzzySettings settings = {}) {
-    std::unique_ptr<OzzyHost> host = OzzyHost::Create(
+    return CreateHostIn(
         std::move(settings),
         gb::ContextBuilder().SetPtr<gb::FileSystem>(&file_system_).Build());
-    EXPECT_NE(host, nullptr);
-    return host;
   }
 
   // Returns a host that is on, with drive A: holding a formatted image, and
@@ -136,14 +145,25 @@ class OzzyHostTest : public ::testing::Test {
 };
 
 TEST_F(OzzyHostTest, InvalidContract) {
-  EXPECT_EQ(
-      OzzyHost::Create(OzzySettings(), static_cast<gb::Context*>(nullptr)),
-      nullptr);
+  EXPECT_EQ(OzzyHost::Create(OzzySettings(), static_cast<gb::Context*>(nullptr))
+                .status()
+                .code(),
+            absl::StatusCode::kInvalidArgument);
+}
+
+TEST_F(OzzyHostTest, InvalidSettings) {
+  OzzySettings settings;
+  settings.drives.resize(kOzzyDriveCount + 1);
+  const absl::StatusOr<std::unique_ptr<OzzyHost>> host = OzzyHost::Create(
+      std::move(settings),
+      gb::ContextBuilder().SetPtr<gb::FileSystem>(&file_system_).Build());
+  ASSERT_FALSE(host.ok());
+  EXPECT_THAT(host.status().message(), HasSubstr("drives"));
 }
 
 TEST_F(OzzyHostTest, PowerCallbackIsInTheContextWhileTheHostLives) {
   gb::Context context;
-  std::unique_ptr<OzzyHost> host = OzzyHost::Create(OzzySettings(), &context);
+  std::unique_ptr<OzzyHost> host = CreateHostIn(OzzySettings(), &context);
   ASSERT_NE(host, nullptr);
   EXPECT_NE(context.GetPtr<PowerRequestCallback>(), nullptr);
   host.reset();
@@ -154,7 +174,7 @@ TEST_F(OzzyHostTest, ReplacesAPowerCallbackInTheContext) {
   std::vector<PowerRequest> requests;
   gb::Context context = WithPowerCallback(gb::Context(), &requests);
   context.SetPtr<gb::FileSystem>(&file_system_);
-  std::unique_ptr<OzzyHost> host = OzzyHost::Create(OzzySettings(), &context);
+  std::unique_ptr<OzzyHost> host = CreateHostIn(OzzySettings(), &context);
   ASSERT_NE(host, nullptr);
   ASSERT_TRUE(host->PowerOn().ok());
   ASSERT_TRUE(LoadOnCore0(*host->GetOzzy(), R"---(
@@ -216,7 +236,7 @@ TEST_F(OzzyHostTest, PowerOnWithoutWhatTheOzzyNeeds) {
   OzzySettings settings;
   settings.drives = {{.image = std::string(kImagePath)}};
   std::unique_ptr<OzzyHost> host =
-      OzzyHost::Create(std::move(settings), gb::Context());
+      CreateHostIn(std::move(settings), gb::Context());
   ASSERT_NE(host, nullptr);
   EXPECT_FALSE(host->PowerOn().ok());
   EXPECT_FALSE(host->IsOn());
@@ -502,21 +522,6 @@ TEST_F(OzzyHostTest, InsertAnImageInAnotherDriveByARelativePath) {
   EXPECT_EQ(host->GetDiskImage(2), "");
 }
 
-TEST_F(OzzyHostTest, DrivesPastTheMostAreNotDrives) {
-  OzzySettings settings;
-  settings.drives.resize(kOzzyDriveCount + 1);
-  settings.drives.back().image = std::string(kImagePath);
-  MakeTestImage(&file_system_, kImagePath);
-  std::unique_ptr<OzzyHost> host = CreateHost(std::move(settings));
-  ASSERT_NE(host, nullptr);
-  EXPECT_EQ(host->GetDriveCount(), kOzzyDriveCount);
-  EXPECT_EQ(host->GetDiskImage(kOzzyDriveCount), "");
-  EXPECT_EQ(host->InsertDisk(kOzzyDriveCount, kImagePath).code(),
-            absl::StatusCode::kNotFound);
-  EXPECT_EQ(host->EjectDisk(kOzzyDriveCount).code(),
-            absl::StatusCode::kNotFound);
-}
-
 TEST_F(OzzyHostTest, InsertAnImageThatDoesntExist) {
   std::unique_ptr<OzzyHost> host = CreateHostWithEmptyDrives();
   ASSERT_NE(host, nullptr);
@@ -551,7 +556,7 @@ TEST_F(OzzyHostTest, InsertWithoutAFileSystem) {
   OzzySettings settings;
   settings.drives.resize(1);
   std::unique_ptr<OzzyHost> host =
-      OzzyHost::Create(std::move(settings), gb::Context());
+      CreateHostIn(std::move(settings), gb::Context());
   ASSERT_NE(host, nullptr);
   const absl::Status status = host->InsertDisk(0, kImagePath);
   EXPECT_EQ(status.code(), absl::StatusCode::kFailedPrecondition);
