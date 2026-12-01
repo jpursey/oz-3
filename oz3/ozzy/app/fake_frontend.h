@@ -6,6 +6,7 @@
 #ifndef OZ3_OZZY_APP_FAKE_FRONTEND_H_
 #define OZ3_OZZY_APP_FAKE_FRONTEND_H_
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -14,19 +15,37 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
-#include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/str_cat.h"
 #include "absl/types/span.h"
 #include "gb/cli/cli.h"
 #include "gb/cli/cli_command_line.h"
+#include "oz3/devices/screen/screen.h"
 #include "oz3/ozzy/app/frontend.h"
 #include "oz3/ozzy/app/frontend_keys.h"
-#include "oz3/ozzy/machine/ozzy.h"
+#include "oz3/ozzy/app/view.h"
+#include "oz3/ozzy/app/view_testing.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
 
 namespace oz3 {
+
+//==============================================================================
+// FakeFrame
+//==============================================================================
+
+// A view shown at a fake frontend's Update: its name, and the rows of its text
+// laid out at FakeFrontendState::text_size.
+struct FakeShownView {
+  std::string name;
+  std::vector<std::string> rows;
+};
+
+// What a fake frontend was given at an Update: the set's stamp, and the shown
+// views, bottom up.
+struct FakeFrame {
+  int64_t stamp = 0;
+  std::vector<FakeShownView> shown;
+};
 
 //==============================================================================
 // FakeFrontendState
@@ -55,8 +74,9 @@ struct FakeFrontendState {
   // The keys the next TakeKeys returns.
   FrontendKeys keys;
 
-  // Called at each Attach with the Ozzy, such as to load a program on it.
-  absl::AnyInvocable<void(Ozzy& ozzy)> on_attach;
+  // The size each shown view's text is recorded at (see FakeFrame).
+  TextSize text_size = {.columns = ScreenSettings().columns,
+                        .rows = ScreenSettings().rows};
 
   //----------------------------------------------------------------------------
   // Set by the frontend and its factory
@@ -70,9 +90,12 @@ struct FakeFrontendState {
   bool created = false;
   bool alive = false;
 
-  // The calls the app made, in order: "Attach", "Update", "Detach", and
-  // "Detach(<exit code>)".
+  // The calls the app made, in order: "Update" and "RingBell". A test may add
+  // its own, such as at each power on, to see where they fall among them.
   std::vector<std::string> calls;
+
+  // What each Update was given, in order.
+  std::vector<FakeFrame> frames;
 };
 
 //==============================================================================
@@ -96,20 +119,18 @@ class FakeFrontend final : public Frontend {
     return absl::c_count(state_->calls, "Update") >= state_->quit_after_updates;
   }
 
-  void Update() override { state_->calls.push_back("Update"); }
-
-  void Attach(Ozzy* ozzy) override {
-    state_->calls.push_back("Attach");
-    if (state_->on_attach) {
-      state_->on_attach(*ozzy);
+  void Update(const ViewSet& views) override {
+    state_->calls.push_back("Update");
+    FakeFrame& frame = state_->frames.emplace_back();
+    frame.stamp = views.GetStamp();
+    for (const View* view : views.GetShown()) {
+      frame.shown.push_back(
+          {.name = std::string(view->GetName()),
+           .rows = GetRows(view->GetText(state_->text_size))});
     }
   }
 
-  void Detach(std::optional<int> exit_code) override {
-    state_->calls.push_back(exit_code.has_value()
-                                ? absl::StrCat("Detach(", *exit_code, ")")
-                                : "Detach");
-  }
+  void RingBell() override { state_->calls.push_back("RingBell"); }
 
  private:
   FakeFrontendState* const state_;

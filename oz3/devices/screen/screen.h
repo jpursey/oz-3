@@ -377,6 +377,11 @@ class Screen final : public Device {
   // holds the low 16 bits of.
   int64_t GetFrameCount() const { return frame_count_; }
 
+  // Returns whether the picture's cursor is drawn at the last refresh: it is on
+  // (see ScreenCursorMode), and its blink, if it has one, is in its on phase.
+  // Called between Processor::Execute calls.
+  bool IsCursorOn() const;
+
  protected:
   //----------------------------------------------------------------------------
   // ExecutionComponent implementation
@@ -402,10 +407,6 @@ class Screen final : public Device {
 
   // Returns whether a blink at `blink_hz` is in its on phase this frame.
   bool IsBlinkOn(int blink_hz) const;
-
-  // Returns whether the cursor is drawn this frame: it is on, and its blink,
-  // if it has one, is in its on phase.
-  bool IsCursorOn() const;
 
   // Draws the picture's pixels from its cells and cursor, with `characters`,
   // and the `compact_row_count` rows from `compact_row` compact.

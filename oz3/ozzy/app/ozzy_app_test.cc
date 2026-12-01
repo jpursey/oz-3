@@ -12,8 +12,10 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "absl/time/time.h"
 #include "gb/base/context.h"
 #include "gb/base/context_builder.h"
@@ -29,6 +31,7 @@
 #include "oz3/devices/screen/screen.h"
 #include "oz3/disk/faulty_file_protocol.h"
 #include "oz3/ozzy/app/fake_frontend.h"
+#include "oz3/ozzy/app/machine_view.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
 
@@ -40,6 +43,7 @@ using ::testing::ContainsRegex;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Not;
 using ::testing::Optional;
 
 // The exit code RunApp returns if the app left none in the context.
@@ -65,6 +69,24 @@ constexpr std::string_view kShutDownWithMinus3 = R"---(
     OUT.ID 0, 0FFFD0001h
     HALT
 )---";
+
+// Rings the teletype's bell, then waits.
+constexpr std::string_view kRingBell = R"---(
+    .STACK 0
+    OUTS.IW 2, 7
+    wait:
+        JP wait
+)---";
+
+// An Ozzy with a teletype in place of its screen.
+constexpr std::string_view kTeletypeConfig = R"---(devices: [
+    { type: "teletype", baud: 0 }
+    { type: "keyboard" }
+])---";
+
+// What the machine view says once the Ozzy shut down with exit code -3.
+constexpr std::string_view kShutDownWithMinus3Text =
+    "The Ozzy shut down, exit code -3.";
 
 // Waits for a typed key, then shuts down with it as the exit code.
 constexpr std::string_view kShutDownWithTypedKey = R"---(
@@ -92,7 +114,8 @@ constexpr std::string_view kShutDownWithKeysHeld = R"---(
 // Tests of the app, run with a fake frontend and clock, and a file system in
 // memory whose files can be made to fail, which outlive each app a test runs.
 // Its protocol is "config" as well as "mem", so the config protocol is the
-// config file's folder, as the app would make it.
+// config file's folder, as the app would make it. Each power on is added to
+// the frontend's calls as "PowerOn".
 class OzzyAppTest : public ::testing::Test {
  protected:
   OzzyAppTest() {
@@ -120,6 +143,8 @@ class OzzyAppTest : public ::testing::Test {
                 [this](gb::CliText type, std::string_view text) {
                   Write(type, text);
                 })
+            .SetValue<OzzyPowerOnCallback>(
+                [this](Ozzy& ozzy) { PowerOn(ozzy); })
             .Build());
     OzzyApp app;
     app.Run(context, args);
@@ -130,12 +155,12 @@ class OzzyAppTest : public ::testing::Test {
   // pixel width of the Ozzy's screen, as it was when attached.
   int RunAndGetPixelWidth() {
     int pixel_width = -1;
-    state().on_attach = [&pixel_width](Ozzy& ozzy) {
+    on_power_on_ = [&pixel_width](Ozzy& ozzy) {
       ASSERT_NE(ozzy.GetScreen(), nullptr);
       pixel_width = ozzy.GetScreen()->GetPicture().pixel_width;
     };
     EXPECT_EQ(RunApp({}), 0);
-    state().on_attach = nullptr;
+    on_power_on_ = nullptr;
     return pixel_width;
   }
 
@@ -144,17 +169,34 @@ class OzzyAppTest : public ::testing::Test {
     ASSERT_TRUE(file_system_.WriteFile(kConfigPath, config));
   }
 
-  // Loads `program` on core 0 at the first Attach, leaving the Ozzys of later
-  // ones to boot as they would.
-  void LoadAtFirstAttach(std::string_view program) {
-    state().on_attach = [this, program](Ozzy& ozzy) {
-      if (absl::c_count(state().calls, "Attach") == 1) {
+  // Loads `program` on core 0 at the first power on, leaving the Ozzys of
+  // later ones to boot as they would.
+  void LoadAtFirstPowerOn(std::string_view program) {
+    on_power_on_ = [this, program](Ozzy& ozzy) {
+      if (absl::c_count(state().calls, "PowerOn") == 1) {
         EXPECT_TRUE(LoadOnCore0(ozzy, program));
       }
     };
   }
 
   FakeFrontendState& state() { return type_.GetState(); }
+
+  // Returns the machine view's text at the last Update, a line per row, or
+  // "<not shown>" if it wasn't shown then.
+  std::string GetLastMachineText() {
+    if (state().frames.empty()) {
+      return "<not shown>";
+    }
+    for (const FakeShownView& view : state().frames.back().shown) {
+      if (view.name == MachineView::kName) {
+        return absl::StrJoin(view.rows, "\n");
+      }
+    }
+    return "<not shown>";
+  }
+
+  // Called at each power on, after it is added to the frontend's calls.
+  absl::AnyInvocable<void(Ozzy& ozzy)> on_power_on_;
 
   gb::FakeClock clock_;
   gb::FileSystem file_system_;
@@ -168,6 +210,13 @@ class OzzyAppTest : public ::testing::Test {
   bool wrote_with_frontend_ = false;
 
  private:
+  void PowerOn(Ozzy& ozzy) {
+    state().calls.push_back("PowerOn");
+    if (on_power_on_ != nullptr) {
+      on_power_on_(ozzy);
+    }
+  }
+
   void Write(gb::CliText type, std::string_view text) {
     absl::StrAppend(type == gb::CliText::kHelp ? &help_ : &error_, text);
     wrote_with_frontend_ = wrote_with_frontend_ || state().alive;
@@ -201,6 +250,26 @@ TEST_F(OzzyAppTest, NoClockDoesntRun) {
   EXPECT_FALSE(state().settings.has_value());
 }
 
+TEST_F(OzzyAppTest, RunsWithoutAPowerOnCallback) {
+  // With none in the context, and with an empty one.
+  for (const bool empty : {false, true}) {
+    SCOPED_TRACE(empty);
+    gb::ContextBuilder builder;
+    builder.SetPtr<gb::Clock>(&clock_)
+        .SetPtr<gb::FileSystem>(&file_system_)
+        .SetPtr<FrontendType>(&type_)
+        .SetValue<gb::CliWriter>([](gb::CliText, std::string_view) {});
+    if (empty) {
+      builder.SetValue<OzzyPowerOnCallback>(OzzyPowerOnCallback());
+    }
+    auto context = std::make_shared<gb::Context>(builder.Build());
+    OzzyApp app;
+    app.Run(context, {});
+    EXPECT_EQ(
+        context->GetValueOrDefault<int>(OzzyApp::kKeyExitCode, kNoExitCode), 0);
+  }
+}
+
 TEST_F(OzzyAppTest, UnknownFlag) {
   EXPECT_EQ(RunApp({"--bogus"}), 2);
   EXPECT_THAT(error_, HasSubstr("bogus"));
@@ -225,7 +294,7 @@ TEST_F(OzzyAppTest, NoConfigFileRunsTheDefaultOzzy) {
   ASSERT_TRUE(state().settings.has_value());
   EXPECT_EQ(state().settings->clock_hz, ProcessorConfig::kDefaultClockHz);
   EXPECT_TRUE(state().settings->screen.has_value());
-  EXPECT_THAT(state().calls, ElementsAre("Attach", "Update", "Detach"));
+  EXPECT_THAT(state().calls, ElementsAre("PowerOn", "Update"));
   EXPECT_EQ(error_, "");
 }
 
@@ -234,7 +303,7 @@ TEST_F(OzzyAppTest, RunsTheConfigFilesOzzy) {
   EXPECT_EQ(RunApp({kConfigPath}), 0);
   ASSERT_TRUE(state().settings.has_value());
   EXPECT_EQ(state().settings->clock_hz, 1000);
-  EXPECT_THAT(state().calls, ElementsAre("Attach", "Update", "Detach"));
+  EXPECT_THAT(state().calls, ElementsAre("PowerOn", "Update"));
 }
 
 TEST_F(OzzyAppTest, ScreenDrawsPixelsWhenTheFrontendShowsThem) {
@@ -278,7 +347,7 @@ TEST_F(OzzyAppTest, ConfigProtocolOfTheFileSystemIsKept) {
   ASSERT_TRUE(state().settings.has_value());
   ASSERT_EQ(state().settings->drives.size(), 1);
   EXPECT_EQ(state().settings->drives[0].image, "config:/a.ozd");
-  EXPECT_THAT(state().calls, ElementsAre("Attach", "Update", "Detach"));
+  EXPECT_THAT(state().calls, ElementsAre("PowerOn", "Update"));
   EXPECT_EQ(error_, "");
 }
 
@@ -355,7 +424,7 @@ TEST_F(OzzyAppConfigFolderTest, ConfigProtocolIsTheConfigFilesFolder) {
       "test.ozzy",
       R"---(drives: [{ preset: "floppy-360k", image: "config:/a.ozd" }])---");
   EXPECT_EQ(RunApp({GetPath("test.ozzy")}, local_.get()), 0);
-  EXPECT_THAT(state().calls, ElementsAre("Attach", "Update", "Detach"));
+  EXPECT_THAT(state().calls, ElementsAre("PowerOn", "Update"));
   EXPECT_EQ(error_, "");
   EXPECT_EQ(ReadFile("config:/probe.txt"), "probe");
 }
@@ -382,7 +451,7 @@ TEST_F(OzzyAppConfigFolderTest, RelativeConfigFileIsMadeAbsolute) {
             gb::JoinPath(current_folder, "a.ozd"));
   EXPECT_TRUE(gb::IsPathAbsolute(state().settings->drives[0].image));
   EXPECT_EQ(state().settings->drives[1].image, "config:/b.ozd");
-  EXPECT_THAT(state().calls, ElementsAre("Attach", "Update", "Detach"));
+  EXPECT_THAT(state().calls, ElementsAre("PowerOn", "Update"));
   EXPECT_EQ(ReadFile("config:/probe.txt"), "probe");
 }
 
@@ -415,22 +484,47 @@ TEST_F(OzzyAppTest, EachFrameUpdatesTheFrontendUntilQuit) {
   state().quit_after_updates = 3;
   EXPECT_EQ(RunApp({}), 0);
   EXPECT_THAT(state().calls,
-              ElementsAre("Attach", "Update", "Update", "Update", "Detach"));
+              ElementsAre("PowerOn", "Update", "Update", "Update"));
   EXPECT_FALSE(state().alive);
 }
 
+TEST_F(OzzyAppTest, FrontendShowsTheMachineView) {
+  state().quit_after_updates = 2;
+  EXPECT_EQ(RunApp({}), 0);
+  ASSERT_EQ(state().frames.size(), 2);
+  for (const FakeFrame& frame : state().frames) {
+    ASSERT_EQ(frame.shown.size(), 1);
+    EXPECT_EQ(frame.shown[0].name, MachineView::kName);
+  }
+  EXPECT_GT(state().frames[0].stamp, 0);
+  EXPECT_THAT(GetLastMachineText(), Not(HasSubstr("The Ozzy is off.")));
+}
+
+TEST_F(OzzyAppTest, TeletypesBellRingsAfterTheFrontendUpdates) {
+  WriteConfig(kTeletypeConfig);
+  LoadAtFirstPowerOn(kRingBell);
+  state().quit_after_updates = 2;
+  EXPECT_EQ(RunApp({kConfigPath}), 0);
+  EXPECT_THAT(state().calls,
+              ElementsAre("PowerOn", "Update", "RingBell", "Update"));
+}
+
 TEST_F(OzzyAppTest, TypedKeysReachTheKeyboard) {
-  LoadAtFirstAttach(kShutDownWithTypedKey);
+  LoadAtFirstPowerOn(kShutDownWithTypedKey);
   state().keys.typed = {'a'};
   EXPECT_EQ(RunApp({}), 0);
-  EXPECT_THAT(state().calls, ElementsAre("Attach", "Detach(97)", "Update"));
+  EXPECT_THAT(state().calls, ElementsAre("PowerOn", "Update"));
+  EXPECT_THAT(GetLastMachineText(),
+              HasSubstr("The Ozzy shut down, exit code 97."));
 }
 
 TEST_F(OzzyAppTest, KeyChangesReachTheKeyboard) {
-  LoadAtFirstAttach(kShutDownWithKeysHeld);
+  LoadAtFirstPowerOn(kShutDownWithKeysHeld);
   state().keys.changes = {{.key = 3, .held = true}};
   EXPECT_EQ(RunApp({}), 0);
-  EXPECT_THAT(state().calls, ElementsAre("Attach", "Detach(8)", "Update"));
+  EXPECT_THAT(state().calls, ElementsAre("PowerOn", "Update"));
+  EXPECT_THAT(GetLastMachineText(),
+              HasSubstr("The Ozzy shut down, exit code 8."));
 }
 
 TEST_F(OzzyAppTest, KeysWithoutAKeyboardAreDropped) {
@@ -459,18 +553,27 @@ TEST_F(OzzyAppTest, RunTimeIsCapped) {
 //------------------------------------------------------------------------------
 
 TEST_F(OzzyAppTest, RestartPowersOnANewOzzy) {
-  LoadAtFirstAttach(kRestart);
+  // The machine view is detached from the first Ozzy, as it can only attach
+  // the second once it is, and shows the second, which is blank until its
+  // screen refreshes.
+  LoadAtFirstPowerOn(kRestart);
   EXPECT_EQ(RunApp({}), 0);
-  EXPECT_THAT(state().calls,
-              ElementsAre("Attach", "Detach", "Attach", "Update", "Detach"));
+  EXPECT_THAT(state().calls, ElementsAre("PowerOn", "PowerOn", "Update"));
+  EXPECT_THAT(GetLastMachineText(), Not(HasSubstr("The Ozzy")));
 }
 
 TEST_F(OzzyAppTest, ShutDownShowsTheExitCodeUntilQuit) {
-  LoadAtFirstAttach(kShutDownWithMinus3);
+  LoadAtFirstPowerOn(kShutDownWithMinus3);
   state().quit_after_updates = 3;
   EXPECT_EQ(RunApp({}), 0);
-  EXPECT_THAT(state().calls, ElementsAre("Attach", "Detach(-3)", "Update",
-                                         "Update", "Update"));
+  EXPECT_THAT(state().calls,
+              ElementsAre("PowerOn", "Update", "Update", "Update"));
+  for (const FakeFrame& frame : state().frames) {
+    ASSERT_EQ(frame.shown.size(), 1);
+    EXPECT_EQ(frame.shown[0].name, MachineView::kName);
+    EXPECT_THAT(absl::StrJoin(frame.shown[0].rows, "\n"),
+                HasSubstr(kShutDownWithMinus3Text));
+  }
 }
 
 TEST_F(OzzyAppTest, FailedPowerOnCreatesNoFrontend) {
@@ -488,7 +591,7 @@ TEST_F(OzzyAppTest, FailedPowerOnAtRestartEndsTheApp) {
   WriteConfig(R"---(drives: [{ preset: "floppy-360k", image: "a.ozd" }])---");
 
   // The image can't be read by the time the Ozzy restarts.
-  state().on_attach = [this](Ozzy& ozzy) {
+  on_power_on_ = [this](Ozzy& ozzy) {
     EXPECT_TRUE(LoadOnCore0(ozzy, kRestart));
     protocol_->SetLimits({.reads = 0});
   };
@@ -497,7 +600,7 @@ TEST_F(OzzyAppTest, FailedPowerOnAtRestartEndsTheApp) {
   EXPECT_THAT(error_, AllOf(HasSubstr("Failed to create the Ozzy: "),
                             HasSubstr("a.ozd")));
   EXPECT_FALSE(wrote_with_frontend_);
-  EXPECT_THAT(state().calls, ElementsAre("Attach", "Detach"));
+  EXPECT_THAT(state().calls, ElementsAre("PowerOn"));
 }
 
 //------------------------------------------------------------------------------
@@ -513,11 +616,11 @@ TEST_F(OzzyAppTest, StatsAcrossARestart) {
   // At 6 kHz, each frame of about 1/60 s runs about 100 cycles, so both Ozzys'
   // are counted.
   WriteConfig("clock_hz: 6000");
-  LoadAtFirstAttach(kRestart);
+  LoadAtFirstPowerOn(kRestart);
   state().quit_after_updates = 2;
   EXPECT_EQ(RunApp({"--stats", kConfigPath}), 0);
-  EXPECT_THAT(state().calls, ElementsAre("Attach", "Detach", "Attach", "Update",
-                                         "Update", "Detach"));
+  EXPECT_THAT(state().calls,
+              ElementsAre("PowerOn", "PowerOn", "Update", "Update"));
   EXPECT_FALSE(wrote_with_frontend_);
   // Each frame's time is its 1/60 s, and the fake clock's own advance at each
   // read, so the rate is a little under 60.
@@ -533,7 +636,7 @@ TEST_F(OzzyAppTest, StatsWhenQuitBeforeTheFirstFrame) {
   state().quit_after_updates = 0;
   EXPECT_EQ(RunApp({"--stats"}), 0);
   EXPECT_EQ(help_, "The Ozzy quit before its first frame.\n");
-  EXPECT_THAT(state().calls, ElementsAre("Attach", "Detach"));
+  EXPECT_THAT(state().calls, ElementsAre("PowerOn"));
 }
 
 }  // namespace

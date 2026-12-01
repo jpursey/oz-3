@@ -64,7 +64,7 @@ class TeletypeView final {
 
   // Lays out the lines in `content`, at its size, which ResetTextContent has
   // made all spaces with no cursor. The cells have no attributes. The cursor
-  // is at the print position, a blinking block, or none if that is above the
+  // is a focus cursor at the print position, or none if that is above the
   // content.
   void LayOut(TextContent& content) const;
 

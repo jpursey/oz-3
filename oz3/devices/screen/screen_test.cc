@@ -1143,7 +1143,11 @@ class ScreenBlinkTest : public ScreenTest {
       ExecuteUntilRefresh();
       EXPECT_EQ(screen_->GetFrameCount(), frame);
       phases.cell += GetCellPixels(0)[1] == kGlyphA[1] ? '1' : '0';
-      phases.cursor += GetCellPixels(1)[0] == "########" ? '1' : '0';
+      const bool cursor_drawn = GetCellPixels(1)[0] == "########";
+      phases.cursor += cursor_drawn ? '1' : '0';
+
+      // The host sees the cursor on when it was drawn.
+      EXPECT_EQ(screen_->IsCursorOn(), cursor_drawn) << "frame " << frame;
     }
     return phases;
   }
@@ -1191,6 +1195,11 @@ TEST_F(ScreenBlinkTest, SlowBlinkingCursorBlinksWithBlinkingCells) {
 TEST_F(ScreenBlinkTest, CursorThatIsOnDoesNotBlink) {
   ASSERT_TRUE(InitBlink(10, 2, 5, ScreenCursorMode::kOn));
   EXPECT_EQ(ExecutePhases(10).cursor, "1111111111");
+}
+
+TEST_F(ScreenBlinkTest, CursorThatIsOffIsNeverOn) {
+  ASSERT_TRUE(InitBlink(10, 2, 5, ScreenCursorMode::kOff));
+  EXPECT_EQ(ExecutePhases(10).cursor, "0000000000");
 }
 
 TEST_F(ScreenTest, RefreshWaitsWhileTheBankIsHeld) {

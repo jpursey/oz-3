@@ -7,7 +7,6 @@
 #define OZ3_OZZY_APP_VIEW_H_
 
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -58,16 +57,36 @@ struct TextCell {
 };
 static_assert(sizeof(TextCell) <= 8, "A text cell is small, with no heap");
 
+// How text content's cursor is shown.
+enum class TextCursorMode {
+  // No cursor.
+  kNone,
+
+  // Where typing goes, which a frontend shows with its own cursor (such as the
+  // terminal's), only while the view is its set's input view (see
+  // ViewSet::GetInputView). It blinks if `cursor_blinks`.
+  kFocus,
+
+  // Part of what the view shows, which a frontend draws in the view's cells
+  // in its style, whatever has focus. It never blinks by itself: a view blinks
+  // it by changing between kNone and kCustom.
+  kCustom,
+};
+
 // A view's content as text at a size: size.columns * size.rows cells, row by
-// row, and the cursor, if the view has one where it is shown. Content is kept
-// and written in place (see ResetTextContent), so its cells' storage is reused
+// row, and its cursor, if it has one where it is shown. Content is kept and
+// written in place (see ResetTextContent), so its cells' storage is reused
 // from one layout to the next.
 struct TextContent {
   bool operator==(const TextContent&) const = default;
 
   TextSize size;
   std::vector<TextCell> cells;
-  std::optional<TextPosition> cursor;
+
+  // The cursor: its position, style, and whether it blinks, which have no
+  // meaning while its mode is kNone, and whether it blinks only for kFocus.
+  TextCursorMode cursor_mode = TextCursorMode::kNone;
+  TextPosition cursor;
   ScreenCursorStyle cursor_style = ScreenCursorStyle::kBlock;
   bool cursor_blinks = true;
 };
@@ -94,8 +113,8 @@ struct ImageContent {
 // U+FFFD. Whatever falls outside the content is cut off.
 
 // Makes `content` of `size`, with every cell a space with no attributes, and
-// no cursor (with the default style). Its cells' storage is reused, so it
-// allocates only to grow.
+// no cursor (kNone, with the default position and style). Its cells' storage is
+// reused, so it allocates only to grow.
 void ResetTextContent(TextContent& content, TextSize size);
 
 // Returns the number of cells `text` takes.

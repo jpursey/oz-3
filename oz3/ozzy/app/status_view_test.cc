@@ -37,7 +37,7 @@ TEST(StatusViewTest, TextOnLeftInInverse) {
   text = &status.GetText({.columns = 12, .rows = 1});
   EXPECT_THAT(GetRows(*text), ElementsAre("Ozzy: on    "));
   EXPECT_THAT(GetRowAttributes(*text, 0), Each(kTextInverse));
-  EXPECT_EQ(text->cursor, std::nullopt);
+  EXPECT_EQ(text->cursor_mode, TextCursorMode::kNone);
 
   text = &status.GetText({.columns = 4, .rows = 1});
   EXPECT_THAT(GetRows(*text), ElementsAre("Ozzy"));

@@ -6,8 +6,10 @@
 #include "oz3/ozzy/app/machine_view.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/log/check.h"
 #include "absl/strings/str_cat.h"
@@ -48,16 +50,19 @@ void MachineView::Attach(Ozzy* ozzy) {
   CHECK(ozzy != nullptr);
   CHECK(ozzy_ == nullptr) << "An Ozzy is already attached";
   ozzy_ = ozzy;
+  exit_code_.reset();
   if (ozzy_->GetScreen() == nullptr && ozzy_->GetTeletype() != nullptr) {
     teletype_view_.emplace();
   }
   Changed();
 }
 
-void MachineView::Detach() {
+void MachineView::Detach(std::optional<int> exit_code) {
   CHECK(ozzy_ != nullptr) << "No Ozzy is attached";
+  Update();
   ReleaseKeys();
   ozzy_ = nullptr;
+  exit_code_ = exit_code;
   teletype_view_.reset();
   frame_count_ = 0;
   image_ = {};
@@ -76,9 +81,7 @@ void MachineView::ReleaseKeys() {
   held_keys_.reset();
 }
 
-bool MachineView::TakeBell() {
-  return teletype_view_.has_value() && teletype_view_->TakeBell();
-}
+bool MachineView::TakeBell() { return std::exchange(bell_, false); }
 
 void MachineView::Update() {
   if (ozzy_ == nullptr) {
@@ -94,6 +97,9 @@ void MachineView::Update() {
       teletype_view_->Print(output);
       if (teletype_view_->GetChangeCount() != change_count) {
         Changed();
+      }
+      if (teletype_view_->TakeBell()) {
+        bell_ = true;
       }
     }
   }
@@ -134,8 +140,11 @@ const ImageContent* MachineView::GetImage() const {
 
 void MachineView::LayOutText(TextContent& content) const {
   if (ozzy_ == nullptr) {
-    const std::string_view lines[] = {"The Ozzy is off.",
-                                      "Ctrl+Alt+P opens the panel."};
+    const std::string off =
+        exit_code_.has_value()
+            ? absl::StrCat("The Ozzy shut down, exit code ", *exit_code_, ".")
+            : "The Ozzy is off.";
+    const std::string_view lines[] = {off, "Ctrl+Alt+P opens the panel."};
     LayOutMessage(content, lines);
   } else if (ozzy_->GetScreen() != nullptr) {
     LayOutScreen(content);
@@ -183,11 +192,12 @@ void MachineView::LayOutScreen(TextContent& content) const {
                    {.columns = picture.columns, .rows = picture.rows},
                    ViewBorder::kNormal);
   }
-  if (picture.cursor_mode != ScreenCursorMode::kOff) {
+  // The cursor shows only while the screen draws it, so it blinks with it.
+  if (ozzy_->GetScreen()->IsCursorOn()) {
+    content.cursor_mode = TextCursorMode::kCustom;
     content.cursor = {.column = origin.column + picture.cursor_column,
                       .row = origin.row + picture.cursor_row};
     content.cursor_style = picture.cursor_style;
-    content.cursor_blinks = picture.cursor_mode != ScreenCursorMode::kOn;
   }
 }
 

@@ -34,8 +34,7 @@ inline bool IsQuitKey(uint16_t key) {
 }
 
 // The host's text console, which the ozzy app runs an Ozzy in: it draws the
-// screen's picture or the teletype's lines as text, and its key presses are
-// the keyboard's.
+// app's views as text, and its key presses are the app's.
 //
 // Each platform implements this in its own file: win_console.cc for the
 // Windows console, and posix_console.cc for a terminal on any other platform.

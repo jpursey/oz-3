@@ -6,6 +6,7 @@
 #ifndef OZ3_OZZY_TERM_TERMINAL_FRONTEND_H_
 #define OZ3_OZZY_TERM_TERMINAL_FRONTEND_H_
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -15,10 +16,10 @@
 #include "gb/cli/cli.h"
 #include "gb/cli/cli_command_line.h"
 #include "oz3/ozzy/app/frontend.h"
-#include "oz3/ozzy/machine/ozzy.h"
+#include "oz3/ozzy/app/frontend_keys.h"
+#include "oz3/ozzy/app/view.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
 #include "oz3/ozzy/term/console.h"
-#include "oz3/ozzy/term/console_display.h"
 
 namespace oz3 {
 
@@ -26,8 +27,9 @@ namespace oz3 {
 // TerminalFrontend
 //==============================================================================
 
-// Presents an app in a Console, as ozzyterm does: the Ozzy attached is shown
-// with a ConsoleDisplay, and the keys and quit are the console's.
+// Presents an app in a Console, as ozzyterm does: the shown views are placed
+// in the console (see LayOutConsole) and drawn as text, and the keys and quit
+// are the console's.
 class TerminalFrontend final : public Frontend {
  public:
   //----------------------------------------------------------------------------
@@ -44,9 +46,13 @@ class TerminalFrontend final : public Frontend {
 
   FrontendKeys TakeKeys() override;
   bool IsQuitRequested() const override;
-  void Update() override;
-  void Attach(Ozzy* ozzy) override;
-  void Detach(std::optional<int> exit_code) override;
+
+  // Draws the rows of the console that changed, whenever a view changed, or
+  // the whole console when it resized.
+  void Update(const ViewSet& views) override;
+
+  // Rings the console's bell.
+  void RingBell() override;
 
  private:
   //----------------------------------------------------------------------------
@@ -55,8 +61,13 @@ class TerminalFrontend final : public Frontend {
 
   const std::unique_ptr<Console> console_;
 
-  // The display of the Ozzy shown, or null while there is none.
-  std::unique_ptr<ConsoleDisplay> display_;
+  // The set's stamp when the console was last drawn, or none before the first.
+  std::optional<int64_t> drawn_stamp_;
+
+  // The picture last drawn (at the console's size then), and the one being
+  // drawn, kept so their cells' storage is reused.
+  TextContent last_picture_;
+  TextContent picture_;
 };
 
 //==============================================================================

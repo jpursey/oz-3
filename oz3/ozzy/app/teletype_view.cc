@@ -96,6 +96,7 @@ void TeletypeView::LayOut(TextContent& content) const {
     if (index == last_index) {
       const int cursor_row = row - line_rows + column_ / size.columns;
       if (cursor_row >= 0) {
+        content.cursor_mode = TextCursorMode::kFocus;
         content.cursor = {.column = column_ % size.columns, .row = cursor_row};
       }
     }

@@ -89,7 +89,7 @@ TEST(ErrorViewTest, LinesCentered) {
   const TextContent& text = error.GetText(size);
   EXPECT_THAT(GetRows(text),
               ElementsAre("    Failed.     ", "The disk is full"));
-  EXPECT_EQ(text.cursor, std::nullopt);
+  EXPECT_EQ(text.cursor_mode, TextCursorMode::kNone);
 }
 
 TEST(ErrorViewTest, TakesEveryKeyAndEnterOrEscapeDismisses) {
