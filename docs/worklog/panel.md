@@ -316,12 +316,23 @@ behind. `OzzyHost`'s comment says to change disks through the host.
 ### Views (ozzy/app)
 
 ```
-// A size, and a position from the top left, in cells.
+// A size, and a position from the top left, in cells. These and the content
+// structs below have a defaulted operator==, for tests and for comparing rows.
 struct TextSize { int columns = 0; int rows = 0; };
 struct TextPosition { int column = 0; int row = 0; };
 
-// A cell of text content: one code point, as UTF-8, and the screen's
-// attributes (ScreenAttributes: inverse, faint, blink, underline, overline).
+// The attributes of a text cell, which are a screen cell's high byte, so the
+// machine view copies a screen's cells' attributes as they are. These are the
+// ones text shows; a frontend leaves out the rest (the alternate glyphs, and
+// the left and right lines).
+inline constexpr uint8_t kTextInverse = kScreenInverse >> 8;
+inline constexpr uint8_t kTextFaint = kScreenHalfIntensity >> 8;
+inline constexpr uint8_t kTextBlink = kScreenBlink >> 8;
+inline constexpr uint8_t kTextUnderline = kScreenLineBottom >> 8;
+inline constexpr uint8_t kTextOverline = kScreenLineTop >> 8;
+
+// A cell of text content: one code point, as UTF-8, and its attributes (the
+// kText constants).
 struct TextCell {
   std::string text = " ";
   uint8_t attributes = 0;
@@ -382,9 +393,12 @@ class View {
   // shown. Does nothing by default.
   virtual void Update();
 
+  // Whether the view takes keys now, which may change. A view that doesn't is
+  // given none, and focus moves past it. False by default.
+  virtual bool TakesKeys() const;
+
   // Input, while the view has focus or is modal. Each returns whether the view
-  // took the key. A view that takes no keys never has focus.
-  virtual bool TakesKeys() const;  // False by default.
+  // took the key.
   virtual bool HandleKey(uint16_t key);
   virtual bool HandleKeyChange(const KeyChange& change);
 
@@ -402,7 +416,8 @@ class View {
   // view's area.
   virtual const ImageContent* GetImage() const;
 
-  // Returns the stamp of the view's last change (see ViewSet::GetStamp).
+  // Returns the stamp of the view's last change (see ViewSet::GetStamp), or 0
+  // if it has never been in a set.
   int64_t GetStamp() const;
 
  protected:
@@ -413,47 +428,77 @@ class View {
   void Changed();
 };
 
+// Keeps a view in its ViewSet, and removes it when destroyed. Move-only; an
+// empty one (default constructed, moved from, or reset) holds nothing. It must
+// be destroyed before both the view and the set.
+class ViewRegistration final {
+ public:
+  ViewRegistration() = default;
+  ViewRegistration(ViewRegistration&& other);
+  ViewRegistration& operator=(ViewRegistration&& other);
+  ~ViewRegistration();
+
+  void Reset();  // Removes the view it holds, if any.
+};
+
 // The views an app shows, in drawing order (bottom up), which are shown, and
-// which has focus.
+// which has focus. It must outlive every registration it gives.
 class ViewSet final {
  public:
   // Adds `view` on top of the others, hidden. It is removed when the handle is
-  // destroyed, which must be before `view` is.
+  // destroyed, which must be before `view` is, and focus moves as if it were
+  // hidden. `view` must not be in a set, and its name must not be another's.
   ViewRegistration Add(View* view);
 
+  // Hiding the focused view moves focus as FocusNext does, or to none.
   void SetShown(View* view, bool shown);
-  void SetFocus(View* view);         // Must be shown and take keys.
-  void FocusNext(bool backward);     // Among the shown views that take keys.
 
-  // Gives `key` to the topmost shown modal view, or else the focused view.
-  // Returns whether one took it.
+  // Focus is on a shown view, or none. A focused view that doesn't take keys
+  // at the moment keeps focus, and is given keys once it does.
+  void SetFocus(View* view);  // Must be shown, or null.
+  View* GetFocus() const;
+
+  // Among the shown views that take keys and aren't modal (a modal view takes
+  // keys without focus), wrapping around. Unchanged if there is no other.
+  void FocusNext(bool backward);
+
+  // Gives `key` to the topmost shown modal view, or else the focused view if
+  // it takes keys. Returns whether one took it. A modal view that doesn't take
+  // a key still keeps it from the focused view.
   bool HandleKey(uint16_t key);
   bool HandleKeyChange(const KeyChange& change);
 
-  // Calls every view's Update.
+  // Calls every view's Update, bottom up. A view's Update must not add or
+  // remove views.
   void Update();
 
   // Returns the shown views, bottom up, the view whose cursor is shown (the
-  // topmost shown modal view, or else the focused view), and the newest stamp
-  // of any view, or of a change to what is shown or focused. Stamps come from
-  // one sequence for the whole set, so a frontend keeps a single number: the
-  // newest stamp it drew.
+  // one keys go to: the topmost shown modal view, or else the focused view if
+  // it takes keys), and the newest stamp of any view, or of a change to which
+  // views are in the set, shown, or focused. Stamps come from one sequence for
+  // the whole set, so a frontend keeps a single number: the newest stamp it
+  // drew.
   std::vector<const View*> GetShown() const;
   const View* GetInputView() const;
   int64_t GetStamp() const;
 };
 
 // Writing text content, which views lay out their text with, cut at the
-// content's edges. Each code point of `text` is one cell.
+// content's edges. Each code point of `text` is one cell, and a byte that
+// isn't valid UTF-8 is one cell of U+FFFD.
 TextContent MakeTextContent(TextSize size);  // Every cell a space.
 void WriteText(TextContent& content, TextPosition position,
                std::string_view text, uint8_t attributes = 0);
+
+// Centered in the content's width, with any odd cell on the right. Text wider
+// than the content shows its middle.
 void WriteCenteredText(TextContent& content, int row, std::string_view text,
                        uint8_t attributes = 0);
 void SetTextAttributes(TextContent& content, int row, uint8_t attributes);
 
 // Writes a frame of box characters (single-line for kNormal, double-line for
-// kBold) around the area at `position` of `size`, in the cells just outside it.
+// kBold) around the area at `position` of `size`, in the cells just outside it,
+// with no attributes.
 void WriteTextFrame(TextContent& content, TextPosition position, TextSize size,
                     ViewBorder border);
 ```
@@ -481,9 +526,16 @@ void WriteTextFrame(TextContent& content, TextPosition position, TextSize size,
 - **Input.** The set does only the modal and focus part. Global keys and a
   mode's hot keys come before it, which the app does (see The app's panel).
   Modal is the view's own, fixed when it is made, so showing it is all that
-  makes it take the keys, and hiding it gives them back. Focus can't land on a
-  hidden view: hiding the focused view moves focus to the next shown view that
-  takes keys.
+  makes it take the keys, and hiding it gives them back. A modal view takes
+  keys without focus, so focus never moves onto one. Focus can't land on a
+  hidden view: hiding or removing the focused view moves focus to the next
+  shown view that takes keys and isn't modal, or to none.
+- **Focus and whether a view takes keys.** `TakesKeys` can change (the machine
+  view takes keys only while the Ozzy is on), so focus is on a shown view
+  whatever it takes now. A focused view that takes no keys keeps focus, is
+  given no keys, and isn't the input view (whose cursor is shown) until it
+  takes them again. So closing the panel focuses the machine view even while
+  the Ozzy is off, and it has the keys once the Ozzy is on.
 - **Alignment is each view's own.** A view is given its whole area, and lays
   out its content in it as suits it: the machine's screen centered, the
   status, prompt, and log on the left, and the error's lines centered. A
@@ -503,7 +555,10 @@ void WriteTextFrame(TextContent& content, TextPosition position, TextSize size,
 won't draw it. The content is private to each view, and each setter calls
 `Changed()`. A view must outlive its registration in the set, which the handle
 ties to the owner of both (the app owns its views and their handles together,
-handles declared after views).
+handles declared after views and the set). Misuse is a `CHECK` failure: a view
+destroyed while in a set, a set destroyed with views in it, a view added to two
+sets, a name used twice, and adding or removing a view during
+`ViewSet::Update`.
 
 ### The machine view (ozzy/app)
 
