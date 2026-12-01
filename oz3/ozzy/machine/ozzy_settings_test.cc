@@ -539,6 +539,32 @@ TEST(OzzySettingsTest, ImagesAreFromTheConfigsFolder) {
   EXPECT_EQ(settings->drives[3].image, "c:/d.ozd");
 }
 
+TEST(OzzySettingsTest, ImagesWithAProtocolAreAsWritten) {
+  constexpr std::string_view kText = R"(
+    drives: [
+      { preset: "floppy-1440k", image: "file:disks/./a.ozd" },
+      { preset: "floppy-1440k", image: "mem:/b.ozd" },
+      { preset: "floppy-1440k", image: "c:c.ozd" },
+      { preset: "floppy-1440k", image: "d.ozd" },
+    ]
+  )";
+  for (std::string_view path : {"configs/work.ozzy", "C:\\ozzy\\work.ozzy"}) {
+    absl::StatusOr<OzzySettings> settings =
+        ReadOzzySettings(std::string(kText), path);
+    ASSERT_TRUE(settings.ok()) << settings.status();
+    ASSERT_EQ(settings->drives.size(), 4);
+    EXPECT_EQ(settings->drives[0].image, "file:disks/a.ozd") << path;
+    EXPECT_EQ(settings->drives[1].image, "mem:/b.ozd") << path;
+    EXPECT_EQ(settings->drives[2].image, "c:c.ozd") << path;
+  }
+
+  // One with no protocol is still from the config's folder.
+  absl::StatusOr<OzzySettings> settings =
+      ReadOzzySettings(std::string(kText), "configs/work.ozzy");
+  ASSERT_TRUE(settings.ok()) << settings.status();
+  EXPECT_EQ(settings->drives[3].image, "configs/d.ozd");
+}
+
 TEST(OzzySettingsTest, ImagesWithNoFolderStayRelative) {
   constexpr std::string_view kText =
       "drives: [{ preset: 'floppy-1440k', image: 'disks/./a.ozd' }]";
