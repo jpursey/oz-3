@@ -50,6 +50,7 @@ set(oz3_ozzy_app_TEST_SOURCE
   ozzy_host_test.cc
   panel_views_test.cc
   view_test.cc
+  view_testing.h
 )
 set(oz3_ozzy_app_TEST_DEPS
   absl::algorithm_container

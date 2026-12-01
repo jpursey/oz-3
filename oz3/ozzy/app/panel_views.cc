@@ -38,7 +38,7 @@ std::vector<std::string_view> WrapWords(std::string_view text, int columns) {
     return lines;
   }
   for (std::string_view rest : absl::StrSplit(text, '\n')) {
-    while (true) {
+    do {
       const std::string_view fit = GetTextCells(rest, columns);
       if (fit.size() == rest.size()) {
         lines.push_back(absl::StripTrailingAsciiWhitespace(rest));
@@ -58,12 +58,14 @@ std::vector<std::string_view> WrapWords(std::string_view text, int columns) {
       }
       lines.push_back(line);
       rest = absl::StripLeadingAsciiWhitespace(rest.substr(line.size()));
-      if (rest.empty()) {
-        break;
-      }
-    }
+    } while (!rest.empty());
   }
   return lines;
+}
+
+// Returns one row, as wide as `max`.
+TextSize GetOneRow(TextSize max) {
+  return {.columns = max.columns, .rows = std::min(max.rows, 1)};
 }
 
 }  // namespace
@@ -92,29 +94,39 @@ void LogView::AddLines(std::string_view text) {
 bool LogView::TakesKeys() const { return true; }
 
 bool LogView::HandleKey(uint16_t key) {
-  const int page = std::max(page_rows_ - 1, 1);
+  // Keys scroll the log as it was last laid out, which is what was shown.
+  const TextSize size = GetLaidOutSize();
+  const int max_scroll = GetMaxScroll(size);
+  const int page = std::max(size.rows - 1, 1);
+  int scroll = scroll_;
   switch (GetKeyCode(key)) {
     case kKeyUp:
-      SetScroll(scroll_ + 1);
-      return true;
+      ++scroll;
+      break;
     case kKeyDown:
-      SetScroll(scroll_ - 1);
-      return true;
+      --scroll;
+      break;
     case kKeyPageUp:
-      SetScroll(scroll_ + page);
-      return true;
+      scroll += page;
+      break;
     case kKeyPageDown:
-      SetScroll(scroll_ - page);
-      return true;
+      scroll -= page;
+      break;
     case kKeyHome:
-      SetScroll(max_scroll_);
-      return true;
+      scroll = max_scroll;
+      break;
     case kKeyEnd:
-      SetScroll(0);
-      return true;
+      scroll = 0;
+      break;
     default:
       return false;
   }
+  scroll = std::clamp(scroll, 0, max_scroll);
+  if (scroll != scroll_) {
+    scroll_ = scroll;
+    Changed();
+  }
+  return true;
 }
 
 TextSize LogView::GetPreferredTextSize(TextSize max) const {
@@ -122,49 +134,43 @@ TextSize LogView::GetPreferredTextSize(TextSize max) const {
           .rows = std::min(std::max(max.rows / 3, 3), max.rows)};
 }
 
-void LogView::SetScroll(int scroll) {
-  scroll = std::clamp(scroll, 0, max_scroll_);
-  if (scroll != scroll_) {
-    scroll_ = scroll;
-    Changed();
+int LogView::GetMaxScroll(TextSize size) const {
+  if (size.columns <= 0 || size.rows <= 0) {
+    return 0;
   }
+
+  // The view is full from the oldest line through the first line that fills
+  // it, so scrolling back stops with that line at the bottom.
+  const int count = static_cast<int>(lines_.size());
+  int filled = 0;
+  for (int index = 0; index < count; ++index) {
+    filled += GetWrappedRows(lines_[index], size.columns);
+    if (filled >= size.rows) {
+      return count - 1 - index;
+    }
+  }
+  return 0;
 }
 
 void LogView::LayOutText(TextContent& content) const {
   const int columns = content.size.columns;
-  const int rows = content.size.rows;
-  page_rows_ = rows;
-  max_scroll_ = 0;
-  if (columns <= 0 || rows <= 0 || lines_.empty()) {
+  if (columns <= 0) {
     return;
   }
+
+  // Lines from the bottom up, each written a row at a time from its top row.
   const int count = static_cast<int>(lines_.size());
-
-  // The view is full from the oldest line through the first line that fills
-  // it, so scrolling back stops with that line at the bottom.
-  int filled = 0;
-  int first_full = 0;
-  for (; first_full < count; ++first_full) {
-    filled += GetWrappedRows(lines_[first_full], columns);
-    if (filled >= rows) {
-      break;
+  int bottom = content.size.rows - 1;
+  for (int index = count - 1 - std::min(scroll_, GetMaxScroll(content.size));
+       index >= 0 && bottom >= 0; --index) {
+    std::string_view rest = lines_[index];
+    const int top = bottom - GetWrappedRows(rest, columns) + 1;
+    for (int row = top; row <= bottom; ++row) {
+      const std::string_view cells = GetTextCells(rest, columns);
+      WriteText(content, {.row = row}, cells);
+      rest.remove_prefix(cells.size());
     }
-  }
-  if (first_full < count) {
-    max_scroll_ = count - 1 - first_full;
-  }
-
-  // Each line's wrapped rows, from the bottom up. A row of a line is written
-  // from the line's start, at a column to the left that cuts off the rows
-  // before it.
-  int row = rows - 1;
-  for (int index = count - 1 - std::min(scroll_, max_scroll_);
-       index >= 0 && row >= 0; --index) {
-    const std::string& line = lines_[index];
-    for (int part = GetWrappedRows(line, columns) - 1; part >= 0 && row >= 0;
-         --part, --row) {
-      WriteText(content, {.column = -part * columns, .row = row}, line);
-    }
+    bottom = top - 1;
   }
 }
 
@@ -201,24 +207,26 @@ bool PromptView::TakesKeys() const { return true; }
 bool PromptView::HandleKey(uint16_t key) {
   if (TypesCharacter(key)) {
     if (static_cast<int>(line_.size()) < kMaxLineSize) {
-      SetLine(line_ + static_cast<char>(GetKeyCode(key)));
+      line_.push_back(static_cast<char>(GetKeyCode(key)));
+      Changed();
     }
     return true;
   }
   switch (key & ~kKeyShift) {
     case kKeyBackspace:
       if (!line_.empty()) {
-        SetLine(line_.substr(0, line_.size() - 1));
+        line_.pop_back();
+        Changed();
       }
       return true;
     case kKeyEscape:
-      SetLine({});
+      ClearLine();
       return true;
     case kKeyEnter:
       if (!absl::StripAsciiWhitespace(line_).empty()) {
         entered_ = line_;
       }
-      SetLine({});
+      ClearLine();
       return true;
     default:
       return false;
@@ -226,12 +234,12 @@ bool PromptView::HandleKey(uint16_t key) {
 }
 
 TextSize PromptView::GetPreferredTextSize(TextSize max) const {
-  return {.columns = max.columns, .rows = std::min(max.rows, 1)};
+  return GetOneRow(max);
 }
 
-void PromptView::SetLine(std::string line) {
-  if (line != line_) {
-    line_ = std::move(line);
+void PromptView::ClearLine() {
+  if (!line_.empty()) {
+    line_.clear();
     Changed();
   }
 }
@@ -270,11 +278,11 @@ void StatusView::SetText(std::string_view text) {
 }
 
 TextSize StatusView::GetPreferredTextSize(TextSize max) const {
-  return {.columns = max.columns, .rows = std::min(max.rows, 1)};
+  return GetOneRow(max);
 }
 
 void StatusView::LayOutText(TextContent& content) const {
-  WriteText(content, {}, text_, kTextInverse);
+  WriteText(content, {}, text_);
   SetTextAttributes(content, 0, kTextInverse);
 }
 

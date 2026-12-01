@@ -12,11 +12,11 @@
 #include <vector>
 
 #include "absl/strings/str_cat.h"
-#include "gb/base/unicode.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/view.h"
+#include "oz3/ozzy/app/view_testing.h"
 
 namespace oz3 {
 namespace {
@@ -28,33 +28,6 @@ using ::testing::Optional;
 //==============================================================================
 // Helpers
 //==============================================================================
-
-// Returns `text` as UTF-8, so tests can write any code point in ASCII source.
-std::string Utf8(std::u32string_view text) { return gb::ToUtf8(text); }
-
-// Returns the text of every row of `content`.
-std::vector<std::string> GetRows(const TextContent& content) {
-  std::vector<std::string> rows;
-  for (int row = 0; row < content.size.rows; ++row) {
-    std::string text;
-    for (int column = 0; column < content.size.columns; ++column) {
-      gb::AppendUtf8(
-          &text, content.cells[row * content.size.columns + column].code_point);
-    }
-    rows.push_back(std::move(text));
-  }
-  return rows;
-}
-
-// Returns the attributes of `row` of `content`.
-std::vector<uint8_t> GetRowAttributes(const TextContent& content, int row) {
-  std::vector<uint8_t> attributes;
-  for (int column = 0; column < content.size.columns; ++column) {
-    attributes.push_back(
-        content.cells[row * content.size.columns + column].attributes);
-  }
-  return attributes;
-}
 
 // A view in a set, so its changes are stamped.
 class ViewInSet {

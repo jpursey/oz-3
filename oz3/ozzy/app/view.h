@@ -228,6 +228,10 @@ class View {
   // The text is laid out again at the next GetText.
   void Changed();
 
+  // Returns the size the text was last laid out at (see GetText), or zero by
+  // zero if it never was.
+  TextSize GetLaidOutSize() const { return text_.size; }
+
   // Lays out the view's text in `content`, which ResetTextContent has made the
   // size asked for, all spaces with no cursor.
   virtual void LayOutText(TextContent& content) const = 0;

@@ -49,16 +49,12 @@ class LogView final : public View {
   void LayOutText(TextContent& content) const override;
 
  private:
-  // Sets how many lines the log is scrolled back from the newest.
-  void SetScroll(int scroll);
+  // Returns the most lines the log can be scrolled back at `size` with the
+  // view still full.
+  int GetMaxScroll(TextSize size) const;
 
   std::deque<std::string> lines_;
   int scroll_ = 0;  // Lines back from the newest one at the bottom.
-
-  // From the last layout, to bound the scrolling keys: the rows shown (a
-  // page), and the most `scroll_` that still fills the view.
-  mutable int page_rows_ = 0;
-  mutable int max_scroll_ = 0;
 };
 
 //==============================================================================
@@ -96,7 +92,7 @@ class PromptView final : public View {
   void LayOutText(TextContent& content) const override;
 
  private:
-  void SetLine(std::string line);
+  void ClearLine();
 
   std::string line_;
   std::optional<std::string> entered_;
