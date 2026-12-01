@@ -11,7 +11,6 @@
 #include <string_view>
 #include <vector>
 
-#include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
 #include "gb/base/unicode.h"
 #include "gmock/gmock.h"

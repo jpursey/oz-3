@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 #include "absl/log/check.h"
 #include "absl/strings/str_cat.h"
@@ -30,7 +31,8 @@ constexpr uint8_t kPixelLevels[] = {0, 128, 255};
 constexpr float kScreenPixelAspect = 2.0f;
 
 // Lays out `lines`, each centered, in the middle rows of `content`.
-void LayOutMessage(TextContent& content, absl::Span<const std::string> lines) {
+void LayOutMessage(TextContent& content,
+                   absl::Span<const std::string_view> lines) {
   const int top = (content.size.rows - static_cast<int>(lines.size())) / 2;
   for (int index = 0; index < static_cast<int>(lines.size()); ++index) {
     WriteCenteredText(content, top + index, lines[index]);
@@ -48,7 +50,6 @@ void MachineView::Attach(Ozzy* ozzy) {
   ozzy_ = ozzy;
   if (ozzy_->GetScreen() == nullptr && ozzy_->GetTeletype() != nullptr) {
     teletype_view_.emplace();
-    teletype_count_ = 0;
   }
   Changed();
 }
@@ -61,7 +62,7 @@ void MachineView::Detach() {
   ozzy_ = nullptr;
   teletype_view_.reset();
   frame_count_ = 0;
-  image_valid_ = false;
+  image_ = {};
   Changed();
 }
 
@@ -91,9 +92,9 @@ void MachineView::Update() {
   if (Teletype* const teletype = ozzy_->GetTeletype(); teletype != nullptr) {
     const std::string output = teletype->TakeOutput();
     if (teletype_view_.has_value()) {
+      const int64_t change_count = teletype_view_->GetChangeCount();
       teletype_view_->Print(output);
-      if (teletype_view_->GetChangeCount() != teletype_count_) {
-        teletype_count_ = teletype_view_->GetChangeCount();
+      if (teletype_view_->GetChangeCount() != change_count) {
         Changed();
       }
     }
@@ -130,20 +131,20 @@ bool MachineView::HandleKeyChange(const KeyChange& change) {
 }
 
 const ImageContent* MachineView::GetImage() const {
-  return image_valid_ ? &image_ : nullptr;
+  return image_.levels.empty() ? nullptr : &image_;
 }
 
 void MachineView::LayOutText(TextContent& content) const {
   if (ozzy_ == nullptr) {
-    const std::string lines[] = {"The Ozzy is off.",
-                                 "Ctrl+Alt+P opens the panel."};
+    const std::string_view lines[] = {"The Ozzy is off.",
+                                      "Ctrl+Alt+P opens the panel."};
     LayOutMessage(content, lines);
   } else if (ozzy_->GetScreen() != nullptr) {
     LayOutScreen(content);
   } else if (teletype_view_.has_value()) {
     teletype_view_->LayOut(content);
   } else {
-    const std::string lines[] = {
+    const std::string_view lines[] = {
         "This Ozzy has neither a screen nor a teletype."};
     LayOutMessage(content, lines);
   }
@@ -157,14 +158,12 @@ void MachineView::LayOutScreen(TextContent& content) const {
   const ScreenPicture& picture = ozzy_->GetScreen()->GetPicture();
   const TextSize size = content.size;
   if (size.columns < picture.columns || size.rows < picture.rows) {
-    const std::string lines[] = {
-        absl::StrCat("There is room for ", size.columns, " by ", size.rows,
-                     ","),
-        absl::StrCat("but the screen is ", picture.columns, " by ",
-                     picture.rows, "."),
-        "Make the console bigger",
-        "to see the screen.",
-    };
+    const std::string room = absl::StrCat("There is room for ", size.columns,
+                                          " by ", size.rows, ",");
+    const std::string screen = absl::StrCat(
+        "but the screen is ", picture.columns, " by ", picture.rows, ".");
+    const std::string_view lines[] = {room, screen, "Make the console bigger",
+                                      "to see the screen."};
     LayOutMessage(content, lines);
     return;
   }
@@ -207,7 +206,6 @@ void MachineView::UpdateImage() {
        ++index) {
     image_.levels[index] = kPixelLevels[picture.pixels[index]];
   }
-  image_valid_ = true;
 }
 
 }  // namespace oz3

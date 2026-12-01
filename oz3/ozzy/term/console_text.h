@@ -19,13 +19,13 @@ namespace oz3 {
 // if `last` is null or a different size. It is empty if nothing changed.
 //
 // Each cell is drawn as its character's code point (see
-// GetCharacterCodePoint), with
-// inverse, half intensity (faint), blink, the bottom line (underline), and the
-// top line (overline). The left and right lines and the alternate character
-// set can't be shown as text, so they are left out. The console's cursor is
-// put at the picture's, with its shape and whether it blinks, or hidden if the
-// picture's is off. The text expects the console's style (its colors and
-// attributes) to be the default, and leaves it so.
+// GetCharacterCodePoint), with inverse, half intensity (faint), blink, the
+// bottom line (underline), and the top line (overline). The left and right
+// lines and the alternate character set can't be shown as text, so they are
+// left out. The console's cursor is put at the picture's, with its shape and
+// whether it blinks, or hidden if the picture's is off. The text expects the
+// console's style (its colors and attributes) to be the default, and leaves it
+// so.
 std::string DrawConsoleText(const ScreenPicture& picture,
                             const ScreenPicture* last);
 

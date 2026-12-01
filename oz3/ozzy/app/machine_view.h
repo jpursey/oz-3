@@ -101,14 +101,12 @@ class MachineView final : public View {
 
   // The teletype's lines, while an Ozzy without a screen is attached.
   std::optional<TeletypeView> teletype_view_;
-  int64_t teletype_count_ = 0;  // The view's change count last shown.
 
   // The screen's frame count last shown, which is 0 until its first refresh.
   int64_t frame_count_ = 0;
 
-  // The screen's pixels, which are valid while image_valid_ is set.
+  // The screen's pixels, with no levels while there are none to show.
   ImageContent image_;
-  bool image_valid_ = false;
 
   // The keys the view holds down in the keyboard.
   std::bitset<Keyboard::kKeyStateKeys> held_keys_;
