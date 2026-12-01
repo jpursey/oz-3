@@ -51,16 +51,6 @@ char32_t ConsumeCellCodePoint(std::string_view* text) {
   return kReplacementCodePoint;
 }
 
-// Returns the number of cells `text` takes.
-int GetCellCount(std::string_view text) {
-  int count = 0;
-  while (!text.empty()) {
-    ConsumeCellCodePoint(&text);
-    ++count;
-  }
-  return count;
-}
-
 // Returns the cell at `position`, or null if it is outside the content.
 TextCell* GetCell(TextContent& content, TextPosition position) {
   if (position.column < 0 || position.column >= content.size.columns ||
@@ -97,6 +87,23 @@ void ResetTextContent(TextContent& content, TextSize size) {
   content.cursor_blinks = true;
 }
 
+int GetTextCellCount(std::string_view text) {
+  int count = 0;
+  while (!text.empty()) {
+    ConsumeCellCodePoint(&text);
+    ++count;
+  }
+  return count;
+}
+
+std::string_view GetTextCells(std::string_view text, int cells) {
+  std::string_view rest = text;
+  for (; cells > 0 && !rest.empty(); --cells) {
+    ConsumeCellCodePoint(&rest);
+  }
+  return text.substr(0, text.size() - rest.size());
+}
+
 void WriteText(TextContent& content, TextPosition position,
                std::string_view text, uint8_t attributes) {
   if (position.row < 0 || position.row >= content.size.rows) {
@@ -110,7 +117,7 @@ void WriteText(TextContent& content, TextPosition position,
 
 void WriteCenteredText(TextContent& content, int row, std::string_view text,
                        uint8_t attributes) {
-  const int column = (content.size.columns - GetCellCount(text)) / 2;
+  const int column = (content.size.columns - GetTextCellCount(text)) / 2;
   WriteText(content, {.column = column, .row = row}, text, attributes);
 }
 

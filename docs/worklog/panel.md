@@ -935,7 +935,7 @@ Depends on: CL4.
   image is the screen's pixels as gray levels when drawn, and none otherwise.
 - The moved tests pass in their new library.
 
-### CL6 [ ] ozzy/app: The panel's views
+### CL6 [~] ozzy/app: The panel's views
 
 Depends on: CL4.
 

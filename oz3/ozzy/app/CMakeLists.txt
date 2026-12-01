@@ -10,6 +10,7 @@ set(oz3_ozzy_app_SOURCE
   frontend_keys.cc frontend_keys.h
   ozzy_app.cc ozzy_app.h
   ozzy_host.cc ozzy_host.h
+  panel_views.cc panel_views.h
   view.cc view.h
 )
 set(oz3_ozzy_app_DEPS
@@ -47,6 +48,7 @@ set(oz3_ozzy_app_TEST_SOURCE
   frontend_keys_test.cc
   ozzy_app_test.cc
   ozzy_host_test.cc
+  panel_views_test.cc
   view_test.cc
 )
 set(oz3_ozzy_app_TEST_DEPS

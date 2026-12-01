@@ -98,6 +98,13 @@ struct ImageContent {
 // allocates only to grow.
 void ResetTextContent(TextContent& content, TextSize size);
 
+// Returns the number of cells `text` takes.
+int GetTextCellCount(std::string_view text);
+
+// Returns the start of `text` that takes its first `cells` cells, or all of it
+// if it takes fewer.
+std::string_view GetTextCells(std::string_view text, int cells);
+
 // Writes `text` from `position` rightward, with `attributes` on each of its
 // cells.
 void WriteText(TextContent& content, TextPosition position,
