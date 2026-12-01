@@ -6,12 +6,16 @@
 set(oz3_ozzy_app_SOURCE
   character_code_point.cc character_code_point.h
   command_registry.cc command_registry.h
+  error_view.cc error_view.h
   file_paths.cc file_paths.h
   frontend.h
   frontend_keys.cc frontend_keys.h
+  log_view.cc log_view.h
   machine_view.cc machine_view.h
   ozzy_app.cc ozzy_app.h
   ozzy_host.cc ozzy_host.h
+  prompt_view.cc prompt_view.h
+  status_view.cc status_view.h
   teletype_view.cc teletype_view.h
   view.cc view.h
 )
@@ -47,14 +51,19 @@ set(oz3_ozzy_app_LIBS
 set(oz3_ozzy_app_TEST_SOURCE
   character_code_point_test.cc
   command_registry_test.cc
+  error_view_test.cc
   fake_frontend.h
   file_paths_test.cc
   frontend_keys_test.cc
+  log_view_test.cc
   machine_view_test.cc
   ozzy_app_test.cc
   ozzy_host_test.cc
+  prompt_view_test.cc
+  status_view_test.cc
   teletype_view_test.cc
   view_test.cc
+  view_testing.h
 )
 set(oz3_ozzy_app_TEST_DEPS
   absl::algorithm_container

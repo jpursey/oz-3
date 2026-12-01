@@ -12,12 +12,12 @@
 #include <vector>
 
 #include "absl/time/time.h"
-#include "gb/base/unicode.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/devices/screen/screen.h"
 #include "oz3/ozzy/app/view.h"
+#include "oz3/ozzy/app/view_testing.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
@@ -33,43 +33,9 @@ using ::testing::Optional;
 // Helpers
 //==============================================================================
 
-// Returns `text` as UTF-8, so tests can write any code point in ASCII source.
-std::string Utf8(std::u32string_view text) { return gb::ToUtf8(text); }
-
-// Returns the text of `row` of `content`, a cell's text after another.
-std::string GetRowText(const TextContent& content, int row) {
-  std::string text;
-  for (int column = 0; column < content.size.columns; ++column) {
-    gb::AppendUtf8(
-        &text, content.cells[row * content.size.columns + column].code_point);
-  }
-  return text;
-}
-
-// Returns the text of every row of `content`.
-std::vector<std::string> GetRows(const TextContent& content) {
-  std::vector<std::string> rows;
-  for (int row = 0; row < content.size.rows; ++row) {
-    rows.push_back(GetRowText(content, row));
-  }
-  return rows;
-}
-
-// Returns the attributes of `row` of `content`.
-std::vector<uint8_t> GetRowAttributes(const TextContent& content, int row) {
-  std::vector<uint8_t> attributes;
-  for (int column = 0; column < content.size.columns; ++column) {
-    attributes.push_back(
-        content.cells[row * content.size.columns + column].attributes);
-  }
-  return attributes;
-}
-
 // Returns whether `content` is all spaces with no attributes or cursor.
 bool IsBlank(const TextContent& content) {
-  TextContent blank;
-  ResetTextContent(blank, content.size);
-  return content == blank;
+  return content == MakeContent(content.size);
 }
 
 // Long enough for the screen to refresh, at 30 a second.
@@ -351,38 +317,35 @@ TEST(MachineViewDeathTest, DetachWithNoneAttached) {
 //==============================================================================
 
 TEST(MachineViewTest, RefreshesAndOutputStampAChange) {
-  ViewSet set;
   MachineView view;
-  ViewRegistration registration = set.Add(&view);
+  ViewInSet in_set(&view);
   std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(GetScreenSettings());
   ASSERT_NE(ozzy, nullptr);
+  in_set.Changed();
 
-  int64_t stamp = view.GetStamp();
   view.Attach(ozzy.get());
-  EXPECT_GT(view.GetStamp(), stamp);
+  EXPECT_TRUE(in_set.Changed());
 
   // No refresh is no change.
-  stamp = view.GetStamp();
   view.Update();
-  EXPECT_EQ(view.GetStamp(), stamp);
+  EXPECT_FALSE(in_set.Changed());
   ozzy->Run(kRefreshTime);
   view.Update();
-  EXPECT_GT(view.GetStamp(), stamp);
-  stamp = view.GetStamp();
+  EXPECT_TRUE(in_set.Changed());
   view.Update();
-  EXPECT_EQ(view.GetStamp(), stamp);
+  EXPECT_FALSE(in_set.Changed());
 
   view.Detach();
-  EXPECT_GT(view.GetStamp(), stamp);
+  EXPECT_TRUE(in_set.Changed());
 
   // The teletype's output stamps a change when it changes the lines.
   std::unique_ptr<Ozzy> teletype_ozzy =
       CreateTestOzzy(GetTeletypeSettings(9600));
   ASSERT_NE(teletype_ozzy, nullptr);
   view.Attach(teletype_ozzy.get());
-  stamp = view.GetStamp();
+  in_set.Changed();
   view.Update();
-  EXPECT_EQ(view.GetStamp(), stamp);
+  EXPECT_FALSE(in_set.Changed());
   ASSERT_TRUE(LoadOnCore0(*teletype_ozzy, R"---(
       .STACK 0
       OUTS.IW 2, "a"
@@ -391,7 +354,7 @@ TEST(MachineViewTest, RefreshesAndOutputStampAChange) {
   ASSERT_TRUE(RunUntilCore0Halts(*teletype_ozzy));
   teletype_ozzy->Run(absl::Milliseconds(10));
   view.Update();
-  EXPECT_GT(view.GetStamp(), stamp);
+  EXPECT_TRUE(in_set.Changed());
   view.Detach();
 }
 

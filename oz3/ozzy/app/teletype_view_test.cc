@@ -13,6 +13,7 @@
 #include "absl/strings/str_cat.h"
 #include "gtest/gtest.h"
 #include "oz3/ozzy/app/view.h"
+#include "oz3/ozzy/app/view_testing.h"
 
 namespace oz3 {
 namespace {
@@ -22,8 +23,7 @@ namespace {
 // none if `cursor_row` is -1.
 TextContent MakeView(TextSize size, const std::vector<std::string>& rows,
                      int cursor_column, int cursor_row) {
-  TextContent content;
-  ResetTextContent(content, size);
+  TextContent content = MakeContent(size);
   for (int row = 0; row < static_cast<int>(rows.size()); ++row) {
     WriteText(content, {.column = 0, .row = row}, rows[row]);
   }
@@ -35,8 +35,7 @@ TextContent MakeView(TextSize size, const std::vector<std::string>& rows,
 
 // Returns `view` laid out at `size`.
 TextContent LayOut(const TeletypeView& view, TextSize size) {
-  TextContent content;
-  ResetTextContent(content, size);
+  TextContent content = MakeContent(size);
   view.LayOut(content);
   return content;
 }

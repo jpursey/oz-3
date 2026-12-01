@@ -11,58 +11,15 @@
 #include <utility>
 #include <vector>
 
-#include "gb/base/unicode.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "oz3/ozzy/app/view_testing.h"
 
 namespace oz3 {
 namespace {
 
 using ::testing::ElementsAre;
 using ::testing::IsEmpty;
-
-//==============================================================================
-// Helpers
-//==============================================================================
-
-// Returns `text` as UTF-8, so tests can write any code point in ASCII source.
-std::string Utf8(std::u32string_view text) { return gb::ToUtf8(text); }
-
-// Returns content of `size`, as ResetTextContent makes it.
-TextContent MakeContent(TextSize size) {
-  TextContent content;
-  ResetTextContent(content, size);
-  return content;
-}
-
-// Returns the text of `row` of `content`, a cell's text after another.
-std::string GetRowText(const TextContent& content, int row) {
-  std::string text;
-  for (int column = 0; column < content.size.columns; ++column) {
-    gb::AppendUtf8(
-        &text, content.cells[row * content.size.columns + column].code_point);
-  }
-  return text;
-}
-
-// Returns the text of every row of `content`.
-std::vector<std::string> GetRows(const TextContent& content) {
-  std::vector<std::string> rows;
-  for (int row = 0; row < content.size.rows; ++row) {
-    rows.push_back(GetRowText(content, row));
-  }
-  return rows;
-}
-
-// Returns the attributes of `row` of `content`.
-std::vector<uint8_t> GetRowAttributes(const TextContent& content, int row) {
-  std::vector<uint8_t> attributes;
-  for (int column = 0; column < content.size.columns; ++column) {
-    attributes.push_back(
-        content.cells[row * content.size.columns + column].attributes);
-  }
-  return attributes;
-}
 
 //==============================================================================
 // Test views
@@ -667,6 +624,29 @@ TEST(TextContentTest, ResetTextContent) {
 
   ResetTextContent(content, {});
   EXPECT_THAT(content.cells, IsEmpty());
+}
+
+TEST(TextContentTest, GetTextCellCount) {
+  EXPECT_EQ(GetTextCellCount(""), 0);
+  EXPECT_EQ(GetTextCellCount("abc"), 3);
+  EXPECT_EQ(GetTextCellCount(Utf8(U"a\u00E9\u2500\U0001F600")), 4);
+  EXPECT_EQ(GetTextCellCount("a\xFF\xFE"
+                             "b"),
+            4);
+}
+
+TEST(TextContentTest, GetTextCells) {
+  EXPECT_EQ(GetTextCells("", 2), "");
+  EXPECT_EQ(GetTextCells("abc", 0), "");
+  EXPECT_EQ(GetTextCells("abc", 2), "ab");
+  EXPECT_EQ(GetTextCells("abc", 5), "abc");
+  const std::string text = Utf8(U"\u00E9\u2500\U0001F600x");
+  EXPECT_EQ(GetTextCells(text, 1), Utf8(U"\u00E9"));
+  EXPECT_EQ(GetTextCells(text, 3), Utf8(U"\u00E9\u2500\U0001F600"));
+  EXPECT_EQ(GetTextCells("\xFF\xFE"
+                         "b",
+                         2),
+            "\xFF\xFE");
 }
 
 TEST(TextContentTest, WriteText) {
