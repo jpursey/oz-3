@@ -25,11 +25,10 @@ namespace oz3 {
 //
 // With a screen, the text is the screen's cells as of its last refresh, each
 // character as its code point (see GetCharacterCodePoint) with its attributes,
-// and the screen's cursor as a custom cursor (kCustom) while the screen draws
-// it, so it blinks as the screen's does, centered in the view, with a
-// single-line frame around it where there is room. Where the screen doesn't
-// fit, the text says so. Without a screen, the text is the teletype's lines
-// (see TeletypeView). With neither, the text says so.
+// and the screen's cursor, centered in the view, with a single-line frame
+// around it where there is room. Where the screen doesn't fit, the text says
+// so. Without a screen, the text is the teletype's lines (see TeletypeView).
+// With neither, the text says so.
 class MachineView final : public View {
  public:
   // The view's name in its set.
