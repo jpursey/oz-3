@@ -215,17 +215,14 @@ class View {
 //==============================================================================
 
 // Keeps a view in its ViewSet, and removes it when destroyed. An empty one
-// (default constructed or moved from) holds nothing. It must be destroyed
-// before both the view and the set.
+// (default constructed, moved from, or reset) holds nothing. It must be
+// destroyed before both the view and the set.
 class ViewRegistration final {
  public:
   ViewRegistration() = default;
   ViewRegistration(ViewRegistration&& other);
   ViewRegistration& operator=(ViewRegistration&& other);
   ~ViewRegistration();
-
-  // Returns whether it holds a view.
-  explicit operator bool() const { return view_ != nullptr; }
 
   // Removes the view it holds now, if any, and holds nothing.
   void Reset();
@@ -263,7 +260,7 @@ class ViewSet final {
   ViewRegistration Add(View* view);
 
   // Shows or hides `view`, which must be in the set. Hiding the focused view
-  // moves focus to the next shown view that takes keys, if any.
+  // moves focus to the next view as FocusNext does, or to none.
   void SetShown(View* view, bool shown);
 
   //----------------------------------------------------------------------------
@@ -276,7 +273,8 @@ class ViewSet final {
   void SetFocus(View* view);
   View* GetFocus() const { return focus_; }
 
-  // Moves focus to the next shown view that takes keys after the focused one,
+  // Moves focus to the next shown view that takes keys and isn't modal (a
+  // modal view takes keys without focus) after the focused one,
   // or before it if `backward`, wrapping around. With no focused view, it is
   // the first such view (or the last, if `backward`). Focus is unchanged if no
   // other view takes keys.
@@ -292,19 +290,22 @@ class ViewSet final {
   // Drawing
   //----------------------------------------------------------------------------
 
-  // Calls every view's Update, bottom up.
+  // Calls every view's Update, bottom up. A view's Update must not add or
+  // remove views.
   void Update();
 
   // Returns the shown views, bottom up.
   std::vector<const View*> GetShown() const;
 
-  // Returns the view whose cursor is shown: the topmost shown modal view, or
-  // else the focused view, or null for none.
+  // Returns the view whose cursor is shown, which is the one keys go to: the
+  // topmost shown modal view, or else the focused view if it takes keys, or
+  // null for none.
   const View* GetInputView() const;
 
-  // Returns the newest stamp of any view in the set, or of a change to which
-  // are in it, shown, or focused. Stamps come from one sequence for the whole
-  // set, so a frontend keeps a single number: the newest stamp it drew.
+  // Returns the newest stamp of any view in the set, or of the last change to
+  // which views are in it, shown, or focused. Stamps come from one sequence for
+  // the whole set, so a frontend keeps a single number: the newest stamp it
+  // drew.
   int64_t GetStamp() const { return stamp_; }
 
  private:
@@ -320,11 +321,13 @@ class ViewSet final {
   void Remove(View* view);
   int FindIndex(const View* view) const;  // -1 if it isn't in the set.
   View* GetModalView() const;
+  View* GetKeyView() const;  // The modal view, or a focused view taking keys.
   View* FindNextFocus(const View* from, bool backward) const;
 
   std::vector<Entry> entries_;
   View* focus_ = nullptr;
   int64_t stamp_ = 0;
+  bool updating_ = false;  // In Update, when views can't be added or removed.
 };
 
 }  // namespace oz3

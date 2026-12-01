@@ -121,7 +121,6 @@ TEST(ViewSetTest, AddedViewsAreHidden) {
   TestView b("b");
   ViewRegistration a_reg = views.Add(&a);
   ViewRegistration b_reg = views.Add(&b);
-  EXPECT_TRUE(a_reg);
   EXPECT_THAT(views.GetShown(), IsEmpty());
   EXPECT_EQ(views.GetFocus(), nullptr);
   EXPECT_EQ(views.GetInputView(), nullptr);
@@ -162,14 +161,15 @@ TEST(ViewSetTest, RegistrationDestroyedRemovesView) {
   EXPECT_THAT(views.GetShown(), ElementsAre(&a));
   EXPECT_EQ(views.GetFocus(), &a);
 
-  // The view can be added again, to this set or another.
+  // The view can be added again, hidden, and once reset, added to another set.
   ViewRegistration b_reg = views.Add(&b);
   EXPECT_THAT(views.GetShown(), ElementsAre(&a));
   b_reg.Reset();
-  EXPECT_FALSE(b_reg);
   ViewSet other;
   ViewRegistration other_reg = other.Add(&b);
-  EXPECT_TRUE(other_reg);
+  other.SetShown(&b, true);
+  EXPECT_THAT(other.GetShown(), ElementsAre(&b));
+  EXPECT_THAT(views.GetShown(), ElementsAre(&a));
 }
 
 TEST(ViewSetTest, RegistrationMoves) {
@@ -178,9 +178,10 @@ TEST(ViewSetTest, RegistrationMoves) {
   TestView b("b");
   ViewRegistration a_reg = views.Add(&a);
   ViewRegistration moved = std::move(a_reg);
-  EXPECT_FALSE(a_reg);
-  EXPECT_TRUE(moved);
   views.SetShown(&a, true);
+
+  // The moved from registration holds nothing.
+  a_reg.Reset();
   EXPECT_THAT(views.GetShown(), ElementsAre(&a));
 
   // Assigning removes the view the registration held.
@@ -273,6 +274,28 @@ TEST(ViewSetTest, FocusNextWithNoOtherViewKeepsFocus) {
   EXPECT_EQ(views.GetFocus(), nullptr);
 }
 
+TEST(ViewSetTest, ModalViewIsNeverFocusedByMoving) {
+  ViewSet views;
+  TestView a("a");
+  TestView b("b");
+  TestView modal("modal", ViewPlacement::kFloating, ViewInput::kModal);
+  ViewRegistration a_reg = views.Add(&a);
+  ViewRegistration b_reg = views.Add(&b);
+  ViewRegistration modal_reg = views.Add(&modal);
+  views.SetShown(&a, true);
+  views.SetShown(&b, true);
+  views.SetShown(&modal, true);
+  views.SetFocus(&b);
+  views.FocusNext(/*backward=*/false);
+  EXPECT_EQ(views.GetFocus(), &a);
+  views.FocusNext(/*backward=*/true);
+  EXPECT_EQ(views.GetFocus(), &b);
+
+  // Hiding the modal view leaves focus where it was.
+  views.SetShown(&modal, false);
+  EXPECT_EQ(views.GetFocus(), &b);
+}
+
 TEST(ViewSetTest, HidingFocusedViewMovesFocus) {
   ViewSet views;
   TestView a("a");
@@ -317,6 +340,7 @@ TEST(ViewSetTest, FocusedViewThatTakesNoKeysKeepsFocus) {
   a.SetTakesKeys(false);
   views.SetFocus(&a);
   EXPECT_EQ(views.GetFocus(), &a);
+  EXPECT_EQ(views.GetInputView(), nullptr);
   EXPECT_FALSE(views.HandleKey('x'));
   EXPECT_FALSE(views.HandleKeyChange({.key = 'x', .held = true}));
   EXPECT_THAT(a.GetKeys(), IsEmpty());
@@ -324,6 +348,7 @@ TEST(ViewSetTest, FocusedViewThatTakesNoKeysKeepsFocus) {
 
   // Once it takes keys, it is given them.
   a.SetTakesKeys(true);
+  EXPECT_EQ(views.GetInputView(), &a);
   EXPECT_TRUE(views.HandleKey('x'));
   EXPECT_THAT(a.GetKeys(), ElementsAre('x'));
 }

@@ -60,15 +60,18 @@ TextCell* GetCell(TextContent& content, TextPosition position) {
       position.row < 0 || position.row >= content.size.rows) {
     return nullptr;
   }
+  DCHECK_EQ(static_cast<int>(content.cells.size()),
+            content.size.columns * content.size.rows);
   return &content.cells[position.row * content.size.columns + position.column];
 }
 
-void SetFrameCell(TextContent& content, TextPosition position,
-                  std::string_view text) {
+// Sets the cell at `position`, if it is inside the content.
+void SetCell(TextContent& content, TextPosition position, std::string_view text,
+             uint8_t attributes) {
   TextCell* cell = GetCell(content, position);
   if (cell != nullptr) {
     cell->text = text;
-    cell->attributes = 0;
+    cell->attributes = attributes;
   }
 }
 
@@ -93,12 +96,7 @@ void WriteText(TextContent& content, TextPosition position,
   }
   for (; !text.empty() && position.column < content.size.columns;
        ++position.column) {
-    const std::string_view cell_text = ConsumeCellText(&text);
-    TextCell* cell = GetCell(content, position);
-    if (cell != nullptr) {
-      cell->text = cell_text;
-      cell->attributes = attributes;
-    }
+    SetCell(content, position, ConsumeCellText(&text), attributes);
   }
 }
 
@@ -109,11 +107,12 @@ void WriteCenteredText(TextContent& content, int row, std::string_view text,
 }
 
 void SetTextAttributes(TextContent& content, int row, uint8_t attributes) {
-  if (row < 0 || row >= content.size.rows) {
-    return;
-  }
   for (int column = 0; column < content.size.columns; ++column) {
-    content.cells[row * content.size.columns + column].attributes = attributes;
+    TextCell* cell = GetCell(content, {.column = column, .row = row});
+    if (cell == nullptr) {
+      return;
+    }
+    cell->attributes = attributes;
   }
 }
 
@@ -128,17 +127,17 @@ void WriteTextFrame(TextContent& content, TextPosition position, TextSize size,
   const int right = position.column + size.columns;
   const int top = position.row - 1;
   const int bottom = position.row + size.rows;
-  SetFrameCell(content, {left, top}, frame.top_left);
-  SetFrameCell(content, {right, top}, frame.top_right);
-  SetFrameCell(content, {left, bottom}, frame.bottom_left);
-  SetFrameCell(content, {right, bottom}, frame.bottom_right);
+  SetCell(content, {left, top}, frame.top_left, 0);
+  SetCell(content, {right, top}, frame.top_right, 0);
+  SetCell(content, {left, bottom}, frame.bottom_left, 0);
+  SetCell(content, {right, bottom}, frame.bottom_right, 0);
   for (int column = position.column; column < right; ++column) {
-    SetFrameCell(content, {column, top}, frame.horizontal);
-    SetFrameCell(content, {column, bottom}, frame.horizontal);
+    SetCell(content, {column, top}, frame.horizontal, 0);
+    SetCell(content, {column, bottom}, frame.horizontal, 0);
   }
   for (int row = position.row; row < bottom; ++row) {
-    SetFrameCell(content, {left, row}, frame.vertical);
-    SetFrameCell(content, {right, row}, frame.vertical);
+    SetCell(content, {left, row}, frame.vertical, 0);
+    SetCell(content, {right, row}, frame.vertical, 0);
   }
 }
 
@@ -209,6 +208,7 @@ ViewSet::~ViewSet() {
 }
 
 ViewRegistration ViewSet::Add(View* view) {
+  CHECK(!updating_) << "Views can't be added during ViewSet::Update";
   CHECK(view != nullptr);
   CHECK(view->set_ == nullptr)
       << "View \"" << view->GetName() << "\" is already in a ViewSet";
@@ -223,6 +223,7 @@ ViewRegistration ViewSet::Add(View* view) {
 }
 
 void ViewSet::Remove(View* view) {
+  CHECK(!updating_) << "Views can't be removed during ViewSet::Update";
   if (focus_ == view) {
     focus_ = FindNextFocus(view, /*backward=*/false);
   }
@@ -286,8 +287,9 @@ View* ViewSet::FindNextFocus(const View* from, bool backward) const {
   }
   for (int i = 1; i <= count; ++i) {
     const int next = index + (backward ? -i : i);
-    const Entry& entry = entries_[(next + 2 * count) % count];
-    if (entry.view != from && entry.shown && entry.view->TakesKeys()) {
+    const Entry& entry = entries_[(next + count) % count];
+    if (entry.view != from && entry.shown && !entry.view->IsModal() &&
+        entry.view->TakesKeys()) {
       return entry.view;
     }
   }
@@ -303,30 +305,32 @@ View* ViewSet::GetModalView() const {
   return nullptr;
 }
 
-bool ViewSet::HandleKey(uint16_t key) {
+View* ViewSet::GetKeyView() const {
   if (View* modal = GetModalView(); modal != nullptr) {
-    return modal->HandleKey(key);
+    return modal;
   }
   if (focus_ != nullptr && focus_->TakesKeys()) {
-    return focus_->HandleKey(key);
+    return focus_;
   }
-  return false;
+  return nullptr;
+}
+
+bool ViewSet::HandleKey(uint16_t key) {
+  View* view = GetKeyView();
+  return view != nullptr && view->HandleKey(key);
 }
 
 bool ViewSet::HandleKeyChange(const KeyChange& change) {
-  if (View* modal = GetModalView(); modal != nullptr) {
-    return modal->HandleKeyChange(change);
-  }
-  if (focus_ != nullptr && focus_->TakesKeys()) {
-    return focus_->HandleKeyChange(change);
-  }
-  return false;
+  View* view = GetKeyView();
+  return view != nullptr && view->HandleKeyChange(change);
 }
 
 void ViewSet::Update() {
+  updating_ = true;
   for (const Entry& entry : entries_) {
     entry.view->Update();
   }
+  updating_ = false;
 }
 
 std::vector<const View*> ViewSet::GetShown() const {
@@ -339,11 +343,6 @@ std::vector<const View*> ViewSet::GetShown() const {
   return shown;
 }
 
-const View* ViewSet::GetInputView() const {
-  if (const View* modal = GetModalView(); modal != nullptr) {
-    return modal;
-  }
-  return focus_;
-}
+const View* ViewSet::GetInputView() const { return GetKeyView(); }
 
 }  // namespace oz3

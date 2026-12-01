@@ -780,7 +780,7 @@ Depends on: nothing.
   another drive, an image that doesn't open, and ejecting an empty drive, each
   changing nothing; a relative path is made absolute.
 
-### CL4 [~] ozzy/app: Views
+### CL4 [x] ozzy/app: Views
 
 Depends on: nothing.
 
