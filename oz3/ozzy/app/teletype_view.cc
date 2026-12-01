@@ -102,11 +102,8 @@ void TeletypeView::LayOut(TextContent& content) const {
     for (int part = line_rows - 1; part >= 0 && row > 0; --part) {
       --row;
       const int start = std::min(part * size.columns, line_length);
-      const int end = std::min(start + size.columns, line_length);
-      TextCell* const cells = &content.cells[row * size.columns];
-      for (int column = start; column < end; ++column) {
-        cells[column - start].code_point = static_cast<uint8_t>(line[column]);
-      }
+      WriteText(content, {.column = 0, .row = row},
+                std::string_view(line).substr(start, size.columns));
     }
   }
 }
