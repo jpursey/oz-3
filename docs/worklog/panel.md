@@ -935,17 +935,18 @@ Depends on: CL4.
   image is the screen's pixels as gray levels when drawn, and none otherwise.
 - The moved tests pass in their new library.
 
-### CL6 [ ] ozzy/app: The panel's views
+### CL6 [x] ozzy/app: The panel's views
 
 Depends on: CL4.
 
-- `panel_views.h` and `panel_views.cc`: `LogView`, `PromptView`, `StatusView`,
-  and `ErrorView`.
+- `log_view.*`, `prompt_view.*`, `status_view.*`, and `error_view.*`:
+  `LogView`, `PromptView`, `StatusView`, and `ErrorView`, a pair of files each.
 - Unused, so no visible change.
 
 **Verify**
 - Standard checks.
-- `panel_views_test.cc`, each at several sizes and after a resize: the log
+- `log_view_test.cc`, `prompt_view_test.cc`, `status_view_test.cc`, and
+  `error_view_test.cc`, each at several sizes and after a resize: the log
   wraps, keeps the last 1000 lines, shows the newest at the bottom, scrolls with
   its keys, and returns to the bottom when a line is added; the prompt's editing
   keys, its line taken on Enter (and none for a blank one), its end shown when
