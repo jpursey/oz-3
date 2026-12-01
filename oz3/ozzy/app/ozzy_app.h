@@ -7,13 +7,13 @@
 #define OZ3_OZZY_APP_OZZY_APP_H_
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "absl/functional/any_invocable.h"
 #include "absl/time/time.h"
 #include "gb/base/clock.h"
 #include "gb/base/validated_context.h"
@@ -56,8 +56,9 @@ struct OzzyAppStats {
 // OzzyApp
 //==============================================================================
 
-// Called with each Ozzy an app powers on, before it first runs.
-using OzzyPowerOnCallback = absl::AnyInvocable<void(Ozzy& ozzy)>;
+// Called with each Ozzy an app powers on, before it first runs. It is copyable,
+// so the app can read it from its context without taking it away.
+using OzzyPowerOnCallback = std::function<void(Ozzy& ozzy)>;
 
 // Runs an Ozzy until the user quits, presented by the frontend of its
 // context's frontend type. It is the whole of an Ozzy app's logic, whichever
@@ -180,7 +181,7 @@ class OzzyApp final : public gb::Game {
 
   gb::ValidatedContext context_;
   gb::Clock* clock_ = nullptr;
-  OzzyPowerOnCallback* power_on_callback_ = nullptr;  // Null for none.
+  OzzyPowerOnCallback power_on_callback_;  // A no-op if the context has none.
 
   // The views, each registered in the set while the app lives.
   ViewSet views_;

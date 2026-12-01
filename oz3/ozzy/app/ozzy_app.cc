@@ -148,7 +148,11 @@ bool OzzyApp::Init(const std::vector<std::string_view>& args) {
     return false;
   }
   clock_ = context_.GetPtr<gb::Clock>();
-  power_on_callback_ = context_.GetPtr<OzzyPowerOnCallback>();
+  power_on_callback_ =
+      context_.GetValueOrDefault<OzzyPowerOnCallback>(OzzyPowerOnCallback());
+  if (!power_on_callback_) {
+    power_on_callback_ = [](Ozzy&) {};
+  }
 
   // The command line is the frontend's name, help, and flags, and the app's
   // own flags and arguments. It is a local, which keeps the arrays of its
@@ -298,9 +302,7 @@ bool OzzyApp::PowerOn() {
     return Fail(absl::StrCat("Failed to create the Ozzy: ", status.message()));
   }
   Ozzy* const ozzy = host_->GetOzzy();
-  if (power_on_callback_ != nullptr) {
-    (*power_on_callback_)(*ozzy);
-  }
+  power_on_callback_(*ozzy);
   machine_view_.Attach(ozzy);
   return true;
 }

@@ -250,6 +250,26 @@ TEST_F(OzzyAppTest, NoClockDoesntRun) {
   EXPECT_FALSE(state().settings.has_value());
 }
 
+TEST_F(OzzyAppTest, RunsWithoutAPowerOnCallback) {
+  // With none in the context, and with an empty one.
+  for (const bool empty : {false, true}) {
+    SCOPED_TRACE(empty);
+    gb::ContextBuilder builder;
+    builder.SetPtr<gb::Clock>(&clock_)
+        .SetPtr<gb::FileSystem>(&file_system_)
+        .SetPtr<FrontendType>(&type_)
+        .SetValue<gb::CliWriter>([](gb::CliText, std::string_view) {});
+    if (empty) {
+      builder.SetValue<OzzyPowerOnCallback>(OzzyPowerOnCallback());
+    }
+    auto context = std::make_shared<gb::Context>(builder.Build());
+    OzzyApp app;
+    app.Run(context, {});
+    EXPECT_EQ(
+        context->GetValueOrDefault<int>(OzzyApp::kKeyExitCode, kNoExitCode), 0);
+  }
+}
+
 TEST_F(OzzyAppTest, UnknownFlag) {
   EXPECT_EQ(RunApp({"--bogus"}), 2);
   EXPECT_THAT(error_, HasSubstr("bogus"));
