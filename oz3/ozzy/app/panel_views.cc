@@ -49,8 +49,9 @@ std::vector<std::string_view> WrapWords(std::string_view text, int columns) {
       // Spaces are single bytes in UTF-8, so the search can't match within a
       // code point.
       std::string_view line = fit;
-      const size_t space = rest.substr(0, fit.size() + 1).rfind(' ');
-      if (space != std::string_view::npos) {
+      const int space =
+          static_cast<int>(rest.substr(0, fit.size() + 1).rfind(' '));
+      if (space >= 0) {
         line = absl::StripTrailingAsciiWhitespace(rest.substr(0, space));
         if (line.empty()) {
           line = fit;
@@ -253,8 +254,9 @@ void PromptView::LayOutText(TextContent& content) const {
     // Typed characters are ASCII, so each is a byte and a cell. The end of the
     // line is shown, leaving a cell for the cursor after it.
     const int room = std::max(content.size.columns - kPromptColumns - 1, 0);
-    const std::string_view shown = std::string_view(line_).substr(
-        line_.size() - std::min<size_t>(line_.size(), room));
+    const int size = static_cast<int>(line_.size());
+    const std::string_view shown =
+        std::string_view(line_).substr(size - std::min(size, room));
     WriteText(content, {.column = kPromptColumns}, shown);
     cursor_column += static_cast<int>(shown.size());
   }
