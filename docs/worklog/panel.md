@@ -764,9 +764,10 @@ to unregister.
   draws only the rows that differ from the last composed picture, as
   `DrawConsoleText` does now. So a floating view never fights the machine's
   own redraws, and hiding a view redraws only the
-  rows that changed. Each view's custom cursor is drawn in its cell (a block,
-  inverse, or left edge as inverse, and an underline as underline), so a view
-  placed later covers it. The terminal's cursor is the input view's focus
+  rows that changed. Each view's custom cursor is drawn in its cell, which stops
+  blinking (an underline as underline, unless the cell is underlined already,
+  and the others by inverting the cell, so it always shows), so a view placed
+  later covers it. The terminal's cursor is the input view's focus
   cursor, unless a view placed later covers it, or else hidden.
 - `DrawConsoleText` draws a picture of `TextCell`s rather than a
   `ScreenPicture`, encoding each cell's code point as UTF-8. `ConsoleDisplay` goes: what it laid out is the machine

@@ -38,8 +38,8 @@ class FakeView final : public View {
     preferred_size_ = size;
   }
 
-  // Sets the cursor, which is none (kNone) if `cursor` is.
-  void SetCursor(std::optional<TextPosition> cursor,
+  // Sets the cursor, which is none with kNone.
+  void SetCursor(TextPosition cursor,
                  TextCursorMode mode = TextCursorMode::kFocus,
                  ScreenCursorStyle style = ScreenCursorStyle::kBlock) {
     cursor_ = cursor;
@@ -66,17 +66,15 @@ class FakeView final : public View {
  protected:
   void LayOutText(TextContent& content) const override {
     std::fill(content.cells.begin(), content.cells.end(), fill_);
-    if (cursor_.has_value()) {
-      content.cursor_mode = cursor_mode_;
-      content.cursor = *cursor_;
-      content.cursor_style = cursor_style_;
-    }
+    content.cursor_mode = cursor_mode_;
+    content.cursor = cursor_;
+    content.cursor_style = cursor_style_;
   }
 
  private:
   TextCell fill_ = {.code_point = U'.'};
   std::optional<TextSize> preferred_size_;
-  std::optional<TextPosition> cursor_;
+  TextPosition cursor_;
   TextCursorMode cursor_mode_ = TextCursorMode::kNone;
   ScreenCursorStyle cursor_style_ = ScreenCursorStyle::kBlock;
   mutable TextSize offered_;

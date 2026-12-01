@@ -357,7 +357,8 @@ TEST_F(ComposeConsoleTextTest, CursorCoveredByALaterViewIsHidden) {
 }
 
 TEST_F(ComposeConsoleTextTest, CustomCursorDrawnInEachStyle) {
-  // The machine's custom cursor is drawn though the log has focus.
+  // The machine's custom cursor is drawn though the log has focus, and shows
+  // whatever the cell's attributes are.
   struct Case {
     ScreenCursorStyle style;
     uint8_t fill_attributes;
@@ -365,11 +366,15 @@ TEST_F(ComposeConsoleTextTest, CustomCursorDrawnInEachStyle) {
   };
   const Case kCases[] = {
       {ScreenCursorStyle::kBlock, 0, kTextInverse},
-      {ScreenCursorStyle::kBlock, kTextInverse, kTextInverse},
+      {ScreenCursorStyle::kBlock, kTextInverse, 0},
       {ScreenCursorStyle::kInverse, 0, kTextInverse},
       {ScreenCursorStyle::kInverse, kTextInverse, 0},
-      {ScreenCursorStyle::kUnderline, kTextBlink, kTextBlink | kTextUnderline},
-      {ScreenCursorStyle::kLeftEdge, 0, kTextInverse},
+      {ScreenCursorStyle::kUnderline, 0, kTextUnderline},
+      {ScreenCursorStyle::kUnderline, kTextUnderline,
+       kTextUnderline | kTextInverse},
+      {ScreenCursorStyle::kLeftEdge, kTextFaint, kTextFaint | kTextInverse},
+      // The cursor's cell doesn't blink.
+      {ScreenCursorStyle::kBlock, kTextBlink, kTextInverse},
   };
   set_.SetShown(&machine_, true);
   set_.SetShown(&log_, true);
@@ -397,6 +402,21 @@ TEST_F(ComposeConsoleTextTest, CustomCursorCoveredByALaterView) {
   picture = Compose({.columns = 6, .rows = 5});
   EXPECT_EQ(picture.cells[1 * 6 + 2],
             (TextCell{.code_point = U'\u2550', .attributes = 0}));
+}
+
+TEST_F(ComposeConsoleTextTest, CursorOutsideItsViewIsNotShown) {
+  set_.SetShown(&machine_, true);
+  set_.SetFocus(&machine_);
+  for (const TextPosition cursor : {TextPosition{.column = 6, .row = 0},
+                                    TextPosition{.column = 0, .row = 5},
+                                    TextPosition{.column = -1, .row = 0}}) {
+    machine_.SetCursor(cursor, TextCursorMode::kCustom);
+    TextContent picture = Compose({.columns = 6, .rows = 5});
+    EXPECT_THAT(picture.cells, Each(TextCell{.code_point = U'.'}));
+    machine_.SetCursor(cursor, TextCursorMode::kFocus);
+    picture = Compose({.columns = 6, .rows = 5});
+    EXPECT_EQ(picture.cursor_mode, TextCursorMode::kNone);
+  }
 }
 
 TEST_F(ComposeConsoleTextTest, StorageIsReused) {

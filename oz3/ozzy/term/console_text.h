@@ -17,8 +17,10 @@ namespace oz3 {
 
 // Makes `picture` the console's of `size`, from `places` (see LayOutConsole),
 // bottom up: each view's text at its place, with its border around it, and
-// its custom cursor (kCustom) drawn in its cell, a block, inverse, or left
-// edge as inverse, and an underline as underline. The picture's cursor is the
+// its custom cursor (kCustom) drawn in its cell, which stops blinking: an
+// underline as underline, unless the cell is underlined already, and the
+// others by inverting the cell. A cursor outside its view's area isn't shown.
+// The picture's cursor is the
 // focus cursor (kFocus) of `input_view` (see ViewSet::GetInputView), if it is
 // placed and has one, and no view placed after it covers the cursor; it has
 // no other. The cells' storage is reused, as with ResetTextContent.

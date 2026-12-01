@@ -109,21 +109,18 @@ bool Covers(const ConsoleViewPlace& place, TextPosition cell) {
          cell.row < place.position.row + place.size.rows + border;
 }
 
-// Draws a custom cursor of `style` in `cell` with its attributes: a block or
-// left edge as inverse (as the console can't draw a left edge), an inverse
-// cursor inverting the cell, and an underline as underline.
+// Draws a custom cursor of `style` in `cell` with its attributes, so it shows
+// whatever the cell's are: an underline as underline, unless the cell is
+// underlined already, and the others (as the console can't draw a left edge)
+// by inverting the cell. The cell doesn't blink, as the cursor blinks only as
+// its view changes it.
 void DrawCustomCursor(ScreenCursorStyle style, TextCell& cell) {
-  switch (style) {
-    case ScreenCursorStyle::kBlock:
-    case ScreenCursorStyle::kLeftEdge:
-      cell.attributes |= kTextInverse;
-      return;
-    case ScreenCursorStyle::kInverse:
-      cell.attributes ^= kTextInverse;
-      return;
-    case ScreenCursorStyle::kUnderline:
-      cell.attributes |= kTextUnderline;
-      return;
+  cell.attributes &= ~kTextBlink;
+  if (style == ScreenCursorStyle::kUnderline &&
+      (cell.attributes & kTextUnderline) == 0) {
+    cell.attributes |= kTextUnderline;
+  } else {
+    cell.attributes ^= kTextInverse;
   }
 }
 
@@ -157,7 +154,9 @@ void ComposeConsoleText(absl::Span<const ConsoleViewPlace> places,
     // as it does the rest of them.
     if (text.cursor_mode == TextCursorMode::kNone ||
         (text.cursor_mode == TextCursorMode::kFocus &&
-         place.view != input_view)) {
+         place.view != input_view) ||
+        text.cursor.column < 0 || text.cursor.column >= place.size.columns ||
+        text.cursor.row < 0 || text.cursor.row >= place.size.rows) {
       continue;
     }
     const TextPosition cursor = {
