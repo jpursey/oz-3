@@ -15,9 +15,9 @@ namespace oz3 {
 
 // Returns `path` normalized, and made absolute against the current folder of
 // its protocol in `file_system`, or of the default protocol if it has none, as
-// gb::FileSystem resolves a relative path to open it. A path in a protocol
-// with no current folder stays relative. Returns empty if `path` isn't a
-// path.
+// gb::FileSystem does to open a relative path. Where gb::FileSystem can't open
+// it (its protocol has no current folder, or a current folder that can't be
+// joined onto it), it stays relative. Returns empty if `path` isn't a path.
 std::string MakeAbsolutePath(gb::FileSystem* file_system,
                              std::string_view path);
 

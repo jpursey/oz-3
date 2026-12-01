@@ -16,17 +16,20 @@
 namespace oz3 {
 namespace {
 
-// A memory protocol whose current folder is always /work.
+// A memory protocol whose current folder is always `folder`.
 class CurrentFolderProtocol : public gb::MemoryFileProtocol {
  public:
-  CurrentFolderProtocol()
-      : MemoryFileProtocol(
-            {kDefaultFlags, gb::FileProtocolFlag::kCurrentPath}) {}
+  explicit CurrentFolderProtocol(std::string_view folder = "/work")
+      : MemoryFileProtocol({kDefaultFlags, gb::FileProtocolFlag::kCurrentPath}),
+        folder_(folder) {}
 
  protected:
   std::string DoGetCurrentPath(std::string_view protocol_name) override {
-    return "/work";
+    return folder_;
   }
+
+ private:
+  const std::string folder_;
 };
 
 // Tests with "cur", which has a current folder and is the default protocol,
@@ -61,6 +64,13 @@ TEST_F(MakeAbsolutePathTest, ProtocolWithNoCurrentFolderKeepsItRelative) {
   EXPECT_EQ(MakeAbsolutePath(&file_system_, "mem:disks/./a.ozd"),
             "mem:disks/a.ozd");
   EXPECT_EQ(MakeAbsolutePath(&file_system_, "none:a.ozd"), "none:a.ozd");
+}
+
+TEST_F(MakeAbsolutePathTest, CurrentFolderThatDoesntJoinKeepsItRelative) {
+  // A current folder in another protocol can't be joined onto the path.
+  file_system_.Register(std::make_unique<CurrentFolderProtocol>("zz:/work"),
+                        "odd");
+  EXPECT_EQ(MakeAbsolutePath(&file_system_, "odd:a.ozd"), "odd:a.ozd");
 }
 
 TEST_F(MakeAbsolutePathTest, EmptyPathIsEmpty) {

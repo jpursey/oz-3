@@ -257,9 +257,9 @@ things use it: `OzzyApp::Start`, for the config file's path before it is read
 drives' images with the protocol named (`GetImageKey`). Neither goes through
 the protocol's canonical path, so a drive's own path and its `file:` form
 aren't seen as one image. Replace both with `gb::FileSystem`'s canonical form
-of a path once it has one, and remove `file_paths.h` if nothing else uses it. This is
-narrower than *Same-file check through the file system*, which also needs case
-and links resolved.
+of a path once it has one, and remove `file_paths.h` if nothing else uses it.
+This is narrower than *Same-file check through the file system*, which also
+needs case and links resolved.
 
 ## Sleeping cores
 
