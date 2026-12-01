@@ -6,6 +6,7 @@
 #ifndef OZ3_OZZY_APP_OZZY_HOST_H_
 #define OZ3_OZZY_APP_OZZY_HOST_H_
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -91,9 +92,10 @@ class OzzyHost final {
 
   bool IsOn() const { return ozzy_ != nullptr; }
 
-  // Returns the drives, from the settings, which never change.
+  // Returns the drives, from the settings, which never change. It is at most
+  // kOzzyDriveCount, as settings with more fail at PowerOn.
   int GetDriveCount() const {
-    return static_cast<int>(settings_.drives.size());
+    return std::min(static_cast<int>(settings_.drives.size()), kOzzyDriveCount);
   }
 
   // Returns the path of the image in drive `drive` (0 for A:), or empty for
@@ -145,8 +147,8 @@ class OzzyHost final {
 
   OzzyHost(OzzySettings settings, gb::ValidatedContext context);
 
-  // Returns whether the settings have drive `drive`, which is then also one
-  // of Ozzy::kDriveNames.
+  // Returns whether the Ozzy has drive `drive`, which is then also one of
+  // Ozzy::kDriveNames.
   bool HasDrive(int drive) const;
 
   // Returns the running Ozzy's drive `drive`, which HasDrive, or null while

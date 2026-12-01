@@ -481,6 +481,42 @@ TEST_F(OzzyHostTest, InsertAnImageInAnotherDriveFromTheSettings) {
   EXPECT_EQ(host->GetDiskImage(1), "");
 }
 
+TEST_F(OzzyHostTest, InsertAnImageInAnotherDriveByARelativePath) {
+  // A config read from a relative path gives relative images.
+  file_system_.Register(std::make_unique<CurrentFolderProtocol>(), "cur");
+  ASSERT_TRUE(file_system_.SetDefaultProtocol("cur"));
+  ASSERT_TRUE(file_system_.CreateFolder("cur:/disks"));
+  MakeTestImage(&file_system_, "cur:/disks/a.ozd");
+  OzzySettings settings;
+  settings.drives = {{.image = "a.ozd"}, {}, {}};
+  std::unique_ptr<OzzyHost> host = CreateHost(std::move(settings));
+  ASSERT_NE(host, nullptr);
+  absl::Status status = host->InsertDisk(1, "/disks/a.ozd");
+  EXPECT_EQ(status.code(), absl::StatusCode::kFailedPrecondition);
+  EXPECT_EQ(status.message(), "/disks/a.ozd is in A:.");
+
+  // A path with the default protocol named is the same.
+  status = host->InsertDisk(2, "cur:/disks/a.ozd");
+  EXPECT_EQ(status.code(), absl::StatusCode::kFailedPrecondition);
+  EXPECT_EQ(host->GetDiskImage(1), "");
+  EXPECT_EQ(host->GetDiskImage(2), "");
+}
+
+TEST_F(OzzyHostTest, DrivesPastTheMostAreNotDrives) {
+  OzzySettings settings;
+  settings.drives.resize(kOzzyDriveCount + 1);
+  settings.drives.back().image = std::string(kImagePath);
+  MakeTestImage(&file_system_, kImagePath);
+  std::unique_ptr<OzzyHost> host = CreateHost(std::move(settings));
+  ASSERT_NE(host, nullptr);
+  EXPECT_EQ(host->GetDriveCount(), kOzzyDriveCount);
+  EXPECT_EQ(host->GetDiskImage(kOzzyDriveCount), "");
+  EXPECT_EQ(host->InsertDisk(kOzzyDriveCount, kImagePath).code(),
+            absl::StatusCode::kNotFound);
+  EXPECT_EQ(host->EjectDisk(kOzzyDriveCount).code(),
+            absl::StatusCode::kNotFound);
+}
+
 TEST_F(OzzyHostTest, InsertAnImageThatDoesntExist) {
   std::unique_ptr<OzzyHost> host = CreateHostWithEmptyDrives();
   ASSERT_NE(host, nullptr);

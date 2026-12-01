@@ -45,6 +45,19 @@ std::string MakeImagePath(gb::FileSystem* file_system, std::string_view path) {
   return absolute.empty() ? normalized : absolute;
 }
 
+// Returns the image at `path` as drives' images are compared: made absolute
+// (see MakeImagePath), with its protocol named, so two spellings of one path,
+// such as a relative one and an absolute one, are the same.
+std::string GetImageKey(gb::FileSystem* file_system, std::string_view path) {
+  std::string key = MakeImagePath(file_system, path);
+  std::string protocol_name;
+  gb::RemoveProtocol(key, &protocol_name);
+  if (key.empty() || !protocol_name.empty()) {
+    return key;
+  }
+  return absl::StrCat(file_system->GetDefaultProtocolName(), ":", key);
+}
+
 // Returns the error for a drive the Ozzy doesn't have.
 absl::Status NoDriveError(int drive) {
   return absl::NotFoundError(absl::StrCat("The Ozzy has no drive ",
@@ -127,10 +140,12 @@ absl::Status OzzyHost::InsertDisk(int drive, std::string_view path) {
         absl::StrCat("\"", path, "\" isn't a path."));
   }
 
-  // Images are compared as normalized text, as ValidateOzzySettings does.
+  // Images are compared as text, so two spellings of one file through a link
+  // may still get past this, as with ValidateOzzySettings.
+  const std::string key = GetImageKey(file_system, image_path);
   for (int i = 0; i < GetDriveCount(); ++i) {
     const std::string& other = settings_.drives[i].image;
-    if (!other.empty() && gb::NormalizePath(other) == image_path) {
+    if (!other.empty() && GetImageKey(file_system, other) == key) {
       return absl::FailedPreconditionError(
           absl::StrCat(image_path, " is in ", Ozzy::kDriveNames[i], "."));
     }
@@ -165,7 +180,7 @@ absl::Status OzzyHost::EjectDisk(int drive) {
 }
 
 bool OzzyHost::HasDrive(int drive) const {
-  return drive >= 0 && drive < GetDriveCount() && drive < kOzzyDriveCount;
+  return drive >= 0 && drive < GetDriveCount();
 }
 
 DiskDrive* OzzyHost::GetRunningDrive(int drive) {
