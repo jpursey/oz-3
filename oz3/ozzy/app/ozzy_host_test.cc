@@ -101,12 +101,21 @@ class OzzyHostTest : public ::testing::Test {
     return CreateHost(std::move(settings));
   }
 
-  // Powers `host` on, and loads kWriteLogProgram on core 0, expecting both to
-  // succeed.
-  void PowerOnWritingTheLog(OzzyHost& host) {
+  // Powers `host` on, which must be off, and runs kWriteLogProgram, then
+  // powers it off and expects the image at kImagePath to hold the log.
+  void ExpectPowerOnWritesTheLog(OzzyHost& host) {
     const absl::Status status = host.PowerOn();
     ASSERT_TRUE(status.ok()) << status;
     ASSERT_TRUE(LoadOnCore0(*host.GetOzzy(), kWriteLogProgram));
+    RunTheLogProgram(host);
+    host.PowerOff();
+    ExpectTheLog();
+  }
+
+  // Expects the running drive A: of `host`, which must be on, to be empty.
+  // This detaches any image it has.
+  void ExpectRunningDriveAIsEmpty(OzzyHost& host) {
+    EXPECT_EQ(host.GetOzzy()->GetDrive('A')->DetachImage(), nullptr);
   }
 
   // Runs `host`'s Ozzy until kWriteLogProgram halts, expecting it to succeed.
@@ -348,16 +357,14 @@ TEST_F(OzzyHostTest, InsertWhileOffIsInTheDriveAtPowerOn) {
   EXPECT_EQ(host->GetDiskImage(0), kImagePath);
   EXPECT_FALSE(host->IsOn());
 
-  PowerOnWritingTheLog(*host);
-  RunTheLogProgram(*host);
-  host->PowerOff();
-  ExpectTheLog();
+  ExpectPowerOnWritesTheLog(*host);
 }
 
 TEST_F(OzzyHostTest, InsertWhileOnIsInTheRunningDrive) {
   std::unique_ptr<OzzyHost> host = CreateHostWithEmptyDrives();
   ASSERT_NE(host, nullptr);
-  PowerOnWritingTheLog(*host);
+  ASSERT_TRUE(host->PowerOn().ok());
+  ASSERT_TRUE(LoadOnCore0(*host->GetOzzy(), kWriteLogProgram));
   const absl::Status status = host->InsertDisk(0, kImagePath);
   ASSERT_TRUE(status.ok()) << status;
   EXPECT_EQ(host->GetDiskImage(0), kImagePath);
@@ -376,10 +383,7 @@ TEST_F(OzzyHostTest, InsertWhileOnIsInTheDriveAfterARestart) {
   host->PowerOff();
   EXPECT_EQ(host->GetDiskImage(0), kImagePath);
 
-  PowerOnWritingTheLog(*host);
-  RunTheLogProgram(*host);
-  host->PowerOff();
-  ExpectTheLog();
+  ExpectPowerOnWritesTheLog(*host);
 }
 
 TEST_F(OzzyHostTest, EjectWhileOnDiscardsWhatWasntCommitted) {
@@ -391,10 +395,10 @@ TEST_F(OzzyHostTest, EjectWhileOnDiscardsWhatWasntCommitted) {
   EXPECT_EQ(host->GetDiskImage(0), "");
 
   // The running drive is empty, and stays so after a restart.
-  EXPECT_EQ(host->GetOzzy()->GetDrive('A')->DetachImage(), nullptr);
+  ExpectRunningDriveAIsEmpty(*host);
   host->PowerOff();
   ASSERT_TRUE(host->PowerOn().ok());
-  EXPECT_EQ(host->GetOzzy()->GetDrive('A')->DetachImage(), nullptr);
+  ExpectRunningDriveAIsEmpty(*host);
   host->PowerOff();
 
   // The words written to the log were never committed.
@@ -414,7 +418,7 @@ TEST_F(OzzyHostTest, EjectWhileOffEmptiesTheDriveAtPowerOn) {
   ASSERT_TRUE(status.ok()) << status;
   EXPECT_EQ(host->GetDiskImage(0), "");
   ASSERT_TRUE(host->PowerOn().ok());
-  EXPECT_EQ(host->GetOzzy()->GetDrive('A')->DetachImage(), nullptr);
+  ExpectRunningDriveAIsEmpty(*host);
 }
 
 TEST_F(OzzyHostTest, InsertAfterEject) {
@@ -427,10 +431,7 @@ TEST_F(OzzyHostTest, InsertAfterEject) {
   EXPECT_EQ(host->GetDiskImage(0), kImagePath);
   host->PowerOff();
 
-  PowerOnWritingTheLog(*host);
-  RunTheLogProgram(*host);
-  host->PowerOff();
-  ExpectTheLog();
+  ExpectPowerOnWritesTheLog(*host);
 }
 
 TEST_F(OzzyHostTest, InsertIntoADriveTheOzzyDoesntHave) {
@@ -488,7 +489,7 @@ TEST_F(OzzyHostTest, InsertAnImageThatDoesntExist) {
   EXPECT_EQ(status.code(), absl::StatusCode::kNotFound);
   EXPECT_THAT(status.message(), HasSubstr("mem:/missing.ozd"));
   EXPECT_EQ(host->GetDiskImage(0), "");
-  EXPECT_EQ(host->GetOzzy()->GetDrive('A')->DetachImage(), nullptr);
+  ExpectRunningDriveAIsEmpty(*host);
 }
 
 TEST_F(OzzyHostTest, InsertAFileThatIsntADiskImage) {

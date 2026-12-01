@@ -14,6 +14,7 @@
 #include "absl/time/time.h"
 #include "gb/base/validated_context.h"
 #include "oz3/core/core_types.h"
+#include "oz3/devices/disk_drive/disk_drive.h"
 #include "oz3/devices/power_control/power_control.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
@@ -143,6 +144,14 @@ class OzzyHost final {
   //----------------------------------------------------------------------------
 
   OzzyHost(OzzySettings settings, gb::ValidatedContext context);
+
+  // Returns whether the settings have drive `drive`, which is then also one
+  // of Ozzy::kDriveNames.
+  bool HasDrive(int drive) const;
+
+  // Returns the running Ozzy's drive `drive`, which HasDrive, or null while
+  // the Ozzy is off.
+  DiskDrive* GetRunningDrive(int drive);
 
   // Called by the power control, from inside Ozzy::Run.
   void OnPowerRequest(PowerRequest request);
