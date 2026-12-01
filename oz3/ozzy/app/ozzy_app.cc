@@ -21,10 +21,12 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/time/time.h"
+#include "gb/base/context_builder.h"
 #include "gb/cli/cli.h"
 #include "gb/cli/cli_writer.h"
 #include "gb/cli/run_command_line.h"
 #include "gb/file/file_system.h"
+#include "gb/file/local_file_protocol.h"
 #include "gb/file/path.h"
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/machine/ozzy.h"
@@ -55,23 +57,66 @@ const gb::CliArg<std::string_view> kConfigFile = {
     .validators = {&gb::kCliFileExists},
 };
 
-// Returns the settings of the Ozzy `command_line` asks for, or the error for
-// the user.
-absl::StatusOr<OzzySettings> ReadSettings(
-    gb::FileSystem& file_system, const gb::CliCommandLine& command_line) {
-  const std::optional<std::string_view> config_file =
-      command_line.Get(kConfigFile);
-  if (!config_file.has_value()) {
-    return OzzySettings();
-  }
+//==============================================================================
+// The config file
+//==============================================================================
 
-  // The validator of the config file checks that its path normalizes.
-  const std::string path = gb::NormalizePath(*config_file);
+// The name of the protocol that is the config file's folder.
+constexpr std::string_view kConfigProtocol = "config";
+
+// Returns `path`, a normalized path in `file_system`, made absolute against
+// the current folder of its protocol, or of the default protocol if it has
+// none. It is returned as it is if it is absolute already, or that protocol
+// has no current folder.
+std::string MakeAbsolutePath(gb::FileSystem& file_system,
+                             std::string_view path) {
+  if (gb::IsPathAbsolute(path)) {
+    return std::string(path);
+  }
+  std::string_view protocol;
+  gb::RemoveProtocol(path, &protocol);
+  const std::string folder = file_system.GetCurrentFolder(
+      protocol.empty() ? file_system.GetDefaultProtocolName() : protocol);
+  if (folder.empty()) {
+    return std::string(path);
+  }
+  return gb::NormalizePath(gb::JoinPath(folder, path));
+}
+
+// Returns the settings of the Ozzy in the config file at `path`, a normalized
+// path in `file_system`, or the error for the user.
+absl::StatusOr<OzzySettings> ReadSettings(gb::FileSystem& file_system,
+                                          std::string_view path) {
   std::string text;
   if (!file_system.ReadFile(path, &text)) {
     return absl::NotFoundError(absl::StrCat("Failed to read ", path));
   }
   return ReadOzzySettings(std::move(text), path);
+}
+
+// Registers the config protocol in `file_system`, rooted at `folder`, a
+// local folder that is absolute or relative to the current directory (the
+// current directory itself if it is empty), unless `file_system` has one
+// already. Returns the error for the user if it can't be created.
+absl::Status RegisterConfigProtocol(gb::FileSystem& file_system,
+                                    std::string_view folder) {
+  const std::string name(kConfigProtocol);
+  if (file_system.IsRegistered(name)) {
+    return absl::OkStatus();
+  }
+  std::unique_ptr<gb::LocalFileProtocol> protocol =
+      gb::LocalFileProtocol::Create(
+          gb::ContextBuilder()
+              .SetValue<std::string>(gb::LocalFileProtocol::kKeyRoot,
+                                     std::string(folder))
+              .Build());
+  if (protocol == nullptr || !file_system.Register(std::move(protocol), name)) {
+    return absl::FailedPreconditionError(
+        absl::StrCat("Failed to make the ", kConfigProtocol, ": protocol for ",
+                     folder.empty() ? "the current folder"
+                                    : absl::StrCat("the folder ", folder)));
+  }
+  return absl::OkStatus();
 }
 
 // Returns `stats` as --stats writes them, ending with a newline.
@@ -175,10 +220,33 @@ bool OzzyApp::RunCommand(gb::ValidatedContext& context,
 }
 
 bool OzzyApp::Start(const gb::CliCommandLine& command_line) {
+  gb::FileSystem& file_system = *context_.GetPtr<gb::FileSystem>();
+
+  // The config file's path is made absolute before it is read, so the drives'
+  // relative images are joined onto an absolute folder. The validator of the
+  // config file checks that its path normalizes.
+  const std::optional<std::string_view> config_file =
+      command_line.Get(kConfigFile);
+  const std::string config_path =
+      config_file.has_value() ? gb::NormalizePath(*config_file) : "";
   absl::StatusOr<OzzySettings> settings =
-      ReadSettings(*context_.GetPtr<gb::FileSystem>(), command_line);
+      config_file.has_value()
+          ? ReadSettings(file_system,
+                         MakeAbsolutePath(file_system, config_path))
+          : OzzySettings();
   if (!settings.ok()) {
     return Fail(settings.status().message());
+  }
+
+  // The config protocol is rooted at the folder as written, not made absolute,
+  // as a local file protocol's root is the operating system's path, and the
+  // default protocol's current folder may not be (as with Windows' drives
+  // under gb::CreateCliFileSystem's "file"). A relative root is made absolute
+  // against the same current directory.
+  if (const absl::Status status =
+          RegisterConfigProtocol(file_system, gb::RemoveFilename(config_path));
+      !status.ok()) {
+    return Fail(status.message());
   }
 
   // The frontend is set up first, as it decides some of the settings, such as

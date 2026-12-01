@@ -47,6 +47,7 @@ set(oz3_ozzy_app_TEST_SOURCE
 set(oz3_ozzy_app_TEST_DEPS
   absl::algorithm_container
   absl::any_invocable
+  gb_cli
   gb_file
   oz3_devices_screen
   oz3_disk_testing

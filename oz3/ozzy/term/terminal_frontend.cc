@@ -85,7 +85,8 @@ std::string_view TerminalFrontendType::GetProgramHelp() const {
          "drives have the disks the config gives them, and write back what "
          "they hold when it quits or the Ozzy powers off. Paths are written "
          "the operating system's way, absolute or relative to the current "
-         "directory, and a config's disk images relative to its folder.";
+         "directory, and a config's disk images relative to its folder, which "
+         "is also config:/ (the current directory without a config).";
 }
 
 absl::Span<const gb::CliAnyFlag> TerminalFrontendType::GetFlags() const {
