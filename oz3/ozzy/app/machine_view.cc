@@ -50,19 +50,17 @@ void MachineView::Attach(Ozzy* ozzy) {
   CHECK(ozzy != nullptr);
   CHECK(ozzy_ == nullptr) << "An Ozzy is already attached";
   ozzy_ = ozzy;
-  exit_code_.reset();
   if (ozzy_->GetScreen() == nullptr && ozzy_->GetTeletype() != nullptr) {
     teletype_view_.emplace();
   }
   Changed();
 }
 
-void MachineView::Detach(std::optional<int> exit_code) {
+void MachineView::Detach() {
   CHECK(ozzy_ != nullptr) << "No Ozzy is attached";
   Update();
   ReleaseKeys();
   ozzy_ = nullptr;
-  exit_code_ = exit_code;
   teletype_view_.reset();
   frame_count_ = 0;
   image_ = {};
@@ -140,11 +138,8 @@ const ImageContent* MachineView::GetImage() const {
 
 void MachineView::LayOutText(TextContent& content) const {
   if (ozzy_ == nullptr) {
-    const std::string off =
-        exit_code_.has_value()
-            ? absl::StrCat("The Ozzy shut down, exit code ", *exit_code_, ".")
-            : "The Ozzy is off.";
-    const std::string_view lines[] = {off, "Ctrl+Alt+P opens the panel."};
+    const std::string_view lines[] = {"The Ozzy is off.",
+                                      "Ctrl+Alt+P opens the panel."};
     LayOutMessage(content, lines);
   } else if (ozzy_->GetScreen() != nullptr) {
     LayOutScreen(content);

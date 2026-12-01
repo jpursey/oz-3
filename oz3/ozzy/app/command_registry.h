@@ -67,6 +67,10 @@ struct CommandDef {
 // Keeps a command registered with a CommandRegistry until it is destroyed (or
 // reset), so a command can't outlive what its handler refers to. Owners hold
 // it for as long as the command should run.
+//
+// A command can't unregister itself while it runs: a handler that destroys or
+// resets its own command's registration, even through another command it
+// runs, fails a CHECK.
 class CommandRegistration final {
  public:
   // Creates a handle with no command.
@@ -101,8 +105,8 @@ class CommandRegistration final {
 // The commands that can be run, by a line of text or by hot key. Every
 // command's grammar is parsed as one gb_parse program.
 //
-// The registry must outlive every registration it returns, and a handler must
-// not destroy its own command's registration.
+// The registry must outlive every registration it returns, and a command can't
+// be unregistered while it runs (see CommandRegistration).
 class CommandRegistry final {
  public:
   //----------------------------------------------------------------------------
@@ -150,12 +154,24 @@ class CommandRegistry final {
  private:
   friend class CommandRegistration;
 
-  CommandDef* FindCommand(std::string_view name) const;
-  CommandDef* FindHotKey(uint16_t hot_key) const;
+  // A registered command, and whether its handler is running.
+  struct Command {
+    std::unique_ptr<CommandDef> def;
+    bool running = false;
+  };
+
+  Command* FindCommand(std::string_view name) const;
+  Command* FindHotKey(uint16_t hot_key) const;
   void Unregister(const CommandDef* def);
   std::shared_ptr<const gb::ParserProgram> GetProgram();
 
-  std::vector<std::unique_ptr<CommandDef>> commands_;
+  // Runs `command`'s handler with `args`, noting that it runs.
+  static absl::StatusOr<std::string> RunCommand(Command* command,
+                                                const gb::ParsedItem& args);
+
+  // Each command is kept in its own allocation, so one that runs stays where
+  // it is while its handler registers or unregisters others.
+  std::vector<std::unique_ptr<Command>> commands_;
 
   // Built from the commands when a command is next run after they change.
   std::shared_ptr<const gb::ParserProgram> program_;

@@ -128,7 +128,7 @@ void CommandRegistration::Reset() {
 
 CommandRegistry::~CommandRegistry() {
   CHECK(commands_.empty())
-      << "Command \"" << commands_.front()->name
+      << "Command \"" << commands_.front()->def->name
       << "\" is still registered as its registry is destroyed";
 }
 
@@ -144,39 +144,42 @@ CommandRegistration CommandRegistry::Register(std::unique_ptr<CommandDef> def) {
     CHECK(absl::c_count(def->hot_keys, key) == 1)
         << "Hot key " << GetKeyName(key) << " of command \"" << def->name
         << "\" is listed more than once";
-    const CommandDef* other = FindHotKey(key);
+    const Command* other = FindHotKey(key);
     CHECK(other == nullptr)
         << "Hot key " << GetKeyName(key) << " of command \"" << def->name
-        << "\" is command \"" << other->name << "\"'s";
+        << "\" is command \"" << other->def->name << "\"'s";
   }
   const CommandDef* registered = def.get();
-  commands_.push_back(std::move(def));
+  commands_.push_back(
+      std::make_unique<Command>(Command{.def = std::move(def)}));
   program_.reset();
   return CommandRegistration(this, registered);
 }
 
 void CommandRegistry::Unregister(const CommandDef* def) {
   auto it = std::find_if(commands_.begin(), commands_.end(),
-                         [def](const std::unique_ptr<CommandDef>& command) {
-                           return command.get() == def;
+                         [def](const std::unique_ptr<Command>& command) {
+                           return command->def.get() == def;
                          });
   CHECK(it != commands_.end());
+  CHECK(!(*it)->running) << "A command can't unregister itself while it runs";
   commands_.erase(it);
   program_.reset();
 }
 
-CommandDef* CommandRegistry::FindCommand(std::string_view name) const {
+CommandRegistry::Command* CommandRegistry::FindCommand(
+    std::string_view name) const {
   for (const auto& command : commands_) {
-    if (command->name == name) {
+    if (command->def->name == name) {
       return command.get();
     }
   }
   return nullptr;
 }
 
-CommandDef* CommandRegistry::FindHotKey(uint16_t hot_key) const {
+CommandRegistry::Command* CommandRegistry::FindHotKey(uint16_t hot_key) const {
   for (const auto& command : commands_) {
-    if (absl::c_linear_search(command->hot_keys, hot_key)) {
+    if (absl::c_linear_search(command->def->hot_keys, hot_key)) {
       return command.get();
     }
   }
@@ -189,9 +192,9 @@ std::shared_ptr<const gb::ParserProgram> CommandRegistry::GetProgram() {
   }
   std::string text;
   for (const auto& command : commands_) {
-    absl::StrAppend(&text, GetCommandRule(command->name), " { \"",
-                    command->name, "\" ", command->args, " ", kEndItem,
-                    "; }\n");
+    const CommandDef& def = *command->def;
+    absl::StrAppend(&text, GetCommandRule(def.name), " { \"", def.name, "\" ",
+                    def.args, " ", kEndItem, "; }\n");
   }
   std::string error_message;
   program_ = gb::ParserProgram::Create(GetLexerProgram(), text, &error_message);
@@ -214,43 +217,55 @@ absl::StatusOr<std::string> CommandRegistry::Run(std::string_view line) {
   if (first.IsEnd()) {
     return absl::InvalidArgumentError("Type help to list the commands.");
   }
-  CommandDef* def = first.IsIdent() ? FindCommand(first.GetString()) : nullptr;
-  if (def == nullptr) {
+  Command* command = first.IsIdent() ? FindCommand(first.GetString()) : nullptr;
+  if (command == nullptr) {
     return absl::InvalidArgumentError(
         UnknownCommandMessage(lexer->GetTokenText(first)));
   }
   std::unique_ptr<gb::Parser> parser = gb::Parser::Create(lexer, GetProgram());
-  gb::ParseResult result = parser->Parse(content, GetCommandRule(def->name));
+  gb::ParseResult result =
+      parser->Parse(content, GetCommandRule(command->def->name));
   if (!result.IsOk()) {
     const gb::ParseError& error = result.GetError();
     return absl::InvalidArgumentError(absl::StrCat(
         error.GetMessage(), " (column ", error.GetLocation().column + 1, ")"));
   }
-  return def->run(*result);
+  return RunCommand(command, *result);
 }
 
 std::optional<absl::StatusOr<std::string>> CommandRegistry::RunHotKey(
     uint16_t hot_key) {
-  CommandDef* def = FindHotKey(hot_key);
-  if (def == nullptr) {
+  Command* command = FindHotKey(hot_key);
+  if (command == nullptr) {
     return std::nullopt;
   }
-  return def->run(gb::ParsedItem());
+  return RunCommand(command, gb::ParsedItem());
+}
+
+absl::StatusOr<std::string> CommandRegistry::RunCommand(
+    Command* command, const gb::ParsedItem& args) {
+  // A command may run again within its own handler, so it is still running
+  // once the inner run returns.
+  const bool was_running = std::exchange(command->running, true);
+  absl::StatusOr<std::string> result = command->def->run(args);
+  command->running = was_running;
+  return result;
 }
 
 std::string CommandRegistry::GetHelp() const {
   int usage_width = 0;
   for (const auto& command : commands_) {
     usage_width =
-        std::max(usage_width, static_cast<int>(command->usage.size()));
+        std::max(usage_width, static_cast<int>(command->def->usage.size()));
   }
   std::vector<std::string> lines;
   lines.reserve(commands_.size());
   for (const auto& command : commands_) {
-    std::string line = absl::StrFormat("%-*s  %s", usage_width, command->usage,
-                                       command->summary);
-    if (!command->hot_keys.empty()) {
-      absl::StrAppend(&line, " (", GetHotKeyNames(*command), ")");
+    const CommandDef& def = *command->def;
+    std::string line =
+        absl::StrFormat("%-*s  %s", usage_width, def.usage, def.summary);
+    if (!def.hot_keys.empty()) {
+      absl::StrAppend(&line, " (", GetHotKeyNames(def), ")");
     }
     lines.push_back(std::move(line));
   }
@@ -259,10 +274,11 @@ std::string CommandRegistry::GetHelp() const {
 
 absl::StatusOr<std::string> CommandRegistry::GetHelp(
     std::string_view name) const {
-  const CommandDef* def = FindCommand(absl::AsciiStrToLower(name));
-  if (def == nullptr) {
+  const Command* command = FindCommand(absl::AsciiStrToLower(name));
+  if (command == nullptr) {
     return absl::NotFoundError(UnknownCommandMessage(name));
   }
+  const CommandDef* def = command->def.get();
   std::string help = absl::StrCat(def->usage, "\n", def->summary);
   if (!def->description.empty()) {
     absl::StrAppend(&help, "\n", def->description);

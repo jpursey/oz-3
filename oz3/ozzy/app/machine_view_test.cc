@@ -365,7 +365,7 @@ TEST(MachineViewTest, DetachShowsOff) {
   MachineView view;
   view.Attach(ozzy.get());
   view.Update();
-  view.Detach(std::nullopt);
+  view.Detach();
   EXPECT_EQ(GetRowText(view.GetText({.columns = 16, .rows = 1}), 0),
             "The Ozzy is off.");
   EXPECT_EQ(view.GetText({.columns = 16, .rows = 1}).cursor_mode,
@@ -387,29 +387,9 @@ TEST(MachineViewDeathTest, AttachWhileAttached) {
   EXPECT_DEATH_IF_SUPPORTED(view.Attach(ozzy.get()), "already attached");
 }
 
-TEST(MachineViewTest, DetachWithAnExitCodeShowsTheShutDown) {
-  std::unique_ptr<Ozzy> ozzy = CreateWrittenOzzy();
-  ASSERT_NE(ozzy, nullptr);
-  MachineView view;
-  ViewInSet in_set(&view);
-  view.Attach(ozzy.get());
-  in_set.Changed();
-  view.Detach(-3);
-  EXPECT_TRUE(in_set.Changed());
-  EXPECT_THAT(GetRows(view.GetText({.columns = 33, .rows = 2})),
-              ElementsAre("The Ozzy shut down, exit code -3.",
-                          "   Ctrl+Alt+P opens the panel.   "));
-
-  // The exit code is gone once another Ozzy is attached and detached.
-  view.Attach(ozzy.get());
-  view.Detach(std::nullopt);
-  EXPECT_EQ(GetRowText(view.GetText({.columns = 16, .rows = 1}), 0),
-            "The Ozzy is off.");
-}
-
 TEST(MachineViewDeathTest, DetachWithNoneAttached) {
   MachineView view;
-  EXPECT_DEATH_IF_SUPPORTED(view.Detach(std::nullopt), "No Ozzy is attached");
+  EXPECT_DEATH_IF_SUPPORTED(view.Detach(), "No Ozzy is attached");
 }
 
 //==============================================================================
@@ -435,7 +415,7 @@ TEST(MachineViewTest, RefreshesAndOutputStampAChange) {
   view.Update();
   EXPECT_FALSE(in_set.Changed());
 
-  view.Detach(std::nullopt);
+  view.Detach();
   EXPECT_TRUE(in_set.Changed());
 
   // The teletype's output stamps a change when it changes the lines.
@@ -455,7 +435,7 @@ TEST(MachineViewTest, RefreshesAndOutputStampAChange) {
   teletype_ozzy->Run(absl::Milliseconds(10));
   view.Update();
   EXPECT_TRUE(in_set.Changed());
-  view.Detach(std::nullopt);
+  view.Detach();
 }
 
 TEST(MachineViewTest, TeletypeBell) {
@@ -490,7 +470,7 @@ TEST(MachineViewTest, TeletypeBellAtDetach) {
   view.Attach(ozzy.get());
   ASSERT_TRUE(RunUntilCore0Halts(*ozzy));
   ozzy->Run(absl::Milliseconds(10));
-  view.Detach(std::nullopt);
+  view.Detach();
   EXPECT_TRUE(view.TakeBell());
   EXPECT_FALSE(view.TakeBell());
 }
@@ -601,7 +581,7 @@ TEST(MachineViewTest, ImageIsTheScreensPixels) {
   view.Update();
   EXPECT_EQ(view.GetImage(), image);
 
-  view.Detach(std::nullopt);
+  view.Detach();
   EXPECT_EQ(view.GetImage(), nullptr);
 }
 

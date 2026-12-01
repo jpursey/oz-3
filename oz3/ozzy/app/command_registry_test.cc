@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -247,6 +248,90 @@ TEST_F(CommandRegistryTest, MovedRegistrationKeepsCommand) {
   EXPECT_EQ(registry_.Run("on").status().code(),
             absl::StatusCode::kInvalidArgument);
   EXPECT_EQ(Said(registry_.Run("off")), "off");
+}
+
+// Registers a command named `name` with the hot key `hot_key` in `registry`,
+// whose handler runs `run`.
+CommandRegistration RegisterHandler(CommandRegistry& registry,
+                                    std::string_view name, uint16_t hot_key,
+                                    absl::AnyInvocable<void()> run) {
+  auto def = std::make_unique<CommandDef>();
+  def->name = std::string(name);
+  def->usage = std::string(name);
+  def->hot_keys = {hot_key};
+  def->run = [run = std::move(run)](
+                 const gb::ParsedItem&) mutable -> absl::StatusOr<std::string> {
+    run();
+    return std::string();
+  };
+  return registry.Register(std::move(def));
+}
+
+TEST_F(CommandRegistryTest, HandlerCanChangeOtherCommands) {
+  CommandRegistration other = Register("other", "");
+  CommandRegistration added;
+  CommandRegistration changer =
+      RegisterHandler(registry_, "changer", CtrlKey('C'), [&] {
+        other.Reset();
+        added = Register("added", "");
+      });
+  EXPECT_EQ(Said(registry_.Run("changer")), "");
+  EXPECT_EQ(Said(registry_.Run("other")),
+            "Error: Unknown command \"other\". Type help to list the "
+            "commands.");
+  EXPECT_EQ(Said(registry_.Run("added")), "added");
+}
+
+TEST_F(CommandRegistryTest, HandlerCanRunCommands) {
+  // A command run within its own handler is still running once the inner run
+  // returns, so it can't unregister itself after it.
+  CommandRegistration inner = Register("inner", "");
+  int depth = 0;
+  CommandRegistration outer;
+  outer = RegisterHandler(registry_, "outer", CtrlKey('O'), [&] {
+    ++depth;
+    if (depth == 1) {
+      EXPECT_EQ(Said(registry_.Run("outer")), "");
+    }
+    EXPECT_EQ(Said(registry_.Run("inner")), "inner");
+  });
+  EXPECT_EQ(Said(registry_.Run("outer")), "");
+  EXPECT_EQ(depth, 2);
+  EXPECT_THAT(runs_, ElementsAre("inner", "inner"));
+}
+
+TEST(CommandRegistryDeathTest, CommandCantUnregisterItselfWhileItRuns) {
+  EXPECT_DEATH_IF_SUPPORTED(
+      {
+        CommandRegistry registry;
+        CommandRegistration self;
+        self = RegisterHandler(registry, "self", CtrlKey('S'),
+                               [&self] { self.Reset(); });
+        (void)registry.Run("self");
+      },
+      "A command can't unregister itself while it runs");
+  EXPECT_DEATH_IF_SUPPORTED(
+      {
+        CommandRegistry registry;
+        CommandRegistration self;
+        self = RegisterHandler(registry, "self", CtrlKey('S'),
+                               [&self] { self = CommandRegistration(); });
+        (void)registry.RunHotKey(CtrlKey('S'));
+      },
+      "A command can't unregister itself while it runs");
+
+  // Nor through another command it runs.
+  EXPECT_DEATH_IF_SUPPORTED(
+      {
+        CommandRegistry registry;
+        CommandRegistration self;
+        CommandRegistration other = RegisterHandler(
+            registry, "other", CtrlKey('O'), [&self] { self.Reset(); });
+        self = RegisterHandler(registry, "self", CtrlKey('S'),
+                               [&registry] { (void)registry.Run("other"); });
+        (void)registry.Run("self");
+      },
+      "A command can't unregister itself while it runs");
 }
 
 TEST_F(CommandRegistryTest, HelpForEveryCommand) {

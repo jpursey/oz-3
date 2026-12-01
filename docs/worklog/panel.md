@@ -1028,7 +1028,7 @@ Depends on: CL5.
 - `ozzy_app_test.cc`: the machine view attached at power on and detached
   before power off, across a restart and a shutdown.
 
-### CL9 [ ] ozzy/app, ozzy/term, manual: The app's panel
+### CL9 [x] ozzy/app, ozzy/term, manual: The app's panel
 
 Depends on: CL2, CL3, CL6, CL7, CL8.
 

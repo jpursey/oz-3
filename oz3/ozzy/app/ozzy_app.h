@@ -14,17 +14,25 @@
 #include <vector>
 
 #include "absl/functional/any_invocable.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "gb/base/clock.h"
 #include "gb/base/validated_context.h"
 #include "gb/cli/cli_command_line.h"
 #include "gb/cli/cli_path.h"
 #include "gb/game/game.h"
+#include "gb/parse/parse_result.h"
 #include "oz3/core/core_types.h"
 #include "oz3/devices/power_control/power_control.h"
+#include "oz3/ozzy/app/command_registry.h"
+#include "oz3/ozzy/app/error_view.h"
 #include "oz3/ozzy/app/frontend.h"
+#include "oz3/ozzy/app/log_view.h"
 #include "oz3/ozzy/app/machine_view.h"
 #include "oz3/ozzy/app/ozzy_host.h"
+#include "oz3/ozzy/app/prompt_view.h"
+#include "oz3/ozzy/app/status_view.h"
 #include "oz3/ozzy/app/view.h"
 #include "oz3/ozzy/machine/ozzy.h"
 
@@ -62,8 +70,15 @@ using OzzyPowerOnCallback = absl::AnyInvocable<void(Ozzy& ozzy)>;
 // Runs an Ozzy until the user quits, presented by the frontend of its
 // context's frontend type. It is the whole of an Ozzy app's logic, whichever
 // frontend presents it: its command line, reading the config, the OzzyHost,
-// what a program's power requests do, the frame loop, and the stats. It shows
-// the Ozzy as a MachineView, which takes the keys while the Ozzy is on.
+// what a program's power requests do, the panel, the frame loop, and the
+// stats. It shows the Ozzy as a MachineView, which takes the keys while the
+// Ozzy is on.
+//
+// The panel is the host's controls for the Ozzy, which the panel key (see
+// IsPanelKey) opens and closes: a status above the machine view, a log and a
+// command prompt below it, and an error over them all until it is dismissed.
+// Its commands power the Ozzy on and off, change disks, and quit. A program's
+// shutdown, or a power on that fails, leaves the Ozzy off with the panel open.
 //
 // Each frame runs the Ozzy for the time since the last, at most kMaxRunTime,
 // so a host that falls behind slows the Ozzy rather than racing to catch up.
@@ -148,27 +163,66 @@ class OzzyApp final : public gb::Game {
 
   // Starts the app as `command_line` asks: reads the config, registers the
   // config protocol (see Contract), sets up the frontend, creates the host,
-  // powers the Ozzy on, and creates the frontend to show it. Returns whether it
-  // started, failing (see Fail) if it didn't.
+  // creates the frontend, and powers the Ozzy on. Returns whether it started,
+  // failing (see Fail) if it didn't. A power on that fails doesn't fail it:
+  // the app starts with the Ozzy off, showing the error.
   bool Start(const gb::CliCommandLine& command_line);
 
   // Stops the app with exit code 1, keeping `message` for CleanUp to write
   // once the frontend is gone. Returns false.
   bool Fail(std::string_view message);
 
-  // Powers the Ozzy on and attaches it to the machine view, or fails.
-  bool PowerOn();
+  //----------------------------------------------------------------------------
+  // Power
+  //----------------------------------------------------------------------------
 
-  // Detaches the Ozzy from the machine view, with `exit_code` if a program
-  // shut it down, and powers it off.
-  void PowerOff(std::optional<int> exit_code);
+  // Powers the Ozzy on and attaches it to the machine view. Returns the error
+  // for the user if it didn't power on, leaving it off.
+  absl::Status PowerOn();
 
-  // Does what a program's power request asks. Returns false if the app can't
-  // go on.
-  bool DoPowerRequest(const PowerRequest& request);
+  // Detaches the Ozzy from the machine view, and powers it off.
+  void PowerOff();
 
-  // Gives the frontend's keys to the views (see ViewSet::HandleKey).
+  // Shows the error of a power on that failed, and opens the panel.
+  void ShowPowerOnError(const absl::Status& status);
+
+  // Does what a program's power request asks.
+  void DoPowerRequest(const PowerRequest& request);
+
+  // Adds a frame's cycles and time to the speed over the last second.
+  void UpdateSpeed(Cycles cycles, absl::Duration time);
+
+  //----------------------------------------------------------------------------
+  // Keys and views
+  //----------------------------------------------------------------------------
+
+  // Gives the frontend's keys to the first that takes each: the panel key, a
+  // shown modal view, the panel's hot keys while it is open, then the focused
+  // view.
   void HandleKeys();
+  void HandleKey(uint16_t key);
+
+  // Runs the panel's hot key `key`, if it is one. Returns whether it was.
+  bool RunHotKey(uint16_t key);
+
+  // Runs the line entered at the prompt, adding it to the log.
+  void RunLine(std::string_view line);
+
+  // Adds what a command said to the log, or shows its error.
+  void ShowResult(const absl::StatusOr<std::string>& result);
+
+  // Shows `message` in the error, and adds it to the log.
+  void ShowError(std::string_view message);
+
+  // Opens or closes the panel, focusing the prompt or the machine view.
+  void SetPanelOpen(bool open);
+
+  // Shows the views the app's flags say are shown. Called whenever one
+  // changes.
+  void UpdateShownViews();
+
+  // Returns the status's text.
+  std::string GetStatusText() const;
 
   // Updates the views, and shows them in the frontend, ringing its bell if
   // the teletype printed one.
@@ -178,15 +232,58 @@ class OzzyApp final : public gb::Game {
   // were asked for.
   void WriteResults();
 
+  //----------------------------------------------------------------------------
+  // Commands
+  //----------------------------------------------------------------------------
+
+  // Registers the panel's commands.
+  void RegisterCommands();
+
+  // Returns the drive the command's `drive` argument names, or the error for
+  // the user if the Ozzy has no such drive.
+  absl::StatusOr<int> GetDrive(const gb::ParsedItem& args) const;
+
+  // The handlers of the commands, which return what each says.
+  absl::StatusOr<std::string> RunOn();
+  absl::StatusOr<std::string> RunOff();
+  absl::StatusOr<std::string> RunRestart();
+  absl::StatusOr<std::string> RunInsert(const gb::ParsedItem& args);
+  absl::StatusOr<std::string> RunEject(const gb::ParsedItem& args);
+  absl::StatusOr<std::string> RunDrives() const;
+  absl::StatusOr<std::string> RunStats() const;
+  absl::StatusOr<std::string> RunStatus();
+  absl::StatusOr<std::string> RunLog();
+  absl::StatusOr<std::string> RunHelp(const gb::ParsedItem& args);
+  absl::StatusOr<std::string> RunQuit();
+
   gb::ValidatedContext context_;
   gb::Clock* clock_ = nullptr;
   // Calls the context's power-on callback, or does nothing if it has none.
   OzzyPowerOnCallback power_on_callback_ = [](Ozzy&) {};
 
-  // The views, each registered in the set while the app lives.
+  // The views, each registered in the set while the app lives, in drawing
+  // order, so the log is between the machine view and the prompt.
   ViewSet views_;
   MachineView machine_view_;
-  ViewRegistration machine_registration_;
+  StatusView status_view_;
+  LogView log_view_;
+  PromptView prompt_view_;
+  ErrorView error_view_;
+  std::vector<ViewRegistration> view_registrations_;
+
+  // The panel's commands, registered while the app lives.
+  CommandRegistry commands_;
+  std::vector<CommandRegistration> command_registrations_;
+
+  // What is shown (see UpdateShownViews).
+  bool panel_open_ = false;
+  bool status_shown_ = true;
+  bool log_shown_ = false;
+  bool error_shown_ = false;
+
+  // Set by the quit command, which ends the app at the end of the frame's
+  // keys.
+  bool quit_ = false;
 
   // Set by Start, once it has created them.
   std::unique_ptr<OzzyHost> host_;
@@ -197,6 +294,12 @@ class OzzyApp final : public gb::Game {
   std::string error_;
 
   OzzyAppStats stats_;
+
+  // The cycles and time run since the speed was last measured, and the speed
+  // as a percent of the clock rate, once a second has run since power on.
+  Cycles speed_cycles_ = 0;
+  absl::Duration speed_time_;
+  std::optional<int> speed_percent_;
 };
 
 }  // namespace oz3

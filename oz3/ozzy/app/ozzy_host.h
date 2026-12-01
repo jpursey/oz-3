@@ -6,6 +6,7 @@
 #ifndef OZ3_OZZY_APP_OZZY_HOST_H_
 #define OZ3_OZZY_APP_OZZY_HOST_H_
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -93,6 +94,9 @@ class OzzyHost final {
   Ozzy* GetOzzy() { return ozzy_.get(); }
 
   bool IsOn() const { return ozzy_ != nullptr; }
+
+  // Returns the Ozzy's clock rate, from the settings, which never changes.
+  int64_t GetClockHz() const { return settings_.clock_hz; }
 
   // Returns the drives, from the settings, which never change.
   int GetDriveCount() const {

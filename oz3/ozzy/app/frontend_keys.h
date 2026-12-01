@@ -26,6 +26,12 @@ struct FrontendKeys {
   std::vector<KeyChange> changes;  // Keys pressed and released.
 };
 
+// Returns whether the typed key event `key` (see keyboard.h) is the one that
+// opens and closes an app's panel: Ctrl+Alt+P, with or without Shift. AltGr is
+// Ctrl+Alt, so where AltGr with P types a character, a frontend gives that
+// character instead.
+bool IsPanelKey(uint16_t key);
+
 // Returns the name of the typed key event `key` (see keyboard.h), as help
 // names it: its modifiers, then its key, such as "Ctrl+L", "Shift+F6", or
 // "PageUp". Ctrl with A to Z is named as the letter (Ctrl+H, not
