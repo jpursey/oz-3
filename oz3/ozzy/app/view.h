@@ -47,17 +47,19 @@ inline constexpr uint8_t kTextBlink = kScreenBlink >> 8;
 inline constexpr uint8_t kTextUnderline = kScreenLineBottom >> 8;
 inline constexpr uint8_t kTextOverline = kScreenLineTop >> 8;
 
-// A cell of text content: one code point, as UTF-8, and its attributes (the
-// kText constants above).
+// A cell of text content: one code point, and its attributes (the kText
+// constants above). A frontend encodes the code point as it draws it.
 struct TextCell {
   bool operator==(const TextCell&) const = default;
 
-  std::string text = " ";
+  char32_t code_point = U' ';
   uint8_t attributes = 0;
 };
 
 // A view's content as text at a size: size.columns * size.rows cells, row by
-// row, and the cursor, if the view has one where it is shown.
+// row, and the cursor, if the view has one where it is shown. Content is kept
+// and written in place (see ResetTextContent), so its cells' storage is reused
+// from one layout to the next.
 struct TextContent {
   bool operator==(const TextContent&) const = default;
 
@@ -70,7 +72,8 @@ struct TextContent {
 
 // A view's content as an image: width * height gray levels (0 black to 255
 // full), row by row from the top, which a frontend tints and scales. A pixel
-// is `pixel_aspect` times as tall as it is wide.
+// is `pixel_aspect` times as tall as it is wide. A view keeps its own, and
+// updates its levels in place.
 struct ImageContent {
   bool operator==(const ImageContent&) const = default;
 
@@ -84,12 +87,14 @@ struct ImageContent {
 // Writing text content
 //==============================================================================
 
-// Functions that views lay out their text with. Each code point of `text` is
-// one cell, and a byte that isn't valid UTF-8 is one cell of U+FFFD. Whatever
-// falls outside the content is cut off.
+// Functions that views lay out their text with. Each code point of `text`
+// (UTF-8) is one cell, and a byte that isn't valid UTF-8 is one cell of
+// U+FFFD. Whatever falls outside the content is cut off.
 
-// Returns content of `size` with every cell a space, and no cursor.
-TextContent MakeTextContent(TextSize size);
+// Makes `content` of `size`, with every cell a space with no attributes, and
+// no cursor (with the default style). Its cells' storage is reused, so it
+// allocates only to grow.
+void ResetTextContent(TextContent& content, TextSize size);
 
 // Writes `text` from `position` rightward, with `attributes` on each of its
 // cells.
@@ -138,8 +143,8 @@ enum class ViewInput { kFocused, kModal };
 // it is shown if it is modal.
 //
 // Every change to what a view shows must call Changed(), or a frontend won't
-// draw it. A view is in at most one ViewSet at a time, and must outlive its
-// registration there.
+// draw it, and GetText keeps the text laid out before it. A view is in at most
+// one ViewSet at a time, and must outlive its registration there.
 class View {
  public:
   View(const View&) = delete;
@@ -183,21 +188,37 @@ class View {
   // default is `max`.
   virtual TextSize GetPreferredTextSize(TextSize max) const;
 
-  // Returns the view's text laid out at `size`. A frontend asks again whenever
-  // the size, or the view's stamp, changes, so a resize is only a new size.
-  virtual TextContent GetText(TextSize size) const = 0;
-
   // Returns the view's image, such as the screen's pixels, or null if it has
   // none (the default). Its size is its own: a frontend scales it to the
-  // view's area.
+  // view's area. The view owns it, and it is valid until the view's next
+  // Update or change.
   virtual const ImageContent* GetImage() const;
+
+  //----------------------------------------------------------------------------
+  // Text
+  //----------------------------------------------------------------------------
+
+  // Returns the view's text laid out at `size`, which the view owns. It is
+  // laid out again (see LayOutText) only when the size differs from the last
+  // call's, or the view changed since; otherwise it is the same content,
+  // untouched. So a resize is only a new size, and asking when nothing
+  // changed costs nothing.
+  //
+  // The content is valid until the view's next GetText, or its destruction: a
+  // frontend uses it while drawing, and doesn't keep it.
+  const TextContent& GetText(TextSize size) const;
 
  protected:
   View(std::string_view name, ViewPlacement placement, ViewBorder border,
        ViewInput input = ViewInput::kFocused);
 
   // Stamps a change of the view's text or image, which every change calls.
+  // The text is laid out again at the next GetText.
   void Changed();
+
+  // Lays out the view's text in `content`, which ResetTextContent has made the
+  // size asked for, all spaces with no cursor.
+  virtual void LayOutText(TextContent& content) const = 0;
 
  private:
   friend class ViewSet;
@@ -208,6 +229,11 @@ class View {
   const ViewInput input_;
   ViewSet* set_ = nullptr;
   int64_t stamp_ = 0;
+
+  // The text as last laid out, which GetText keeps until the size or the view
+  // changes.
+  mutable TextContent text_;
+  mutable bool text_current_ = false;
 };
 
 //==============================================================================

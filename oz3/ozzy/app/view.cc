@@ -17,38 +17,37 @@ namespace oz3 {
 
 namespace {
 
-// The text of a byte that isn't valid UTF-8: U+FFFD, the replacement
-// character.
-constexpr std::string_view kReplacementText = "\xEF\xBF\xBD";
+// The code point of a byte that isn't valid UTF-8: the replacement character.
+constexpr char32_t kReplacementCodePoint = U'\uFFFD';
 
 // The box characters of a frame, for kNormal and kBold.
-struct FrameText {
-  std::string_view top_left;
-  std::string_view top_right;
-  std::string_view bottom_left;
-  std::string_view bottom_right;
-  std::string_view horizontal;
-  std::string_view vertical;
+struct FrameCodePoints {
+  char32_t top_left;
+  char32_t top_right;
+  char32_t bottom_left;
+  char32_t bottom_right;
+  char32_t horizontal;
+  char32_t vertical;
 };
-constexpr FrameText kNormalFrame = {"┌", "┐", "└", "┘", "─", "│"};
-constexpr FrameText kBoldFrame = {"╔", "╗", "╚", "╝", "═", "║"};
+constexpr FrameCodePoints kNormalFrame = {U'┌', U'┐', U'└', U'┘', U'─', U'│'};
+constexpr FrameCodePoints kBoldFrame = {U'╔', U'╗', U'╚', U'╝', U'═', U'║'};
 
-// Removes the first cell's text from the front of `text`, and returns it: one
-// code point, or the replacement character for a byte that isn't valid UTF-8.
-std::string_view ConsumeCellText(std::string_view* text) {
-  const std::string_view start = *text;
-  if (gb::ConsumeCodePoint(text).has_value()) {
-    return start.substr(0, start.size() - text->size());
+// Removes the first cell's code point from the front of `text`, and returns
+// it: the replacement character for a byte that isn't valid UTF-8.
+char32_t ConsumeCellCodePoint(std::string_view* text) {
+  if (std::optional<char32_t> code_point = gb::ConsumeCodePoint(text);
+      code_point.has_value()) {
+    return *code_point;
   }
   text->remove_prefix(1);
-  return kReplacementText;
+  return kReplacementCodePoint;
 }
 
 // Returns the number of cells `text` takes.
 int GetCellCount(std::string_view text) {
   int count = 0;
   while (!text.empty()) {
-    ConsumeCellText(&text);
+    ConsumeCellCodePoint(&text);
     ++count;
   }
   return count;
@@ -66,12 +65,11 @@ TextCell* GetCell(TextContent& content, TextPosition position) {
 }
 
 // Sets the cell at `position`, if it is inside the content.
-void SetCell(TextContent& content, TextPosition position, std::string_view text,
+void SetCell(TextContent& content, TextPosition position, char32_t code_point,
              uint8_t attributes) {
   TextCell* cell = GetCell(content, position);
   if (cell != nullptr) {
-    cell->text = text;
-    cell->attributes = attributes;
+    *cell = {.code_point = code_point, .attributes = attributes};
   }
 }
 
@@ -81,12 +79,13 @@ void SetCell(TextContent& content, TextPosition position, std::string_view text,
 // Writing text content
 //==============================================================================
 
-TextContent MakeTextContent(TextSize size) {
+void ResetTextContent(TextContent& content, TextSize size) {
   CHECK(size.columns >= 0 && size.rows >= 0);
-  TextContent content;
   content.size = size;
-  content.cells.resize(size.columns * size.rows);
-  return content;
+  content.cells.assign(size.columns * size.rows, TextCell());
+  content.cursor.reset();
+  content.cursor_style = ScreenCursorStyle::kBlock;
+  content.cursor_blinks = true;
 }
 
 void WriteText(TextContent& content, TextPosition position,
@@ -96,7 +95,7 @@ void WriteText(TextContent& content, TextPosition position,
   }
   for (; !text.empty() && position.column < content.size.columns;
        ++position.column) {
-    SetCell(content, position, ConsumeCellText(&text), attributes);
+    SetCell(content, position, ConsumeCellCodePoint(&text), attributes);
   }
 }
 
@@ -121,7 +120,7 @@ void WriteTextFrame(TextContent& content, TextPosition position, TextSize size,
   if (border == ViewBorder::kNone) {
     return;
   }
-  const FrameText& frame =
+  const FrameCodePoints& frame =
       (border == ViewBorder::kBold ? kBoldFrame : kNormalFrame);
   const int left = position.column - 1;
   const int right = position.column + size.columns;
@@ -166,7 +165,17 @@ TextSize View::GetPreferredTextSize(TextSize max) const { return max; }
 
 const ImageContent* View::GetImage() const { return nullptr; }
 
+const TextContent& View::GetText(TextSize size) const {
+  if (!text_current_ || text_.size != size) {
+    ResetTextContent(text_, size);
+    LayOutText(text_);
+    text_current_ = true;
+  }
+  return text_;
+}
+
 void View::Changed() {
+  text_current_ = false;
   if (set_ != nullptr) {
     stamp_ = set_->NextStamp();
   }

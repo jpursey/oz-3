@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "gb/base/unicode.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -19,6 +20,46 @@ namespace {
 
 using ::testing::ElementsAre;
 using ::testing::IsEmpty;
+
+//==============================================================================
+// Helpers
+//==============================================================================
+
+// Returns content of `size`, as ResetTextContent makes it.
+TextContent MakeContent(TextSize size) {
+  TextContent content;
+  ResetTextContent(content, size);
+  return content;
+}
+
+// Returns the text of `row` of `content`, a cell's text after another.
+std::string GetRowText(const TextContent& content, int row) {
+  std::string text;
+  for (int column = 0; column < content.size.columns; ++column) {
+    gb::AppendUtf8(
+        &text, content.cells[row * content.size.columns + column].code_point);
+  }
+  return text;
+}
+
+// Returns the text of every row of `content`.
+std::vector<std::string> GetRows(const TextContent& content) {
+  std::vector<std::string> rows;
+  for (int row = 0; row < content.size.rows; ++row) {
+    rows.push_back(GetRowText(content, row));
+  }
+  return rows;
+}
+
+// Returns the attributes of `row` of `content`.
+std::vector<uint8_t> GetRowAttributes(const TextContent& content, int row) {
+  std::vector<uint8_t> attributes;
+  for (int column = 0; column < content.size.columns; ++column) {
+    attributes.push_back(
+        content.cells[row * content.size.columns + column].attributes);
+  }
+  return attributes;
+}
 
 //==============================================================================
 // Test views
@@ -38,6 +79,13 @@ class TestView final : public View {
   void SetTakesKeys(bool takes_keys) { takes_keys_ = takes_keys; }
   void Change() { Changed(); }
 
+  // Sets the text the view lays out on its top row, with its cursor after it.
+  void SetText(std::string_view text) {
+    text_ = text;
+    Changed();
+  }
+
+  int GetLayOutCount() const { return lay_out_count_; }
   int GetUpdateCount() const { return update_count_; }
   const std::vector<uint16_t>& GetKeys() const { return keys_; }
   const std::vector<KeyChange>& GetKeyChanges() const { return changes_; }
@@ -52,14 +100,23 @@ class TestView final : public View {
     changes_.push_back(change);
     return true;
   }
-  TextContent GetText(TextSize size) const override {
-    return MakeTextContent(size);
-  }
 
   // A key the view is given but doesn't take.
   static constexpr uint16_t kRefusedKey = 0xFFFF;
 
+ protected:
+  void LayOutText(TextContent& content) const override {
+    ++lay_out_count_;
+    WriteText(content, {}, text_);
+    if (!text_.empty()) {
+      content.cursor = {.column = static_cast<int>(text_.size()), .row = 0};
+      content.cursor_style = ScreenCursorStyle::kUnderline;
+    }
+  }
+
  private:
+  std::string text_;
+  mutable int lay_out_count_ = 0;
   bool takes_keys_;
   int update_count_ = 0;
   std::vector<uint16_t> keys_;
@@ -71,9 +128,8 @@ class DefaultView final : public View {
  public:
   DefaultView() : View("default", ViewPlacement::kAbove, ViewBorder::kBold) {}
 
-  TextContent GetText(TextSize size) const override {
-    return MakeTextContent(size);
-  }
+ protected:
+  void LayOutText(TextContent& content) const override {}
 };
 
 //==============================================================================
@@ -109,6 +165,61 @@ TEST(ViewTest, NoStampOutsideASet) {
   TestView view("view");
   view.Change();
   EXPECT_EQ(view.GetStamp(), 0);
+}
+
+TEST(ViewTest, GetTextLaysOutOnlyAfterChangeOrResize) {
+  TestView view("view");
+  view.SetText("ab");
+  const TextContent& text = view.GetText({.columns = 4, .rows = 2});
+  EXPECT_EQ(view.GetLayOutCount(), 1);
+  EXPECT_EQ(text.size, (TextSize{.columns = 4, .rows = 2}));
+  EXPECT_THAT(GetRows(text), ElementsAre("ab  ", "    "));
+  EXPECT_EQ(text.cursor, (TextPosition{.column = 2, .row = 0}));
+  EXPECT_EQ(text.cursor_style, ScreenCursorStyle::kUnderline);
+
+  // The same size, with no change, is the same content, not laid out again.
+  const TextCell* cells = text.cells.data();
+  EXPECT_EQ(&view.GetText({.columns = 4, .rows = 2}), &text);
+  EXPECT_EQ(view.GetLayOutCount(), 1);
+
+  // A change lays it out again, in the same storage, from blank cells with no
+  // cursor.
+  view.SetText("");
+  EXPECT_EQ(&view.GetText({.columns = 4, .rows = 2}), &text);
+  EXPECT_EQ(view.GetLayOutCount(), 2);
+  EXPECT_EQ(text.cells.data(), cells);
+  EXPECT_THAT(GetRows(text), ElementsAre("    ", "    "));
+  EXPECT_FALSE(text.cursor.has_value());
+  EXPECT_EQ(text.cursor_style, ScreenCursorStyle::kBlock);
+
+  // So does a new size, and then the same one again.
+  view.SetText("xyz");
+  EXPECT_THAT(GetRows(view.GetText({.columns = 2, .rows = 1})),
+              ElementsAre("xy"));
+  EXPECT_EQ(view.GetLayOutCount(), 3);
+  view.GetText({.columns = 2, .rows = 1});
+  EXPECT_EQ(view.GetLayOutCount(), 3);
+  EXPECT_THAT(GetRows(view.GetText({.columns = 4, .rows = 2})),
+              ElementsAre("xyz ", "    "));
+  EXPECT_EQ(view.GetLayOutCount(), 4);
+}
+
+TEST(ViewTest, GetTextInASet) {
+  ViewSet views;
+  TestView view("view");
+  ViewRegistration registration = views.Add(&view);
+  view.GetText({.columns = 2, .rows = 1});
+  view.SetText("a");
+  EXPECT_THAT(GetRows(view.GetText({.columns = 2, .rows = 1})),
+              ElementsAre("a "));
+  EXPECT_EQ(view.GetLayOutCount(), 2);
+
+  // Showing, focus, and keys aren't changes to the view's text.
+  views.SetShown(&view, true);
+  views.SetFocus(&view);
+  views.HandleKey('x');
+  view.GetText({.columns = 2, .rows = 1});
+  EXPECT_EQ(view.GetLayOutCount(), 2);
 }
 
 //==============================================================================
@@ -518,34 +629,6 @@ TEST(ViewSetTest, StampsForShownAndFocus) {
 // Writing text content
 //==============================================================================
 
-// Returns the text of `row` of `content`, a cell's text after another.
-std::string GetRowText(const TextContent& content, int row) {
-  std::string text;
-  for (int column = 0; column < content.size.columns; ++column) {
-    text += content.cells[row * content.size.columns + column].text;
-  }
-  return text;
-}
-
-// Returns the text of every row of `content`.
-std::vector<std::string> GetRows(const TextContent& content) {
-  std::vector<std::string> rows;
-  for (int row = 0; row < content.size.rows; ++row) {
-    rows.push_back(GetRowText(content, row));
-  }
-  return rows;
-}
-
-// Returns the attributes of `row` of `content`.
-std::vector<uint8_t> GetRowAttributes(const TextContent& content, int row) {
-  std::vector<uint8_t> attributes;
-  for (int column = 0; column < content.size.columns; ++column) {
-    attributes.push_back(
-        content.cells[row * content.size.columns + column].attributes);
-  }
-  return attributes;
-}
-
 TEST(TextContentTest, AttributesAreScreenCellHighByte) {
   EXPECT_EQ(kTextInverse << 8, kScreenInverse);
   EXPECT_EQ(kTextFaint << 8, kScreenHalfIntensity);
@@ -554,22 +637,41 @@ TEST(TextContentTest, AttributesAreScreenCellHighByte) {
   EXPECT_EQ(kTextOverline << 8, kScreenLineTop);
 }
 
-TEST(TextContentTest, MakeTextContent) {
-  const TextContent content = MakeTextContent({.columns = 3, .rows = 2});
+TEST(TextContentTest, ResetTextContent) {
+  TextContent content;
+  ResetTextContent(content, {.columns = 3, .rows = 2});
   EXPECT_EQ(content.size, (TextSize{.columns = 3, .rows = 2}));
   EXPECT_THAT(GetRows(content), ElementsAre("   ", "   "));
   EXPECT_EQ(content.cells.size(), 6);
   for (const TextCell& cell : content.cells) {
-    EXPECT_EQ(cell.attributes, 0);
+    EXPECT_EQ(cell, (TextCell{.code_point = U' ', .attributes = 0}));
   }
   EXPECT_FALSE(content.cursor.has_value());
 
-  const TextContent empty = MakeTextContent({});
-  EXPECT_THAT(empty.cells, IsEmpty());
+  // Resetting written content clears it, and its cursor, reusing its storage.
+  WriteText(content, {}, "abc", kTextInverse);
+  content.cursor = TextPosition{.column = 1, .row = 1};
+  content.cursor_style = ScreenCursorStyle::kLeftEdge;
+  content.cursor_blinks = false;
+  const TextCell* cells = content.cells.data();
+  ResetTextContent(content, {.columns = 2, .rows = 2});
+  EXPECT_EQ(content.cells.data(), cells);
+  EXPECT_EQ(content, MakeContent({.columns = 2, .rows = 2}));
+  EXPECT_FALSE(content.cursor.has_value());
+  EXPECT_EQ(content.cursor_style, ScreenCursorStyle::kBlock);
+  EXPECT_TRUE(content.cursor_blinks);
+
+  ResetTextContent(content, {});
+  EXPECT_THAT(content.cells, IsEmpty());
+}
+
+TEST(TextContentTest, CellIsSmall) {
+  // A cell holds its code point itself, with no allocation.
+  EXPECT_LE(sizeof(TextCell), 8);
 }
 
 TEST(TextContentTest, WriteText) {
-  TextContent content = MakeTextContent({.columns = 6, .rows = 2});
+  TextContent content = MakeContent({.columns = 6, .rows = 2});
   WriteText(content, {.column = 1, .row = 1}, "abc", kTextInverse);
   EXPECT_THAT(GetRows(content), ElementsAre("      ", " abc  "));
   EXPECT_THAT(GetRowAttributes(content, 1),
@@ -577,7 +679,7 @@ TEST(TextContentTest, WriteText) {
 }
 
 TEST(TextContentTest, WriteTextCutAtEachEdge) {
-  TextContent content = MakeTextContent({.columns = 4, .rows = 2});
+  TextContent content = MakeContent({.columns = 4, .rows = 2});
   WriteText(content, {.column = 2, .row = 0}, "abcd");
   WriteText(content, {.column = -2, .row = 1}, "wxyz");
   WriteText(content, {.column = 0, .row = -1}, "above");
@@ -588,16 +690,16 @@ TEST(TextContentTest, WriteTextCutAtEachEdge) {
 }
 
 TEST(TextContentTest, WriteTextCodePointPerCell) {
-  TextContent content = MakeTextContent({.columns = 5, .rows = 1});
+  TextContent content = MakeContent({.columns = 5, .rows = 1});
 
   // A 2, 3, and 4 byte UTF-8 code point, then one cut off at the right edge.
   WriteText(content, {.column = 1, .row = 0}, "é─😀ab");
   ASSERT_EQ(content.cells.size(), 5);
-  EXPECT_EQ(content.cells[0].text, " ");
-  EXPECT_EQ(content.cells[1].text, "é");
-  EXPECT_EQ(content.cells[2].text, "─");
-  EXPECT_EQ(content.cells[3].text, "😀");
-  EXPECT_EQ(content.cells[4].text, "a");
+  EXPECT_EQ(content.cells[0].code_point, U' ');
+  EXPECT_EQ(content.cells[1].code_point, U'é');
+  EXPECT_EQ(content.cells[2].code_point, U'─');
+  EXPECT_EQ(content.cells[3].code_point, U'😀');
+  EXPECT_EQ(content.cells[4].code_point, U'a');
 
   // Cut off at the left edge, a code point at a time.
   WriteText(content, {.column = -2, .row = 0}, "é─😀");
@@ -605,13 +707,13 @@ TEST(TextContentTest, WriteTextCodePointPerCell) {
 }
 
 TEST(TextContentTest, WriteTextInvalidUtf8) {
-  TextContent content = MakeTextContent({.columns = 4, .rows = 1});
+  TextContent content = MakeContent({.columns = 4, .rows = 1});
   WriteText(content, {}, "a\xFF\xC3z");
   EXPECT_EQ(GetRowText(content, 0), "a��z");
 }
 
 TEST(TextContentTest, WriteCenteredText) {
-  TextContent content = MakeTextContent({.columns = 6, .rows = 4});
+  TextContent content = MakeContent({.columns = 6, .rows = 4});
 
   // Even and odd space left over: any odd cell is on the right.
   WriteCenteredText(content, 0, "ab");
@@ -623,7 +725,7 @@ TEST(TextContentTest, WriteCenteredText) {
               ElementsAre(0, kTextFaint, kTextFaint, kTextFaint, 0, 0));
 
   // Wider than the content shows its middle.
-  content = MakeTextContent({.columns = 4, .rows = 2});
+  content = MakeContent({.columns = 4, .rows = 2});
   WriteCenteredText(content, 0, "abcdef");
   WriteCenteredText(content, 1, "abcdefg");
   EXPECT_THAT(GetRows(content), ElementsAre("bcde", "bcde"));
@@ -635,7 +737,7 @@ TEST(TextContentTest, WriteCenteredText) {
 }
 
 TEST(TextContentTest, SetTextAttributes) {
-  TextContent content = MakeTextContent({.columns = 3, .rows = 3});
+  TextContent content = MakeContent({.columns = 3, .rows = 3});
   WriteText(content, {.column = 0, .row = 1}, "abc", kTextFaint);
   SetTextAttributes(content, 1, kTextInverse | kTextUnderline);
   SetTextAttributes(content, 3, kTextInverse);
@@ -648,7 +750,7 @@ TEST(TextContentTest, SetTextAttributes) {
 }
 
 TEST(TextContentTest, WriteTextFrameNormal) {
-  TextContent content = MakeTextContent({.columns = 5, .rows = 4});
+  TextContent content = MakeContent({.columns = 5, .rows = 4});
   WriteText(content, {.column = 0, .row = 0}, "xxxxx", kTextInverse);
   WriteTextFrame(content, {.column = 1, .row = 1}, {.columns = 2, .rows = 2},
                  ViewBorder::kNormal);
@@ -661,32 +763,32 @@ TEST(TextContentTest, WriteTextFrameNormal) {
 }
 
 TEST(TextContentTest, WriteTextFrameBold) {
-  TextContent content = MakeTextContent({.columns = 5, .rows = 3});
+  TextContent content = MakeContent({.columns = 5, .rows = 3});
   WriteTextFrame(content, {.column = 1, .row = 1}, {.columns = 3, .rows = 1},
                  ViewBorder::kBold);
   EXPECT_THAT(GetRows(content), ElementsAre("╔═══╗", "║   ║", "╚═══╝"));
 }
 
 TEST(TextContentTest, WriteTextFrameNone) {
-  TextContent content = MakeTextContent({.columns = 4, .rows = 3});
+  TextContent content = MakeContent({.columns = 4, .rows = 3});
   WriteTextFrame(content, {.column = 1, .row = 1}, {.columns = 2, .rows = 1},
                  ViewBorder::kNone);
-  EXPECT_EQ(content, MakeTextContent({.columns = 4, .rows = 3}));
+  EXPECT_EQ(content, MakeContent({.columns = 4, .rows = 3}));
 }
 
 TEST(TextContentTest, WriteTextFrameCutAtEdges) {
   // An area that is the whole content has its frame wholly outside it.
-  TextContent content = MakeTextContent({.columns = 3, .rows = 2});
+  TextContent content = MakeContent({.columns = 3, .rows = 2});
   WriteTextFrame(content, {}, content.size, ViewBorder::kNormal);
-  EXPECT_EQ(content, MakeTextContent({.columns = 3, .rows = 2}));
+  EXPECT_EQ(content, MakeContent({.columns = 3, .rows = 2}));
 
   // An area at the top left shows only its bottom and right edges.
-  content = MakeTextContent({.columns = 4, .rows = 3});
+  content = MakeContent({.columns = 4, .rows = 3});
   WriteTextFrame(content, {}, {.columns = 2, .rows = 1}, ViewBorder::kBold);
   EXPECT_THAT(GetRows(content), ElementsAre("  ║ ", "══╝ ", "    "));
 
   // An area past the bottom right shows only its top and left edges.
-  content = MakeTextContent({.columns = 4, .rows = 3});
+  content = MakeContent({.columns = 4, .rows = 3});
   WriteTextFrame(content, {.column = 2, .row = 2}, {.columns = 3, .rows = 2},
                  ViewBorder::kNormal);
   EXPECT_THAT(GetRows(content), ElementsAre("    ", " ┌──", " │  "));

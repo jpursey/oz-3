@@ -331,15 +331,18 @@ inline constexpr uint8_t kTextBlink = kScreenBlink >> 8;
 inline constexpr uint8_t kTextUnderline = kScreenLineBottom >> 8;
 inline constexpr uint8_t kTextOverline = kScreenLineTop >> 8;
 
-// A cell of text content: one code point, as UTF-8, and its attributes (the
-// kText constants).
+// A cell of text content: one code point, and its attributes (the kText
+// constants). 8 bytes, with no allocation; a frontend encodes the code point
+// as it draws it.
 struct TextCell {
-  std::string text = " ";
+  char32_t code_point = U' ';
   uint8_t attributes = 0;
 };
 
 // A view's content as text at a size: size.columns * size.rows cells, row by
-// row, and the cursor, if the view has one where it is shown.
+// row, and the cursor, if the view has one where it is shown. Content is kept
+// and written in place (see ResetTextContent), so its cells' storage is reused
+// from one layout to the next.
 struct TextContent {
   TextSize size;
   std::vector<TextCell> cells;
@@ -350,7 +353,8 @@ struct TextContent {
 
 // A view's content as an image: width * height gray levels (0 black to 255
 // full), row by row from the top, which a frontend tints and scales. A pixel
-// is `pixel_aspect` times as tall as it is wide.
+// is `pixel_aspect` times as tall as it is wide. A view keeps its own, and
+// updates its levels in place.
 struct ImageContent {
   int width = 0;
   int height = 0;
@@ -407,13 +411,17 @@ class View {
   // default is `max`.
   virtual TextSize GetPreferredTextSize(TextSize max) const;
 
-  // Returns the view's text laid out at `size`. A frontend asks again whenever
-  // the size, or the view's stamp, changes, so a resize is only a new size.
-  virtual TextContent GetText(TextSize size) const = 0;
+  // Returns the view's text laid out at `size`, which the view owns. It is
+  // laid out again (see LayOutText) only when the size differs from the last
+  // call's, or the view changed since; otherwise it is the same content,
+  // untouched. Valid until the view's next GetText, or its destruction: a
+  // frontend uses it while drawing, and doesn't keep it.
+  const TextContent& GetText(TextSize size) const;
 
   // Returns the view's image, or null if it has none (the default), such as
   // the screen's pixels. Its size is its own: a frontend scales it to the
-  // view's area.
+  // view's area. The view owns it, and it is valid until the view's next
+  // Update or change.
   virtual const ImageContent* GetImage() const;
 
   // Returns the stamp of the view's last change (see ViewSet::GetStamp), or 0
@@ -425,7 +433,12 @@ class View {
        ViewInput input = ViewInput::kFocused);
 
   // Stamps a change of the view's text or image, which every change calls.
+  // The text is laid out again at the next GetText.
   void Changed();
+
+  // Lays out the view's text in `content`, which ResetTextContent has made the
+  // size asked for, all spaces with no cursor.
+  virtual void LayOutText(TextContent& content) const = 0;
 };
 
 // Keeps a view in its ViewSet, and removes it when destroyed. Move-only; an
@@ -486,7 +499,10 @@ class ViewSet final {
 // Writing text content, which views lay out their text with, cut at the
 // content's edges. Each code point of `text` is one cell, and a byte that
 // isn't valid UTF-8 is one cell of U+FFFD.
-TextContent MakeTextContent(TextSize size);  // Every cell a space.
+
+// Makes `content` of `size`, every cell a space with no attributes, and no
+// cursor. Its cells' storage is reused, so it allocates only to grow.
+void ResetTextContent(TextContent& content, TextSize size);
 void WriteText(TextContent& content, TextPosition position,
                std::string_view text, uint8_t attributes = 0);
 
@@ -503,10 +519,21 @@ void WriteTextFrame(TextContent& content, TextPosition position, TextSize size,
                     ViewBorder border);
 ```
 
-- **The size isn't stored in a view.** Each `GetText` is given it, as
+- **The size isn't stored in a view's state.** Each `GetText` is given it, as
   `TeletypeView::GetPicture(ConsoleSize)` is. A view that keeps state that
   depends on the size (the log's scroll position) keeps it in a form that
   doesn't (lines from the bottom), so a resize can't leave it stale.
+- **A view owns its laid out text,** and the caching is the base class's, so no
+  view can get it wrong. `GetText` is not virtual: it lays the text out again,
+  through the protected `LayOutText`, only when the size or the view changed,
+  into the same `TextContent`, whose cells' storage is reused. So a screen that
+  changes every frame is written in place with no allocation, and one that
+  doesn't change costs nothing to ask for. The reference is valid until the
+  next `GetText`, so a frontend uses it while drawing and doesn't keep it. No
+  maximum size is needed: a larger size grows the storage once. Each layout
+  starts from blank content, so no view has to clear what it wrote before.
+  `ImageContent` is the view's own in the same way, with its levels updated in
+  place. `GetText` is const, so the cached content is `mutable`.
 - **Stamps rather than dirty flags.** Reading a stamp clears nothing, so any
   number of frontends (or tests) can read them, with no "draw, then clear" to
   pair up. A sequence rather than the frame count, so a change made after the
@@ -545,8 +572,13 @@ void WriteTextFrame(TextContent& content, TextPosition position, TextSize size,
   its pixels, so it scales an image to fit the view's area, keeping its aspect,
   and centers it.
 - **Text in cells, not lines,** so the machine view's screen keeps its
-  attributes and every view is drawn the same way. Each code point is one cell.
-  Wide characters (two cells) aren't handled.
+  attributes and every view is drawn the same way, and any cell can be written
+  in place. Each code point is one cell, held as a `char32_t` rather than as
+  UTF-8, so a cell is 8 bytes with nothing on the heap. The writing functions
+  decode UTF-8 once, and a frontend encodes each cell it draws
+  (`gb::AppendUtf8`). A cell could be packed into 4 bytes (21 bits of code
+  point and 8 of attributes), at the cost of accessors, if size ever matters
+  more. Wide characters (two cells) aren't handled.
 - **An image in gray levels,** as the screen has three (off, dim, and bright),
   which the machine view makes 0, 128, and 255, and a frontend picks the color.
   Colors come when a device has them.
@@ -568,8 +600,9 @@ sets, a name used twice, and adding or removing a view during
 - **Its text** is what `ConsoleDisplay` draws today, laid out at the size it is
   given:
   - With a screen: the screen's cells as of its last refresh, each character as
-    the Unicode character closest to its glyph (`GetCharacterText`, moved from
-    `ozzy/term`), with its attributes and the screen's cursor, centered
+    the Unicode code point closest to its glyph (`GetCharacterCodePoint`, from
+    `ozzy/term`'s `GetCharacterText`, moved and returning a `char32_t`, as a
+    cell holds), with its attributes and the screen's cursor, centered
     in the view. Where there are two columns and two rows more than the
     screen, a single-line frame is drawn around it (`WriteTextFrame`), so its
     edge shows. Where the screen doesn't fit, the message `ConsoleDisplay`
@@ -579,7 +612,7 @@ sets, a name used twice, and adding or removing a view during
     moved from `ozzy/term`).
   - With neither, or while the Ozzy is off: a message saying so, centered.
 - **Its image** is the screen's pixels as gray levels, when the screen draws
-  them (`draw_pixels`), made at each refresh. `ozzyterm` turns them off, as now,
+  them (`draw_pixels`), updated in place at each refresh. `ozzyterm` turns them off, as now,
   so the terminal never sees one.
 - **`Update`** takes the teletype's output into its lines, and notes a screen
   refresh, each stamping a change, whether or not it is shown. So nothing is
@@ -696,14 +729,15 @@ to unregister.
   nothing special yet.
 - **The console's picture is composed**, rather than drawn piece by piece: each
   frame something is newer than the stamp drawn, or the console resized, the
-  terminal makes one picture of the console's cells. Each shown view's text is
-  put at its place, bottom up, with its border (`WriteTextFrame`). Then it
+  terminal makes one picture of the console's cells, which it keeps and resets
+  in place (`ResetTextContent`), as views do. Each shown view's text is put at
+  its place, bottom up, with its border (`WriteTextFrame`). Then it
   draws only the rows that differ from the last composed picture, as
   `DrawConsoleText` does now. So a floating view never fights the machine's
   own redraws, and hiding a view redraws only the
   rows that changed. The cursor is the set's input view's.
 - `DrawConsoleText` draws a picture of `TextCell`s rather than a
-  `ScreenPicture`. `ConsoleDisplay` goes: what it laid out is the machine
+  `ScreenPicture`, encoding each cell's code point as UTF-8. `ConsoleDisplay` goes: what it laid out is the machine
   view's, and what it drew is the composed picture. `TerminalFrontend` rings the
   console's bell when the machine view has one.
 
@@ -853,7 +887,8 @@ Depends on: nothing.
   modal view takes every key, the topmost of two, and its cursor is the one
   shown, and hiding it gives keys back to the focused view; keys to the focused
   view, and none when nothing takes them; stamps from one sequence, newest
-  across views, and for showing, hiding, and focus.
+  across views, and for showing, hiding, and focus; `GetText` laid out again
+  only after a change or a new size, into the same content and storage.
 - `view_test.cc`, for writing text content: text cut at each edge, a code
   point per cell (UTF-8 of several bytes), centered text of odd and even
   widths and wider than the content, a row's attributes, and each frame, with
@@ -865,7 +900,8 @@ Depends on: CL4.
 
 - `machine_view.h` and `machine_view.cc`: `MachineView`.
 - `teletype_view.*` and the character text of `console_text.*`
-  (`GetCharacterText`) move from `ozzy/term` to `ozzy/app`, with their tests.
+  (`GetCharacterText`) move from `ozzy/term` to `ozzy/app`, with their tests,
+  the latter as `GetCharacterCodePoint`, returning a `char32_t`.
 - Unused by the app yet: the terminal still draws with `ConsoleDisplay`, so no
   visible change.
 
