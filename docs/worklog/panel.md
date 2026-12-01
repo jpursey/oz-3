@@ -2,34 +2,41 @@
 
 The host's controls for the machine, from [ozzy_design.md](../ozzy_design.md)
 (Host application), as the switches and drive slots on the front of a machine
-were. Ctrl+Alt+P opens the panel in `ozzyterm` and closes it again. While it
-is open it takes the whole console in place of the screen's picture or the
-teletype's view, and shows the machine's status, its messages, and a command
-line:
+were. Ctrl+Alt+P opens the panel, which is a set of views laid over the
+machine, which keeps running: a command prompt that pops up from the bottom, a
+status row above the machine, and a log that can be shown. An error pops up
+over everything until it is dismissed. In `ozzyterm`:
 
 ```
-Ozzy: on, 1 MHz, 100% speed                            Ctrl+Alt+P closes
-A: /home/me/ozzy/disks/system.ozd
-B: empty
---------------------------------------------------------------------------
-> drives
-A: /home/me/ozzy/disks/system.ozd
-B: empty
-> insert B: config:disks/work.ozd
-B: has /home/me/ozzy/disks/work.ozd
-> _
+Ozzy: on, 1 MHz, 100%   A: system.ozd   B: empty              <- status
++--------------------------------------------------------------------+
+| (the Ozzy's screen or teletype, still running)                     |
+|                                                                    |
+|          +------------------------------------------+              |
+|          | Failed to open "nope.ozd": No such file  |  <- error    |
+|          +------------------------------------------+              |
+|                                                                    |
++--------------------------------------------------------------------+
+> insert B: "config:disks/work.ozd"_                          <- prompt
 ```
 
-Its commands are `on`, `off`, `restart`, `insert` and `eject` a disk, `drives`,
-`help`, and `quit`. While the panel is open, keys go to it and the machine
-keeps running. While the machine is off, the panel stays open. The commands,
-and what they do to the machine's state, are `OzzyApp`'s and are tested against
-the fake frontend. The `Frontend` is only given the panel to show, so the
-*Window app* can present the panel too, over its picture.
+The commands are `on`, `off`, `restart`, `insert` and `eject` a disk, `drives`,
+`stats`, `status`, `log`, `help`, and `quit`. Each is registered with the
+panel's command registry, with its arguments as a gb_parse grammar and
+optionally a hot key, so later parts of the app (such as the debugger) register
+their own.
+
+The panel holds no state of the machine's. Whether the machine is on and the
+disk in each drive are `OzzyHost`'s, and which views are shown is `OzzyApp`'s.
+The panel's parts are a command prompt, a command registry, a log, and an error
+pop-up, and none of them knows what the machine is. The app gives the frontend
+the views to show, in order. Each view lays out its own content at the size the
+frontend gives it, and the frontend decides where each view goes and draws it.
+So the terminal and the window app place the same views their own way, and a
+new view needs no new frontend call.
 
 Paths are written as at a shell. The new `config:` protocol is the config
-file's folder, a `LocalFileProtocol` rooted there, so `insert A:
-config:disks/work.ozd` takes a disk from beside the config.
+file's folder, a `LocalFileProtocol` rooted there.
 
 ## Behavior
 
@@ -50,48 +57,83 @@ and Running Ozzy) says changes to match, in the CL that changes each part.
 - Typed keys are ASCII (see `keyboard.h`), so a path typed in the panel is
   ASCII. A config can still name any path.
 
-### The panel
+### The views
 
-- **Opening and closing:** Ctrl+Alt+P (Shift may be held too) opens the panel
-  and closes it again. Ctrl+Alt+Q still quits at once. As with Q, where AltGr
-  with P types a character, it types it instead. While the machine is off, the
-  panel stays open and Ctrl+Alt+P does nothing.
-- **Keys** are taken in the order they were typed, so in a frame with
-  Ctrl+Alt+P, the keys before it go where keys went until then, and the keys
-  after it go where it now sends them. While the panel is open, key changes are
-  dropped. When it opens, the app releases each key it holds in the
-  keyboard, so no key stays held while the program can't see its release. Key
-  changes in a frame where Ctrl+Alt+P was typed are dropped, so the P key's tap
-  doesn't reach the keyboard. In a terminal every key is a tap, so nothing else
-  is lost.
-- **The command line:** a printable character (20h to 7Eh) is added to the end
-  of the line, Backspace takes the last one off, Escape clears the line, and
-  Enter runs it, unless it is blank, and clears it. Other keys do nothing. A
-  line holds at most 1000 characters.
-- **Messages** are lines, and the panel keeps the last 100. Each line entered is
-  added as `> <line>`, followed by what its command says.
-- **The status** is whether the machine is on, its clock rate, and how fast it
-  is running: the cycles it ran in the last second as a percent of its clock
-  rate, updated once a second, and left out until a second has passed since
-  power on. Then each drive and the image in it, or `empty`.
+Each view is shown or not, and the frontend draws the shown ones over the
+machine in this order:
+
+| View    | Shown                                             | In `ozzyterm`                                                      |
+| ------- | ------------------------------------------------- | ------------------------------------------------------------------ |
+| Machine | Always: the Ozzy, or that it is off               | The whole console, as now                                          |
+| Status  | While the panel is open, unless `status` hid it   | The top row                                                        |
+| Log     | While the panel is open, once `log` or Ctrl+L showed it | The rows between the status and the prompt, over the machine |
+| Prompt  | While the panel is open                           | The bottom row                                                     |
+| Error   | From an error until it is dismissed, panel or not | A box in the middle, sized to its text, over everything            |
+
+- **The machine view** is the Ozzy's screen or teletype, as now. While the
+  machine is off, it says `The Ozzy is off.` and how to open the panel. The
+  shutdown message that took its place before is now in the log.
+- **The status** is whether the machine is on, its clock rate, how fast it is
+  running (the cycles of the last second as a percent of the clock rate, shown
+  once a second has run since power on), and each drive's image by file name.
+  It is cut off at its width.
+- **The log** holds what commands say and what the app does (`The Ozzy shut
+  down, exit code 3.`, `The Ozzy restarted.`), the last 1000 lines. Each line
+  entered at the prompt is added to it as `> <line>`. It shows its newest lines
+  at the bottom, wrapped at its width. Scrolling back is left for later.
+- **The prompt** is `> ` and the line being typed, with the cursor after it. A
+  line wider than the view shows its end.
+- **The error** is the message of a command that failed, or of a power on that
+  failed. It is also added to the log. Enter or Escape dismisses it. A new error
+  replaces the one shown.
+- The machine view keeps running underneath: a teletype's output while the log
+  covers it is in its view once the log is hidden, and the bell still rings.
+
+### Keys
+
+- **Ctrl+Alt+P** (Shift may be held too) opens and closes the panel, whether the
+  machine is on or off. Ctrl+Alt+Q still quits at once. As with Q, where AltGr
+  with P types a character, it types it instead.
+- Each typed key goes to the first that takes it:
+  1. Ctrl+Alt+P.
+  2. The error, while it is shown: Enter and Escape dismiss it. It passes on
+     other keys.
+  3. The panel, while it is open: first its hot keys (Ctrl+L shows and hides
+     the log), then the prompt. The prompt takes every key: a printable
+     character (20h to 7Eh) is added to the end of the line, Backspace takes
+     the last one off, Escape clears the line, and Enter runs the line (unless
+     it is blank) and clears it. Other keys do nothing. Tab is kept for
+     completion later. A line holds at most 1000 characters.
+  4. The keyboard, if the machine is on and has one.
+- Keys are taken in order, so in a frame with Ctrl+Alt+P, the keys before it go
+  where keys went until then, and the keys after it where they go now.
+- Key changes go to the keyboard only while the panel is closed, and not in a
+  frame where Ctrl+Alt+P was typed, so its tap doesn't reach the keyboard. When
+  the panel opens, the app releases every key it holds in the keyboard, so no
+  key stays held while the program can't see its release.
 
 ### The commands
 
-A command's name is case-insensitive, and so is a drive (`A:`, `a:`, or `a`).
-A wrong number of words gives the command's usage (`Usage: eject <drive>`),
-and a name that isn't a command gives `Unknown command "x". Type help to list
-the commands.`
+Commands are parsed with one grammar made from every registered command. A
+command's name, and a drive, are case-insensitive. An image is a string in
+double quotes, read as written (with no escapes), so `"C:\disks\a.ozd"` needs no
+doubled backslashes, and a path can't hold `"`. A line that doesn't parse says
+why and where, and a name that isn't a command says `Unknown command "x".
+Type help to list the commands.` Each goes to the error pop-up.
 
-| Command                  | What it does, and says                                                                                                        |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `on`                     | Powers the machine on and closes the panel. Says `The Ozzy is already on.`, or why it failed to power on, leaving it off.     |
-| `off`                    | Powers it off, as at a clean shutdown: `The Ozzy is off.` Or says `The Ozzy is already off.`                                      |
-| `restart`                | Powers it off if it is on, then on as `on` does.                                                                               |
-| `insert <drive> <image>` | Puts the image in the drive: `B: has <path>`. The image is the rest of the line, so it may hold spaces, and may be in quotes.  |
-| `eject <drive>`          | Takes the disk out, as a floppy pulled: `Ejected <path> from A:`.                                                              |
-| `drives`                 | Lists each drive and its image, or `The Ozzy has no drives.`                                                                   |
-| `help`                   | Lists the commands, a line each.                                                                                               |
-| `quit`                   | Powers the machine off and quits, with exit code 0.                                                                            |
+| Command                  | Hot key | What it does, and says                                                                                    |
+| ------------------------ | ------- | --------------------------------------------------------------------------------------------------------- |
+| `on`                     |         | Powers the machine on and closes the panel. Fails if it is on, or with why it didn't power on.            |
+| `off`                    |         | Powers it off, as at a clean shutdown: `The Ozzy is off.` Fails if it is off.                             |
+| `restart`                |         | Powers it off if it is on, then on as `on` does.                                                          |
+| `insert <drive> "<image>"` |       | Puts the image in the drive: `B: has <path>.`                                                             |
+| `eject <drive>`          |         | Takes the disk out, as a floppy pulled: `Ejected <path> from A:.`                                         |
+| `drives`                 |         | Lists each drive and its image's path, or `The Ozzy has no drives.`                                       |
+| `stats`                  |         | What `--stats` writes so far, with the clock rate and the speed over the last second.                     |
+| `status`                 |         | Shows or hides the status.                                                                                |
+| `log`                    | Ctrl+L  | Shows or hides the log.                                                                                   |
+| `help`                   |         | Lists the commands, a line each, with their hot keys.                                                     |
+| `quit`                   |         | Powers the machine off and quits, with exit code 0.                                                       |
 
 - **Disks** are part of the machine's state, so they outlive the machine. A
   disk inserted while the machine is on goes into the running drive. Either way
@@ -99,43 +141,54 @@ the commands.`
   config's: `insert` and `eject` name one it has (`The Ozzy has no drive
   C:.`).
 - **`insert`** opens the image as a disk at once, even while the machine is
-  off, and says why if it can't (it doesn't exist, or isn't a disk image). A
-  drive that has a disk must have it ejected first (`A: has <path>; eject it
-  first.`), as ejecting loses what the file system hadn't committed. An image
-  can't go into two drives (`<path> is in B:.`), as in the config. Paths are
-  compared once made absolute and normalized, so two spellings of one file
-  through a link aren't caught, as in the config.
+  off, and fails with why if it can't (it doesn't exist, or isn't a disk
+  image). A drive that has a disk must have it ejected first (`A: has <path>;
+  eject it first.`), as ejecting loses what the file system hadn't committed.
+  An image can't go into two drives (`<path> is in B:.`), as in the config.
+  Paths are compared once made absolute and normalized, so two spellings of one
+  file through a link aren't caught, as in the config.
 - **`eject`** is a floppy pulled, as `DiskDrive` has it: what the file system
   hadn't committed is lost, and the OS commits with `CLOSE` and `FLUSH`.
-  Ejecting an empty drive says `A: is empty.`
-- **A program's power requests:** a shutdown powers off, adds `The Ozzy shut
-  down, exit code 3.`, and opens the panel. This replaces the shutdown message
-  that was shown in place of the screen. A restart adds `The Ozzy restarted.`
-  and leaves the panel as it is.
-- **A power on that fails** once the app is running (at a program's restart,
-  `on`, or `restart`) leaves the machine off, with why in the panel, rather
-  than ending the app with exit code 1. The user can eject the disk that failed
-  and power on again. Failures before the app takes over the console are as
-  they were: they are written to the console, and the app exits with 1.
+  Ejecting an empty drive fails (`A: is empty.`).
+
+### Power
+
+- **A program's shutdown** powers off, logs `The Ozzy shut down, exit code
+  3.`, and opens the panel, so the prompt is ready for `on`. A restart logs
+  `The Ozzy restarted.` and leaves the panel as it is.
+- **A power on that fails** leaves the machine off and shows why in the error,
+  rather than ending the app with exit code 1, so the user can eject the disk
+  that failed and power on again. That includes the first power on as the app
+  starts (such as a config's image that doesn't exist): the app starts with the
+  machine off, the panel open, and the error shown. A config with errors, or a
+  frontend that can't be set up or created, still writes its error to the
+  console and exits with 1, as there is nothing to run.
 - `--stats` is unchanged.
 
 ## Design
 
 ### Names
 
-- **`Panel`**: the panel's state, as ozzy_design.md calls it. Nothing in OZ-3
-  is named panel yet. Other candidates: `ControlPanel`, which is longer and says
-  nothing more, and `HostPanel`. Recommended: `Panel`.
-- **`PanelStatus`**: the status line's facts, which the app sets each second.
+- **`Panel`** stays the feature's name, for the user. In the code there is no
+  `Panel` class: its parts are named for what they are.
+- **`TextView`**: a view whose content is text that it lays out at a size it is
+  given. Other candidates: `Window`, which the window app's windows will be, and
+  `Pane`. Recommended: `TextView`, as `TeletypeView` is already a view of the
+  same shape.
+- **`TextPicture`**: a text view's content at a size, beside `ScreenPicture`,
+  the screen's.
+- **`ViewSize`**: columns and rows, as `ConsoleSize` is the console's. It is in
+  `ozzy/app`, so both frontends use it.
+- **`LogView`**, **`PromptView`**, **`StatusView`**, and **`ErrorView`**: the
+  panel's text views.
+- **`CommandRegistry`**, **`CommandDef`**, **`CommandArgs`**, and
+  **`CommandRegistration`**: the commands, what defines one, what a run gets,
+  and the handle that keeps one registered. Other candidates: `PanelCommands`,
+  which ties it to the panel, when the debugger's commands will be in it too.
 - **`config:`**: the protocol, as ozzy_design.md names it.
 - **`InsertDisk`** and **`EjectDisk`** on `OzzyHost`, after the commands.
   `DiskDrive`'s `AttachImage` and `DetachImage` are the drive's own, which these
   call while the machine is on.
-- **`UpdateHidden`** on `ConsoleDisplay`: keeps up with the Ozzy without drawing
-  it. Another candidate: `Update(bool shown)`, whose call sites don't say what
-  the bool means. Recommended: `UpdateHidden`.
-- **`DrawConsolePanel`**: the console text of the panel, beside
-  `DrawConsoleText` and `DrawConsoleLines`.
 
 ### Image paths with a protocol (ozzy/machine)
 
@@ -163,11 +216,10 @@ say so.
   no `config`, to check the one the app registers.
 - A `config` that fails to be created (a folder that no longer exists) fails
   the app, with the error, as a config that can't be read does.
-- `OzzyApp::Contract`'s file system comment says that the app adds `config`.
 
 **Brittleness:** keeping an existing `config` means a second app in one file
 system uses the first app's folder. Only tests run two apps in one file system,
-and they register their own `config`. The contract's comment says so.
+and they register their own `config`. `OzzyApp::Contract`'s comment says so.
 
 ### OzzyHost's disks (ozzy/app)
 
@@ -204,145 +256,238 @@ class OzzyHost final {
   if the image goes away in between, and then says which drive failed, as
   `Ozzy::Create` does.
 - A relative path is made absolute with `FileSystem::GetCurrentFolder` of its
-  protocol (or the default one), so the status shows where the disk is, and the
+  protocol (or the default one), so `drives` shows where the disk is, and the
   two-drive check compares like with like. Config images are absolute already.
 
 **Brittleness:** the running drive and the settings each hold the disk. Both
-change only in `InsertDisk` and `EjectDisk`, together. The Ozzy's drives are
-never changed other than through the host. `Ozzy::GetDrive` is still public,
-and a caller that attaches an image through it would leave the settings behind.
-`OzzyHost`'s comment says to change disks through the host.
+change only in `InsertDisk` and `EjectDisk`, together. `Ozzy::GetDrive` is still
+public, and a caller that attaches an image through it would leave the settings
+behind. `OzzyHost`'s comment says to change disks through the host.
 
-### Panel (ozzy/app)
+### Text views (ozzy/app)
 
 ```
-// What the panel's status shows, which the app sets.
-struct PanelStatus {
-  bool operator==(const PanelStatus&) const = default;
-
-  bool on = false;
-  int64_t clock_hz = 0;
-  std::optional<int> speed_percent;  // None until a second has run.
-  std::vector<std::string> drives;   // Each drive's image, or empty.
+// A size in character cells.
+struct ViewSize {
+  int columns = 0;
+  int rows = 0;
 };
 
-// The panel's state: whether it is open, the command line being typed, its
-// messages, and the status. It knows nothing of the commands, which are the
-// app's: it gives back each line entered for the app to run.
-class Panel final {
+// A cell in a view, from its top left.
+struct ViewPosition {
+  int column = 0;
+  int row = 0;
+};
+
+// A text view's content, laid out at a size: exactly `size.rows` lines, each
+// UTF-8 of at most `size.columns` code points, each a cell.
+struct TextPicture {
+  ViewSize size;
+  std::vector<std::string> lines;
+  std::optional<ViewPosition> cursor;  // Shown here, if the view has one.
+};
+
+// What a view is, which says where a frontend puts it.
+enum class ViewKind { kStatus, kLog, kPrompt, kError };
+
+// Content that is text, which a frontend shows at a size of its choosing. The
+// view lays out its content at that size: what to wrap, what to cut off, and
+// where the cursor is. So every frontend shows a view's content the same way,
+// and only where it goes, and how it looks, is the frontend's.
+class TextView {
  public:
-  static constexpr int kMaxMessages = 100;
-  static constexpr int kMaxCommandLineSize = 1000;
+  virtual ~TextView() = default;
 
-  bool IsOpen() const;
-  void SetOpen(bool open);
+  ViewKind GetKind() const;
 
-  // Types `key` (a typed key event) into the command line, and returns the
-  // line if the key was Enter and the line isn't blank, clearing it.
-  std::optional<std::string> TypeKey(uint16_t key);
-  std::string_view GetCommandLine() const;
+  // Returns the size the view wants within `max`, for a frontend that sizes the
+  // view to its content (such as the error's box). The default is `max`.
+  virtual ViewSize GetPreferredSize(ViewSize max) const;
 
-  // Adds `text` to the messages, a line for each line in it, dropping the
-  // oldest past kMaxMessages.
-  void AddMessage(std::string_view text);
-  const std::deque<std::string>& GetMessages() const;
+  // Returns the content laid out at `size`. A frontend asks again whenever the
+  // size or the change count changes, so a resize is only a new size.
+  virtual TextPicture GetPicture(ViewSize size) const = 0;
 
-  void SetStatus(PanelStatus status);
-  const PanelStatus& GetStatus() const;
-
-  // Returns a count that changes whenever anything above does, so a
-  // frontend draws the panel again only when it changed.
+  // Returns a count that changes whenever the content does.
   int64_t GetChangeCount() const;
+
+ protected:
+  explicit TextView(ViewKind kind);
+
+  // Counts a change, which every change to the content calls.
+  void Changed();
 };
 ```
 
-- It is plain state, with no `gb::GameStateMachine`. The app's states are the
-  panel open or closed and the machine on or off, two bools that the app reads
-  each frame. A state machine would add a class per state with nothing to put
-  in them.
-- `SetStatus` doesn't count a status equal to the last one as a change, so the
-  panel is drawn again only once a second while nothing else changes.
-- Unused, so no visible change.
+- The size isn't stored in the view: each `GetPicture` is given it, as
+  `TeletypeView::GetPicture(ConsoleSize)` is. A view that needs state that
+  depends on the size (such as a scroll position, later) keeps it in a form
+  that doesn't (lines from the bottom), so a resize can't leave it stale.
+- The four views are the only subclasses, each a leaf:
+  - **`LogView`**: `AddLines(std::string_view text)`, a line each, keeping the
+    last 1000. Its picture is the newest lines, wrapped at the width by code
+    point, bottom aligned.
+  - **`PromptView`**: the line being typed. `TypeKey(uint16_t key)` edits it as
+    the Keys section says, and returns the line when Enter is typed on one that
+    isn't blank, clearing it. Its picture is `> ` and the end of the line that
+    fits, with the cursor after it.
+  - **`StatusView`**: `SetText(std::string_view text)`, which counts a change
+    only when the text differs, so it changes once a second at most. Its
+    picture is the text cut at the width, on its first row.
+  - **`ErrorView`**: `Show(std::string_view message)` and `Dismiss()`, and
+    `IsShown()`. Its preferred size fits the message wrapped at most at
+    `max.columns` (at most 60 columns), and its picture is the message wrapped.
+- None of them knows what the machine is. The app writes what they say.
+- Wide characters (two cells) aren't handled: each code point is one cell.
 
-**Brittleness:** frontends redraw by the change count, so every change must
-count. Every setter counts it itself, and the state is private.
+**Brittleness:** a frontend redraws by the change count, so every change must
+count. The content is private to each view, and each setter calls `Changed()`.
 
-### The panel in the console (ozzy/term)
+### The command registry (ozzy/app)
 
-- `DrawConsolePanel(const Panel& panel, ConsoleSize size)` returns the text
-  that clears the console and draws the panel at `size`: the status rows (the
-  first with `Ctrl+Alt+P closes` at the right edge while the machine is on), a
-  rule, the messages, and the command line as its last row, with the cursor
-  shown after it. The messages fill the rows between, bottom aligned, each
-  wrapped at the width by code point, and the oldest are left off as they
-  don't fit. A command line wider than the console shows its end. A console
-  too small for the status keeps the command line, then the first status row,
-  then the rest.
-- `ConsoleDisplay::UpdateHidden()` does what `Update()` does, apart from
-  drawing: it gives the teletype's output to the view (so no output is lost
-  while the panel is open, and the bell still rings) and notes the screen's
-  frame count. The next `Update()` draws whole, as after a resize.
-- Unused, so no visible change.
+```
+// What a command's handler gets: the values its grammar named.
+class CommandArgs {
+ public:
+  // Returns the text of the identifier or string named `name`, or empty if the
+  // grammar's optional part wasn't given.
+  std::string_view GetText(std::string_view name) const;
+};
+
+// A command: its name, its arguments as a rule body in gb_parse program text
+// (such as `$drive=%ident ":"? $image=%string`), its help, and optionally a
+// hot key, which runs it with no arguments while the panel is open. Its
+// handler returns what it says, for the log, or an error.
+struct CommandDef {
+  std::string name;
+  std::string args;   // Program text; empty for none.
+  std::string usage;  // How to write it, for help ("insert <drive> \"<image>\"").
+  std::string help;   // One line.
+  std::optional<uint16_t> hot_key;
+  std::function<absl::StatusOr<std::string>(const CommandArgs& args)> run;
+};
+
+class CommandRegistry final {
+ public:
+  // Registers `def`, which is unregistered when the returned handle is
+  // destroyed. Its name, and its hot key, must not be another's.
+  CommandRegistration Register(CommandDef def);
+
+  // Parses `line` with every command's grammar and runs the one it names.
+  // Returns what the command said, or the parse error, or the command's error.
+  absl::StatusOr<std::string> Run(std::string_view line);
+
+  // Runs the command with `hot_key`, if one has it.
+  std::optional<absl::StatusOr<std::string>> RunHotKey(uint16_t hot_key);
+
+  // Returns the help for every command, a line each, in the order registered.
+  std::string GetHelp() const;
+};
+```
+
+- **One grammar:** the registry builds one `ParserProgram` from every command:
+  a `line` rule that is one of each command's rules, then `%end`, and a rule per
+  command, its name as a literal followed by its arguments. It is built when
+  `Run` is first called after the commands changed, and kept. A command whose
+  grammar is wrong is a bug, so building `CHECK`s that it succeeds, and the
+  registry's tests build every command the app registers.
+- **The lexer** forces identifiers to lower case (`kIdentForceLower`), so names
+  and drives are case-insensitive, and reads double-quoted strings without
+  decoding escapes. Its symbols are `:` and whatever else the commands need.
+- **Registration** returns an RAII handle, as the workflow prefers for paired
+  calls, so a command can't outlive what its handler refers to. A part of the
+  app that is active for a while (later the debugger) holds its registrations
+  for as long as it is.
+- **Errors:** an unknown name is found before parsing (the line's first word
+  isn't a command's name), so it gets the friendlier message. Otherwise a parse
+  error is the parser's message, with the column.
+- `oz3_ozzy_app` gains a dependency on `gb_parse`, which Game Bits already
+  builds for the program assembler.
+
+**Brittleness:** a command's handler refers to whatever registered it. The
+handle ties the registration to that owner's life, so nothing has to remember
+to unregister.
+
+### The views in the terminal (ozzy/term)
+
+- **`ConsoleLayout`** places the shown views in a console of a size: the status
+  on the top row, the prompt on the bottom row, the log on the rows between
+  them, and the error in the middle at its preferred size (within the console,
+  less two columns and rows for its border). Each gets its `ViewSize`, and the
+  machine keeps the whole console underneath.
+- **The console's picture is composed**, rather than drawn piece by piece: the
+  terminal makes one picture of the console, of text cells with attributes. It
+  holds the machine's picture (the screen's, the teletype view's, or the
+  machine-off message), then each shown text view's picture at its place: the
+  status and the prompt in inverse, and the error with a border. Then it draws
+  only the rows that differ from the last composed picture, as
+  `DrawConsoleText` does now. So a view laid over the machine never fights the
+  machine's own redraws, and hiding a view redraws only its rows. The cursor is
+  the prompt's while it is shown, and otherwise the screen's.
+- `ConsoleDisplay` gives the machine's picture rather than writing it: its
+  `Update` returns the screen's or the teletype view's picture for the
+  console's size (as `TeletypeView::GetPicture` does), with the teletype's
+  output taken and its bell rung as now. `DrawConsoleText` draws a composed
+  picture of text cells, with the screen's characters turned to text (as
+  `GetCharacterText` does) as the machine's picture is put in it.
+- To confirm in its CL: a composed picture is not slower to draw than now for
+  an unchanged screen, which compares cells, as now.
 
 ### The app's panel (ozzy/app, ozzy/term)
 
-- **`Frontend::Update(const Panel& panel)`** replaces `Update()`: "Shows the
-  panel, in place of the attached Ozzy, while it is open, and otherwise what
-  changed in the attached Ozzy." The panel is the app's, and lives longer than
-  the frontend. There is no other panel call, so there is nothing to pair.
-- **`Frontend::Detach()`** loses its exit code, as the shutdown is now a panel
-  message. `ShowOzzyShutDown` goes, and so does its test.
-- **`TerminalFrontend::Update`** with the panel open calls `UpdateHidden` on the
-  display, if there is one, and writes `DrawConsolePanel` when the change count
-  or the console's size differs from what it last drew. With the panel closed,
-  it updates the display, which draws whole after a hidden update. Its help
-  says that Ctrl+Alt+P opens the panel, and that disks are changed there.
+- **`Frontend::Update(absl::Span<const TextView* const> views)`** replaces
+  `Update()`: the shown text views, in order, which the frontend shows over the
+  attached Ozzy, or over the machine-off view while none is attached.
+  `Detach()` loses its exit code, as the shutdown is now in the log, and
+  `ShowOzzyShutDown` goes.
 - **`IsPanelKey(uint16_t key)`**, in `frontend_keys.h`, is Ctrl+Alt+P with or
   without Shift, as `IsQuitKey` is Q in `console.h`. The app takes it from the
   typed keys, so every frontend opens the panel the same way.
-- **`OzzyApp`** owns the `Panel`. In `Update`, it:
-  1. Takes the frontend's keys and sends each typed key to the keyboard or the
-     panel in order, toggling at the panel key, and runs each line the panel
-     gives back (`RunPanelCommand`). The key changes go to the keyboard while
-     it is closed, unless the panel key was typed in this frame.
+- **`OzzyApp`** owns the four views, the registry, its own registrations, and
+  whether the panel is open and the status and log are shown. In `Update`, it:
+  1. Takes the frontend's keys and gives each typed key to the first that takes
+     it, as the Keys section says. It runs each line the prompt returns, and
+     each hot key, adding what the command says to the log, or showing its
+     error.
   2. Runs the Ozzy if it is on, as now, and acts on a power request.
-  3. Sets the panel's status, with the speed once a second.
-  4. Updates the frontend with the panel.
-- **The commands** are a table of `{name, usage, help, run}` with a member
-  function each, run by `RunPanelCommand(std::string_view line)`. The line is
-  split into the command's name and the rest. `insert` takes the drive's word
-  and the rest of the line as the image, without surrounding quotes. Other
-  candidates were `gb_cli`, whose help and usage name a program and `<flags>`,
-  which the panel doesn't have, and `gb_parse`, whose lexers have no token for
-  a path as typed. The commands' words are few enough to split by hand.
+  3. Sets the status's text, with the speed once a second.
+  4. Updates the frontend with the shown views, in order.
 - **Powering on and off** stay in the app's `PowerOn` and `PowerOff`, which
   attach and detach the frontend beside the host's, so the commands and a
-  program's requests share them. `PowerOn` no longer fails the app once it has
-  started. It adds the error to the panel and leaves the machine off, and
-  `Start`'s first power on keeps failing the app as before.
-  `PowerOff` opens the panel. `quit` sets a flag that `Update` returns false
-  on.
+  program's requests share them. A power on that fails shows the error and
+  leaves the machine off, and no longer fails the app. `Start` creates the
+  frontend before the first power on, so that one can fail into the panel too.
 - **Held keys:** the app keeps the keys it has pressed in the keyboard and not
   yet released, from the key changes, and releases them when the panel opens or
   the machine powers off.
+- `quit` sets a flag that `Update` returns false on.
 
 **Brittleness:**
 - A command that powers off must detach the frontend first. Every path goes
   through `PowerOff`, which does both, as now.
-- The panel must be open whenever the machine is off. `PowerOff` opens it,
-  `Panel` has no way to close it but `SetOpen(false)`, and the app calls that
-  only from the panel key while the machine is on, and from `on` and `restart`
-  once it is on.
+- The views shown are worked out each frame from the app's few flags (panel
+  open, status shown, log shown, error shown), so they can't disagree with
+  them.
 
 ### Later
 
-- The *Window app* draws the same `Panel` over its picture. Its menus run the
-  same commands, which may make `RunPanelCommand` public then.
-- *Headless ozzyterm* has no panel, so powering off exits. It decides what a
-  failed restart does there, which is an error exit.
-- Editing within the line (Left, Right, Home, End) and a history of lines (Up,
-  Down) are left out. They are added to the backlog when the feature is
-  summarized, if wanted.
+- **Game states.** The app has no `gb::GameStateMachine` now: what changes
+  with the panel is only which views are shown and where keys go, which the
+  flags above and the order of the views decide, within the frame that a key
+  asks. If a mode that stops the machine arrives (the debugger's break and
+  step, or the window app's menus), a `GameState` would hold what a mode sets:
+  the views it shows, and its command registrations with their hot keys, held
+  from `OnEnter` to `OnExit`. The registrations' handles, and views that are
+  shown by what holds them, are made so that a state can own them without any
+  change to the registry or the views. Whether the debugger replaces views or
+  adds its own is decided then.
+- **The window app** places the same views its own way (windows or overlays),
+  sized in its font's cells.
+- **Prompt editing:** completion with Tab, moving within the line (Left, Right,
+  Home, End), and a history of lines (Up, Down). **The log:** scrolling back.
+  Each goes to the backlog when the feature is summarized, if still wanted.
+- *Headless ozzyterm* has no panel, so powering off exits, and a power on that
+  fails is an error exit.
 
 ### To confirm
 
@@ -355,8 +500,12 @@ count. Every setter counts it itself, and the state is private.
   list says it can).
 - CL3: `FileSystem::GetCurrentFolder` for the memory protocol in tests, which
   may have no current folder. If so, the path is kept as written.
-- CL6: that a terminal sends Ctrl+Alt+P as a typed key the way it does
-  Ctrl+Alt+Q (`terminal_keys.cc`), in both consoles.
+- CL5: that a literal in a rule matches an identifier forced to lower case, and
+  that a string read without `kDecodeEscape` keeps its backslashes.
+- CL6: drawing a composed picture costs no more than now for a screen that
+  didn't change.
+- CL7: that a terminal sends Ctrl+Alt+P and Ctrl+L as typed keys the way it
+  does Ctrl+Alt+Q (`terminal_keys.cc`), in both consoles.
 
 ## CLs
 
@@ -411,74 +560,104 @@ Depends on: nothing.
   another drive, an image that doesn't open, and ejecting an empty drive, each
   changing nothing; a relative path is made absolute.
 
-### CL4 [ ] ozzy/app: Panel
+### CL4 [ ] ozzy/app: Text views
 
 Depends on: nothing.
 
-- `panel.h` and `panel.cc`: `PanelStatus` and `Panel`.
+- `text_view.h` and `text_view.cc`: `ViewSize`, `TextPicture`, `ViewKind`, and
+  `TextView`.
+- `panel_views.h` and `panel_views.cc`: `LogView`, `PromptView`, `StatusView`,
+  and `ErrorView`.
 - Unused, so no visible change.
 
 **Verify**
 - Standard checks.
-- `panel_test.cc`: typing builds the line, Backspace, Escape, and a full line;
-  Enter returns the line and clears it, and a blank one returns nothing; other
-  keys do nothing; messages split at newlines and keep the last 100; the change
-  count moves on each change, and not for an equal status or a key that does
-  nothing.
+- `panel_views_test.cc`, each at several sizes and after a resize: the log
+  wraps, keeps the last 1000 lines, and shows the newest at the bottom; the
+  prompt's editing keys, its line returned and cleared on Enter (and nothing for
+  a blank one), its end shown when too wide, and its cursor; the status cut at
+  its width, and no change for the same text; the error's preferred size and
+  wrapping, and dismissing it; the change count moves on each change, and only
+  then.
 
-### CL5 [ ] ozzy/term: The panel in the console
+### CL5 [ ] ozzy/app: The command registry
+
+Depends on: nothing.
+
+- `command_registry.h` and `command_registry.cc`: `CommandArgs`, `CommandDef`,
+  `CommandRegistry`, and `CommandRegistration`.
+- `CMakeLists.txt`: `gb_parse`. CLAUDE.md's entry for `ozzy/app` names the
+  registry.
+- Unused, so no visible change.
+
+**Verify**
+- Standard checks.
+- `command_registry_test.cc`: a command with no arguments, with an identifier,
+  with a string (with backslashes kept), and with an optional part; names in any
+  case; an unknown name; a parse error's message; a handler's error; hot keys;
+  a destroyed registration's command is gone, and the grammar is rebuilt;
+  `GetHelp` in registration order.
+
+### CL6 [ ] ozzy/term: Views in the console
 
 Depends on: CL4.
 
-- `console_panel.h` and `console_panel.cc`: `DrawConsolePanel`.
-- `console_display.h` and `console_display.cc`: `UpdateHidden`.
-- Unused, so no visible change.
+- `console_layout.h` and `console_layout.cc`: `ConsoleLayout`.
+- `console_text.h` and `console_text.cc`: a composed picture of text cells, and
+  drawing it.
+- `console_display.h` and `console_display.cc`: the machine's picture returned
+  rather than drawn.
+- `terminal_frontend.cc`: draws through the composed picture, with no text views
+  yet, so no visible change.
 
 **Verify**
 - Standard checks.
-- `console_panel_test.cc`: the layout at a typical size, on and off; messages
-  bottom aligned, wrapped, and the oldest left off; a long command line shows
-  its end; a console too small keeps the command line; the cursor follows the
-  line.
-- `console_display_test.cc`: a teletype's output while hidden is in the view
-  when next drawn, the bell rings while hidden, and the screen is drawn whole
-  after a hidden update.
+- `console_layout_test.cc`: each view's place and size, at a typical size and a
+  small one, and the error's box.
+- `console_text_test.cc`: text views composed over a screen's picture, and only
+  changed rows drawn; hiding a view redraws its rows from the machine.
+- `console_display_test.cc` and `terminal_frontend_test.cc` keep passing, with
+  their expectations of the machine's picture unchanged.
 
-### CL6 [ ] ozzy/app, ozzy/term, manual: The app's panel
+### CL7 [ ] ozzy/app, ozzy/term, manual: The app's panel
 
-Depends on: CL2, CL3, CL4, CL5.
+Depends on: CL2, CL3, CL4, CL5, CL6.
 
-- `frontend.h`: `Update(const Panel&)` and `Detach()`. `frontend_keys.h`:
+- `frontend.h`: `Update(views)` and `Detach()`. `frontend_keys.h`:
   `IsPanelKey`.
-- `ozzy_app.h` and `ozzy_app.cc`: the panel, its keys, its commands, its status,
-  and powering on and off as above. `fake_frontend.h`: records the panel it is
-  given.
-- `terminal_frontend.h` and `terminal_frontend.cc`: the panel, and the help.
-  `console_display.h` and `console_display.cc`: `ShowOzzyShutDown` goes.
-- Manual: Running Ozzy: a section for the panel (opening it, its keys, its
-  status, and its commands), and the drives and powering off as above.
-- ozzy_design.md (The panel's commands): `insert` into a full drive, and a power
-  on that fails.
+- `ozzy_app.h` and `ozzy_app.cc`: the views, the registry and the app's
+  commands, the keys, the status, and powering on and off as above.
+  `fake_frontend.h`: records the views it is given.
+- `terminal_frontend.h` and `terminal_frontend.cc`: the views, the machine-off
+  view, and the help. `console_display.h` and `console_display.cc`:
+  `ShowOzzyShutDown` goes.
+- Manual: Running Ozzy: a section for the panel (its views, its keys, and its
+  commands), and the drives and powering off as above.
+- ozzy_design.md (The machine, its state, and the panel; The panel's commands):
+  the views, and the commands as they are.
 
 **Verify**
 - Standard checks.
 - `ozzy_app_test.cc`, through typed keys from the fake frontend:
-  - Ctrl+Alt+P opens and closes the panel, the frontend is given it each
-    frame, keys go to the panel while it is open and the machine keeps
-    running, keys before and after the panel key in a frame go to each side,
-    and held keys are released when it opens.
-  - Each command: `on`, `off`, `restart`, `insert` (and a disk inserted while
-    on is still in its drive after a restart), `eject`, `drives`, `help`,
-    `quit` (exit code 0), an unknown command, and a wrong number of words, each
-    with its messages.
-  - A program's shutdown opens the panel with the exit code, which stays open
-    until `on`. A power on that fails at a restart leaves the machine off with
-    the error, and the app runs on.
+  - Ctrl+Alt+P opens and closes the panel, on or off; the frontend is given the
+    shown views in order each frame; keys go to the prompt while it is open and
+    the machine keeps running; keys before and after the panel key in a frame
+    go to each side; held keys are released when it opens.
+  - Each command, with what it logs or its error: `on`, `off`, `restart`,
+    `insert` (and a disk inserted while on is still in its drive after a
+    restart), `eject`, `drives`, `stats`, `status`, `log` and Ctrl+L, `help`,
+    `quit` (exit code 0), an unknown command, and a line that doesn't parse.
+  - The error is shown over the panel and dismissed with Enter or Escape, and
+    other keys pass it.
+  - A program's shutdown logs the exit code and opens the panel. A power on
+    that fails at a restart, or as the app starts, leaves the machine off with
+    the error shown, and the app runs on.
   - The status has the speed once a second has run, and each drive's disk.
-- `terminal_frontend_test.cc`: the panel is drawn while open, and only when it
-  changes or the console resizes, and the Ozzy is drawn whole once it closes.
-  A teletype's output while the panel is open is shown once it closes.
+- `terminal_frontend_test.cc`: each view drawn in its place over the screen and
+  the teletype, the machine-off view, and the machine drawn again where a view
+  was hidden. A teletype's output while the log covers it is shown once it
+  hides.
 - By hand (left for the user): `ozzyterm` with `configs/console.ozzy` and
   `configs/teletype.ozzy`: open and close the panel, run each command, insert
-  and eject a disk while a program runs, and resize the console with the panel
-  open.
+  and eject a disk while a program runs, show the log, see an error and dismiss
+  it, and resize the console with the panel open.
