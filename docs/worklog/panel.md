@@ -19,7 +19,7 @@ Ozzy: on, 1 MHz, 100%   A: system.ozd   B: empty              <- status
 │ > drives                                                │
 │ A: config:/disks/system.ozd                             │
 └─────────────────────────────────────────────────────────┘
-> insert B: "config:disks/work.ozd"_                          <- prompt
+> insert B: "config:/disks/work.ozd"_                         <- prompt
 ```
 
 The commands are `on`, `off`, `restart`, `insert` and `eject` a disk, `drives`,
@@ -59,9 +59,16 @@ and Running Ozzy) says changes to match, in the CL that changes each part.
 - **A config's image paths** keep their meaning. A relative one is from the
   config's folder, as now, which is the same as `config:`. An image path with
   a protocol is kept as written, so `file:disks/a.ozd` is relative to the
-  current directory, and `config:disks/a.ozd` is from the config's folder. Today
+  current directory, and `config:/disks/a.ozd` is from the config's folder. Today
   a protocol path is joined onto the config's folder instead (`file:x.ozd` in
   `/cfg/a.ozzy` is `file:/cfg/x.ozd`), or rejected if the two protocols differ.
+- **`config:` paths are written from its root** (`config:/disks/a.ozd`). A
+  protocol's relative paths are from its current folder, which for a
+  `LocalFileProtocol` rooted at a folder would be the current directory's place
+  in it, or none when the current directory is outside it. So `config` has no
+  current folder (no `kCurrentPath`), and a relative one (`config:disks/a.ozd`)
+  is invalid. The app doesn't rewrite relative `config:` paths, so a path means
+  the same wherever the file system opens it.
 - Typed keys are ASCII (see `keyboard.h`), so a path typed in the panel is
   ASCII. A config can still name any path.
 
@@ -256,6 +263,13 @@ say so.
   `LocalFileProtocol` makes the current directory. A command line's paths are
   the operating system's, as the context's file system opens them (see
   `gb::CreateCliFileSystem`), so the folder is a local one.
+- The config's path is made absolute against its protocol's current folder (or
+  the default protocol's) before it is read, so relative images are joined onto
+  an absolute folder. The root of `config` is the folder as written, not that
+  absolute path: on Windows, `gb::CreateCliFileSystem`'s `file` gives its
+  current folder as `/c/src`, which isn't an operating system path, and
+  `LocalFileProtocol` makes a relative root absolute against the same current
+  directory.
 - A file system that already has `config` keeps it. `gb::FileSystem` can't
   unregister a protocol, so the app's stays for the file system's life, past the
   app's. A host that embeds the app with a file system of its own may give it
@@ -712,7 +726,10 @@ to unregister.
 - CL2: `LocalFileProtocol::Create` with a config's folder as normalized (with a
   drive's protocol on Windows, which CI checks), and with `""`. Also that one
   protocol can be registered under two names (`FileSystem::Register` with a
-  list says it can).
+  list says it can). Checked: both work, and one protocol is registered as
+  `mem` and `config` in the tests. A relative `config:` path isn't from the
+  root (see Paths), and the root is the folder as written (see The config:
+  protocol).
 - CL3: `FileSystem::GetCurrentFolder` for the memory protocol in tests, which
   may have no current folder. If so, the path is kept as written.
 - CL7: that a literal in a rule matches an identifier forced to lower case, and
@@ -741,7 +758,7 @@ Depends on: nothing.
 - `ozzy_settings_test.cc`: `file:x.ozd` and `mem:/x.ozd` in a config with a
   folder are kept as written, and `x.ozd` is still joined.
 
-### CL2 [ ] ozzy/app, manual: The config: protocol
+### CL2 [x] ozzy/app, manual: The config: protocol
 
 Depends on: CL1.
 
@@ -755,7 +772,7 @@ Depends on: CL1.
 
 **Verify**
 - Standard checks.
-- `ozzy_app_test.cc`: a config image at `config:a.ozd` is attached to its drive;
+- `ozzy_app_test.cc`: a config image at `config:/a.ozd` is attached to its drive;
   a run against a real temporary folder, with no `config`, registers one rooted
   at the config's folder, and with no config file, at the current directory; a
   `config` the file system has is kept.

@@ -97,6 +97,10 @@ class OzzyApp final : public gb::Game {
   // (gb::kConstraintCliFileSystem), which the config file and the disk images
   // are opened in, and writer (gb::kConstraintCliWriter), which the app's
   // errors and stats go to, as gb_cli's help and errors do.
+  //
+  // The app registers the "config" protocol in the file system, rooted at the
+  // config file's folder (or the current directory without one), so the config
+  // file's path must be the operating system's.
   using Contract = gb::DerivedContextContract<
       GameContract, kConstraintGameClock, kConstraintFrontendType,
       kConstraintExitCode, kConstraintOzzyApp, gb::kConstraintCliFileSystem,
@@ -123,9 +127,10 @@ class OzzyApp final : public gb::Game {
   static bool RunCommand(gb::ValidatedContext& context,
                          const gb::CliCommandLine& command_line);
 
-  // Starts the app as `command_line` asks: reads the config, sets up the
-  // frontend, creates the host, powers the Ozzy on, and creates the frontend
-  // to show it. Returns whether it started, failing (see Fail) if it didn't.
+  // Starts the app as `command_line` asks: reads the config, registers the
+  // config protocol (see Contract), sets up the frontend, creates the host,
+  // powers the Ozzy on, and creates the frontend to show it. Returns whether it
+  // started, failing (see Fail) if it didn't.
   bool Start(const gb::CliCommandLine& command_line);
 
   // Stops the app with exit code 1, keeping `message` for CleanUp to write
