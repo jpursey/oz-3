@@ -55,9 +55,7 @@ void MachineView::Attach(Ozzy* ozzy) {
 }
 
 void MachineView::Detach() {
-  if (ozzy_ == nullptr) {
-    return;
-  }
+  CHECK(ozzy_ != nullptr) << "No Ozzy is attached";
   ReleaseKeys();
   ozzy_ = nullptr;
   teletype_view_.reset();

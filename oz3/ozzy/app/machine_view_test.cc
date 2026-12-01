@@ -327,11 +327,23 @@ TEST(MachineViewTest, DetachShowsOff) {
 
   // A detached view can be attached again, and shows nothing until a refresh
   // is noted.
-  view.Detach();
   view.Attach(ozzy.get());
   EXPECT_TRUE(IsBlank(view.GetText(kScreenSize)));
   view.Update();
   EXPECT_EQ(GetRows(view.GetText(kScreenSize)), GetWrittenRows());
+}
+
+TEST(MachineViewDeathTest, AttachWhileAttached) {
+  std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(GetScreenSettings());
+  ASSERT_NE(ozzy, nullptr);
+  MachineView view;
+  view.Attach(ozzy.get());
+  EXPECT_DEATH_IF_SUPPORTED(view.Attach(ozzy.get()), "already attached");
+}
+
+TEST(MachineViewDeathTest, DetachWithNoneAttached) {
+  MachineView view;
+  EXPECT_DEATH_IF_SUPPORTED(view.Detach(), "No Ozzy is attached");
 }
 
 //==============================================================================

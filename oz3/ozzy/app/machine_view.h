@@ -50,9 +50,9 @@ class MachineView final : public View {
   // Ozzy may be attached already. The teletype's lines start empty.
   void Attach(Ozzy* ozzy);
 
-  // Stops showing the Ozzy attached, if any, releasing the keys it holds (see
-  // ReleaseKeys), so the view says the Ozzy is off. Called before the Ozzy
-  // powers off.
+  // Stops showing the Ozzy attached, which there must be, releasing the keys it
+  // holds (see ReleaseKeys), so the view says the Ozzy is off. Called before
+  // the Ozzy powers off.
   void Detach();
 
   // Releases every key the view holds down in the keyboard, so none stays held
