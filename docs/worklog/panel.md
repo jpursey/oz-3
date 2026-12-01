@@ -821,9 +821,9 @@ Depends on: CL4.
   size, with its frame where there is room for one and without where there
   isn't; the message, centered, at a size smaller than the screen in either
   direction; the teletype's lines at several sizes; neither device, and no
-  Ozzy; output and refreshes taken in `Update` stamp a change; typed keys and key changes
-  reach the keyboard; `ReleaseKeys` releases what is held; the image is the
-  screen's pixels as gray levels when drawn, and none otherwise.
+  Ozzy; output and refreshes taken in `Update` stamp a change; typed keys and
+  key changes reach the keyboard; `ReleaseKeys` releases what is held; the
+  image is the screen's pixels as gray levels when drawn, and none otherwise.
 - The moved tests pass in their new library.
 
 ### CL6 [ ] ozzy/app: The panel's views
