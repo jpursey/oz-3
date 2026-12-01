@@ -101,10 +101,9 @@ class OzzyApp final : public gb::Game {
   // The app registers the "config" protocol in the file system as it starts: a
   // gb::LocalFileProtocol rooted at the config file's folder, or at the current
   // directory without a config file, so a config's image can be
-  // "config:/disks/a.ozd". (A relative path, "config:disks/a.ozd", is from the
-  // protocol's current folder, as in any protocol, which is the current
-  // directory's place in the config folder, if it is in it.) The config file's
-  // path must be the operating system's, as gb::CreateCliFileSystem opens it,
+  // "config:/disks/a.ozd". It has no current folder, so a relative path in it
+  // ("config:disks/a.ozd") is invalid. The config file's path must be the
+  // operating system's, as gb::CreateCliFileSystem opens it,
   // or the app fails. A file system that has "config" already keeps it, as one
   // whose paths aren't the operating system's must (tests give it their own),
   // and it stays after the app, as a file system can't unregister a protocol.

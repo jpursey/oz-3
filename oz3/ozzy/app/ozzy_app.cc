@@ -67,7 +67,8 @@ constexpr std::string_view kConfigProtocol = "config";
 // Returns `path`, a normalized path in `file_system`, made absolute against
 // the current folder of its protocol, or of the default protocol if it has
 // none. It is returned as it is if it is absolute already, or that protocol
-// has no current folder.
+// has no current folder. This is how gb::FileSystem resolves a relative path
+// (its private GetNormalizedPath), which it doesn't make public.
 std::string MakeAbsolutePath(gb::FileSystem& file_system,
                              std::string_view path) {
   if (gb::IsPathAbsolute(path)) {
@@ -98,17 +99,26 @@ absl::StatusOr<OzzySettings> ReadSettings(gb::FileSystem& file_system,
 // local folder that is absolute or relative to the current directory (the
 // current directory itself if it is empty), unless `file_system` has one
 // already. Returns the error for the user if it can't be created.
+//
+// The protocol has no current folder, so a relative path in it is invalid
+// rather than one from the current directory's place in the folder, and
+// setting a current folder in it doesn't change the process's.
 absl::Status RegisterConfigProtocol(gb::FileSystem& file_system,
                                     std::string_view folder) {
   const std::string name(kConfigProtocol);
   if (file_system.IsRegistered(name)) {
     return absl::OkStatus();
   }
+  // The root is given as a UTF-8 string, as a std::filesystem::path made from
+  // one would read it in Windows' code page.
   std::unique_ptr<gb::LocalFileProtocol> protocol =
       gb::LocalFileProtocol::Create(
           gb::ContextBuilder()
               .SetValue<std::string>(gb::LocalFileProtocol::kKeyRoot,
                                      std::string(folder))
+              .SetValue<gb::FileProtocolFlags>(
+                  gb::FileProtocolFlags({gb::kReadWriteFileProtocolFlags,
+                                         gb::FileProtocolFlag::kMove}))
               .Build());
   if (protocol == nullptr || !file_system.Register(std::move(protocol), name)) {
     if (folder.empty()) {

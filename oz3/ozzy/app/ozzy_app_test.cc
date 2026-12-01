@@ -384,6 +384,19 @@ TEST_F(OzzyAppConfigFolderTest, RelativeConfigFileIsMadeAbsolute) {
   EXPECT_EQ(ReadFile("config:/probe.txt"), "probe");
 }
 
+TEST_F(OzzyAppConfigFolderTest, RelativeConfigPathIsInvalid) {
+  // Even with the config's folder current, config: has no current folder.
+  ASSERT_TRUE(local_->SetCurrentFolder(folder_));
+  MakeTestImage(local_.get(), GetPath("a.ozd"));
+  WriteFile(
+      "test.ozzy",
+      R"---(drives: [{ preset: "floppy-360k", image: "config:a.ozd" }])---");
+  EXPECT_EQ(RunApp({"test.ozzy"}, local_.get()), 1);
+  EXPECT_THAT(error_, HasSubstr("config:a.ozd"));
+  EXPECT_TRUE(local_->IsRegistered("config"));
+  EXPECT_EQ(ReadFile("config:a.ozd"), "<unreadable>");
+}
+
 TEST_F(OzzyAppConfigFolderTest, NoConfigFileIsTheCurrentDirectory) {
   ASSERT_TRUE(local_->SetCurrentFolder(folder_));
   WriteFile("probe.txt", "probe");

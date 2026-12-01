@@ -62,11 +62,12 @@ and Running Ozzy) says changes to match, in the CL that changes each part.
   current directory, and `config:/disks/a.ozd` is from the config's folder. Today
   a protocol path is joined onto the config's folder instead (`file:x.ozd` in
   `/cfg/a.ozzy` is `file:/cfg/x.ozd`), or rejected if the two protocols differ.
-- **`config:` paths are written from its root** (`config:/disks/a.ozd`). As in
-  any protocol, a relative one (`config:disks/a.ozd`) is from the protocol's
-  current folder, which for a `LocalFileProtocol` rooted at a folder is the
-  current directory's place in it, or none when the current directory is
-  outside it. The app doesn't rewrite relative `config:` paths, so a path means
+- **`config:` paths are written from its root** (`config:/disks/a.ozd`). A
+  protocol's relative paths are from its current folder, which for a
+  `LocalFileProtocol` rooted at a folder would be the current directory's place
+  in it, or none when the current directory is outside it. So `config` has no
+  current folder (no `kCurrentPath`), and a relative one (`config:disks/a.ozd`)
+  is invalid. The app doesn't rewrite relative `config:` paths, so a path means
   the same wherever the file system opens it.
 - Typed keys are ASCII (see `keyboard.h`), so a path typed in the panel is
   ASCII. A config can still name any path.
