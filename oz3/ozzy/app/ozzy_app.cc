@@ -126,9 +126,9 @@ absl::Status RegisterConfigProtocol(gb::FileSystem& file_system,
           absl::StrCat("Failed to make the ", kConfigProtocol,
                        ": protocol for the current folder"));
     }
-    return absl::FailedPreconditionError(
-        absl::StrCat("Failed to make the ", kConfigProtocol,
-                     ": protocol for the folder ", folder));
+    return absl::FailedPreconditionError(absl::StrCat(
+        "Failed to make the ", kConfigProtocol, ": protocol for the folder ",
+        folder, ", which must be written the operating system's way"));
   }
   return absl::OkStatus();
 }

@@ -317,7 +317,9 @@ class OzzyAppConfigFolderTest : public OzzyAppTest {
   // The current directory is put back before the file system deletes the
   // temporary folder, which may not be deleted while it is current.
   void TearDown() override {
-    EXPECT_TRUE(local_->SetCurrentFolder(current_folder_));
+    if (!current_folder_.empty()) {
+      EXPECT_TRUE(local_->SetCurrentFolder(current_folder_));
+    }
   }
 
   // Returns the operating system's path of `name` in the temporary folder.

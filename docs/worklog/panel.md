@@ -758,7 +758,7 @@ Depends on: nothing.
 - `ozzy_settings_test.cc`: `file:x.ozd` and `mem:/x.ozd` in a config with a
   folder are kept as written, and `x.ozd` is still joined.
 
-### CL2 [~] ozzy/app, manual: The config: protocol
+### CL2 [x] ozzy/app, manual: The config: protocol
 
 Depends on: CL1.
 
