@@ -76,14 +76,12 @@ absl::StatusOr<OzzySettings> ReadSettings(gb::FileSystem& file_system,
   return ReadOzzySettings(std::move(text), path);
 }
 
-// Registers the config protocol in `file_system`, rooted at `folder`, a
-// local folder that is absolute or relative to the current directory (the
-// current directory itself if it is empty), unless `file_system` has one
-// already. Returns the error for the user if it can't be created.
+// Registers the config protocol in `file_system`, rooted at `folder` (a local
+// folder, or the current directory if it is empty), unless `file_system` has
+// one already, which stays, as a protocol can't be unregistered. Returns the
+// error for the user if it can't be created.
 //
-// The protocol has no current folder, so a relative path in it is invalid
-// rather than one from the current directory's place in the folder, and
-// setting a current folder in it doesn't change the process's.
+// It has no current folder, so a relative path in it is invalid.
 absl::Status RegisterConfigProtocol(gb::FileSystem& file_system,
                                     std::string_view folder) {
   const std::string name(kConfigProtocol);

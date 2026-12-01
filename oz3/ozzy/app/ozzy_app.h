@@ -98,17 +98,9 @@ class OzzyApp final : public gb::Game {
   // are opened in, and writer (gb::kConstraintCliWriter), which the app's
   // errors and stats go to, as gb_cli's help and errors do.
   //
-  // The app registers the "config" protocol in the file system as it starts: a
-  // gb::LocalFileProtocol rooted at the config file's folder, or at the current
-  // directory without a config file, so a config's image can be
-  // "config:/disks/a.ozd". It has no current folder, so a relative path in it
-  // ("config:disks/a.ozd") is invalid. The config file's path must be the
-  // operating system's, as gb::CreateCliFileSystem opens it,
-  // or the app fails. A file system that has "config" already keeps it, as one
-  // whose paths aren't the operating system's must (tests give it their own),
-  // and it stays after the app, as a file system can't unregister a protocol.
-  // So a second app in one file system uses the first one's config folder,
-  // unless the file system has a config of its own.
+  // The app registers the "config" protocol in the file system, rooted at the
+  // config file's folder (or the current directory without one), so the config
+  // file's path must be the operating system's.
   using Contract = gb::DerivedContextContract<
       GameContract, kConstraintGameClock, kConstraintFrontendType,
       kConstraintExitCode, kConstraintOzzyApp, gb::kConstraintCliFileSystem,
