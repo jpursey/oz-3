@@ -16,6 +16,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "gb/parse/parse_result.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/devices/keyboard/keyboard.h"
@@ -63,10 +64,10 @@ class CommandRegistryTest : public ::testing::Test {
     def->summary = absl::StrCat("Runs ", name, ".");
     def->hot_keys = std::move(hot_keys);
     def->run = [this, name = std::string(name), arg_names](
-                   const CommandArgs& args) -> absl::StatusOr<std::string> {
+                   const gb::ParsedItem& args) -> absl::StatusOr<std::string> {
       std::string said = name;
       for (const std::string& arg_name : arg_names) {
-        absl::StrAppend(&said, " ", arg_name, "=[", args.GetText(arg_name),
+        absl::StrAppend(&said, " ", arg_name, "=[", args.GetString(arg_name),
                         "]");
       }
       runs_.push_back(said);
@@ -183,7 +184,7 @@ TEST_F(CommandRegistryTest, ParseError) {
 TEST_F(CommandRegistryTest, HandlerError) {
   auto def = std::make_unique<CommandDef>();
   def->name = "off";
-  def->run = [](const CommandArgs&) -> absl::StatusOr<std::string> {
+  def->run = [](const gb::ParsedItem&) -> absl::StatusOr<std::string> {
     return absl::FailedPreconditionError("The Ozzy is already off.");
   };
   CommandRegistration off = registry_.Register(std::move(def));
@@ -256,7 +257,7 @@ TEST_F(CommandRegistryTest, HelpForEveryCommand) {
   insert->args = R"($drive=%ident [":"] $image=%string)";
   insert->usage = R"(insert <drive> "<image>")";
   insert->summary = "Puts the image in the drive.";
-  insert->run = [](const CommandArgs&) { return std::string(); };
+  insert->run = [](const gb::ParsedItem&) { return std::string(); };
   CommandRegistration insert_registration =
       registry_.Register(std::move(insert));
   CommandRegistration log = Register("log", "", {}, {CtrlKey('L')});
@@ -276,7 +277,7 @@ TEST_F(CommandRegistryTest, HelpForOneCommand) {
   insert->usage = R"(insert <drive> "<image>")";
   insert->summary = "Puts the image in the drive.";
   insert->description = "The drive must be empty.\nPaths are as at a shell.";
-  insert->run = [](const CommandArgs&) { return std::string(); };
+  insert->run = [](const gb::ParsedItem&) { return std::string(); };
   CommandRegistration insert_registration =
       registry_.Register(std::move(insert));
   CommandRegistration help = Register("help", "[$command=%ident]", {"command"},

@@ -229,9 +229,9 @@ which isn't shown unless it was. A command's error goes to the error view.
   doesn't know by name, and its frame.
 - **`MachineView`**, **`LogView`**, **`PromptView`**, **`StatusView`**, and
   **`ErrorView`**: the app's views.
-- **`CommandRegistry`**, **`CommandDef`**, **`CommandArgs`**, and
-  **`CommandRegistration`**: the commands, what defines one, what a run gets,
-  and the handle that keeps one registered. `PanelCommands` was the other
+- **`CommandRegistry`**, **`CommandDef`**, and **`CommandRegistration`**: the
+  commands, what defines one, and the handle that keeps one registered. A run
+  gets the command's parsed line, a `gb::ParsedItem`. `PanelCommands` was the other
   candidate, which ties them to the panel, when the debugger's will be there
   too.
 - **`config:`**: the protocol, as ozzy_design.md names it.
@@ -561,19 +561,13 @@ handles declared after views).
 ### The command registry (ozzy/app)
 
 ```
-// What a command's handler gets: the values its grammar named.
-class CommandArgs {
- public:
-  // Returns the text of the identifier or string named `name`, or empty if the
-  // grammar's optional part wasn't given.
-  std::string_view GetText(std::string_view name) const;
-};
-
 // A command: its name, its arguments as rule items in gb_parse program text
 // (such as `$drive=%ident [":"] $image=%string`), its usage, a one-line
 // summary and an optional description, and its hot keys, which run it with no
-// arguments while its mode is active. Its handler returns what it says, or an
-// error.
+// arguments while its mode is active. Its handler gets the parsed line and
+// reads what the grammar named from it (`GetString("drive")`, an identifier
+// in lower case or a string's text between its quotes, empty if not given),
+// and returns what it says, or an error. A hot key passes an empty item.
 struct CommandDef {
   std::string name;
   std::string args;         // Program text; empty for none.
@@ -581,7 +575,8 @@ struct CommandDef {
   std::string summary;      // One line, for `help`.
   std::string description;  // More, for `help <command>`; may be empty.
   std::vector<uint16_t> hot_keys;
-  absl::AnyInvocable<absl::StatusOr<std::string>(const CommandArgs& args)> run;
+  absl::AnyInvocable<absl::StatusOr<std::string>(const gb::ParsedItem& args)>
+      run;
 };
 
 class CommandRegistry final {
@@ -851,7 +846,7 @@ Depends on: CL4.
 
 Depends on: nothing.
 
-- `command_registry.h` and `command_registry.cc`: `CommandArgs`, `CommandDef`,
+- `command_registry.h` and `command_registry.cc`: `CommandDef`,
   `CommandRegistry`, and `CommandRegistration`.
 - `CMakeLists.txt`: `gb_parse`. CLAUDE.md's entry for `ozzy/app` names the
   registry, the views, and the new dependency.

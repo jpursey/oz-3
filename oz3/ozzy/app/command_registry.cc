@@ -94,17 +94,6 @@ std::string GetHotKeyNames(const CommandDef& def) {
 }  // namespace
 
 //==============================================================================
-// CommandArgs
-//==============================================================================
-
-std::string_view CommandArgs::GetText(std::string_view name) const {
-  if (item_ == nullptr) {
-    return {};
-  }
-  return item_->GetString(name);
-}
-
-//==============================================================================
 // CommandRegistration
 //==============================================================================
 
@@ -162,11 +151,7 @@ CommandRegistration CommandRegistry::Register(std::unique_ptr<CommandDef> def) {
   }
   const CommandDef* registered = def.get();
   commands_.push_back(std::move(def));
-
-  // The grammar is built now, so one that is wrong fails where it is
-  // registered.
   program_.reset();
-  GetProgram();
   return CommandRegistration(this, registered);
 }
 
@@ -241,7 +226,7 @@ absl::StatusOr<std::string> CommandRegistry::Run(std::string_view line) {
     return absl::InvalidArgumentError(absl::StrCat(
         error.GetMessage(), " (column ", error.GetLocation().column + 1, ")"));
   }
-  return def->run(CommandArgs(result.GetItem()));
+  return def->run(*result);
 }
 
 std::optional<absl::StatusOr<std::string>> CommandRegistry::RunHotKey(
@@ -250,7 +235,7 @@ std::optional<absl::StatusOr<std::string>> CommandRegistry::RunHotKey(
   if (def == nullptr) {
     return std::nullopt;
   }
-  return def->run(CommandArgs());
+  return def->run(gb::ParsedItem());
 }
 
 std::string CommandRegistry::GetHelp() const {

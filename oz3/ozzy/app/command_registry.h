@@ -23,36 +23,6 @@ namespace oz3 {
 class CommandRegistry;
 
 //==============================================================================
-// CommandArgs
-//==============================================================================
-
-// What a command's handler gets: the values its arguments' grammar named.
-class CommandArgs final {
- public:
-  // Creates arguments with no values, as a hot key runs a command with.
-  CommandArgs() = default;
-
-  CommandArgs(const CommandArgs&) = delete;
-  CommandArgs& operator=(const CommandArgs&) = delete;
-  ~CommandArgs() = default;
-
-  // Returns the text of the identifier or string named `name`, or empty if it
-  // wasn't given (an optional part of the grammar, or a hot key). An
-  // identifier is in lower case, and a string is as written between its
-  // quotes, with no escapes.
-  std::string_view GetText(std::string_view name) const;
-
- private:
-  friend class CommandRegistry;
-
-  // Creates arguments from `item`, the command's parsed line, which must
-  // outlive this.
-  explicit CommandArgs(const gb::ParsedItem* item) : item_(item) {}
-
-  const gb::ParsedItem* const item_ = nullptr;
-};
-
-//==============================================================================
 // CommandDef
 //==============================================================================
 
@@ -67,12 +37,18 @@ class CommandArgs final {
 // `$drive=%ident [":"] $image=%string`. Alternatives are a group, in
 // parentheses, as there is no `;`. Identifiers are read in lower case, and
 // strings in double quotes are read as written, with no escapes. The only
-// symbol is ":". Names the grammar gives are read with CommandArgs::GetText.
+// symbol is ":".
+//
+// The handler gets the command's parsed line, and reads what its grammar named
+// from it (see gb/parse/parse_result.h). An identifier's
+// `GetString(name)` is in lower case, and a string's is its text between the
+// quotes, as written. Anything not given (an optional part of the grammar)
+// reads as empty: `GetItem(name)` is null, and `GetString(name)` is empty. The
+// item is only valid during the call. It returns what the command says, which
+// may be empty, or an error.
 //
 // The hot keys are typed key events (see keyboard.h), which run the command
-// with no arguments.
-//
-// The handler returns what the command says, which may be empty, or an error.
+// with an empty item, as if no arguments were given.
 struct CommandDef {
   std::string name;
   std::string args;         // Program text; empty for none.
@@ -80,7 +56,8 @@ struct CommandDef {
   std::string summary;      // One line, for help.
   std::string description;  // More, for help on the command; may be empty.
   std::vector<uint16_t> hot_keys;
-  absl::AnyInvocable<absl::StatusOr<std::string>(const CommandArgs& args)> run;
+  absl::AnyInvocable<absl::StatusOr<std::string>(const gb::ParsedItem& args)>
+      run;
 };
 
 //==============================================================================
@@ -144,7 +121,7 @@ class CommandRegistry final {
   // Registers `def`, which is unregistered when the returned handle is
   // destroyed. Its name, and each of its hot keys, must not be another
   // registered command's, and it must have a handler. Its arguments' grammar
-  // must be valid.
+  // must be valid, which is checked (by CHECK) when a command is next run.
   [[nodiscard]] CommandRegistration Register(std::unique_ptr<CommandDef> def);
 
   // Parses `line` with the grammar of the command its first word names, and
@@ -180,8 +157,7 @@ class CommandRegistry final {
 
   std::vector<std::unique_ptr<CommandDef>> commands_;
 
-  // Built from the commands when one is registered, and after one is
-  // unregistered, when a command is next run.
+  // Built from the commands when a command is next run after they change.
   std::shared_ptr<const gb::ParserProgram> program_;
 };
 
