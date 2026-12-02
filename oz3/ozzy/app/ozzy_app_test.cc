@@ -431,10 +431,8 @@ TEST_F(OzzyAppConfigFolderTest, ConfigProtocolIsTheConfigFilesFolder) {
   EXPECT_EQ(ReadFile("config:/probe.txt"), "probe");
 }
 
-TEST_F(OzzyAppConfigFolderTest, RelativeConfigFileIsMadeAbsolute) {
+TEST_F(OzzyAppConfigFolderTest, RelativeConfigFileGivesRelativeImages) {
   ASSERT_TRUE(local_->SetCurrentFolder(folder_));
-  const std::string current_folder =
-      local_->GetCurrentFolder(local_->GetDefaultProtocolName());
   WriteFile("probe.txt", "probe");
   MakeTestImage(local_.get(), GetPath("a.ozd"));
   MakeTestImage(local_.get(), GetPath("b.ozd"));
@@ -445,13 +443,11 @@ TEST_F(OzzyAppConfigFolderTest, RelativeConfigFileIsMadeAbsolute) {
   EXPECT_EQ(RunApp({"test.ozzy"}, local_.get()), 0);
   EXPECT_EQ(error_, "");
 
-  // The relative image is joined onto the absolute folder, and the one in the
-  // config protocol is kept as written, as both opened.
+  // The relative image is joined onto the config's folder as written, and the
+  // one in the config protocol is kept as written, as both opened.
   ASSERT_TRUE(state().settings.has_value());
   ASSERT_EQ(state().settings->drives.size(), 2);
-  EXPECT_EQ(state().settings->drives[0].image,
-            gb::JoinPath(current_folder, "a.ozd"));
-  EXPECT_TRUE(gb::IsPathAbsolute(state().settings->drives[0].image));
+  EXPECT_EQ(state().settings->drives[0].image, "a.ozd");
   EXPECT_EQ(state().settings->drives[1].image, "config:/b.ozd");
   EXPECT_THAT(state().calls, ElementsAre("PowerOn", "Update"));
   EXPECT_EQ(ReadFile("config:/probe.txt"), "probe");
@@ -469,6 +465,17 @@ TEST_F(OzzyAppConfigFolderTest, ConfigFileWithAProtocol) {
   ASSERT_EQ(state().settings->drives.size(), 1);
   EXPECT_EQ(state().settings->drives[0].image, "temp:/a.ozd");
   EXPECT_THAT(state().calls, ElementsAre("PowerOn", "Update"));
+  EXPECT_EQ(ReadFile("config:/probe.txt"), "probe");
+}
+
+TEST_F(OzzyAppConfigFolderTest, RelativeConfigFileWithAProtocol) {
+  ASSERT_TRUE(local_->SetCurrentFolder(folder_));
+  WriteFile("probe.txt", "probe");
+  WriteFile("test.ozzy", "clock_hz: 1000");
+  const std::string config_path =
+      absl::StrCat(local_->GetDefaultProtocolName(), ":test.ozzy");
+  EXPECT_EQ(RunApp({config_path}, local_.get()), 0);
+  EXPECT_EQ(error_, "");
   EXPECT_EQ(ReadFile("config:/probe.txt"), "probe");
 }
 
