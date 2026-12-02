@@ -257,7 +257,7 @@ TEST(ConsoleTextTest, CursorShownAfterChangedRows) {
 //==============================================================================
 
 // Views as the app's panel has them, bottom up, in a set, so their cursors
-// can be the input view's.
+// can be the focused view's.
 class ComposeConsoleTextTest : public ::testing::Test {
  protected:
   ComposeConsoleTextTest() {
@@ -265,6 +265,7 @@ class ComposeConsoleTextTest : public ::testing::Test {
     log_.SetPreferredSize(TextSize{.columns = 100, .rows = 1});
     error_.SetFill(U'e', kTextInverse);
     error_.SetPreferredSize(TextSize{.columns = 2, .rows = 1});
+    set_.SetToolViewsShown(true);
   }
 
   // Returns the focus cursor of the console's picture of `size` with the shown
@@ -279,9 +280,9 @@ class ComposeConsoleTextTest : public ::testing::Test {
 
   // Returns the console's picture of `size` with the shown views.
   TextContent Compose(ConsoleSize size) {
-    const std::vector<const View*> shown = set_.GetShown();
+    const std::vector<const View*> shown = set_.GetDrawn();
     TextContent picture;
-    ComposeConsoleText(LayOutConsole(shown, size), set_.GetInputView(), size,
+    ComposeConsoleText(LayOutConsole(shown, size), set_.GetKeyFocus(), size,
                        picture);
     return picture;
   }
@@ -422,10 +423,10 @@ TEST_F(ComposeConsoleTextTest, CursorOutsideItsViewIsNotShown) {
 TEST_F(ComposeConsoleTextTest, StorageIsReused) {
   set_.SetShown(&machine_, true);
   TextContent picture;
-  ComposeConsoleText(LayOutConsole(set_.GetShown(), {.columns = 8, .rows = 7}),
+  ComposeConsoleText(LayOutConsole(set_.GetDrawn(), {.columns = 8, .rows = 7}),
                      nullptr, {.columns = 8, .rows = 7}, picture);
   const TextCell* const cells = picture.cells.data();
-  ComposeConsoleText(LayOutConsole(set_.GetShown(), {.columns = 7, .rows = 8}),
+  ComposeConsoleText(LayOutConsole(set_.GetDrawn(), {.columns = 7, .rows = 8}),
                      nullptr, {.columns = 7, .rows = 8}, picture);
   EXPECT_EQ(picture.cells.data(), cells);
   EXPECT_THAT(GetRows(picture), Each(std::string(7, '.')));

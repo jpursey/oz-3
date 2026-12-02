@@ -66,8 +66,8 @@ void MachineView::Detach() {
   Changed();
 }
 
-void MachineView::OnInputChanged(bool is_input) {
-  if (!is_input) {
+void MachineView::OnFocusChange(bool has_focus) {
+  if (!has_focus) {
     ReleaseKeys();
   }
 }

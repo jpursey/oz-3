@@ -131,7 +131,7 @@ void DrawCustomCursor(ScreenCursorStyle style, TextCell& cell) {
 //==============================================================================
 
 void ComposeConsoleText(absl::Span<const ConsoleViewPlace> places,
-                        const View* input_view, ConsoleSize size,
+                        const View* key_focus, ConsoleSize size,
                         TextContent& picture) {
   ResetTextContent(picture, {.columns = size.columns, .rows = size.rows});
   for (const ConsoleViewPlace& place : places) {
@@ -154,7 +154,7 @@ void ComposeConsoleText(absl::Span<const ConsoleViewPlace> places,
     // as it does the rest of them.
     if (text.cursor_mode == TextCursorMode::kNone ||
         (text.cursor_mode == TextCursorMode::kFocus &&
-         place.view != input_view) ||
+         place.view != key_focus) ||
         text.cursor.column < 0 || text.cursor.column >= place.size.columns ||
         text.cursor.row < 0 || text.cursor.row >= place.size.rows) {
       continue;

@@ -50,8 +50,8 @@ void TerminalFrontend::Update(const ViewSet& views) {
   if (!resized && drawn_stamp_ == views.GetStamp()) {
     return;
   }
-  const std::vector<const View*> shown = views.GetShown();
-  ComposeConsoleText(LayOutConsole(shown, size), views.GetInputView(), size,
+  const std::vector<const View*> shown = views.GetDrawn();
+  ComposeConsoleText(LayOutConsole(shown, size), views.GetKeyFocus(), size,
                      picture_);
   console_->Write(DrawConsoleText(
       picture_, drawn_stamp_.has_value() ? &last_picture_ : nullptr));

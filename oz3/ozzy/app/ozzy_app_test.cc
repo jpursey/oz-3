@@ -783,7 +783,7 @@ TEST_F(OzzyAppTest, KeysBeforeAndAfterThePanelKeyGoToEachSide) {
 }
 
 TEST_F(OzzyAppTest, KeyChangesDroppedWhenTheKeysMove) {
-  // The panel key and F6 each move the keys to another view, so the key
+  // The panel key and F6 each move focus to another view, so the key
   // changes of their frames are dropped.
   LoadAtFirstPowerOn(kShutDownWithKeysHeld);
   AddFrame({kPanelKey}, {{.key = 3, .held = true}});

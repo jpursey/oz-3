@@ -190,7 +190,13 @@ OzzyApp::OzzyApp() {
   view_registrations_.push_back(views_.Add(&log_view_));
   view_registrations_.push_back(views_.Add(&prompt_view_));
   view_registrations_.push_back(views_.Add(&error_view_));
+
+  // The panel's views are the tool views, so they are drawn while it is open.
+  // The log is shown once something asks for it, and the error while it has a
+  // message.
   views_.SetShown(&machine_view_, true);
+  views_.SetShown(&status_view_, true);
+  views_.SetShown(&prompt_view_, true);
   views_.SetFocus(&machine_view_);
   RegisterCommands();
 }
@@ -389,7 +395,7 @@ void OzzyApp::DoPowerRequest(const PowerRequest& request) {
       PowerOff();
       log_view_.AddLines(absl::StrCat("The Ozzy shut down, exit code ",
                                       request.exit_code, "."));
-      log_shown_ = true;
+      views_.SetShown(&log_view_, true);
       SetPanelOpen(true);
       return;
     case PowerCommand::kRestart:
@@ -423,7 +429,7 @@ void OzzyApp::UpdateSpeed() {
 void OzzyApp::HandleKeys() {
   // Keys are taken while no view takes them too, so they don't pile up.
   const FrontendKeys keys = frontend_->TakeKeys();
-  const View* const input_view = views_.GetInputView();
+  const View* const focus = views_.GetFocus();
   for (const uint16_t key : keys.typed) {
     HandleKey(key);
     if (quit_) {
@@ -431,10 +437,10 @@ void OzzyApp::HandleKeys() {
     }
   }
 
-  // In a frame where the typed keys moved the keys to another view, key
-  // changes are dropped, so the keys that moved them (such as the panel key's
-  // tap) don't reach it.
-  if (views_.GetInputView() == input_view) {
+  // In a frame where the typed keys moved focus to another view, key changes
+  // are dropped, so the keys that moved it (such as the panel key's tap) don't
+  // reach that view.
+  if (views_.GetFocus() == focus) {
     for (const KeyChange& change : keys.changes) {
       views_.HandleKeyChange(change);
     }
@@ -447,13 +453,13 @@ void OzzyApp::HandleKey(uint16_t key) {
     return;
   }
   if (IsPanelKey(key)) {
-    SetPanelOpen(!panel_open_);
+    SetPanelOpen(!views_.AreToolViewsShown());
     return;
   }
 
   // A modal view takes every key, ahead of the panel's hot keys.
-  const View* const input_view = views_.GetInputView();
-  if (input_view != nullptr && input_view->IsModal()) {
+  const View* const focus = views_.GetFocus();
+  if (focus != nullptr && focus->IsModal()) {
     views_.HandleKey(key);
     return;
   }
@@ -468,7 +474,7 @@ void OzzyApp::HandleKey(uint16_t key) {
 }
 
 bool OzzyApp::RunHotKey(uint16_t key) {
-  if (!panel_open_) {
+  if (!views_.AreToolViewsShown()) {
     return false;
   }
   if (key == kFocusNextKey || key == kFocusPreviousKey) {
@@ -503,17 +509,10 @@ void OzzyApp::ShowError(std::string_view message) {
 }
 
 void OzzyApp::SetPanelOpen(bool open) {
-  // Opening an open panel still gives the prompt the keys, which the machine
-  // view may have.
-  panel_open_ = open;
-  UpdateShownViews();
+  // Opening an open panel still focuses the prompt, as the machine view may
+  // have focus.
+  views_.SetToolViewsShown(open);
   views_.SetFocus(open ? static_cast<View*>(&prompt_view_) : &machine_view_);
-}
-
-void OzzyApp::UpdateShownViews() {
-  views_.SetShown(&status_view_, panel_open_ && status_shown_);
-  views_.SetShown(&log_view_, panel_open_ && log_shown_);
-  views_.SetShown(&prompt_view_, panel_open_);
 }
 
 std::string OzzyApp::GetStatusText() const {
@@ -532,7 +531,7 @@ std::string OzzyApp::GetStatusText() const {
 
 void OzzyApp::ShowViews() {
   // The status is only kept up to date while it is shown.
-  if (panel_open_ && status_shown_) {
+  if (views_.IsDrawn(&status_view_)) {
     status_view_.SetText(GetStatusText());
   }
   views_.Update();
@@ -619,7 +618,7 @@ void OzzyApp::RegisterCommands() {
        .usage = "help [<command>]",
        .summary = "Lists the commands, or describes one.",
        .description = "Ctrl+Alt+P closes the panel, and F6 and Shift+F6 move "
-                      "the keys between the machine, the log, and the prompt.",
+                      "focus between the machine, the log, and the prompt.",
        .hot_keys = {kHelpKey, kKeyF1},
        .run = std::bind_front(&OzzyApp::RunHelp, this)});
   add({.name = "quit",
@@ -723,14 +722,12 @@ absl::StatusOr<std::string> OzzyApp::RunStats(const gb::ParsedItem&) const {
 }
 
 absl::StatusOr<std::string> OzzyApp::RunStatus(const gb::ParsedItem&) {
-  status_shown_ = !status_shown_;
-  UpdateShownViews();
+  views_.SetShown(&status_view_, !views_.IsShown(&status_view_));
   return std::string();
 }
 
 absl::StatusOr<std::string> OzzyApp::RunLog(const gb::ParsedItem&) {
-  log_shown_ = !log_shown_;
-  UpdateShownViews();
+  views_.SetShown(&log_view_, !views_.IsShown(&log_view_));
   return std::string();
 }
 
@@ -739,8 +736,7 @@ absl::StatusOr<std::string> OzzyApp::RunHelp(const gb::ParsedItem& args) {
   absl::StatusOr<std::string> help =
       name.empty() ? commands_.GetHelp() : commands_.GetHelp(name);
   if (help.ok()) {
-    log_shown_ = true;
-    UpdateShownViews();
+    views_.SetShown(&log_view_, true);
   }
   return help;
 }

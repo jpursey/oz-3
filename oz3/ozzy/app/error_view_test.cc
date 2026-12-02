@@ -107,10 +107,10 @@ TEST(ErrorViewTest, TakesEveryKeyAndEnterOrEscapeCloses) {
     EXPECT_TRUE(set.HandleKey('x'));
     EXPECT_TRUE(set.HandleKey(kKeyF6));
     EXPECT_TRUE(set.HandleKey(CtrlKey('L')));
-    EXPECT_THAT(set.GetShown(), ElementsAre(&error));
+    EXPECT_THAT(set.GetDrawn(), ElementsAre(&error));
 
     EXPECT_TRUE(set.HandleKey(close_key));
-    EXPECT_THAT(set.GetShown(), IsEmpty());
+    EXPECT_THAT(set.GetDrawn(), IsEmpty());
 
     // Closing doesn't change what it shows.
     EXPECT_EQ(error.GetStamp(), stamp);

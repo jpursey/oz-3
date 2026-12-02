@@ -82,10 +82,9 @@ class MachineView final : public View {
  protected:
   void LayOutText(TextContent& content) const override;
 
-  // Releases every key the view holds down in the keyboard once it stops
-  // being the input view, so none stays held while the program can't see its
-  // release.
-  void OnInputChanged(bool is_input) override;
+  // Releases every key the view holds down in the keyboard once it loses
+  // focus, so none stays held while the program can't see its release.
+  void OnFocusChange(bool has_focus) override;
 
  private:
   //----------------------------------------------------------------------------

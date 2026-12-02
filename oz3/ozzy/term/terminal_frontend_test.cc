@@ -85,9 +85,9 @@ class TerminalFrontendTest : public ::testing::Test {
   // composes it.
   TextContent ComposePicture() {
     const ConsoleSize size = console_->GetSize();
-    const std::vector<const View*> shown = set_.GetShown();
+    const std::vector<const View*> shown = set_.GetDrawn();
     TextContent picture;
-    ComposeConsoleText(LayOutConsole(shown, size), set_.GetInputView(), size,
+    ComposeConsoleText(LayOutConsole(shown, size), set_.GetKeyFocus(), size,
                        picture);
     return picture;
   }
@@ -226,14 +226,13 @@ class TerminalFrontendPanelTest : public TerminalFrontendTest {
     set_.SetShown(&status_, true);
     set_.SetShown(&log_, true);
     set_.SetShown(&prompt_, true);
+    set_.SetToolViewsShown(true);
     set_.SetFocus(&prompt_);
   }
 
   // Hides the panel's views.
   void ClosePanel() {
-    set_.SetShown(&status_, false);
-    set_.SetShown(&log_, false);
-    set_.SetShown(&prompt_, false);
+    set_.SetToolViewsShown(false);
     set_.SetShown(&error_, false);
     set_.SetFocus(&machine_);
   }
@@ -274,7 +273,7 @@ TEST_F(TerminalFrontendPanelTest, PanelTiledAroundTheScreen) {
   EXPECT_THAT(GetPictureRow(44),
               StartsWith(absl::StrCat("> ", PromptView::kHint)));
 
-  // The prompt is the input view, so the console's cursor is shown.
+  // The prompt has focus and takes keys, so the console's cursor is shown.
   EXPECT_THAT(text, EndsWith("\x1B[?25h"));
 }
 
@@ -318,7 +317,7 @@ TEST_F(TerminalFrontendPanelTest, ErrorFloatsWithItsBorder) {
   EXPECT_THAT(text, HasSubstr(Utf8(U"\u2551Unknown command \"x\".\u2551")));
   EXPECT_THAT(text, HasSubstr(Utf8(U"\u2554\u2550")));
 
-  // The error is the input view, and has no cursor of its own.
+  // The error has focus, and has no cursor of its own.
   EXPECT_THAT(text, EndsWith("\x1B[?25l"));
 
   // Hiding it draws again the rows it covered.

@@ -200,8 +200,8 @@ class OzzyApp final : public gb::Game {
 
   // Gives the frontend's typed keys to the first that takes each: the quit
   // key, the panel key, a shown modal view, the panel's hot keys while it is
-  // open, then the focused view. Key changes go to the view with the keys,
-  // unless the typed keys moved the keys to another view.
+  // open, then the focused view. Key changes go to the focused view, unless
+  // the typed keys moved focus to another view.
   void HandleKeys();
   void HandleKey(uint16_t key);
 
@@ -218,12 +218,9 @@ class OzzyApp final : public gb::Game {
   // Shows `message` in the error, and adds it to the log.
   void ShowError(std::string_view message);
 
-  // Opens or closes the panel, focusing the prompt or the machine view.
+  // Opens or closes the panel, its views being the set's tool views (see
+  // ViewSet::SetToolViewsShown), focusing the prompt or the machine view.
   void SetPanelOpen(bool open);
-
-  // Shows the views the app's flags say are shown. Called whenever one
-  // changes.
-  void UpdateShownViews();
 
   // Returns the status's text.
   std::string GetStatusText() const;
@@ -278,11 +275,6 @@ class OzzyApp final : public gb::Game {
   // The panel's commands, registered while the app lives.
   CommandRegistry commands_;
   std::vector<CommandRegistration> command_registrations_;
-
-  // What is shown (see UpdateShownViews).
-  bool panel_open_ = false;
-  bool status_shown_ = true;
-  bool log_shown_ = false;
 
   // Set by the quit key and the quit command, which end the app once the
   // frame's keys are handled.

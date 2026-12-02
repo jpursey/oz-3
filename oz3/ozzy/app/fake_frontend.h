@@ -132,7 +132,7 @@ class FakeFrontend final : public Frontend {
     state_->calls.push_back("Update");
     FakeFrame& frame = state_->frames.emplace_back();
     frame.stamp = views.GetStamp();
-    for (const View* view : views.GetShown()) {
+    for (const View* view : views.GetDrawn()) {
       frame.shown.push_back(
           {.name = std::string(view->GetName()),
            .rows = GetRows(view->GetText(state_->text_size))});
