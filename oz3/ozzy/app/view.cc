@@ -203,6 +203,14 @@ void View::Changed() {
   }
 }
 
+void View::Close() {
+  if (set_ != nullptr) {
+    set_->SetShown(this, false);
+  }
+}
+
+void View::OnInputChanged(bool is_input) {}
+
 //==============================================================================
 // ViewRegistration
 //==============================================================================
@@ -262,6 +270,7 @@ void ViewSet::Remove(View* view) {
                 [view](const Entry& entry) { return entry.view == view; });
   view->set_ = nullptr;
   NextStamp();
+  UpdateInputView();
 }
 
 int ViewSet::FindIndex(const View* view) const {
@@ -286,6 +295,7 @@ void ViewSet::SetShown(View* view, bool shown) {
     focus_ = FindNextFocus(view, /*backward=*/false);
   }
   NextStamp();
+  UpdateInputView();
 }
 
 void ViewSet::SetFocus(View* view) {
@@ -299,6 +309,7 @@ void ViewSet::SetFocus(View* view) {
   }
   focus_ = view;
   NextStamp();
+  UpdateInputView();
 }
 
 void ViewSet::FocusNext(bool backward) {
@@ -346,12 +357,28 @@ View* ViewSet::GetKeyView() const {
   return nullptr;
 }
 
+void ViewSet::UpdateInputView() {
+  View* const input_view = GetKeyView();
+  if (input_view == input_view_) {
+    return;
+  }
+  View* const old_input_view = std::exchange(input_view_, input_view);
+  if (old_input_view != nullptr) {
+    old_input_view->OnInputChanged(false);
+  }
+  if (input_view != nullptr) {
+    input_view->OnInputChanged(true);
+  }
+}
+
 bool ViewSet::HandleKey(uint16_t key) {
+  UpdateInputView();
   View* view = GetKeyView();
   return view != nullptr && view->HandleKey(key);
 }
 
 bool ViewSet::HandleKeyChange(const KeyChange& change) {
+  UpdateInputView();
   View* view = GetKeyView();
   return view != nullptr && view->HandleKeyChange(change);
 }
@@ -362,6 +389,7 @@ void ViewSet::Update() {
     entry.view->Update();
   }
   updating_ = false;
+  UpdateInputView();
 }
 
 std::vector<const View*> ViewSet::GetShown() const {

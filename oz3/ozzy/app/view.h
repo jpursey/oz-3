@@ -251,6 +251,16 @@ class View {
   // zero if it never was.
   TextSize GetLaidOutSize() const { return text_.size; }
 
+  // Hides the view in its set, if it is in one, such as when a key it handles
+  // dismisses it.
+  void Close();
+
+  // Called when the view becomes the set's input view (see
+  // ViewSet::GetInputView), or stops being it, with whether it is now. A
+  // change of TakesKeys is seen at the set's next change, key, or Update. It
+  // must not change the set. Does nothing by default.
+  virtual void OnInputChanged(bool is_input);
+
   // Lays out the view's text in `content`, which ResetTextContent has made the
   // size asked for, all spaces with no cursor.
   virtual void LayOutText(TextContent& content) const = 0;
@@ -383,12 +393,18 @@ class ViewSet final {
   int FindIndex(const View* view) const;  // -1 if it isn't in the set.
   View* GetModalView() const;
   View* GetKeyView() const;  // The modal view, or a focused view taking keys.
+
+  // Tells the views when the input view changed since it was last called.
+  void UpdateInputView();
   View* FindNextFocus(const View* from, bool backward) const;
 
   std::vector<Entry> entries_;
   View* focus_ = nullptr;
   int64_t stamp_ = 0;
   bool updating_ = false;  // In Update, when views can't be added or removed.
+
+  // The input view the views were last told of (see View::OnInputChanged).
+  View* input_view_ = nullptr;
 };
 
 }  // namespace oz3

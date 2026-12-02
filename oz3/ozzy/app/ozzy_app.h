@@ -74,11 +74,12 @@ using OzzyPowerOnCallback = absl::AnyInvocable<void(Ozzy& ozzy)>;
 // stats. It shows the Ozzy as a MachineView, which takes the keys while the
 // Ozzy is on.
 //
-// The panel is the host's controls for the Ozzy, which the panel key (see
-// IsPanelKey) opens and closes: a status above the machine view, a log and a
-// command prompt below it, and an error over them all until it is dismissed.
-// Its commands power the Ozzy on and off, change disks, and quit. A program's
-// shutdown, or a power on that fails, leaves the Ozzy off with the panel open.
+// The quit key (see IsQuitKey) quits. The panel is the host's controls for the
+// Ozzy, which the panel key (see IsPanelKey) opens and closes: a status above
+// the machine view, a log and a command prompt below it, and an error over them
+// all until it is dismissed. Its commands power the Ozzy on and off, change
+// disks, and quit. A program's shutdown, or a power on that fails, leaves the
+// Ozzy off with the panel open.
 //
 // Each frame runs the Ozzy for the time since the last, at most kMaxRunTime,
 // so a host that falls behind slows the Ozzy rather than racing to catch up.
@@ -197,20 +198,22 @@ class OzzyApp final : public gb::Game {
   // Keys and views
   //----------------------------------------------------------------------------
 
-  // Gives the frontend's keys to the first that takes each: the panel key, a
-  // shown modal view, the panel's hot keys while it is open, then the focused
-  // view.
+  // Gives the frontend's typed keys to the first that takes each: the quit
+  // key, the panel key, a shown modal view, the panel's hot keys while it is
+  // open, then the focused view. Key changes go to the view with the keys,
+  // unless the typed keys moved the keys to another view.
   void HandleKeys();
   void HandleKey(uint16_t key);
 
-  // Runs the panel's hot key `key`, if it is one. Returns whether it was.
+  // Runs the panel's hot key `key`, if it is one and the panel is open.
+  // Returns whether it ran.
   bool RunHotKey(uint16_t key);
 
   // Runs the line entered at the prompt, adding it to the log.
   void RunLine(std::string_view line);
 
   // Adds what a command said to the log, or shows its error.
-  void ShowResult(const absl::StatusOr<std::string>& result);
+  void ShowResult(absl::StatusOr<std::string> result);
 
   // Shows `message` in the error, and adds it to the log.
   void ShowError(std::string_view message);
@@ -245,17 +248,17 @@ class OzzyApp final : public gb::Game {
   absl::StatusOr<int> GetDrive(const gb::ParsedItem& args) const;
 
   // The handlers of the commands, which return what each says.
-  absl::StatusOr<std::string> RunOn();
-  absl::StatusOr<std::string> RunOff();
-  absl::StatusOr<std::string> RunRestart();
+  absl::StatusOr<std::string> RunOn(const gb::ParsedItem& args);
+  absl::StatusOr<std::string> RunOff(const gb::ParsedItem& args);
+  absl::StatusOr<std::string> RunRestart(const gb::ParsedItem& args);
   absl::StatusOr<std::string> RunInsert(const gb::ParsedItem& args);
   absl::StatusOr<std::string> RunEject(const gb::ParsedItem& args);
-  absl::StatusOr<std::string> RunDrives() const;
-  absl::StatusOr<std::string> RunStats() const;
-  absl::StatusOr<std::string> RunStatus();
-  absl::StatusOr<std::string> RunLog();
+  absl::StatusOr<std::string> RunDrives(const gb::ParsedItem& args) const;
+  absl::StatusOr<std::string> RunStats(const gb::ParsedItem& args) const;
+  absl::StatusOr<std::string> RunStatus(const gb::ParsedItem& args);
+  absl::StatusOr<std::string> RunLog(const gb::ParsedItem& args);
   absl::StatusOr<std::string> RunHelp(const gb::ParsedItem& args);
-  absl::StatusOr<std::string> RunQuit();
+  absl::StatusOr<std::string> RunQuit(const gb::ParsedItem& args);
 
   gb::ValidatedContext context_;
   gb::Clock* clock_ = nullptr;
@@ -280,10 +283,9 @@ class OzzyApp final : public gb::Game {
   bool panel_open_ = false;
   bool status_shown_ = true;
   bool log_shown_ = false;
-  bool error_shown_ = false;
 
-  // Set by the quit command, which ends the app at the end of the frame's
-  // keys.
+  // Set by the quit key and the quit command, which end the app once the
+  // frame's keys are handled.
   bool quit_ = false;
 
   // Set by Start, once it has created them.

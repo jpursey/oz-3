@@ -145,10 +145,11 @@ Each typed key goes to the first that takes it:
 - Keys are taken in order, so in a frame with Ctrl+Alt+P, the keys before it go
   where keys went until then, and those after it where they go now.
 - Key changes go to the focused view, which the machine view gives to the
-  keyboard, but not in a frame where Ctrl+Alt+P was typed, so its tap doesn't
-  reach the keyboard. When the machine view loses focus, the app releases every
-  key it holds in the keyboard, so no key stays held while the program can't
-  see its release.
+  keyboard, but not in a frame where the keys move to another view (such as
+  with Ctrl+Alt+P or F6), so the tap that moved them doesn't reach the
+  keyboard. When the machine view stops being the input view, it releases
+  every key it holds in the keyboard (`View::OnInputChanged`), so no key stays
+  held while the program can't see its release.
 - **Cursors.** A view's cursor is a focus cursor or a custom one. A focus
   cursor is where typing goes (the teletype's line, and the prompt's), which a
   frontend shows with its own cursor (the terminal's), only while the view is

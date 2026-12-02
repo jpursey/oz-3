@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "absl/strings/ascii.h"
@@ -70,14 +69,12 @@ void ErrorView::SetMessage(std::string_view message) {
   }
 }
 
-bool ErrorView::TakeDismissed() { return std::exchange(dismissed_, false); }
-
 bool ErrorView::TakesKeys() const { return true; }
 
 bool ErrorView::HandleKey(uint16_t key) {
   const int code = GetKeyCode(key);
   if (code == kKeyEnter || code == kKeyEscape) {
-    dismissed_ = true;
+    Close();
   }
   return true;
 }

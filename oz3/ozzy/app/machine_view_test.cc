@@ -523,19 +523,23 @@ TEST(MachineViewTest, NoKeysWithoutAKeyboard) {
   EXPECT_FALSE(view.HandleKeyChange({.key = 2, .held = true}));
 }
 
-TEST(MachineViewTest, ReleaseKeysReleasesWhatIsHeld) {
+TEST(MachineViewTest, KeysReleasedWhenNoLongerTheInputView) {
   std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(GetScreenSettings());
   ASSERT_NE(ozzy, nullptr);
   ASSERT_TRUE(LoadOnCore0(*ozzy, kReadKeysProgram));
   MachineView view;
+  ViewSet set;
+  ViewRegistration registration = set.Add(&view);
+  set.SetShown(&view, true);
+  set.SetFocus(&view);
   view.Attach(ozzy.get());
-  view.HandleKey('x');
-  view.HandleKey('y');
-  view.HandleKeyChange({.key = 1, .held = true});
-  view.HandleKeyChange({.key = 2, .held = true});
-  view.HandleKeyChange({.key = 2, .held = false});
-  view.HandleKeyChange({.key = 3, .held = true});
-  view.ReleaseKeys();
+  EXPECT_TRUE(set.HandleKey('x'));
+  EXPECT_TRUE(set.HandleKey('y'));
+  EXPECT_TRUE(set.HandleKeyChange({.key = 1, .held = true}));
+  EXPECT_TRUE(set.HandleKeyChange({.key = 2, .held = true}));
+  EXPECT_TRUE(set.HandleKeyChange({.key = 2, .held = false}));
+  EXPECT_TRUE(set.HandleKeyChange({.key = 3, .held = true}));
+  set.SetFocus(nullptr);
   ASSERT_TRUE(RunUntilCore0Halts(*ozzy));
 
   // Key state ports show what is held: none.

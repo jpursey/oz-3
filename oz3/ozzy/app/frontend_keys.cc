@@ -40,6 +40,10 @@ constexpr KeyName kKeyNames[] = {
 
 }  // namespace
 
+bool IsQuitKey(uint16_t key) {
+  return (key & ~kKeyShift) == (CtrlKey('Q') | kKeyAlt);
+}
+
 bool IsPanelKey(uint16_t key) {
   return (key & ~kKeyShift) == (CtrlKey('P') | kKeyAlt);
 }

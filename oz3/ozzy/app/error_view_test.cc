@@ -5,12 +5,14 @@
 
 #include "oz3/ozzy/app/error_view.h"
 
+#include <cstdint>
 #include <string>
 
 #include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/app/frontend_keys.h"
 #include "oz3/ozzy/app/view.h"
 #include "oz3/ozzy/app/view_testing.h"
 
@@ -18,6 +20,7 @@ namespace oz3 {
 namespace {
 
 using ::testing::ElementsAre;
+using ::testing::IsEmpty;
 
 TEST(ErrorViewTest, Properties) {
   ErrorView error;
@@ -92,26 +95,26 @@ TEST(ErrorViewTest, LinesCentered) {
   EXPECT_EQ(text.cursor_mode, TextCursorMode::kNone);
 }
 
-TEST(ErrorViewTest, TakesEveryKeyAndEnterOrEscapeDismisses) {
+TEST(ErrorViewTest, TakesEveryKeyAndEnterOrEscapeCloses) {
   ErrorView error;
-  ViewInSet in_set(&error);
+  ViewSet set;
+  ViewRegistration registration = set.Add(&error);
   error.SetMessage("Failed.");
-  in_set.Changed();
-  EXPECT_FALSE(error.TakeDismissed());
-  EXPECT_TRUE(error.HandleKey('x'));
-  EXPECT_TRUE(error.HandleKey(kKeyF6));
-  EXPECT_TRUE(error.HandleKey(('L' - 'A' + 1) | kKeyCtrl));
-  EXPECT_FALSE(error.TakeDismissed());
+  for (const uint16_t close_key : {kKeyEnter, kKeyEscape}) {
+    SCOPED_TRACE(GetKeyName(close_key));
+    set.SetShown(&error, true);
+    const int64_t stamp = error.GetStamp();
+    EXPECT_TRUE(set.HandleKey('x'));
+    EXPECT_TRUE(set.HandleKey(kKeyF6));
+    EXPECT_TRUE(set.HandleKey(CtrlKey('L')));
+    EXPECT_THAT(set.GetShown(), ElementsAre(&error));
 
-  EXPECT_TRUE(error.HandleKey(kKeyEnter));
-  EXPECT_TRUE(error.TakeDismissed());
-  EXPECT_FALSE(error.TakeDismissed());
-  EXPECT_TRUE(error.HandleKey(kKeyEscape));
-  EXPECT_TRUE(error.TakeDismissed());
-  EXPECT_FALSE(error.TakeDismissed());
+    EXPECT_TRUE(set.HandleKey(close_key));
+    EXPECT_THAT(set.GetShown(), IsEmpty());
 
-  // Dismissing doesn't change what it shows.
-  EXPECT_FALSE(in_set.Changed());
+    // Closing doesn't change what it shows.
+    EXPECT_EQ(error.GetStamp(), stamp);
+  }
 }
 
 TEST(ErrorViewTest, StampsOnlyWhenMessageDiffers) {

@@ -66,6 +66,12 @@ void MachineView::Detach() {
   Changed();
 }
 
+void MachineView::OnInputChanged(bool is_input) {
+  if (!is_input) {
+    ReleaseKeys();
+  }
+}
+
 void MachineView::ReleaseKeys() {
   Keyboard* const keyboard = ozzy_ != nullptr ? ozzy_->GetKeyboard() : nullptr;
   if (keyboard != nullptr) {

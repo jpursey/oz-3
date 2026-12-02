@@ -26,7 +26,8 @@ using ::testing::IsEmpty;
 //==============================================================================
 
 // A view that records the keys it is given, and takes them while `takes_keys`
-// is set.
+// is set, and records each time it is told it became or stopped being the
+// input view. It closes itself on kCloseKey.
 class TestView final : public View {
  public:
   explicit TestView(std::string_view name,
@@ -51,10 +52,17 @@ class TestView final : public View {
   const std::vector<uint16_t>& GetKeys() const { return keys_; }
   const std::vector<KeyChange>& GetKeyChanges() const { return changes_; }
 
+  // Returns what the view was told of being the input view since the last
+  // call.
+  std::vector<bool> TakeInputChanges() { return std::exchange(inputs_, {}); }
+
   void Update() override { ++update_count_; }
   bool TakesKeys() const override { return takes_keys_; }
   bool HandleKey(uint16_t key) override {
     keys_.push_back(key);
+    if (key == kCloseKey) {
+      Close();
+    }
     return key != kRefusedKey;
   }
   bool HandleKeyChange(const KeyChange& change) override {
@@ -65,7 +73,12 @@ class TestView final : public View {
   // A key the view is given but doesn't take.
   static constexpr uint16_t kRefusedKey = 0xFFFF;
 
+  // A key that closes the view.
+  static constexpr uint16_t kCloseKey = 0xFFFE;
+
  protected:
+  void OnInputChanged(bool is_input) override { inputs_.push_back(is_input); }
+
   void LayOutText(TextContent& content) const override {
     ++lay_out_count_;
     WriteText(content, {}, text_);
@@ -83,6 +96,7 @@ class TestView final : public View {
   int update_count_ = 0;
   std::vector<uint16_t> keys_;
   std::vector<KeyChange> changes_;
+  std::vector<bool> inputs_;
 };
 
 // The default behavior of every View override.
@@ -788,6 +802,79 @@ TEST(TextContentTest, WriteTextFrameCutAtEdges) {
   EXPECT_THAT(
       GetRows(content),
       ElementsAre("    ", Utf8(U" \u250C\u2500\u2500"), Utf8(U" \u2502  ")));
+}
+
+//==============================================================================
+// Closing, and the input view's changes
+//==============================================================================
+
+TEST(ViewSetTest, ViewClosesItself) {
+  ViewSet set;
+  TestView a("a");
+  TestView b("b");
+  ViewRegistration a_registration = set.Add(&a);
+  ViewRegistration b_registration = set.Add(&b);
+  set.SetShown(&a, true);
+  set.SetShown(&b, true);
+  set.SetFocus(&b);
+  const int64_t stamp = set.GetStamp();
+  EXPECT_TRUE(set.HandleKey(TestView::kCloseKey));
+  EXPECT_THAT(set.GetShown(), ElementsAre(&a));
+  EXPECT_EQ(set.GetFocus(), &a);
+  EXPECT_GT(set.GetStamp(), stamp);
+
+  // A view in no set closes as nothing.
+  TestView alone("alone");
+  EXPECT_TRUE(alone.HandleKey(TestView::kCloseKey));
+}
+
+TEST(ViewSetTest, ViewsToldOfInputChanges) {
+  ViewSet set;
+  TestView a("a");
+  TestView b("b");
+  TestView modal("modal", ViewPlacement::kFloating, ViewInput::kModal);
+  ViewRegistration a_registration = set.Add(&a);
+  ViewRegistration b_registration = set.Add(&b);
+  ViewRegistration modal_registration = set.Add(&modal);
+  set.SetShown(&a, true);
+  set.SetShown(&b, true);
+  EXPECT_THAT(a.TakeInputChanges(), IsEmpty());
+
+  // Focus.
+  set.SetFocus(&a);
+  EXPECT_THAT(a.TakeInputChanges(), ElementsAre(true));
+  set.FocusNext(/*backward=*/false);
+  EXPECT_THAT(a.TakeInputChanges(), ElementsAre(false));
+  EXPECT_THAT(b.TakeInputChanges(), ElementsAre(true));
+
+  // A modal view takes the keys while shown, and gives them back when it
+  // closes.
+  set.SetShown(&modal, true);
+  EXPECT_THAT(b.TakeInputChanges(), ElementsAre(false));
+  EXPECT_THAT(modal.TakeInputChanges(), ElementsAre(true));
+  EXPECT_TRUE(set.HandleKey(TestView::kCloseKey));
+  EXPECT_THAT(modal.TakeInputChanges(), ElementsAre(false));
+  EXPECT_THAT(b.TakeInputChanges(), ElementsAre(true));
+
+  // A view that stops taking keys is told at the next Update or key, and
+  // one that takes them again is told it has them.
+  b.SetTakesKeys(false);
+  EXPECT_THAT(b.TakeInputChanges(), IsEmpty());
+  set.Update();
+  EXPECT_THAT(b.TakeInputChanges(), ElementsAre(false));
+  b.SetTakesKeys(true);
+  EXPECT_TRUE(set.HandleKeyChange({.key = 1, .held = true}));
+  EXPECT_THAT(b.TakeInputChanges(), ElementsAre(true));
+
+  // Hiding the input view moves the keys with its focus, and removing one
+  // tells it it has lost them.
+  set.SetShown(&b, false);
+  EXPECT_THAT(b.TakeInputChanges(), ElementsAre(false));
+  EXPECT_THAT(a.TakeInputChanges(), ElementsAre(true));
+  a_registration.Reset();
+  EXPECT_THAT(a.TakeInputChanges(), ElementsAre(false));
+  EXPECT_EQ(set.GetInputView(), nullptr);
+  EXPECT_THAT(b.TakeInputChanges(), IsEmpty());
 }
 
 }  // namespace

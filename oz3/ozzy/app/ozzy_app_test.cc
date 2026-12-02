@@ -236,7 +236,7 @@ class OzzyAppTest : public ::testing::Test {
   // `changes`.
   void AddFrame(std::vector<uint16_t> typed = {},
                 std::vector<KeyChange> changes = {}) {
-    state().keys.push_back(
+    state().keys.push(
         {.typed = std::move(typed), .changes = std::move(changes)});
   }
 
@@ -782,15 +782,35 @@ TEST_F(OzzyAppTest, KeysBeforeAndAfterThePanelKeyGoToEachSide) {
   EXPECT_THAT(GetLogLines(), ElementsAre("The Ozzy shut down, exit code 99."));
 }
 
-TEST_F(OzzyAppTest, KeyChangesInAFrameWithThePanelKeyAreDropped) {
+TEST_F(OzzyAppTest, KeyChangesDroppedWhenTheKeysMove) {
+  // The panel key and F6 each move the keys to another view, so the key
+  // changes of their frames are dropped.
   LoadAtFirstPowerOn(kShutDownWithKeysHeld);
   AddFrame({kPanelKey}, {{.key = 3, .held = true}});
+  AddFrame({kPanelKey}, {{.key = 3, .held = true}});
   AddFrame({kPanelKey});
+  AddFrame({kKeyF6}, {{.key = 3, .held = true}});
   AddFrame({}, {{.key = 3, .held = true}});
-  AddFrame();
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(GetShownNames(1), ElementsAre("machine"));
+  EXPECT_THAT(GetShownNames(3), ElementsAre("machine", "status", "prompt"));
   EXPECT_THAT(GetLogLines(), ElementsAre("The Ozzy shut down, exit code 8."));
+}
+
+TEST_F(OzzyAppTest, QuitKeyQuits) {
+  // Whatever has the keys, even the error.
+  for (const bool error : {false, true}) {
+    SCOPED_TRACE(error);
+    state() = FakeFrontendState();
+    if (error) {
+      AddFrame({kPanelKey});
+      AddLine("bogus");
+    }
+    AddFrame({'a', CtrlKey('Q') | kKeyAlt, kPanelKey});
+    EXPECT_EQ(RunAppForFrames({}, 3), 0);
+    EXPECT_EQ(state().frames.size(), error ? 2 : 0);
+    EXPECT_FALSE(state().alive);
+  }
 }
 
 TEST_F(OzzyAppTest, FocusMovesToTheMachine) {
@@ -824,7 +844,7 @@ TEST_F(OzzyAppTest, StatusClockRateIsExact) {
            {"1000001", "1.000001 MHz"},
            {"2000000", "2 MHz"}}) {
     SCOPED_TRACE(clock_hz);
-    state() = {};
+    state() = FakeFrontendState();
     WriteConfig(absl::StrCat("clock_hz: ", clock_hz));
     AddFrame({kPanelKey});
     EXPECT_EQ(RunAppForFrames({kConfigPath}), 0);
@@ -991,6 +1011,10 @@ TEST_F(OzzyAppTest, DriveErrors) {
       {"eject b", "B: is empty."},
       {"eject z", "The Ozzy has no drive Z:."},
       {"eject a1", "\"a1\" isn't a drive."},
+
+      // A drive's colon is written against it.
+      {"insert b : \"mem:/a.ozd\"", "(column 10)"},
+      {"eject a :", "Unexpected text after the command"},
   };
   AddFrame({kPanelKey});
   for (const auto& [line, error] : lines) {
@@ -1059,7 +1083,7 @@ TEST_F(OzzyAppTest, HelpShowsTheLog) {
        {std::vector<uint16_t>{'h', 'e', 'l', 'p', kKeyEnter},
         std::vector<uint16_t>{kHelpKey}, std::vector<uint16_t>{kKeyF1}}) {
     SCOPED_TRACE(GetKeyName(keys[0]));
-    state() = {};
+    state() = FakeFrontendState();
     AddFrame({kPanelKey});
     AddFrame(keys);
     EXPECT_EQ(RunAppForFrames({}), 0);

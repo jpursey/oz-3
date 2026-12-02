@@ -11,7 +11,6 @@
 #include <string_view>
 
 #include "absl/status/statusor.h"
-#include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/frontend_keys.h"
 
 namespace oz3 {
@@ -23,15 +22,6 @@ struct ConsoleSize {
   int columns = 0;
   int rows = 0;
 };
-
-// Returns whether the typed key event `key` is Ctrl+Alt+Q, which quits rather
-// than going to the Ozzy. Shift may be held too. AltGr is Ctrl+Alt, so where
-// AltGr with Q types a character (such as @), that character is typed rather
-// than quitting.
-inline bool IsQuitKey(uint16_t key) {
-  constexpr uint16_t kCtrlQ = 'Q' - 'A' + 1;
-  return (key & ~kKeyShift) == (kCtrlQ | kKeyCtrl | kKeyAlt);
-}
 
 // The host's text console, which the ozzy app runs an Ozzy in: it draws the
 // app's views as text, and its key presses are the app's.
@@ -75,12 +65,11 @@ class Console {
   // released at once, as a tap. It doesn't wait for keys.
   virtual FrontendKeys TakeKeys() = 0;
 
-  // Returns whether the user asked to quit, with Ctrl+Alt+Q (see IsQuitKey),
-  // Ctrl+Break in a Windows console, or by closing the console's window, or
-  // the program was asked to end by a signal (such as SIGTERM). The keys that
-  // quit aren't typed key events, but are pressed and released as other keys
-  // are. Once the window is closing, the program should finish and exit
-  // promptly.
+  // Returns whether the user asked to quit, other than with a key the app
+  // takes (such as Ctrl+Alt+Q, see IsQuitKey, which is typed as any other):
+  // with Ctrl+Break in a Windows console, or by closing the console's window,
+  // or the program was asked to end by a signal (such as SIGTERM). Once the
+  // window is closing, the program should finish and exit promptly.
   virtual bool IsQuitRequested() const = 0;
 
  protected:

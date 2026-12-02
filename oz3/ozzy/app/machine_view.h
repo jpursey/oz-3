@@ -52,14 +52,9 @@ class MachineView final : public View {
 
   // Stops showing the Ozzy attached, which there must be, taking the
   // teletype's last output (so a bell it printed still rings) and releasing the
-  // keys it holds (see ReleaseKeys), so the view says the Ozzy is off. Called
-  // before the Ozzy powers off.
+  // keys it holds, so the view says the Ozzy is off. Called before the Ozzy
+  // powers off.
   void Detach();
-
-  // Releases every key the view holds down in the keyboard, so none stays held
-  // while the program can't see its release, such as when the view loses
-  // focus.
-  void ReleaseKeys();
 
   // Returns whether the teletype printed a bell since the last call, even one
   // printed by an Ozzy since detached.
@@ -87,6 +82,11 @@ class MachineView final : public View {
  protected:
   void LayOutText(TextContent& content) const override;
 
+  // Releases every key the view holds down in the keyboard once it stops
+  // being the input view, so none stays held while the program can't see its
+  // release.
+  void OnInputChanged(bool is_input) override;
+
  private:
   //----------------------------------------------------------------------------
   // Implementation
@@ -95,6 +95,9 @@ class MachineView final : public View {
   // Lays out the screen's picture in `content`, or the message saying it
   // doesn't fit.
   void LayOutScreen(TextContent& content) const;
+
+  // Releases every key the view holds down in the keyboard.
+  void ReleaseKeys();
 
   // Copies the screen's pixels into image_.
   void UpdateImage();

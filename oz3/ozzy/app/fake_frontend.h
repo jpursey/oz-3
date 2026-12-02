@@ -7,7 +7,6 @@
 #define OZ3_OZZY_APP_FAKE_FRONTEND_H_
 
 #include <cstdint>
-#include <deque>
 #include <memory>
 #include <optional>
 #include <string>
@@ -21,6 +20,7 @@
 #include "absl/types/span.h"
 #include "gb/cli/cli.h"
 #include "gb/cli/cli_command_line.h"
+#include "gb/container/queue.h"
 #include "oz3/devices/screen/screen.h"
 #include "oz3/ozzy/app/frontend.h"
 #include "oz3/ozzy/app/frontend_keys.h"
@@ -74,7 +74,7 @@ struct FakeFrontendState {
 
   // The keys each TakeKeys returns, a frame's keys each, oldest first. Once
   // they run out, TakeKeys returns none.
-  std::deque<FrontendKeys> keys;
+  gb::Queue<FrontendKeys> keys = gb::Queue<FrontendKeys>(16);
 
   // The size each shown view's text is recorded at (see FakeFrame).
   TextSize text_size = {.columns = ScreenSettings().columns,
@@ -120,7 +120,7 @@ class FakeFrontend final : public Frontend {
       return {};
     }
     FrontendKeys keys = std::move(state_->keys.front());
-    state_->keys.pop_front();
+    state_->keys.pop();
     return keys;
   }
 

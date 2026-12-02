@@ -35,6 +35,12 @@ constexpr uint16_t CtrlKey(char letter) {
 }
 
 // Returns whether the typed key event `key` (see keyboard.h) is the one that
+// quits an app: Ctrl+Alt+Q, with or without Shift. AltGr is Ctrl+Alt, so where
+// AltGr with Q types a character (such as @), a frontend gives that character
+// instead.
+bool IsQuitKey(uint16_t key);
+
+// Returns whether the typed key event `key` (see keyboard.h) is the one that
 // opens and closes an app's panel: Ctrl+Alt+P, with or without Shift. AltGr is
 // Ctrl+Alt, so where AltGr with P types a character, a frontend gives that
 // character instead.
