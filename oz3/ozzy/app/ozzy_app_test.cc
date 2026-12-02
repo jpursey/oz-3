@@ -151,16 +151,13 @@ constexpr std::string_view kShutDownWithKeysHeld = R"---(
 
 // Tests of the app, run with a fake frontend and clock, and a file system in
 // memory whose files can be made to fail, which outlive each app a test runs.
-// Its protocol is "config" as well as "mem", so the config protocol is the
-// config file's folder, as the app would make it. Each power on is added to
-// the frontend's calls as "PowerOn".
+// Each power on is added to the frontend's calls as "PowerOn".
 class OzzyAppTest : public ::testing::Test {
  protected:
   OzzyAppTest() {
     auto protocol = std::make_unique<FaultyFileProtocol>();
     protocol_ = protocol.get();
-    file_system_.Register(std::move(protocol),
-                          std::vector<std::string>{"mem", "config"});
+    file_system_.Register(std::move(protocol), "mem");
     file_system_.SetDefaultProtocol("mem");
 
     // The game loop reads the clock until each frame is due.
@@ -439,28 +436,33 @@ TEST_F(OzzyAppTest, FrontendThatFailsIsWritten) {
 // The config protocol
 //------------------------------------------------------------------------------
 
-TEST_F(OzzyAppTest, ConfigProtocolOfTheFileSystemIsKept) {
-  MakeTestImage(&file_system_, kImagePath);
-  WriteConfig(
-      R"---(drives: [{ preset: "floppy-360k", image: "config:/a.ozd" }])---");
-  EXPECT_EQ(RunApp({kConfigPath}), 0);
+TEST_F(OzzyAppTest, ConfigProtocolIsTheConfigFilesFolder) {
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/configs"));
+  MakeTestImage(&file_system_, "mem:/configs/a.ozd");
+  ASSERT_TRUE(file_system_.WriteFile("mem:/configs/b.txt", "b"));
+  ASSERT_TRUE(file_system_.WriteFile(
+      "mem:/configs/test.ozzy",
+      R"---(drives: [{ preset: "floppy-360k", image: "config:/a.ozd" }])---"));
+  EXPECT_EQ(RunApp({"mem:/configs/test.ozzy"}), 0);
+  EXPECT_EQ(error_, "");
   ASSERT_TRUE(state().settings.has_value());
   ASSERT_EQ(state().settings->drives.size(), 1);
   EXPECT_EQ(state().settings->drives[0].image, "config:/a.ozd");
   EXPECT_THAT(state().calls, ElementsAre("PowerOn", "Update"));
-  EXPECT_EQ(error_, "");
+
+  // A relative path is from its root, the config file's folder.
+  std::string text;
+  EXPECT_TRUE(file_system_.ReadFile("config:b.txt", &text));
+  EXPECT_EQ(text, "b");
+  EXPECT_EQ(file_system_.GetCanonicalPath("config:/a.ozd"),
+            file_system_.GetCanonicalPath("mem:/configs/a.ozd"));
 }
 
-TEST_F(OzzyAppTest, ConfigProtocolThatCantBeCreatedFails) {
-  // The config file isn't a local file, so no local protocol is rooted at
-  // its folder.
-  gb::FileSystem file_system;
-  file_system.Register(std::make_unique<FaultyFileProtocol>(), "mem");
-  file_system.SetDefaultProtocol("mem");
-  ASSERT_TRUE(file_system.WriteFile(kConfigPath, "clock_hz: 1000"));
-  EXPECT_EQ(RunApp({kConfigPath}, &file_system), 1);
-  EXPECT_THAT(error_, AllOf(HasSubstr("config:"), HasSubstr("mem:/")));
-  EXPECT_FALSE(file_system.IsRegistered("config"));
+TEST_F(OzzyAppTest, ConfigProtocolAlreadyRegisteredFails) {
+  ASSERT_TRUE(file_system_.Register("mem:/", "config"));
+  WriteConfig("clock_hz: 1000");
+  EXPECT_EQ(RunApp({kConfigPath}), 1);
+  EXPECT_THAT(error_, AllOf(HasSubstr("config:"), HasSubstr("already")));
   EXPECT_FALSE(state().created);
 }
 
@@ -555,18 +557,30 @@ TEST_F(OzzyAppConfigFolderTest, RelativeConfigFileIsMadeAbsolute) {
   EXPECT_EQ(ReadFile("config:/probe.txt"), "probe");
 }
 
-TEST_F(OzzyAppConfigFolderTest, RelativeConfigPathIsInvalid) {
-  // Even with the config's folder current, config: has no current folder.
-  ASSERT_TRUE(local_->SetCurrentFolder(folder_));
+TEST_F(OzzyAppConfigFolderTest, ConfigFileWithAProtocol) {
+  WriteFile("probe.txt", "probe");
+  MakeTestImage(local_.get(), GetPath("a.ozd"));
+  WriteFile("test.ozzy", R"---(drives: [
+      { preset: "floppy-360k", image: "a.ozd" },
+  ])---");
+  EXPECT_EQ(RunApp({"temp:/test.ozzy"}, local_.get()), 0);
+  EXPECT_EQ(error_, "");
+  ASSERT_TRUE(state().settings.has_value());
+  ASSERT_EQ(state().settings->drives.size(), 1);
+  EXPECT_EQ(state().settings->drives[0].image, "temp:/a.ozd");
+  EXPECT_THAT(state().calls, ElementsAre("PowerOn", "Update"));
+  EXPECT_EQ(ReadFile("config:/probe.txt"), "probe");
+}
+
+TEST_F(OzzyAppConfigFolderTest, RelativeConfigPathIsFromTheConfigsFolder) {
+  // The current directory isn't the config's folder.
   MakeTestImage(local_.get(), GetPath("a.ozd"));
   WriteFile(
       "test.ozzy",
       R"---(drives: [{ preset: "floppy-360k", image: "config:a.ozd" }])---");
-  EXPECT_EQ(RunApp({"test.ozzy"}, local_.get()), 0);
+  EXPECT_EQ(RunApp({GetPath("test.ozzy")}, local_.get()), 0);
   EXPECT_EQ(error_, "");
-  EXPECT_THAT(GetViewText("error"), HasSubstr("config:a.ozd"));
-  EXPECT_TRUE(local_->IsRegistered("config"));
-  EXPECT_EQ(ReadFile("config:a.ozd"), "<unreadable>");
+  EXPECT_THAT(state().calls, ElementsAre("PowerOn", "Update"));
 }
 
 TEST_F(OzzyAppConfigFolderTest, NoConfigFileIsTheCurrentDirectory) {

@@ -328,7 +328,7 @@ ozzyterm [--stats] [config file]
 
 The repository's [configs](../../configs) folder has configs to start from: `console.ozzy`, the default Ozzy written out, and `teletype.ozzy`, an Ozzy with a teletype in place of its screen.
 
-Paths are written the operating system's way, absolute or relative to the current directory. The config file's folder is also the `config:` protocol, or the current directory without a config file, so `config:/disks/a.ozd` is `disks/a.ozd` in the config's folder wherever `ozzyterm` runs from. It has no current folder, so a path in it starts with `/`: `config:disks/a.ozd` doesn't name a file.
+Paths are written the operating system's way, absolute or relative to the current directory, or start with a protocol, as `file:/home/me/a.ozzy` does. The config file's folder is also the `config:` protocol, or the current directory without a config file, so `config:/disks/a.ozd` is `disks/a.ozd` in the config's folder wherever `ozzyterm` runs from. A relative path in it is from that folder too: `config:disks/a.ozd` is `config:/disks/a.ozd`.
 
 It runs at the Ozzy's clock rate, drawing the console 60 times a second. If the host falls behind, the Ozzy slows down rather than racing to catch up. A config file with an error prints it and doesn't run. A power on that fails, such as for a disk image that doesn't open, leaves the Ozzy off, with why in the [panel](#the-panel), where the disk can be changed and the Ozzy powered on again. With `--stats`, once it quits, it says how it ran while the Ozzy was on: the frames it drew a second, the time each took on average to run the Ozzy and draw it, and the Ozzy's cycles a second, which is below its clock rate if the host fell behind.
 

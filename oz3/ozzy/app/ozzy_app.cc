@@ -25,12 +25,10 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/time/time.h"
-#include "gb/base/context_builder.h"
 #include "gb/cli/cli.h"
 #include "gb/cli/cli_writer.h"
 #include "gb/cli/run_command_line.h"
 #include "gb/file/file_system.h"
-#include "gb/file/local_file_protocol.h"
 #include "gb/file/path.h"
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/file_paths.h"
@@ -81,42 +79,37 @@ absl::StatusOr<OzzySettings> ReadSettings(gb::FileSystem& file_system,
   return ReadOzzySettings(std::move(text), path);
 }
 
-// Registers the config protocol in `file_system`, rooted at `folder` (a local
-// folder, or the current directory if it is empty), unless `file_system` has
-// one already, which stays, as a protocol can't be unregistered. Returns the
-// error for the user if it can't be created.
+// Registers the config protocol in `file_system` for `folder`, a folder in any
+// of its protocols, or if `folder` is empty, for the default protocol's current
+// folder, if it has one. Returns the error for the user if `file_system` has a
+// config protocol already, or the folder can't be one.
 //
-// A `config` the file system has is for hosts, such as tests, whose file
-// system's paths aren't the operating system's, until Game Bits has a folder
-// protocol (see the backlog's "Config protocol as a folder protocol").
-//
-// It has no current folder, so a relative path in it is invalid.
+// Its current folder is its root, which the app never changes, so a relative
+// path in it is from the config file's folder.
 absl::Status RegisterConfigProtocol(gb::FileSystem& file_system,
                                     std::string_view folder) {
   const std::string name(kConfigProtocol);
   if (file_system.IsRegistered(name)) {
-    return absl::OkStatus();
+    return absl::FailedPreconditionError(
+        absl::StrCat("Failed to make the ", kConfigProtocol,
+                     ": protocol, as the file system already has one"));
   }
-  // The root is given as a UTF-8 string, as a std::filesystem::path made from
-  // one would read it in Windows' code page.
-  std::unique_ptr<gb::LocalFileProtocol> protocol =
-      gb::LocalFileProtocol::Create(
-          gb::ContextBuilder()
-              .SetValue<std::string>(gb::LocalFileProtocol::kKeyRoot,
-                                     std::string(folder))
-              .SetValue<gb::FileProtocolFlags>(
-                  gb::FileProtocolFlags({gb::kReadWriteFileProtocolFlags,
-                                         gb::FileProtocolFlag::kMove}))
-              .Build());
-  if (protocol == nullptr || !file_system.Register(std::move(protocol), name)) {
+  std::string path(folder);
+  if (path.empty()) {
+    path = file_system.GetCurrentFolder(file_system.GetDefaultProtocolName());
+    if (path.empty()) {
+      return absl::OkStatus();
+    }
+  }
+  if (!file_system.Register(path, name)) {
     if (folder.empty()) {
       return absl::FailedPreconditionError(
           absl::StrCat("Failed to make the ", kConfigProtocol,
                        ": protocol for the current folder"));
     }
-    return absl::FailedPreconditionError(absl::StrCat(
-        "Failed to make the ", kConfigProtocol, ": protocol for the folder ",
-        folder, ", which must be written the operating system's way"));
+    return absl::FailedPreconditionError(
+        absl::StrCat("Failed to make the ", kConfigProtocol,
+                     ": protocol for the folder ", folder));
   }
   return absl::OkStatus();
 }
@@ -299,19 +292,12 @@ bool OzzyApp::Start(const gb::CliCommandLine& command_line) {
   std::string config_path;
   absl::StatusOr<OzzySettings> settings = OzzySettings();
   if (config_file.has_value()) {
-    config_path = gb::NormalizePath(*config_file);
-    settings =
-        ReadSettings(file_system, MakeAbsolutePath(&file_system, config_path));
+    config_path = MakeAbsolutePath(&file_system, *config_file);
+    settings = ReadSettings(file_system, config_path);
   }
   if (!settings.ok()) {
     return Fail(settings.status().message());
   }
-
-  // The config protocol is rooted at the folder as written, not made absolute,
-  // as a local file protocol's root is the operating system's path, and the
-  // default protocol's current folder may not be (as with Windows' drives
-  // under gb::CreateCliFileSystem's "file"). A relative root is made absolute
-  // against the same current directory.
   if (const absl::Status status =
           RegisterConfigProtocol(file_system, gb::RemoveFilename(config_path));
       !status.ok()) {
