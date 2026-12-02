@@ -858,10 +858,17 @@ TEST_F(OzzyAppTest, StatusClockRateIsExact) {
            {"1000001", "1.000001 MHz"},
            {"2000000", "2 MHz"}}) {
     SCOPED_TRACE(clock_hz);
+
+    // A file system runs one app, as each registers its config protocol.
+    gb::FileSystem file_system;
+    file_system.Register(std::make_unique<FaultyFileProtocol>(), "mem");
+    file_system.SetDefaultProtocol("mem");
+    ASSERT_TRUE(file_system.WriteFile(kConfigPath,
+                                      absl::StrCat("clock_hz: ", clock_hz)));
     state() = FakeFrontendState();
-    WriteConfig(absl::StrCat("clock_hz: ", clock_hz));
     AddFrame({kPanelKey});
-    EXPECT_EQ(RunAppForFrames({kConfigPath}), 0);
+    state().quit_after_updates = 1;
+    EXPECT_EQ(RunApp({kConfigPath}, &file_system), 0);
     EXPECT_EQ(GetViewText("status"), absl::StrCat("Ozzy: on, ", text));
   }
 }
