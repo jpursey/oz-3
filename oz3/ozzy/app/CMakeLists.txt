@@ -7,7 +7,6 @@ set(oz3_ozzy_app_SOURCE
   character_code_point.cc character_code_point.h
   command_registry.cc command_registry.h
   error_view.cc error_view.h
-  file_paths.cc file_paths.h
   frontend.h
   frontend_keys.cc frontend_keys.h
   log_view.cc log_view.h
@@ -53,7 +52,6 @@ set(oz3_ozzy_app_TEST_SOURCE
   command_registry_test.cc
   error_view_test.cc
   fake_frontend.h
-  file_paths_test.cc
   frontend_keys_test.cc
   log_view_test.cc
   machine_view_test.cc

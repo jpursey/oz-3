@@ -579,40 +579,41 @@ TEST_F(OzzyHostTest, EjectAnEmptyDrive) {
   EXPECT_EQ(status.message(), "B: is empty.");
 }
 
-TEST_F(OzzyHostTest, InsertMakesARelativePathAbsolute) {
+TEST_F(OzzyHostTest, InsertKeepsARelativePath) {
   file_system_.Register(std::make_unique<CurrentFolderProtocol>(), "cur");
   ASSERT_TRUE(file_system_.CreateFolder("cur:/disks"));
+  ASSERT_TRUE(file_system_.SetDefaultProtocol("cur"));
   MakeTestImage(&file_system_, "cur:/disks/a.ozd");
   MakeTestImage(&file_system_, "cur:/b.ozd");
   OzzySettings settings;
   settings.drives.resize(2);
   std::unique_ptr<OzzyHost> host = CreateHost(std::move(settings));
   ASSERT_NE(host, nullptr);
-  absl::Status status = host->InsertDisk(0, "cur:a.ozd");
+  absl::Status status = host->InsertDisk(0, "a.ozd");
   ASSERT_TRUE(status.ok()) << status;
-  EXPECT_EQ(host->GetDiskImage(0), "cur:/disks/a.ozd");
+  EXPECT_EQ(host->GetDiskImage(0), "a.ozd");
 
-  // It is normalized once made absolute.
-  status = host->InsertDisk(1, "cur:../b.ozd");
+  // It is normalized, which keeps a leading "..".
+  status = host->InsertDisk(1, "cur:./x/../../b.ozd");
   ASSERT_TRUE(status.ok()) << status;
-  EXPECT_EQ(host->GetDiskImage(1), "cur:/b.ozd");
+  EXPECT_EQ(host->GetDiskImage(1), "cur:../b.ozd");
 }
 
-TEST_F(OzzyHostTest, InsertMakesARelativePathAbsoluteInTheDefaultProtocol) {
-  file_system_.Register(std::make_unique<CurrentFolderProtocol>(), "cur");
-  ASSERT_TRUE(file_system_.CreateFolder("cur:/disks"));
-  ASSERT_TRUE(file_system_.SetDefaultProtocol("cur"));
-  MakeTestImage(&file_system_, "cur:/disks/a.ozd");
-  OzzySettings settings;
-  settings.drives.resize(1);
-  std::unique_ptr<OzzyHost> host = CreateHost(std::move(settings));
+TEST_F(OzzyHostTest, InsertAnImageInAnotherDriveThroughAFolderProtocol) {
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/disks"));
+  ASSERT_TRUE(file_system_.Register("mem:/disks", "disks"));
+  MakeTestImage(&file_system_, "mem:/disks/a.ozd");
+  std::unique_ptr<OzzyHost> host = CreateHostWithEmptyDrives();
   ASSERT_NE(host, nullptr);
-  const absl::Status status = host->InsertDisk(0, "a.ozd");
-  ASSERT_TRUE(status.ok()) << status;
-  EXPECT_EQ(host->GetDiskImage(0), "/disks/a.ozd");
+  ASSERT_TRUE(host->InsertDisk(0, "disks:/a.ozd").ok());
+  const absl::Status status = host->InsertDisk(1, "mem:/disks/a.ozd");
+  EXPECT_EQ(status.code(), absl::StatusCode::kFailedPrecondition);
+  EXPECT_EQ(status.message(), "mem:/disks/a.ozd is in A:.");
+  EXPECT_EQ(host->GetDiskImage(0), "disks:/a.ozd");
+  EXPECT_EQ(host->GetDiskImage(1), "");
 }
 
-TEST_F(OzzyHostTest, InsertKeepsARelativePathWithNoCurrentFolder) {
+TEST_F(OzzyHostTest, InsertARelativePathWithNoCurrentFolderFails) {
   // The memory protocol has no current folder, so a relative path in it
   // doesn't open.
   std::unique_ptr<OzzyHost> host = CreateHostWithEmptyDrives();
