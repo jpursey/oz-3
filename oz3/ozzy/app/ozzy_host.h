@@ -128,11 +128,12 @@ class OzzyHost final {
 
   // Puts the image at `path` in `drive` (0 for A:), which must be empty: opens
   // it in the context's file system, and while the Ozzy is on, attaches it to
-  // the running drive. `path` is made absolute against its protocol's current
-  // folder, where the protocol has one, and normalized. Returns an error if the
-  // Ozzy doesn't have the drive, the drive has a disk, `path` isn't a path,
-  // another drive has the image, or it doesn't open as a disk image (see
-  // DiskImage::Open), changing nothing.
+  // the running drive. The drive keeps `path` normalized, so a relative path
+  // stays relative, and is opened from its protocol's current folder at each
+  // power on. Returns an error if the Ozzy doesn't have the drive, the
+  // drive has a disk, `path` isn't a path, another drive has the image (by
+  // any path with the same canonical path, see gb::FileSystem), or it doesn't
+  // open as a disk image (see DiskImage::Open), changing nothing.
   absl::Status InsertDisk(int drive, std::string_view path);
 
   // Takes the disk out of `drive` (0 for A:). While the Ozzy is on, that is a

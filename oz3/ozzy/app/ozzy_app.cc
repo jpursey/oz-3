@@ -26,7 +26,6 @@
 #include "gb/cli/run_command_line.h"
 #include "gb/file/file_system.h"
 #include "gb/file/path.h"
-#include "oz3/ozzy/app/file_paths.h"
 #include "oz3/ozzy/app/frontend_keys.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
@@ -222,15 +221,15 @@ bool OzzyApp::RunCommand(gb::ValidatedContext& context,
 bool OzzyApp::Start(const gb::CliCommandLine& command_line) {
   gb::FileSystem& file_system = *context_.GetPtr<gb::FileSystem>();
 
-  // The config file's path is made absolute before it is read, so the drives'
-  // relative images are joined onto an absolute folder. The validator of the
-  // config file checks that its path normalizes.
+  // The config's relative images are joined onto its folder as written, so a
+  // relative config gives relative images. The validator of the config file
+  // checks that its path normalizes.
   const std::optional<std::string_view> config_file =
       command_line.Get(kConfigFile);
   std::string config_path;
   absl::StatusOr<OzzySettings> settings = OzzySettings();
   if (config_file.has_value()) {
-    config_path = MakeAbsolutePath(&file_system, *config_file);
+    config_path = gb::NormalizePath(*config_file);
     settings = ReadSettings(file_system, config_path);
   }
   if (!settings.ok()) {
