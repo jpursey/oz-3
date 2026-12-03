@@ -31,7 +31,7 @@ Each item carries:
 - **Layers:** ozzy, manual
 - **Size:** large
 - **Feature workflow:** yes
-- **Depends on:** *Booting from disk*, *Core mailboxes*, *Debugger*
+- **Depends on:** *Debugger*
 - **Background:** [ozzy_design.md](ozzy_design.md) (The Ozzy OS),
   [booting-from-disk.md](worklog/booting-from-disk.md),
   [debugger.md](worklog/debugger.md)
@@ -191,6 +191,24 @@ overwrites it. A `MemoryBank` asks an observer before a store to a watched
 page, as a core asks the `InstructionObserver` before a fetch, so an unwatched
 bank costs one branch. The stop comes after the instruction that wrote it, and
 the panel gains `watch` commands beside `bp`.
+
+## Device state in the debugger
+
+- **Layers:** core, devices, debugger, ozzy, manual
+- **Size:** large
+- **Feature workflow:** yes
+- **Depends on:** *Debugger*
+- **Background:** [debugger.md](worklog/debugger.md); `oz3/core/device.h`
+
+A way for a device to describe its state to a debugger, so a stopped machine
+shows each device's as it shows the cores': a screen's mode and cursor, a
+timer's next tick, a keyboard's queued keys, a disk drive's command in
+progress, its open files, and where it is in a transfer. Devices are open
+ended, so this is a generic description that each device fills in (named
+values, lists, and perhaps memory it owns) rather than something the debugger
+knows of each device, and the debugger shows it without knowing the device.
+The drive, the most complex, is the test of whether the description is
+enough. It needs a design.
 
 ## Changing state in the debugger
 
