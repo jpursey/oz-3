@@ -180,13 +180,24 @@ in the folders of the config's `maps`.
   paths (`"loader.oza":42`). A label or line may name its module,
   `<module>/<label>`, where more than one module has it.
 
-**Breakpoints** are kept as the location they were set at, so a relative one
-follows its module wherever it is loaded, by the module's name, and an absolute
-one stays at its address. One on a label, line, or module that isn't loaded is
-pending, and is set when one that has it is added. They are kept through
-restarts and power cycles, so one set in the OS stops it on every boot. A
-relative breakpoint stops only the cores its module runs on, an absolute one
-any core, and either can be given a core of its own, or all.
+**Breakpoints** are kept as they were written, never as where they resolved
+to. Each is resolved again, against the module's current map, whenever a
+module of its name is added, replaced, or given a new map, so it follows a
+program through being unloaded, reassembled, and loaded again, at any address
+and with any id:
+- A **label** follows the label, wherever the new build puts it.
+- A **source line** follows the line: the first statement at or after it in
+  that file. If the file has no statement there any more, the breakpoint is
+  pending until a build that has one.
+- An **offset in a module** stays at that offset, whatever is there now.
+- An **absolute** one stays at its address.
+
+One on a label, line, or module that isn't loaded is pending, and is set when
+one that has it is added. `bp list` shows each as written, and where it
+resolved, if it did. They are kept through restarts and power cycles, so one
+set in the OS stops it on every boot. A relative breakpoint stops only the
+cores its module runs on, an absolute one any core, and either can be given a
+core of its own, or all.
 
 **Break mode.** A stop opens the panel in break mode. The machine stays where it
 stopped, and its view shows what it last drew. The status says why it stopped,
@@ -431,8 +442,9 @@ class SourceFiles { ... };  // Reads and keeps a map's source files, at their
 - **Modules** are kept in memory order for lookup. The newest wins where
   segments overlap, and adding one drops any it overlaps, so a program loaded
   where another was doesn't leave a stale module behind.
-- **Breakpoints** are kept as locations. Their addresses are recomputed when a
-  module is added or removed, into a set of physical addresses by bank, each
+- **Breakpoints** are kept as the `Location` they were set with, never as an
+  offset in a segment. Their addresses are recomputed when a module is added,
+  replaced, given a new map, or removed, into a set of physical addresses by bank, each
   with its cores. The debugger keeps `T` set on each core some breakpoint
   applies to, and clears it on the others, so its handler checks only the
   cores that can stop. A relative one matches modules by name, so it follows a
@@ -453,7 +465,8 @@ class SourceFiles { ... };  // Reads and keeps a map's source files, at their
 - **`FindMap`** looks in each place in order: a map file whose name is the
   module's with the extension `.oz3m`, or a folder holding one, in any case.
   **`SourceFiles`** reads each source file once, when first asked for its
-  lines. Neither is used by `Debugger` itself.
+  lines, and again once a module is given a new map, as a rebuild may have
+  changed it. Neither is used by `Debugger` itself.
 
 **Brittleness:** the debugger must not outlive its processor, as the handler
 is a raw pointer, and only one may be attached. Both are `CHECK`ed in the
@@ -648,7 +661,9 @@ Depends on: CL1, CL4.
 - Standard checks.
 - Unit tests, assembling small programs: a breakpoint by address, label,
   offset, and line; a pending one set by a module added later; a relative one
-  following its module reloaded elsewhere; one stopping only its module's
+  following its module reloaded elsewhere; label and line breakpoints
+  following a module reassembled with code added before them, and a line left
+  with no statement going pending; one stopping only its module's
   cores, of two running the same code; two cores stopping at once; stepping
   into an interrupt; `over` across a call, an interrupt, a jump, a `RET`, and a
   `PUSH`; `out` from a call with and without `FBGN` and `FEND`, and from one
