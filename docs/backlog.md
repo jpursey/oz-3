@@ -46,8 +46,8 @@ the shell.
 - **Feature workflow:** no
 - **Depends on:** *App structure*
 - **Background:** [ozzy_design.md](ozzy_design.md) (Host application,
-  `ozzyterm`), [app-structure.md](worklog/app-structure.md);
-  `oz3/ozzy/term/terminal_frontend.h`
+  `ozzyterm`), [app-structure.md](worklog/app-structure.md),
+  [panel.md](worklog/panel.md); `oz3/ozzy/term/terminal_frontend.h`
 
 `--headless`, a flag of `TerminalFrontendType`, runs an Ozzy in the
 terminal app with no terminal, through a `Frontend` with no console, for scripts and
@@ -55,7 +55,8 @@ tests: `ozzyterm --headless test.ozzy < keys.txt > out.txt`. The standard input
 is typed keys (its key state made up from them, as a terminal's is), the
 teletype's output goes to the standard output, and a screen isn't shown. There
 is no panel, so a shutdown from the power port exits with its exit code (the
-frontend tells `OzzyApp` it wants that), and a
+frontend tells `OzzyApp` it wants that), a power on that fails (as the app
+starts, or at a restart) writes its error and exits with 1, and a
 signal (such as SIGTERM) quits, committing the drives as quitting does. The end
 of the standard input ends nothing, as a program may run long after its input.
 Errors and `--stats` go to the standard error, so the output is only the
@@ -83,14 +84,57 @@ back to taps elsewhere. Give it back when the console is destroyed (`CSI < u`).
 It adds no dependencies, only escape sequences, but needs trying in those
 terminals by hand.
 
+## Prompt editing
+
+- **Layers:** ozzy, manual
+- **Size:** small
+- **Feature workflow:** no
+- **Depends on:** nothing
+- **Background:** [panel.md](worklog/panel.md);
+  `oz3/ozzy/app/prompt_view.h`, `oz3/ozzy/app/command_registry.h`
+
+The panel's prompt only adds characters to the end of its line, takes the last
+one off with Backspace, and clears it with Escape. Make it edit as a shell's
+does: Left, Right, Home, and End move the cursor within the line, a character
+is typed at the cursor, and Backspace and Delete take one off either side of
+it. Up and Down go back and forth through the lines entered before. Tab
+completes the word at the cursor: a command's name, from the registry, and
+what else it completes (a drive, or an image's path) is decided then. A line
+wider than the view shows the part around the cursor. The manual's panel
+section says so.
+
+## The ozzy/ui library
+
+- **Layers:** ozzy
+- **Size:** medium
+- **Feature workflow:** no
+- **Depends on:** nothing
+- **Background:** [panel.md](worklog/panel.md) (Views, and Building blocks);
+  `oz3/ozzy/app/view.h`
+
+The view framework is generic, but lives in `ozzy/app` beside the app's own
+views. Move it into a library of its own, `ozzy/ui` (`oz3_ozzy_ui`), so what
+handles views in general is kept apart from the views the app has now:
+`View`, `ViewSet`, `ViewRegistration`, the text and image content and the
+functions that write text (`view.h`), and its test helpers
+(`view_testing.h`). It needs the screen's cell attributes and cursor styles,
+and `KeyChange` from `frontend_keys.h`, so it uses `devices/screen` and
+`devices/keyboard`, and not `ozzy/machine`. `ozzy/app` (its views, the
+frontend, and the app) and `ozzy/term` use it, and CLAUDE.md's tiers and
+library list change to match. Decide then whether the `CommandRegistry`, which
+is generic too, goes with it or into a library of its own, and whether placing
+views by their placement (`LayOutConsole`) is split from the console so the
+window app can share it.
+
 ## Window app
 
 - **Layers:** ozzy, apps, manual
 - **Size:** large
 - **Feature workflow:** yes
-- **Depends on:** *Panel*
+- **Depends on:** *The ozzy/ui library*
 - **Background:** [ozzy_design.md](ozzy_design.md) (Host application, `ozzy`);
   [app-structure.md](worklog/app-structure.md);
+  [panel.md](worklog/panel.md);
   [console-devices.md](worklog/console-devices.md) (Pixels)
 
 `ozzy`, an Ozzy in a window of its own, whatever devices it has, as a windowed
@@ -108,7 +152,11 @@ their own in the window. Keys come from the window. The *Panel* opens over the
 picture with the same key, and menus run its commands; while the machine is
 off, the picture is dark, and a config file with errors opens the window with
 the machine off and the errors in the panel, so `OzzyApp` creates such a
-frontend before reading the config. Only `ozzy` links SDL and Vulkan,
+frontend before reading the config. The window places the app's views its own
+way, the tiled ones as panes and the floating ones as windows, drawing the
+machine view's image and the others' text in its font. If its menus stop the
+machine while they are open, that is a mode, as the *Debugger*'s break is (see
+there). Only `ozzy` links SDL and Vulkan,
 so it is built only where the Vulkan SDK is, and CI installs the SDK for it, as
 Game Bits' CI does with its `vulkan-sdk` action.
 
@@ -119,12 +167,22 @@ Game Bits' CI does with its `vulkan-sdk` action.
 - **Feature workflow:** yes
 - **Depends on:** nothing
 - **Background:** the manual's `README.md`, and the `T` (trap) flag in
-  `2-Specifications.md`
+  `2-Specifications.md`; [panel.md](worklog/panel.md)
 
 The debugger for OZ-3 programs, as a library and a tool: stepping (through the
 `T` flag), breakpoints, watches, and source level debugging from `.oz3map`
 files. Ozzy integrates the library: in the window app as windows of its own,
 and in the terminal app as commands in the panel.
+
+In Ozzy, a break, which stops the machine until it is stepped or continued, is
+a mode. The app has no `gb::GameStateMachine` yet, as the panel only changes
+which views are shown and where keys go. A mode would be a `gb::GameState`
+holding what it sets from `OnEnter` to `OnExit`: the views it adds and shows,
+and its commands' registrations with their hot keys. Views and commands are
+registered through handles (`ViewRegistration` and `CommandRegistration`), so
+a state can own them with no change to the `ViewSet` or the
+`CommandRegistry`. Whether the debugger replaces the panel's views or adds its
+own is decided then.
 
 A program map works in segment offsets, so turning an address in a bank (such
 as a memory view's) into source needs where each segment was loaded.
