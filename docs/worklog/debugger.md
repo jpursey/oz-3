@@ -549,6 +549,11 @@ class DebugPort final : public Device {
   group of alternatives, each starting with its sub-command's name, so the
   `CommandRegistry` needs no change for them. Its usage and help list each
   sub-command.
+- **The registry's lexer** gains the symbols a location uses (`@`, `#`, `+`,
+  `/`, and the rest of the usual punctuation), where it has only `:` now. A
+  symbol used where a command doesn't expect it is then a parse error rather
+  than a lexer error, which says as much. Identifiers are still read in lower
+  case, so labels and module names are matched in any case.
 - **The views** (`CodeView`, `RegistersView`, and `MemoryView`) only read the
   debugger and the processor, and source lines through `SourceFiles`.
 - `break`, `bp`, `module`, and `mem` are registered while the Ozzy is on; the
@@ -577,10 +582,6 @@ class DebugPort final : public Device {
   loader's tests that count cycles.
 - **CL8:** that a file can be read from a disk in a running drive, from the
   host, without disturbing the drive.
-- **CL9:** that the registry's lexer reads a location as the grammar needs:
-  it has `:` as its only symbol and reads identifiers in lower case, where a
-  location has `@`, `#`, `+`, and `/`, and labels may be matched in any case.
-  It may take a location as one word of text, for `ParseLocation`.
 - **CL10:** whether the terminal's placements (`kMain`, `kAbove`, `kBelow`,
   `kFloating`) lay out three views beside the machine well enough, or
   `ozzy/term` needs a change too.
@@ -729,6 +730,7 @@ Depends on: CL8.
 
 - Break mode as a `GameState`, the commands and hot keys, and the status's
   stop. Without the views yet, a stop shows where it is in the log.
+- The `CommandRegistry`'s lexer gains the symbols locations use.
 - Manual: a Debugging section in Ozzy Computer.
 
 **Verify**
