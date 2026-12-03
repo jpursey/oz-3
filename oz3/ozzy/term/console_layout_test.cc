@@ -11,6 +11,7 @@
 #include "gtest/gtest.h"
 #include "oz3/ozzy/term/console.h"
 #include "oz3/ozzy/ui/fake_view.h"
+#include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
 
 namespace oz3 {

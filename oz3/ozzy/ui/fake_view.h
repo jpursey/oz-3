@@ -12,6 +12,7 @@
 #include <string_view>
 
 #include "oz3/devices/screen/screen.h"
+#include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
 
 namespace oz3 {

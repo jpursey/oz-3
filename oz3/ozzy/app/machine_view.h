@@ -14,7 +14,9 @@
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/teletype_view.h"
 #include "oz3/ozzy/machine/ozzy.h"
+#include "oz3/ozzy/ui/image_content.h"
 #include "oz3/ozzy/ui/keys.h"
+#include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
 
 namespace oz3 {

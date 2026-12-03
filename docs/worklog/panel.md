@@ -169,7 +169,8 @@ says to change disks through the host.
 
 ### Views (ozzy/ui)
 
-`view.h` is a small view framework, which knows nothing of the Ozzy:
+A small view framework, which knows nothing of the Ozzy: `view.h`,
+`view_set.h`, `text_content.h`, and `image_content.h`.
 
 - **Content.** A `TextContent` is cells (`TextCell`: a `char32_t` code point and
   8 bits of attributes, which are a screen cell's high byte, so a screen's cells
@@ -362,8 +363,8 @@ Every path goes through `PowerOff`, which does both.
 ### Building blocks
 
 What other parts of the app can build on:
-- **The view framework** (`view.h`, in `ozzy/ui`): views, their content, the
-  set's drawing and focus rules, and the writing functions.
+- **The view framework** (in `ozzy/ui`): views, their content, the set's
+  drawing and focus rules, and the writing functions.
 - **`CommandRegistry`** (in `ozzy/ui`), for any part of the app with commands of
   its own, such as the debugger, held through registrations for as long as that
   part is active.

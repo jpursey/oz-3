@@ -34,7 +34,7 @@
 #include "oz3/ozzy/app/status_view.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/ui/command_registry.h"
-#include "oz3/ozzy/ui/view.h"
+#include "oz3/ozzy/ui/view_set.h"
 
 namespace oz3 {
 

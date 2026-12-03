@@ -11,7 +11,7 @@
 #include <string_view>
 #include <utility>
 
-#include "oz3/ozzy/ui/view.h"
+#include "oz3/ozzy/ui/text_content.h"
 
 namespace oz3 {
 

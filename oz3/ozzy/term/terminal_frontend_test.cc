@@ -35,7 +35,9 @@
 #include "oz3/ozzy/term/console_text.h"
 #include "oz3/ozzy/term/fake_console.h"
 #include "oz3/ozzy/ui/keys.h"
+#include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
+#include "oz3/ozzy/ui/view_set.h"
 #include "oz3/ozzy/ui/view_testing.h"
 
 namespace oz3 {

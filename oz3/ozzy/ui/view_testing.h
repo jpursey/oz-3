@@ -12,7 +12,9 @@
 #include <vector>
 
 #include "gb/base/unicode.h"
+#include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
+#include "oz3/ozzy/ui/view_set.h"
 
 namespace oz3 {
 
