@@ -203,14 +203,11 @@ summary covers how it is built, and the decisions behind it.
   room to spare.
 - `boot_rom.h` has `kBootSignature`, for hosts and tests that make system
   disks.
-- `Ozzy::Create` `CHECK`s that the boot ROM's stack is in the lowest bank with
-  RAM, the rule the ROM finds it by.
+- The boot ROM's stack is in page 1 of bank 0, which an Ozzy always has as
+  RAM, so the ROM places it by its own segment, and `Ozzy::Create` `CHECK`s
+  that core 0's `STACK` bank is bank 0.
 
 **Brittleness:**
-- The boot ROM and `Ozzy::Create` each hold the rule for the stack's bank, the
-  ROM because a program can't read `MB`. The `CHECK` keeps them together, and
-  the backlog's *The boot ROM's stack in the machine table* would write it
-  once.
 - Nothing checks a loader's signature before the boot ROM does, as
   `oz3dsk boot` writes the words as they are.
 
