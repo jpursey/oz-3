@@ -31,13 +31,15 @@ Each item carries:
 - **Layers:** ozzy, manual
 - **Size:** large
 - **Feature workflow:** yes
-- **Depends on:** *Booting from disk*, *Core mailboxes*
+- **Depends on:** *Booting from disk*, *Core mailboxes*, *Debugger*
 - **Background:** [ozzy_design.md](ozzy_design.md) (The Ozzy OS),
-  [booting-from-disk.md](worklog/booting-from-disk.md)
+  [booting-from-disk.md](worklog/booting-from-disk.md),
+  [debugger.md](worklog/debugger.md)
 
 The OS, in OZ-3 assembly: the loader in the boot area, the calls, the program
 loader, running programs in the foreground and in parallel on other cores, and
-the shell.
+the shell. It tells the debug port of each program it loads and unloads, with
+ids from 3, so they can be debugged.
 
 ## Headless ozzyterm
 
@@ -155,39 +157,65 @@ the machine off and the errors in the panel, so `OzzyApp` creates such a
 frontend before reading the config. The window places the app's views its own
 way, the tiled ones as panes and the floating ones as windows, drawing the
 machine view's image and the others' text in its font. If its menus stop the
-machine while they are open, that is a mode, as the *Debugger*'s break is (see
-there). Only `ozzy` links SDL and Vulkan,
+machine while they are open, that is a mode, as the debugger's break mode is
+(see [debugger.md](worklog/debugger.md)). The debugger's views are windows of
+their own. Only `ozzy` links SDL and Vulkan,
 so it is built only where the Vulkan SDK is, and CI installs the SDK for it, as
 Game Bits' CI does with its `vulkan-sdk` action.
 
-## Debugger (oz3dbg)
+## Per-core stops
 
-- **Layers:** core, program, syntax, debugger (new), cli/debugger (new), apps
+- **Layers:** core, debugger, ozzy, manual
 - **Size:** large
 - **Feature workflow:** yes
-- **Depends on:** nothing
-- **Background:** the manual's `README.md`, and the `T` (trap) flag in
-  `2-Specifications.md`; [panel.md](worklog/panel.md)
+- **Depends on:** *Debugger*
+- **Background:** [debugger.md](worklog/debugger.md)
 
-The debugger for OZ-3 programs, as a library and a tool: stepping (through the
-`T` flag), breakpoints, watches, and source level debugging from `.oz3map`
-files. Ozzy integrates the library: in the window app as windows of its own,
-and in the terminal app as commands in the panel.
+The debugger stops the whole machine. Stop only the core that hit a breakpoint
+or is being stepped, as debuggers' non-stop modes do, so the OS keeps serving
+calls on core 0 while a program on another core is stepped. A stopped core
+holds no lock and takes no interrupts until it runs again, and what a device or
+another core waiting on it sees is decided then. Timing is no longer the same
+as a run without stops, so the manual says so.
 
-In Ozzy, a break, which stops the machine until it is stepped or continued, is
-a mode. The app has no `gb::GameStateMachine` yet, as the panel only changes
-which views are shown and where keys go. A mode would be a `gb::GameState`
-holding what it sets from `OnEnter` to `OnExit`: the views it adds and shows,
-and its commands' registrations with their hot keys. Views and commands are
-registered through handles (`ViewRegistration` and `CommandRegistration`), so
-a state can own them with no change to the `ViewSet` or the
-`CommandRegistry`. Whether the debugger replaces the panel's views or adds its
-own is decided then.
+## Watchpoints
 
-A program map works in segment offsets, so turning an address in a bank (such
-as a memory view's) into source needs where each segment was loaded.
-`ProgramLoader::LoadedProgram` only records each program bank's page spans, so
-it gains each segment's physical bank and start page.
+- **Layers:** core, debugger, ozzy, manual
+- **Size:** medium
+- **Feature workflow:** yes
+- **Depends on:** *Debugger*
+- **Background:** [debugger.md](worklog/debugger.md)
+
+Stop the machine when a word in memory is written (or read), for finding what
+overwrites it. A `MemoryBank` asks an observer before a store to a watched
+page, as a core asks the `InstructionObserver` before a fetch, so an unwatched
+bank costs one branch. The stop comes after the instruction that wrote it, and
+the panel gains `watch` commands beside `bp`.
+
+## Changing state in the debugger
+
+- **Layers:** debugger, ozzy, manual
+- **Size:** small
+- **Feature workflow:** no
+- **Depends on:** *Debugger*
+- **Background:** [debugger.md](worklog/debugger.md)
+
+While stopped, set a core's registers and write words to memory from the
+panel (`set R1 1234h`, `write 0:1200 1, 2, 3`), and move a core's `IP` to
+another instruction. The views show the change at once.
+
+## Debug print
+
+- **Layers:** devices/debug_port, ozzy, manual
+- **Size:** small
+- **Feature workflow:** no
+- **Depends on:** *Debugger*
+- **Background:** [debugger.md](worklog/debugger.md) (The debug port)
+
+A debug port record that prints a packed string to the host, as Bochs' port E9
+does, for an OS to report what it is doing before it can drive the console. In
+the Ozzy, it is added to the panel's log. It has nothing to do with the
+debugger, and a host that doesn't take it ignores it.
 
 ## Mouse
 

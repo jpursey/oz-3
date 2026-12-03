@@ -473,7 +473,7 @@ at or before an offset (`FindLabel`), to show an address as `label+n`.
 The map works in segment offsets, as every address is one: `IP` is already an
 offset in the code segment. To turn any other address in a bank into a segment
 offset, the debugger needs where each segment was loaded, which `ProgramLoader`
-doesn't record yet (see *Debugger (oz3dbg)* in the backlog).
+doesn't record yet (see [debugger.md](worklog/debugger.md)).
 
 ### Listing
 
@@ -563,7 +563,7 @@ absl::StatusOr<ProgramMap> ReadProgramMapFile(gb::FileSystem& file_system,
   file, and optionally the map and the listing. With no instruction set given,
   it uses the default one, so it links `oz3_instructions`, which `asm`
   can't. So it lives in an `apps` directory, which holds every executable,
-  after the libraries in the dependency order, where `oz3dbg` goes too.
+  after the libraries in the dependency order.
   `oz3ism` moved there with it, and still builds when the default instruction
   set doesn't, as it doesn't link `oz3_instructions`. Each one's command line
   is in a library of its own in `cli` (`oz3/cli/asm/oz3asm.h`,
@@ -646,7 +646,7 @@ first of them creating the assembler's page:
    the default instruction set, checked against its reference code words, and
    small programs run on a core.
 
-Then *Invalid register arguments* and *Debugger (oz3dbg)* build on it. These
+Then *Invalid register arguments* and *Debugger* build on it. These
 are left out of the first version, and wait in the backlog until they are
 wanted: *Program macros and conditional assembly* (`.MACRO` and `.IF`, which
 will almost certainly be wanted), *Instruction set identity in program files*,
