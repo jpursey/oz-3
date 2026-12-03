@@ -108,7 +108,7 @@ section says so.
 - **Layers:** ozzy, apps, manual
 - **Size:** large
 - **Feature workflow:** yes
-- **Depends on:** *The ozzy/ui library*
+- **Depends on:** nothing
 - **Background:** [ozzy_design.md](ozzy_design.md) (Host application, `ozzy`);
   [app-structure.md](worklog/app-structure.md);
   [panel.md](worklog/panel.md);
