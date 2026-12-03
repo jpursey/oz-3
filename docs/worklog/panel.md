@@ -169,8 +169,7 @@ says to change disks through the host.
 
 ### Views (ozzy/ui)
 
-`view.h` is a small view framework, which knows nothing of the Ozzy. It was
-built in `ozzy/app`, and later moved into `ozzy/ui`, a library of its own:
+`view.h` is a small view framework, which knows nothing of the Ozzy:
 
 - **Content.** A `TextContent` is cells (`TextCell`: a `char32_t` code point and
   8 bits of attributes, which are a screen cell's high byte, so a screen's cells
