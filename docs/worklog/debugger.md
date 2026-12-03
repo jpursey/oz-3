@@ -10,7 +10,8 @@ The debugger stops the whole machine (all-stop): a breakpoint, a step, or a
 break the host asks for stops every core and device at once, and nothing runs
 until the host runs the processor again. A stop costs no cycles, so a program
 runs the same, cycle for cycle, whether or not a debugger is attached and
-however often it stops.
+however often it stops (unless it reads the trap flag, which is how the
+debugger watches a core).
 
 The library knows nothing of how code got into memory. It holds **modules**: a
 name, where each of a program's segments is (a bank and an address), the cores
@@ -43,33 +44,45 @@ extensions are at most four characters.
 
 ### Stops (core, manual)
 
-A core **stops** the machine just before it fetches an instruction:
-- at an address with a breakpoint (in the physical bank and address it
-  fetches from, `BC + IP` in its `CODE` bank);
-- before every instruction while its trap flag (`T`) is set, which is how a
-  step is made;
-- before any instruction, once the host has asked it to.
+The core knows only its trap flag (`T`). A core with `T` set **traps** just
+before it fetches each instruction: it asks the processor's **trap handler**,
+if the host gave it one, whether to stop, and **stops** the machine if the
+handler says so, or if there is no handler. The handler is told the core and
+the physical bank and address it is about to fetch from (`BC + IP` in its
+`CODE` bank).
+
+Breakpoints, steps, and breaks are the debugger's alone. It sets `T` on each
+core it needs to watch: one that a breakpoint applies to, one being stepped,
+or every core for a break. Its handler decides, at each trap, whether this is
+somewhere to stop, and lets the core run on if not. A core without `T` costs
+nothing more than the test of the flag, so a breakpoint costs a call per
+instruction only on the cores it applies to.
 
 The first instruction of an interrupt handler counts, so a step can stop in a
-handler. An idle or waiting core fetches nothing, so it stops only once it runs
+handler. An idle or waiting core fetches nothing, so it traps only once it runs
 again.
+
+A program can read `T`, so it can see that its core is being watched, as the
+specification already intends (the debugger sets `T` "to step through code and
+handle breakpoints"). That is the one way a debugger is visible to a program:
+one that doesn't read `T` runs the same with or without it.
 
 `Processor::Execute(cycles)` finishes the cycle a stop came in and returns the
 cycles it ran, which are fewer than asked for. Running it again carries on from
 there, exactly as if it had never stopped. The only thing a stop adds is which
 cores stopped in that cycle:
-- A **stopped core** is at its fetch, stopped there for `T` or because the
-  observer said to (a breakpoint). Several may stop in the same cycle (a
-  breakpoint on one and a step on another, or `T` set on two), though nothing
-  makes that more or less likely than any two cores reaching a fetch at once.
+- A **stopped core** is at its fetch, where it trapped and stopped. Several
+  may stop in the same cycle (a breakpoint on one and a step on another),
+  though nothing makes that more or less likely than any two cores reaching a
+  fetch at once.
 - Every other core is wherever its state machine is, as at the end of any
   `Execute`: waiting, idle, or partway through an instruction. Each core runs
   as many cycles at a time as nothing else can see or change, so each may be
   at a different cycle of its own (see To confirm), and the views say where.
 
 The manual's `T` flag changes from "the core automatically halts after each
-instruction" to "the core stops the processor before each instruction it
-runs", with a short section in [Specifications](../manual/2-Specifications.md)
+instruction" to "the core traps before each instruction it runs: it stops
+the processor, unless the host's trap handler lets it run on", with a short section in [Specifications](../manual/2-Specifications.md)
 on what a stop is. A program can still read `T`, and still can't change it.
 
 ### Map and listing files (cli/asm, manual)
@@ -238,8 +251,9 @@ sets differ, so they go by what each instruction does to the stack:
 - **Stop**: the machine stopping for the debugger. It is not `HALT`, which a
   core runs to go idle, nor a power off. **Break** is a stop the host or a
   program asks for, and **break mode** the app's state while stopped.
-- **`InstructionObserver`** (core): what the processor asks before each fetch,
-  if one is set. *FetchHook* says less about who it is for.
+- **Trap** and **`TrapHandler`** (core): what a core with `T` does before each
+  fetch, and what it asks, after the flag they belong to. Not *interrupt*,
+  which a trap isn't, nor *break*, which is the debugger's.
 - **Module**: a program in memory, as debuggers name it. Not *image*, which is
   a disk image throughout the app, nor *program*, which is `Program` and
   `LoadedProgram`.
@@ -255,20 +269,22 @@ sets differ, so they go by what each instruction does to the stack:
 ### Stops (core)
 
 ```
-// oz3/core/instruction_observer.h
-class InstructionObserver {
+// oz3/core/trap_handler.h
+class TrapHandler {
  public:
-  virtual ~InstructionObserver() = default;
+  virtual ~TrapHandler() = default;
 
-  // Called before `core` fetches the instruction at `address` in physical
-  // memory bank `bank`. Returns true to stop the processor.
+  // Called when `core`, whose T flag is set, traps before it fetches the
+  // instruction at `address` in physical memory bank `bank`. Returns true to
+  // stop the processor there, or false to let the core run on.
   virtual bool ShouldStop(int core, int bank, uint16_t address) = 0;
 };
 
 class Processor {
-  // Sets the observer the cores ask before each fetch, or none with null. There
-  // is at most one, which must outlive its use here.
-  void SetInstructionObserver(InstructionObserver* observer);
+  // Sets the handler cores with T ask at each trap, or none with null, in which
+  // case a trap always stops. There is at most one, which must outlive its use
+  // here.
+  void SetTrapHandler(TrapHandler* handler);
 
   // Runs at most `cycles` cycles, as now, and returns the cycles it ran: fewer
   // if a core stopped the processor, in which case the cycle the stop came in is
@@ -286,16 +302,16 @@ class CpuCore {
 };
 ```
 
-- A core checks before each fetch: `T`, then the observer if there is one.
-  Without either, it costs one branch on the observer pointer and one on `T`
-  per instruction.
+- A core tests `T` before each fetch, and nothing else. With `T` set, it calls
+  the handler, a virtual call per instruction on that core, or stops if there
+  is none. The core has no notion of a breakpoint.
 - The check is where it adds no cycle, and resuming fetches the instruction
   without asking again, so a stop is invisible to the program. Tests run the
   same program with and without stops, and compare every register, the cycle
   counts, and memory.
 - Every core runs through the cycle a stop comes in, so each that stops in it
   is recorded, whatever its index.
-- Only the `Debugger` sets an observer, so there is only ever one. It sets it
+- Only the `Debugger` sets a handler, so there is only ever one. It sets it
   when constructed and clears it when destroyed (see Brittleness in Debugger).
 
 ### Segment placements (program)
@@ -364,7 +380,7 @@ struct Stop {
   std::vector<CoreStop> cores;  // Each core that stopped, by index.
 };
 
-class Debugger final : public InstructionObserver {
+class Debugger final : public TrapHandler {
  public:
   // Attaches to `processor`, which must outlive this. `syntax` is the
   // instruction set syntax for each core, for disassembly, or null.
@@ -410,21 +426,23 @@ class SourceFiles { ... };  // Reads and keeps a map's source files, at their
 ```
 
 - **The host runs the processor**, not the debugger. The debugger only says
-  when to stop, through the observer and `T`, so it fits any host's loop (a
+  when to stop, through `T` and its trap handler, so it fits any host's loop (a
   game's, or the Ozzy's pacing) without taking it over.
 - **Modules** are kept in memory order for lookup. The newest wins where
   segments overlap, and adding one drops any it overlaps, so a program loaded
   where another was doesn't leave a stale module behind.
 - **Breakpoints** are kept as locations. Their addresses are recomputed when a
   module is added or removed, into a set of physical addresses by bank, each
-  with its cores, which the observer checks. A relative one matches modules by
-  name, so it follows a module reloaded with a new id or at a new address.
-- **Stops** are gathered through the cycle: the observer records each core's
-  breakpoint, and the processor's stopped cores say which stopped for `T`.
-  A stop clears `T` on every core and ends every step.
-- **Steps** set `T` on the core, and clear it at the stop. `over` and `out`
-  keep `T` set and check each fetch, so they cost a check per instruction on
-  that core until they stop. `out` keeps the core's `SP` and `IP` at each
+  with its cores. The debugger keeps `T` set on each core some breakpoint
+  applies to, and clears it on the others, so its handler checks only the
+  cores that can stop. A relative one matches modules by name, so it follows a
+  module reloaded with a new id or at a new address.
+- **Stops** are gathered through the cycle: the handler records why each core
+  it stops stopped, and the processor's stopped cores say which did. A stop
+  ends every step and break, and leaves `T` only on cores with breakpoints.
+- **Steps** set `T` on the core until the stop. `over` and `out` let the core
+  run on at each trap until they reach where they stop, so they cost a call
+  per instruction on that core. `out` keeps the core's `SP` and `IP` at each
   fetch, to tell at the next whether the instruction between returned.
 - **Breaks** from the debug port name a core, so `Break(core)` stops that
   core's next instruction, as a step does.
@@ -437,7 +455,7 @@ class SourceFiles { ... };  // Reads and keeps a map's source files, at their
   **`SourceFiles`** reads each source file once, when first asked for its
   lines. Neither is used by `Debugger` itself.
 
-**Brittleness:** the debugger must not outlive its processor, as the observer
+**Brittleness:** the debugger must not outlive its processor, as the handler
 is a raw pointer, and only one may be attached. Both are `CHECK`ed in the
 processor. Breakpoints belong to one debugger, so a host that keeps them
 through power cycles (as the Ozzy does) re-adds them to each new one, from
@@ -559,23 +577,26 @@ CL1, CL2, CL3, and CL6 can start at once.
 
 Depends on: nothing.
 
-- `InstructionObserver`, `Processor::SetInstructionObserver`, `Execute`
-  returning the cycles run, `GetStoppedCores`, and `CpuCore::SetTrap`. The `T`
-  flag stops the processor.
+- `TrapHandler`, `Processor::SetTrapHandler`, `Execute` returning the cycles
+  run, `GetStoppedCores`, and `CpuCore::SetTrap`. A core with `T` traps before
+  each instruction, and stops the processor unless the handler lets it run
+  on.
 - `ProgramLoader`'s comment no longer names `ProgramDebugger`.
 - Manual: the `T` flag, and stops, in Specifications.
 - Unused, so no visible change but the `T` flag, which nothing sets yet.
 
 **Verify**
 - Standard checks (see CLAUDE.md).
-- Unit tests: a stop before an ordinary instruction, an interrupt handler's
-  first, and after a reset; `T` stopping before every instruction; two cores
+- Unit tests: a trap before an ordinary instruction, an interrupt handler's
+  first, and after a reset; `T` stopping before every instruction without a
+  handler; a handler stopping at one address and letting the core run on at
+  the others, cycle for cycle as a run without `T`; two cores
   stopping in the same cycle, and the stopped cores reported; resuming running
   cycle for cycle as a run with no stops (registers, memory, and each core's
   cycles compared, with several cores contending for a bank); an idle core
   never stopping.
 - Performance: a long run of the default instruction set's tests, before and
-  after, with no observer.
+  after, with no core's `T` set.
 
 ### CL2 [ ] program: Segment placements
 
