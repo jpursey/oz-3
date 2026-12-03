@@ -5,7 +5,6 @@
 
 set(oz3_ozzy_app_SOURCE
   character_code_point.cc character_code_point.h
-  command_registry.cc command_registry.h
   error_view.cc error_view.h
   frontend.h
   frontend_keys.cc frontend_keys.h
@@ -16,13 +15,10 @@ set(oz3_ozzy_app_SOURCE
   prompt_view.cc prompt_view.h
   status_view.cc status_view.h
   teletype_view.cc teletype_view.h
-  view.cc view.h
 )
 set(oz3_ozzy_app_DEPS
-  absl::algorithm_container
   absl::any_invocable
   absl::memory
-  absl::no_destructor
   absl::span
   absl::status
   absl::statusor
@@ -42,6 +38,7 @@ set(oz3_ozzy_app_DEPS
   oz3_devices_teletype
   oz3_disk
   oz3_ozzy_machine
+  oz3_ozzy_ui
 )
 set(oz3_ozzy_app_LIBS
   absl::check
@@ -49,7 +46,6 @@ set(oz3_ozzy_app_LIBS
 )
 set(oz3_ozzy_app_TEST_SOURCE
   character_code_point_test.cc
-  command_registry_test.cc
   error_view_test.cc
   fake_frontend.h
   frontend_keys_test.cc
@@ -60,8 +56,6 @@ set(oz3_ozzy_app_TEST_SOURCE
   prompt_view_test.cc
   status_view_test.cc
   teletype_view_test.cc
-  view_test.cc
-  view_testing.h
 )
 set(oz3_ozzy_app_TEST_DEPS
   absl::algorithm_container

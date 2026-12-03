@@ -15,8 +15,9 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/devices/keyboard/keyboard.h"
-#include "oz3/ozzy/app/view.h"
-#include "oz3/ozzy/app/view_testing.h"
+#include "oz3/ozzy/ui/text_content.h"
+#include "oz3/ozzy/ui/view.h"
+#include "oz3/ozzy/ui/view_testing.h"
 
 namespace oz3 {
 namespace {

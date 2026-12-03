@@ -3,8 +3,8 @@
 // Use of this source code is governed by an MIT-style License that can be found
 // in the LICENSE file or at https://opensource.org/licenses/MIT.
 
-#ifndef OZ3_OZZY_TERM_FAKE_VIEW_H_
-#define OZ3_OZZY_TERM_FAKE_VIEW_H_
+#ifndef OZ3_OZZY_UI_FAKE_VIEW_H_
+#define OZ3_OZZY_UI_FAKE_VIEW_H_
 
 #include <algorithm>
 #include <cstdint>
@@ -12,7 +12,8 @@
 #include <string_view>
 
 #include "oz3/devices/screen/screen.h"
-#include "oz3/ozzy/app/view.h"
+#include "oz3/ozzy/ui/text_content.h"
+#include "oz3/ozzy/ui/view.h"
 
 namespace oz3 {
 
@@ -82,4 +83,4 @@ class FakeView final : public View {
 
 }  // namespace oz3
 
-#endif  // OZ3_OZZY_TERM_FAKE_VIEW_H_
+#endif  // OZ3_OZZY_UI_FAKE_VIEW_H_

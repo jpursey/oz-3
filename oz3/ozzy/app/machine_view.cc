@@ -17,9 +17,11 @@
 #include "oz3/devices/screen/screen.h"
 #include "oz3/devices/teletype/teletype.h"
 #include "oz3/ozzy/app/character_code_point.h"
-#include "oz3/ozzy/app/frontend_keys.h"
-#include "oz3/ozzy/app/view.h"
 #include "oz3/ozzy/machine/ozzy.h"
+#include "oz3/ozzy/ui/image_content.h"
+#include "oz3/ozzy/ui/keys.h"
+#include "oz3/ozzy/ui/text_content.h"
+#include "oz3/ozzy/ui/view.h"
 
 namespace oz3 {
 

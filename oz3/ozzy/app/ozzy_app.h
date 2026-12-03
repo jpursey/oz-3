@@ -25,7 +25,6 @@
 #include "gb/parse/parse_result.h"
 #include "oz3/core/core_types.h"
 #include "oz3/devices/power_control/power_control.h"
-#include "oz3/ozzy/app/command_registry.h"
 #include "oz3/ozzy/app/error_view.h"
 #include "oz3/ozzy/app/frontend.h"
 #include "oz3/ozzy/app/log_view.h"
@@ -33,8 +32,9 @@
 #include "oz3/ozzy/app/ozzy_host.h"
 #include "oz3/ozzy/app/prompt_view.h"
 #include "oz3/ozzy/app/status_view.h"
-#include "oz3/ozzy/app/view.h"
 #include "oz3/ozzy/machine/ozzy.h"
+#include "oz3/ozzy/ui/command_registry.h"
+#include "oz3/ozzy/ui/view_set.h"
 
 namespace oz3 {
 

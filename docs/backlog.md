@@ -91,7 +91,7 @@ terminals by hand.
 - **Feature workflow:** no
 - **Depends on:** nothing
 - **Background:** [panel.md](worklog/panel.md);
-  `oz3/ozzy/app/prompt_view.h`, `oz3/ozzy/app/command_registry.h`
+  `oz3/ozzy/app/prompt_view.h`, `oz3/ozzy/ui/command_registry.h`
 
 The panel's prompt only adds characters to the end of its line, takes the last
 one off with Backspace, and clears it with Escape. Make it edit as a shell's
@@ -103,35 +103,12 @@ what else it completes (a drive, or an image's path) is decided then. A line
 wider than the view shows the part around the cursor. The manual's panel
 section says so.
 
-## The ozzy/ui library
-
-- **Layers:** ozzy
-- **Size:** medium
-- **Feature workflow:** no
-- **Depends on:** nothing
-- **Background:** [panel.md](worklog/panel.md) (Views, and Building blocks);
-  `oz3/ozzy/app/view.h`
-
-The view framework is generic, but lives in `ozzy/app` beside the app's own
-views. Move it into a library of its own, `ozzy/ui` (`oz3_ozzy_ui`), so what
-handles views in general is kept apart from the views the app has now:
-`View`, `ViewSet`, `ViewRegistration`, the text and image content and the
-functions that write text (`view.h`), and its test helpers
-(`view_testing.h`). It needs the screen's cell attributes and cursor styles,
-and `KeyChange` from `frontend_keys.h`, so it uses `devices/screen` and
-`devices/keyboard`, and not `ozzy/machine`. `ozzy/app` (its views, the
-frontend, and the app) and `ozzy/term` use it, and CLAUDE.md's tiers and
-library list change to match. Decide then whether the `CommandRegistry`, which
-is generic too, goes with it or into a library of its own, and whether placing
-views by their placement (`LayOutConsole`) is split from the console so the
-window app can share it.
-
 ## Window app
 
 - **Layers:** ozzy, apps, manual
 - **Size:** large
 - **Feature workflow:** yes
-- **Depends on:** *The ozzy/ui library*
+- **Depends on:** nothing
 - **Background:** [ozzy_design.md](ozzy_design.md) (Host application, `ozzy`);
   [app-structure.md](worklog/app-structure.md);
   [panel.md](worklog/panel.md);

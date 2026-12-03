@@ -17,10 +17,12 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/devices/screen/screen.h"
-#include "oz3/ozzy/app/view.h"
 #include "oz3/ozzy/term/console.h"
 #include "oz3/ozzy/term/console_layout.h"
-#include "oz3/ozzy/term/fake_view.h"
+#include "oz3/ozzy/ui/fake_view.h"
+#include "oz3/ozzy/ui/text_content.h"
+#include "oz3/ozzy/ui/view.h"
+#include "oz3/ozzy/ui/view_set.h"
 
 namespace oz3 {
 namespace {

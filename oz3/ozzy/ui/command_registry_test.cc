@@ -3,7 +3,7 @@
 // Use of this source code is governed by an MIT-style License that can be found
 // in the LICENSE file or at https://opensource.org/licenses/MIT.
 
-#include "oz3/ozzy/app/command_registry.h"
+#include "oz3/ozzy/ui/command_registry.h"
 
 #include <cstdint>
 #include <memory>
@@ -21,7 +21,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/devices/keyboard/keyboard.h"
-#include "oz3/ozzy/app/frontend_keys.h"
+#include "oz3/ozzy/ui/keys.h"
 
 namespace oz3 {
 namespace {
