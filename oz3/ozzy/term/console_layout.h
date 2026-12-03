@@ -24,7 +24,7 @@ struct ConsoleViewPlace {
   TextSize size;
 };
 
-// Places `views`, the shown views bottom up (see ViewSet::GetShown), in a
+// Places `views`, the shown views bottom up (see ViewSet::GetDrawn), in a
 // console of `size`, as a tiling window manager does (see ViewPlacement).
 // Returns their places in the same order, leaving out a view with no room.
 //

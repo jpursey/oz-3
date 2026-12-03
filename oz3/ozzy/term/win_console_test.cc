@@ -130,7 +130,7 @@ TEST(WinConsoleTest, EachModifier) {
             'A');
 }
 
-TEST(WinConsoleTest, CtrlAltQQuits) {
+TEST(WinConsoleTest, CtrlAltQIsTheQuitKey) {
   EXPECT_TRUE(IsQuitKey(GetKeyEvent('Q', 0, kCtrl | kAlt)));
   EXPECT_TRUE(IsQuitKey(GetKeyEvent(
       'Q', 0, RIGHT_CTRL_PRESSED | LEFT_ALT_PRESSED | SHIFT_PRESSED)));

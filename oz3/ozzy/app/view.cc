@@ -10,7 +10,9 @@
 #include <optional>
 #include <string_view>
 #include <utility>
+#include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/log/check.h"
 #include "gb/base/unicode.h"
 
@@ -203,6 +205,14 @@ void View::Changed() {
   }
 }
 
+void View::Close() {
+  if (set_ != nullptr) {
+    set_->SetShown(this, false);
+  }
+}
+
+void View::OnFocusChange(bool has_focus) {}
+
 //==============================================================================
 // ViewRegistration
 //==============================================================================
@@ -255,11 +265,17 @@ ViewRegistration ViewSet::Add(View* view) {
 
 void ViewSet::Remove(View* view) {
   CHECK(!updating_) << "Views can't be removed during ViewSet::Update";
-  if (focus_ == view) {
-    focus_ = FindNextFocus(view, /*backward=*/false);
+
+  // It is hidden first, so focus moves as if it were hidden.
+  const int index = FindIndex(view);
+  entries_[index].shown = false;
+  UpdateFocus();
+  for (OpenModal& open_modal : open_modals_) {
+    if (open_modal.focus_before == view) {
+      open_modal.focus_before = nullptr;
+    }
   }
-  std::erase_if(entries_,
-                [view](const Entry& entry) { return entry.view == view; });
+  entries_.erase(entries_.begin() + index);
   view->set_ = nullptr;
   NextStamp();
 }
@@ -282,29 +298,110 @@ void ViewSet::SetShown(View* view, bool shown) {
     return;
   }
   entry.shown = shown;
-  if (!shown && focus_ == view) {
-    focus_ = FindNextFocus(view, /*backward=*/false);
-  }
   NextStamp();
+  UpdateFocus();
+}
+
+bool ViewSet::IsShown(const View* view) const {
+  const int index = FindIndex(view);
+  return index >= 0 && entries_[index].shown;
+}
+
+void ViewSet::SetToolViewsShown(bool shown) {
+  if (tool_views_shown_ == shown) {
+    return;
+  }
+  tool_views_shown_ = shown;
+  NextStamp();
+  UpdateFocus();
+}
+
+bool ViewSet::IsDrawn(const Entry& entry) const {
+  return entry.shown && (entry.view->GetPlacement() == ViewPlacement::kMain ||
+                         entry.view->IsModal() || tool_views_shown_);
+}
+
+bool ViewSet::IsDrawn(const View* view) const {
+  const int index = FindIndex(view);
+  return index >= 0 && IsDrawn(entries_[index]);
+}
+
+void ViewSet::UpdateFocus() {
+  View* focus = focus_;
+
+  // Modal views no longer drawn close, each giving the focus it would give
+  // back to the one opened after it, or to the set if it was the last.
+  for (int i = 0; i < static_cast<int>(open_modals_.size());) {
+    const OpenModal open_modal = open_modals_[i];
+    if (IsDrawn(open_modal.view)) {
+      ++i;
+      continue;
+    }
+    if (i + 1 < static_cast<int>(open_modals_.size())) {
+      open_modals_[i + 1].focus_before = open_modal.focus_before;
+    } else if (focus == open_modal.view) {
+      focus = open_modal.focus_before;
+    }
+    open_modals_.erase(open_modals_.begin() + i);
+  }
+
+  // Modal views newly drawn open, taking focus.
+  for (const Entry& entry : entries_) {
+    if (!entry.view->IsModal() || !IsDrawn(entry) ||
+        absl::c_any_of(open_modals_, [&entry](const OpenModal& open_modal) {
+          return open_modal.view == entry.view;
+        })) {
+      continue;
+    }
+    open_modals_.push_back({.view = entry.view, .focus_before = focus});
+    focus = entry.view;
+  }
+
+  if (focus != nullptr && !IsDrawn(focus)) {
+    focus = FindNextFocus(focus, /*backward=*/false);
+  }
+  ChangeFocus(focus);
+}
+
+void ViewSet::ChangeFocus(View* view) {
+  if (focus_ == view) {
+    return;
+  }
+  View* const old_focus = std::exchange(focus_, view);
+  NextStamp();
+  if (old_focus != nullptr) {
+    old_focus->OnFocusChange(false);
+  }
+  if (view != nullptr) {
+    view->OnFocusChange(true);
+  }
 }
 
 void ViewSet::SetFocus(View* view) {
   if (view != nullptr) {
-    const int index = FindIndex(view);
-    CHECK(index >= 0 && entries_[index].shown)
-        << "Focus must be on a shown view in this ViewSet";
+    CHECK(IsDrawn(view)) << "Focus must be on a drawn view in this ViewSet";
   }
-  if (focus_ == view) {
+
+  // While a modal view is open, a view that isn't modal has focus once they
+  // are all hidden.
+  if (!open_modals_.empty() && (view == nullptr || !view->IsModal())) {
+    open_modals_.front().focus_before = view;
     return;
   }
-  focus_ = view;
-  NextStamp();
+  ChangeFocus(view);
+}
+
+const View* ViewSet::GetKeyFocus() const {
+  return focus_ != nullptr && focus_->TakesKeys() ? focus_ : nullptr;
 }
 
 void ViewSet::FocusNext(bool backward) {
+  if (focus_ != nullptr && focus_->IsModal()) {
+    return;
+  }
   View* next = FindNextFocus(focus_, backward);
   if (next != nullptr) {
-    SetFocus(next);
+    ChangeFocus(next);
   }
 }
 
@@ -319,7 +416,7 @@ View* ViewSet::FindNextFocus(const View* from, bool backward) const {
   for (int i = 1; i <= count; ++i) {
     const int next = index + (backward ? -i : i);
     const Entry& entry = entries_[(next + count) % count];
-    if (entry.view != from && entry.shown && !entry.view->IsModal() &&
+    if (entry.view != from && IsDrawn(entry) && !entry.view->IsModal() &&
         entry.view->TakesKeys()) {
       return entry.view;
     }
@@ -327,33 +424,14 @@ View* ViewSet::FindNextFocus(const View* from, bool backward) const {
   return nullptr;
 }
 
-View* ViewSet::GetModalView() const {
-  for (auto it = entries_.rbegin(); it != entries_.rend(); ++it) {
-    if (it->shown && it->view->IsModal()) {
-      return it->view;
-    }
-  }
-  return nullptr;
-}
-
-View* ViewSet::GetKeyView() const {
-  if (View* modal = GetModalView(); modal != nullptr) {
-    return modal;
-  }
-  if (focus_ != nullptr && focus_->TakesKeys()) {
-    return focus_;
-  }
-  return nullptr;
-}
-
 bool ViewSet::HandleKey(uint16_t key) {
-  View* view = GetKeyView();
-  return view != nullptr && view->HandleKey(key);
+  View* const view = focus_;
+  return view != nullptr && view->TakesKeys() && view->HandleKey(key);
 }
 
 bool ViewSet::HandleKeyChange(const KeyChange& change) {
-  View* view = GetKeyView();
-  return view != nullptr && view->HandleKeyChange(change);
+  View* const view = focus_;
+  return view != nullptr && view->TakesKeys() && view->HandleKeyChange(change);
 }
 
 void ViewSet::Update() {
@@ -364,16 +442,14 @@ void ViewSet::Update() {
   updating_ = false;
 }
 
-std::vector<const View*> ViewSet::GetShown() const {
-  std::vector<const View*> shown;
+std::vector<const View*> ViewSet::GetDrawn() const {
+  std::vector<const View*> drawn;
   for (const Entry& entry : entries_) {
-    if (entry.shown) {
-      shown.push_back(entry.view);
+    if (IsDrawn(entry)) {
+      drawn.push_back(entry.view);
     }
   }
-  return shown;
+  return drawn;
 }
-
-const View* ViewSet::GetInputView() const { return GetKeyView(); }
 
 }  // namespace oz3

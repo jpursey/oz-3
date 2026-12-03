@@ -39,7 +39,9 @@ class Frontend {
   // Returns the keys since the last call. It doesn't wait for keys.
   virtual FrontendKeys TakeKeys() = 0;
 
-  // Returns whether the user asked to quit.
+  // Returns whether the user asked to quit other than with the quit key,
+  // which the app takes from the typed keys (see IsQuitKey), such as by
+  // closing the window.
   virtual bool IsQuitRequested() const = 0;
 
   //----------------------------------------------------------------------------

@@ -319,7 +319,7 @@ FrontendKeys WinConsole::TakeKeys() {
         continue;
       }
 
-      // Every key with a code is a change, the keys that quit too.
+      // Every key with a code is a change.
       const KEY_EVENT_RECORD& event = record.Event.KeyEvent;
       const bool key_down = event.bKeyDown != FALSE;
       key_state_.AddKeyEvent(event.wVirtualScanCode, key_down,
@@ -330,9 +330,7 @@ FrontendKeys WinConsole::TakeKeys() {
       const uint16_t key =
           GetKeyEvent(event.wVirtualKeyCode, event.uChar.UnicodeChar,
                       event.dwControlKeyState);
-      if (IsQuitKey(key)) {
-        g_quit_requested = true;
-      } else if (key != 0) {
+      if (key != 0) {
         keys.typed.insert(keys.typed.end(), event.wRepeatCount, key);
       }
     }

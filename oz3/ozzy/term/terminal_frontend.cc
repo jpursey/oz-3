@@ -50,8 +50,8 @@ void TerminalFrontend::Update(const ViewSet& views) {
   if (!resized && drawn_stamp_ == views.GetStamp()) {
     return;
   }
-  const std::vector<const View*> shown = views.GetShown();
-  ComposeConsoleText(LayOutConsole(shown, size), views.GetInputView(), size,
+  const std::vector<const View*> shown = views.GetDrawn();
+  ComposeConsoleText(LayOutConsole(shown, size), views.GetKeyFocus(), size,
                      picture_);
   console_->Write(DrawConsoleText(
       picture_, drawn_stamp_.has_value() ? &last_picture_ : nullptr));
@@ -85,12 +85,16 @@ std::string_view TerminalFrontendType::GetProgramName() const {
 
 std::string_view TerminalFrontendType::GetProgramHelp() const {
   return "Runs an Ozzy computer in the console, until Ctrl+Alt+Q or "
-         "Ctrl+Break, or the console's window is closed. A program on it can "
-         "restart it, or shut it down, which leaves it off until it quits. Its "
-         "drives have the disks the config gives them, and write back what "
-         "they hold when it quits or the Ozzy powers off. Paths are written "
+         "Ctrl+Break, or the console's window is closed. Ctrl+Alt+P opens and "
+         "closes its panel, whose commands power the Ozzy on and off, change "
+         "its disks, and quit (help lists them). A program on it can restart "
+         "it, or shut it down, which leaves it off with the panel open. Its "
+         "drives have the disks the config gives them until the panel changes "
+         "them, and write back what they hold when it quits or the Ozzy powers "
+         "off. Paths are written "
          "the operating system's way, absolute or relative to the current "
-         "directory, and a config's disk images relative to its folder, which "
+         "directory, or with a protocol, and a config's disk images relative "
+         "to its folder, which "
          "is also config:/ (the current directory without a config).";
 }
 

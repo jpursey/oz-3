@@ -479,9 +479,13 @@ Both apps are three layers, and differ only in how they present the last:
 - **The panel** is the host's controls for the machine, as the switches and
   drive slots on the front of a machine were: commands to power it on and off,
   restart it, change disks, and quit, with more to come (such as pausing, the
-  speed, and the debugger). The commands, and what they do to the state, are
-  in the `ozzy` library, tested against a fake `Console` as the rest of the
-  frontend is, so each app only presents them.
+  speed, and the debugger). It is views tiled around the machine's (a status
+  above it, and a log and a command prompt below it, with an error floating
+  over them all until it is dismissed), and a registry of commands, each with
+  its arguments' grammar and hot keys. The views, the commands, and what they
+  do to the state are in the `ozzy/app` library, tested against a fake
+  frontend, so each app only places and draws the views (see the worklog's
+  [Panel](worklog/panel.md)).
 
 ### Power
 
@@ -508,37 +512,41 @@ What powering off does is up to the app:
 - `ozzyterm --headless` exits, with the exit code as its own. Windows keeps
   all of it, so -1 is -1. POSIX systems keep its low 8 bits, so -1 is 255, and
   codes from 0 to 255 are the same everywhere.
-- Otherwise, only the machine is off. The panel says so, with the exit code
-  ("Ozzy shut down, exit code 3"), and its `on` command powers it on again.
-  Quitting from the panel exits with 0.
+- Otherwise, only the machine is off. The panel opens, and its log says so,
+  with the exit code ("The Ozzy shut down, exit code 3."), and its `on`
+  command powers it on again. Quitting from the panel exits with 0.
 
 ### The panel's commands
 
-Ctrl+Alt+P opens the panel and closes it again, in both apps, and Ctrl+Alt+Q
-still quits at once. While the panel is open, keys go to it rather than to the
-keyboard, but the machine keeps running, as a machine doesn't stop when its
-front panel is looked at. While the machine is off, there is nothing else for
-keys to go to, so the panel stays open.
+Ctrl+Alt+P opens the panel and closes it again, in both apps, whether the
+machine is on or off, and Ctrl+Alt+Q still quits at once. While the panel is
+open, keys go to it rather than to the keyboard (unless F6 moves them back to
+the machine), but the machine keeps running, as a machine doesn't stop when
+its front panel is looked at. A program's shutdown, or a power on that fails,
+opens it.
 
-| Command                   | What                                               |
-| ------------------------- | -------------------------------------------------- |
-| `on`                      | Power the machine on                               |
-| `off`                     | Power it off, as at a clean shutdown               |
-| `restart`                 | Power it off and on again                          |
-| `insert <drive> <image>`  | Put a disk image in a drive (`insert A: work.ozd`) |
-| `eject <drive>`           | Take the disk out of a drive, as a floppy pulled   |
-| `drives`                  | List each drive and the image in it                |
-| `help`                    | List the commands                                  |
-| `quit`                    | Quit the app, powering the machine off first       |
+| Command                    | What                                                   |
+| -------------------------- | ------------------------------------------------------ |
+| `on`                       | Power the machine on, and close the panel              |
+| `off`                      | Power it off, as at a clean shutdown                   |
+| `restart`                  | Power it off and on again, and close the panel         |
+| `insert <drive> "<image>"` | Put a disk image in a drive (`insert A: "work.ozd"`)   |
+| `eject <drive>`            | Take the disk out of a drive, as a floppy pulled       |
+| `drives`                   | List each drive and the image in it                    |
+| `stats`                    | Say how the machine has run, and its speed             |
+| `status`                   | Show or hide the status                                |
+| `log`                      | Show or hide the log (Ctrl+L)                          |
+| `help [<command>]`         | List the commands, or say how to use one (Ctrl+H, F1)  |
+| `quit`                     | Quit the app, powering the machine off first           |
 
 Paths go through the file system, as every path the apps open does. A path
 with no protocol is as typed at a shell: absolute, or relative to the current
 directory. The `config:` protocol is the config file's folder (or the current
 directory, without a config file), which is also where the config's own image
-paths are from by default. So `insert A: config:disks/work.ozd` takes a disk
-from beside the config, and a config can name `file:` paths of its own. On
-Windows, each drive letter is a protocol already, so `insert A: C:\disks\a.ozd`
-opens as written.
+paths are from by default. So `insert A: "config:/disks/work.ozd"` takes a
+disk from beside the config, and a config can name `file:` paths of its own.
+On Windows, each drive letter is a protocol already, so
+`insert A: "C:\disks\a.ozd"` opens as written.
 
 ### `ozzyterm`
 
@@ -550,10 +558,10 @@ has, so how it is shown is chosen by the command line, never by the config:
   the console's width, scroll up from the bottom, and are drawn whole again on
   a resize, as the picture is. With neither, it shows a message saying so.
 
-The panel takes the whole console in place of either: the machine's status at
-the top (whether it is on, its clock rate and how well the host is keeping up,
-and each drive's image), the panel's messages, and a command line at the
-bottom. The console is given back as it was found once `ozzyterm` quits, so
+The panel's views are tiled around either: the machine's status at the top
+(whether it is on, its clock rate and how well the host is keeping up, and
+each drive's image), and the log of the panel's messages and a command line at
+the bottom, with an error drawn over them all. The console is given back as it was found once `ozzyterm` quits, so
 the teletype's lines don't stay in the terminal; `--headless` is for a
 transcript.
 

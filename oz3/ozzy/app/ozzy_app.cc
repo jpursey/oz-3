@@ -6,7 +6,9 @@
 #include "oz3/ozzy/app/ozzy_app.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -18,14 +20,17 @@
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_join.h"
 #include "absl/time/time.h"
 #include "gb/cli/cli.h"
 #include "gb/cli/cli_writer.h"
 #include "gb/cli/run_command_line.h"
 #include "gb/file/file_system.h"
 #include "gb/file/path.h"
+#include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/frontend_keys.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
@@ -108,11 +113,9 @@ absl::Status RegisterConfigProtocol(gb::FileSystem& file_system,
   return absl::OkStatus();
 }
 
-// Returns `stats` as --stats writes them, ending with a newline.
+// Returns `stats`, which must have a frame, as --stats writes them, a line
+// each, ending with a newline.
 std::string FormatStats(const OzzyAppStats& stats) {
-  if (stats.frames == 0) {
-    return "The Ozzy quit before its first frame.\n";
-  }
   const double secs = absl::ToDoubleSeconds(stats.time);
   return absl::StrFormat(
       "%d frames in %.2f s: %.2f frames a second\n"
@@ -123,15 +126,71 @@ std::string FormatStats(const OzzyAppStats& stats) {
       stats.cycles / secs);
 }
 
+// Returns `hz` in units of 10 to the `digits` Hz, exactly, with no trailing
+// zeros after the point, followed by `name`.
+std::string FormatInUnit(int64_t hz, int digits, std::string_view name) {
+  int64_t unit = 1;
+  for (int digit = 0; digit < digits; ++digit) {
+    unit *= 10;
+  }
+  std::string fraction = absl::StrFormat("%0*d", digits, hz % unit);
+  while (!fraction.empty() && fraction.back() == '0') {
+    fraction.pop_back();
+  }
+  return absl::StrCat(hz / unit, fraction.empty() ? "" : ".", fraction, " ",
+                      name);
+}
+
+// Returns the clock rate `hz` for the user, exactly, in Hz, kHz, or MHz.
+std::string FormatClockRate(int64_t hz) {
+  if (hz >= 1'000'000) {
+    return FormatInUnit(hz, 6, "MHz");
+  }
+  if (hz >= 1'000) {
+    return FormatInUnit(hz, 3, "kHz");
+  }
+  return absl::StrCat(hz, " Hz");
+}
+
+//==============================================================================
+// The panel
+//==============================================================================
+
+// The panel's hot keys of its own, which move focus to the next or previous
+// shown view that takes keys.
+constexpr uint16_t kFocusNextKey = kKeyF6;
+constexpr uint16_t kFocusPreviousKey = kKeyF6 | kKeyShift;
+
+// The hot keys of the log and help commands.
+constexpr uint16_t kLogKey = CtrlKey('L');
+constexpr uint16_t kHelpKey = CtrlKey('H');
+
+// The error a command returns for the user.
+absl::Status CommandError(std::string_view message) {
+  return absl::FailedPreconditionError(message);
+}
+
 }  // namespace
 
 //==============================================================================
 // OzzyApp
 //==============================================================================
 
-OzzyApp::OzzyApp() : machine_registration_(views_.Add(&machine_view_)) {
+OzzyApp::OzzyApp() {
+  view_registrations_.push_back(views_.Add(&machine_view_));
+  view_registrations_.push_back(views_.Add(&status_view_));
+  view_registrations_.push_back(views_.Add(&log_view_));
+  view_registrations_.push_back(views_.Add(&prompt_view_));
+  view_registrations_.push_back(views_.Add(&error_view_));
+
+  // The panel's views are the tool views, so they are drawn while it is open.
+  // The log is shown once something asks for it, and the error while it has a
+  // message.
   views_.SetShown(&machine_view_, true);
+  views_.SetShown(&status_view_, true);
+  views_.SetShown(&prompt_view_, true);
   views_.SetFocus(&machine_view_);
+  RegisterCommands();
 }
 
 bool OzzyApp::Init(const std::vector<std::string_view>& args) {
@@ -173,6 +232,9 @@ bool OzzyApp::Update(absl::Duration delta_time) {
     return false;
   }
   HandleKeys();
+  if (quit_) {
+    return false;
+  }
   if (!host_->IsOn()) {
     ShowViews();
     return true;
@@ -184,9 +246,9 @@ bool OzzyApp::Update(absl::Duration delta_time) {
   ++stats_.frames;
   stats_.time += delta_time;
   stats_.cycles += result.cycles;
-  if (result.power_request.has_value() &&
-      !DoPowerRequest(*result.power_request)) {
-    return false;
+  UpdateSpeed();
+  if (result.power_request.has_value()) {
+    DoPowerRequest(*result.power_request);
   }
   ShowViews();
   stats_.frame_time += clock_->Now() - frame_start;
@@ -200,7 +262,7 @@ void OzzyApp::CleanUp() {
   // The Ozzy is detached from the machine view before it powers off, even
   // where creating the frontend failed.
   if (host_ != nullptr && host_->IsOn()) {
-    PowerOff(std::nullopt);
+    PowerOff();
   }
 
   // The frontend gives the console back first, so the results are in the
@@ -263,17 +325,17 @@ bool OzzyApp::Start(const gb::CliCommandLine& command_line) {
   }
   host_ = *std::move(host);
 
-  // The Ozzy is powered on before the frontend is created, so an Ozzy that
-  // fails never touches what the frontend takes over, such as the console.
-  if (!PowerOn()) {
-    return false;
-  }
+  // The frontend is created before the Ozzy powers on, so a power on that
+  // fails is shown in the panel.
   absl::StatusOr<std::unique_ptr<Frontend>> frontend = (*factory)->Create();
   if (!frontend.ok()) {
     return Fail(frontend.status().message());
   }
   frontend_ = *std::move(frontend);
   write_stats_ = command_line.Get(kStats);
+  if (const absl::Status status = PowerOn(); !status.ok()) {
+    ShowPowerOnError(status);
+  }
   return true;
 }
 
@@ -283,46 +345,180 @@ bool OzzyApp::Fail(std::string_view message) {
   return false;
 }
 
-bool OzzyApp::PowerOn() {
+//------------------------------------------------------------------------------
+// Power
+//------------------------------------------------------------------------------
+
+absl::Status OzzyApp::PowerOn() {
   if (const absl::Status status = host_->PowerOn(); !status.ok()) {
-    return Fail(absl::StrCat("Failed to create the Ozzy: ", status.message()));
+    return CommandError(
+        absl::StrCat("Failed to power on the Ozzy: ", status.message()));
   }
   Ozzy* const ozzy = host_->GetOzzy();
   power_on_callback_(*ozzy);
   machine_view_.Attach(ozzy);
-  return true;
+  speed_start_ = stats_;
+  return absl::OkStatus();
 }
 
-void OzzyApp::PowerOff(std::optional<int> exit_code) {
-  machine_view_.Detach(exit_code);
+void OzzyApp::PowerOff() {
+  machine_view_.Detach();
   host_->PowerOff();
+  speed_percent_.reset();
 }
 
-bool OzzyApp::DoPowerRequest(const PowerRequest& request) {
+void OzzyApp::ShowPowerOnError(const absl::Status& status) {
+  ShowError(status.message());
+  SetPanelOpen(true);
+}
+
+void OzzyApp::DoPowerRequest(const PowerRequest& request) {
   switch (request.command) {
     case PowerCommand::kShutDown:
-      // The app stays open, with the Ozzy off, until the user quits.
-      PowerOff(request.exit_code);
-      return true;
+      // The app stays open, with the Ozzy off and the panel ready for `on`,
+      // until the user quits.
+      PowerOff();
+      log_view_.AddLines(absl::StrCat("The Ozzy shut down, exit code ",
+                                      request.exit_code, "."));
+      views_.SetShown(&log_view_, true);
+      SetPanelOpen(true);
+      return;
     case PowerCommand::kRestart:
-      PowerOff(std::nullopt);
-      return PowerOn();
+      PowerOff();
+      if (const absl::Status status = PowerOn(); !status.ok()) {
+        ShowPowerOnError(status);
+        return;
+      }
+      log_view_.AddLines("The Ozzy restarted.");
+      return;
   }
-  return true;
 }
+
+void OzzyApp::UpdateSpeed() {
+  const absl::Duration time = stats_.time - speed_start_.time;
+  if (time < absl::Seconds(1)) {
+    return;
+  }
+  const double expected_cycles =
+      static_cast<double>(host_->GetClockHz()) * absl::ToDoubleSeconds(time);
+  const Cycles cycles = stats_.cycles - speed_start_.cycles;
+  speed_percent_ = static_cast<int>(
+      std::lround(100.0 * static_cast<double>(cycles) / expected_cycles));
+  speed_start_ = stats_;
+}
+
+//------------------------------------------------------------------------------
+// Keys and views
+//------------------------------------------------------------------------------
 
 void OzzyApp::HandleKeys() {
   // Keys are taken while no view takes them too, so they don't pile up.
   const FrontendKeys keys = frontend_->TakeKeys();
+  const View* const focus = views_.GetFocus();
   for (const uint16_t key : keys.typed) {
-    views_.HandleKey(key);
+    HandleKey(key);
+    if (quit_) {
+      return;
+    }
   }
-  for (const KeyChange& change : keys.changes) {
-    views_.HandleKeyChange(change);
+
+  // In a frame where the typed keys moved focus to another view, key changes
+  // are dropped, so the keys that moved it (such as the panel key's tap) don't
+  // reach that view.
+  if (views_.GetFocus() == focus) {
+    for (const KeyChange& change : keys.changes) {
+      views_.HandleKeyChange(change);
+    }
   }
 }
 
+void OzzyApp::HandleKey(uint16_t key) {
+  if (IsQuitKey(key)) {
+    quit_ = true;
+    return;
+  }
+  if (IsPanelKey(key)) {
+    SetPanelOpen(!views_.AreToolViewsShown());
+    return;
+  }
+
+  // A modal view takes every key, ahead of the panel's hot keys.
+  const View* const focus = views_.GetFocus();
+  if (focus != nullptr && focus->IsModal()) {
+    views_.HandleKey(key);
+    return;
+  }
+  if (RunHotKey(key)) {
+    return;
+  }
+  views_.HandleKey(key);
+  if (std::optional<std::string> line = prompt_view_.TakeLine();
+      line.has_value()) {
+    RunLine(*line);
+  }
+}
+
+bool OzzyApp::RunHotKey(uint16_t key) {
+  if (!views_.AreToolViewsShown()) {
+    return false;
+  }
+  if (key == kFocusNextKey || key == kFocusPreviousKey) {
+    views_.FocusNext(/*backward=*/key == kFocusPreviousKey);
+    return true;
+  }
+  std::optional<absl::StatusOr<std::string>> result = commands_.RunHotKey(key);
+  if (!result.has_value()) {
+    return false;
+  }
+  ShowResult(*std::move(result));
+  return true;
+}
+
+void OzzyApp::RunLine(std::string_view line) {
+  log_view_.AddLines(absl::StrCat("> ", line));
+  ShowResult(commands_.Run(line));
+}
+
+void OzzyApp::ShowResult(absl::StatusOr<std::string> result) {
+  if (!result.ok()) {
+    ShowError(result.status().message());
+  } else if (!result->empty()) {
+    log_view_.AddLines(*result);
+  }
+}
+
+void OzzyApp::ShowError(std::string_view message) {
+  error_view_.SetMessage(message);
+  log_view_.AddLines(message);
+  views_.SetShown(&error_view_, true);
+}
+
+void OzzyApp::SetPanelOpen(bool open) {
+  // Opening an open panel still focuses the prompt, as the machine view may
+  // have focus.
+  views_.SetToolViewsShown(open);
+  views_.SetFocus(open ? static_cast<View*>(&prompt_view_) : &machine_view_);
+}
+
+std::string OzzyApp::GetStatusText() const {
+  std::string text = absl::StrCat("Ozzy: ", host_->IsOn() ? "on" : "off", ", ",
+                                  FormatClockRate(host_->GetClockHz()));
+  if (speed_percent_.has_value()) {
+    absl::StrAppend(&text, ", ", *speed_percent_, "%");
+  }
+  for (int drive = 0; drive < host_->GetDriveCount(); ++drive) {
+    const std::string_view image = host_->GetDiskImage(drive);
+    absl::StrAppend(&text, "   ", Ozzy::kDriveNames[drive], " ",
+                    image.empty() ? "empty" : gb::RemoveFolder(image));
+  }
+  return text;
+}
+
 void OzzyApp::ShowViews() {
+  // The status is only kept up to date while it is shown.
+  if (views_.IsDrawn(&status_view_)) {
+    status_view_.SetText(GetStatusText());
+  }
   views_.Update();
   frontend_->Update(views_);
   if (machine_view_.TakeBell()) {
@@ -339,8 +535,200 @@ void OzzyApp::WriteResults() {
 
   // The stats were asked for, so they are written as help is.
   if (write_stats_) {
-    writer(gb::CliText::kHelp, FormatStats(stats_));
+    writer(gb::CliText::kHelp, stats_.frames == 0
+                                   ? "The Ozzy quit before its first frame.\n"
+                                   : FormatStats(stats_));
   }
+}
+
+//------------------------------------------------------------------------------
+// Commands
+//------------------------------------------------------------------------------
+
+void OzzyApp::RegisterCommands() {
+  const auto add = [this](CommandDef def) {
+    command_registrations_.push_back(
+        commands_.Register(std::make_unique<CommandDef>(std::move(def))));
+  };
+  add({.name = "on",
+       .usage = "on",
+       .summary = "Powers the Ozzy on, and closes the panel.",
+       .run = std::bind_front(&OzzyApp::RunOn, this)});
+  add({.name = "off",
+       .usage = "off",
+       .summary = "Powers the Ozzy off, as at a clean shutdown.",
+       .run = std::bind_front(&OzzyApp::RunOff, this)});
+  add({.name = "restart",
+       .usage = "restart",
+       .summary = "Powers the Ozzy off if it is on, then on as on does.",
+       .run = std::bind_front(&OzzyApp::RunRestart, this)});
+  add({.name = "insert",
+       .args = R"($drive=%ident [^":"] $image=%string)",
+       .usage = "insert <drive> \"<image>\"",
+       .summary = "Puts a disk image in an empty drive.",
+       .description =
+           "The image is a path in double quotes, as written, with no "
+           "escapes: absolute, relative to the current directory, or from the "
+           "config file's folder as config:/. The disk stays in its drive "
+           "through restarts until it is ejected.",
+       .run = std::bind_front(&OzzyApp::RunInsert, this)});
+  add({.name = "eject",
+       .args = R"($drive=%ident [^":"])",
+       .usage = "eject <drive>",
+       .summary = "Takes the disk out of a drive, as a floppy pulled.",
+       .description =
+           "What the Ozzy's file system hadn't written to the disk is lost.",
+       .run = std::bind_front(&OzzyApp::RunEject, this)});
+  add({.name = "drives",
+       .usage = "drives",
+       .summary = "Lists each drive and the path of its disk image.",
+       .run = std::bind_front(&OzzyApp::RunDrives, this)});
+  add({.name = "stats",
+       .usage = "stats",
+       .summary = "Says how the Ozzy has run so far, as --stats does.",
+       .run = std::bind_front(&OzzyApp::RunStats, this)});
+  add({.name = "status",
+       .usage = "status",
+       .summary = "Shows or hides the status.",
+       .run = std::bind_front(&OzzyApp::RunStatus, this)});
+  add({.name = "log",
+       .usage = "log",
+       .summary = "Shows or hides the log.",
+       .description = "While the log has focus (F6), Up, Down, PageUp, "
+                      "PageDown, Home, and End scroll it.",
+       .hot_keys = {kLogKey},
+       .run = std::bind_front(&OzzyApp::RunLog, this)});
+  add({.name = "help",
+       .args = "[$command=%ident]",
+       .usage = "help [<command>]",
+       .summary = "Lists the commands, or describes one.",
+       .description = "Ctrl+Alt+P closes the panel, and F6 and Shift+F6 move "
+                      "focus between the machine, the log, and the prompt.",
+       .hot_keys = {kHelpKey, kKeyF1},
+       .run = std::bind_front(&OzzyApp::RunHelp, this)});
+  add({.name = "quit",
+       .usage = "quit",
+       .summary = "Powers the Ozzy off, and quits.",
+       .run = std::bind_front(&OzzyApp::RunQuit, this)});
+}
+
+absl::StatusOr<int> OzzyApp::GetDrive(const gb::ParsedItem& args) const {
+  const std::string_view name = args.GetString("drive");
+  if (name.size() != 1 || !absl::ascii_isalpha(name[0])) {
+    return CommandError(absl::StrFormat("\"%s\" isn't a drive.", name));
+  }
+  const int drive = name[0] - 'a';
+  if (drive >= host_->GetDriveCount()) {
+    return CommandError(absl::StrCat("The Ozzy has no drive ",
+                                     absl::AsciiStrToUpper(name), ":."));
+  }
+  return drive;
+}
+
+absl::StatusOr<std::string> OzzyApp::RunOn(const gb::ParsedItem& args) {
+  if (host_->IsOn()) {
+    return CommandError("The Ozzy is on already.");
+  }
+  return RunRestart(args);
+}
+
+absl::StatusOr<std::string> OzzyApp::RunOff(const gb::ParsedItem&) {
+  if (!host_->IsOn()) {
+    return CommandError("The Ozzy is off already.");
+  }
+  PowerOff();
+  return "The Ozzy is off.";
+}
+
+absl::StatusOr<std::string> OzzyApp::RunRestart(const gb::ParsedItem&) {
+  const bool was_on = host_->IsOn();
+  if (was_on) {
+    PowerOff();
+  }
+  if (const absl::Status status = PowerOn(); !status.ok()) {
+    return status;
+  }
+  SetPanelOpen(false);
+  return was_on ? "The Ozzy restarted." : "The Ozzy is on.";
+}
+
+absl::StatusOr<std::string> OzzyApp::RunInsert(const gb::ParsedItem& args) {
+  const absl::StatusOr<int> drive = GetDrive(args);
+  if (!drive.ok()) {
+    return drive.status();
+  }
+  if (const absl::Status status =
+          host_->InsertDisk(*drive, args.GetString("image"));
+      !status.ok()) {
+    return status;
+  }
+  return absl::StrCat(Ozzy::kDriveNames[*drive], " has ",
+                      host_->GetDiskImage(*drive), ".");
+}
+
+absl::StatusOr<std::string> OzzyApp::RunEject(const gb::ParsedItem& args) {
+  const absl::StatusOr<int> drive = GetDrive(args);
+  if (!drive.ok()) {
+    return drive.status();
+  }
+  const std::string image(host_->GetDiskImage(*drive));
+  if (const absl::Status status = host_->EjectDisk(*drive); !status.ok()) {
+    return status;
+  }
+  return absl::StrCat("Ejected ", image, " from ", Ozzy::kDriveNames[*drive],
+                      ".");
+}
+
+absl::StatusOr<std::string> OzzyApp::RunDrives(const gb::ParsedItem&) const {
+  if (host_->GetDriveCount() == 0) {
+    return "The Ozzy has no drives.";
+  }
+  std::vector<std::string> lines;
+  for (int drive = 0; drive < host_->GetDriveCount(); ++drive) {
+    const std::string_view image = host_->GetDiskImage(drive);
+    lines.push_back(absl::StrCat(Ozzy::kDriveNames[drive], " ",
+                                 image.empty() ? "empty" : image));
+  }
+  return absl::StrJoin(lines, "\n");
+}
+
+absl::StatusOr<std::string> OzzyApp::RunStats(const gb::ParsedItem&) const {
+  std::string text =
+      stats_.frames == 0 ? "The Ozzy hasn't run yet.\n" : FormatStats(stats_);
+  absl::StrAppend(&text, "The clock rate is ",
+                  FormatClockRate(host_->GetClockHz()));
+  if (speed_percent_.has_value()) {
+    absl::StrAppend(&text, ", and the Ozzy ran at ", *speed_percent_,
+                    "% of it over the last second.");
+  } else {
+    absl::StrAppend(&text, ".");
+  }
+  return text;
+}
+
+absl::StatusOr<std::string> OzzyApp::RunStatus(const gb::ParsedItem&) {
+  views_.SetShown(&status_view_, !views_.IsShown(&status_view_));
+  return std::string();
+}
+
+absl::StatusOr<std::string> OzzyApp::RunLog(const gb::ParsedItem&) {
+  views_.SetShown(&log_view_, !views_.IsShown(&log_view_));
+  return std::string();
+}
+
+absl::StatusOr<std::string> OzzyApp::RunHelp(const gb::ParsedItem& args) {
+  const std::string_view name = args.GetString("command");
+  absl::StatusOr<std::string> help =
+      name.empty() ? commands_.GetHelp() : commands_.GetHelp(name);
+  if (help.ok()) {
+    views_.SetShown(&log_view_, true);
+  }
+  return help;
+}
+
+absl::StatusOr<std::string> OzzyApp::RunQuit(const gb::ParsedItem&) {
+  quit_ = true;
+  return std::string();
 }
 
 }  // namespace oz3

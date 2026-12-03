@@ -20,6 +20,7 @@
 #include "absl/types/span.h"
 #include "gb/cli/cli.h"
 #include "gb/cli/cli_command_line.h"
+#include "gb/container/queue.h"
 #include "oz3/devices/screen/screen.h"
 #include "oz3/ozzy/app/frontend.h"
 #include "oz3/ozzy/app/frontend_keys.h"
@@ -71,8 +72,9 @@ struct FakeFrontendState {
   // The quit is requested once Update has been called this many times.
   int quit_after_updates = 1;
 
-  // The keys the next TakeKeys returns.
-  FrontendKeys keys;
+  // The keys each TakeKeys returns, a frame's keys each, oldest first. Once
+  // they run out, TakeKeys returns none.
+  gb::Queue<FrontendKeys> keys = gb::Queue<FrontendKeys>(16);
 
   // The size each shown view's text is recorded at (see FakeFrame).
   TextSize text_size = {.columns = ScreenSettings().columns,
@@ -113,7 +115,14 @@ class FakeFrontend final : public Frontend {
   }
   ~FakeFrontend() override { state_->alive = false; }
 
-  FrontendKeys TakeKeys() override { return std::exchange(state_->keys, {}); }
+  FrontendKeys TakeKeys() override {
+    if (state_->keys.empty()) {
+      return {};
+    }
+    FrontendKeys keys = std::move(state_->keys.front());
+    state_->keys.pop();
+    return keys;
+  }
 
   bool IsQuitRequested() const override {
     return absl::c_count(state_->calls, "Update") >= state_->quit_after_updates;
@@ -123,7 +132,7 @@ class FakeFrontend final : public Frontend {
     state_->calls.push_back("Update");
     FakeFrame& frame = state_->frames.emplace_back();
     frame.stamp = views.GetStamp();
-    for (const View* view : views.GetShown()) {
+    for (const View* view : views.GetDrawn()) {
       frame.shown.push_back(
           {.name = std::string(view->GetName()),
            .rows = GetRows(view->GetText(state_->text_size))});

@@ -149,7 +149,7 @@ TEST(TerminalKeysTest, UnfinishedSequencesAreReadAsTheyAre) {
   EXPECT_THAT(reader.ReadKeys(""), ElementsAre('O' | kKeyAlt));
 }
 
-TEST(TerminalKeysTest, CtrlAltQQuits) {
+TEST(TerminalKeysTest, CtrlAltQIsTheQuitKey) {
   const std::vector<uint16_t> keys = ReadAllKeys("\x1B\x11");
   ASSERT_EQ(keys.size(), 1);
   EXPECT_TRUE(IsQuitKey(keys[0]));

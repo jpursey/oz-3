@@ -21,11 +21,11 @@ namespace oz3 {
 // underline as underline, unless the cell is underlined already, and the
 // others by inverting the cell. A cursor outside its view's area isn't shown.
 // The picture's cursor is the
-// focus cursor (kFocus) of `input_view` (see ViewSet::GetInputView), if it is
+// focus cursor (kFocus) of `key_focus` (see ViewSet::GetKeyFocus), if it is
 // placed and has one, and no view placed after it covers the cursor; it has
 // no other. The cells' storage is reused, as with ResetTextContent.
 void ComposeConsoleText(absl::Span<const ConsoleViewPlace> places,
-                        const View* input_view, ConsoleSize size,
+                        const View* key_focus, ConsoleSize size,
                         TextContent& picture);
 
 // Returns the text that draws `picture` in a console from its top left, with

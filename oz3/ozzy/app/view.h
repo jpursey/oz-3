@@ -63,8 +63,8 @@ enum class TextCursorMode {
   kNone,
 
   // Where typing goes, which a frontend shows with its own cursor (such as the
-  // terminal's), only while the view is its set's input view (see
-  // ViewSet::GetInputView). It blinks if `cursor_blinks`.
+  // terminal's), only while the view is focused and takes keys (see
+  // ViewSet::GetKeyFocus). It blinks if `cursor_blinks`.
   kFocus,
 
   // Part of what the view shows, which a frontend draws in the view's cells
@@ -162,13 +162,14 @@ enum class ViewPlacement {
   kFloating,  // Over the tiled views, centered at its preferred size.
 };
 
-// Whether a shown view takes every key, ahead of the focused view.
+// Whether a view is modal: it takes focus while it is shown, and gives it back
+// once hidden (see ViewSet).
 enum class ViewInput { kFocused, kModal };
 
 // Something an app shows. A view lays out its content as text at the size a
 // frontend gives it, and may also have an image, which a frontend that draws
-// pixels uses in place of the text. It takes keys while it has focus, or while
-// it is shown if it is modal.
+// pixels uses in place of the text. It takes keys while it has focus, which a
+// modal view takes while it is shown.
 //
 // Every change to what a view shows must call Changed(), or a frontend won't
 // draw it, and GetText keeps the text laid out before it. A view is in at most
@@ -207,8 +208,8 @@ class View {
   // doesn't is given none, and focus moves past it. False by default.
   virtual bool TakesKeys() const;
 
-  // Input, while the view has focus or is modal. Each returns whether the view
-  // took the key. By default, neither takes any.
+  // Input, while the view has focus. Each returns whether the view took the
+  // key. By default, neither takes any.
   virtual bool HandleKey(uint16_t key);
   virtual bool HandleKeyChange(const KeyChange& change);
 
@@ -250,6 +251,14 @@ class View {
   // Returns the size the text was last laid out at (see GetText), or zero by
   // zero if it never was.
   TextSize GetLaidOutSize() const { return text_.size; }
+
+  // Hides the view in its set, if it is in one, such as when a key it handles
+  // dismisses it.
+  void Close();
+
+  // Called when the view gains or loses its set's focus, with whether it has
+  // it now. It must not change the set. Does nothing by default.
+  virtual void OnFocusChange(bool has_focus);
 
   // Lays out the view's text in `content`, which ResetTextContent has made the
   // size asked for, all spaces with no cursor.
@@ -301,8 +310,17 @@ class ViewRegistration final {
 // ViewSet
 //==============================================================================
 
-// The views an app shows, in drawing order (bottom up), which are shown, and
+// The views an app shows, in drawing order (bottom up), which are drawn, and
 // which has focus. It must outlive every registration it gives.
+//
+// A view is drawn while it is shown (see SetShown), and it is the main view
+// (ViewPlacement::kMain), modal, or one of the tool views while they are shown
+// (see SetToolViewsShown). The tool views are every other view, such as an
+// app's controls around its main view.
+//
+// Focus is on a drawn view, or none. Showing a modal view gives it focus, and
+// hiding it gives focus back to what had it before, so the modal views open
+// at once are a stack, the focus on the last opened.
 class ViewSet final {
  public:
   ViewSet() = default;
@@ -320,30 +338,44 @@ class ViewSet final {
   // this one.
   ViewRegistration Add(View* view);
 
-  // Shows or hides `view`, which must be in the set. Hiding the focused view
-  // moves focus to the next view as FocusNext does, or to none.
+  // Shows or hides `view`, which must be in the set: whether it is drawn while
+  // the rules above allow it. A focused view that is no longer drawn loses
+  // focus to the next view as FocusNext finds it, or to none.
   void SetShown(View* view, bool shown);
+  bool IsShown(const View* view) const;
+
+  // Shows or hides the tool views, as a group, keeping each view's own shown
+  // state. They are hidden at first.
+  void SetToolViewsShown(bool shown);
+  bool AreToolViewsShown() const { return tool_views_shown_; }
+
+  // Returns whether `view` is drawn.
+  bool IsDrawn(const View* view) const;
 
   //----------------------------------------------------------------------------
-  // Focus and input
+  // Focus and keys
   //----------------------------------------------------------------------------
 
-  // Gives focus to `view`, which must be shown, or to none if it is null. A
+  // Gives focus to `view`, which must be drawn, or to none if it is null. A
   // focused view that doesn't take keys at the moment (see View::TakesKeys)
-  // keeps focus, and is given keys once it does.
+  // keeps focus, and is given keys once it does. While a modal view has focus,
+  // a view that isn't modal is given focus once the modal views are hidden.
   void SetFocus(View* view);
   View* GetFocus() const { return focus_; }
 
-  // Moves focus to the next shown view that takes keys and isn't modal (a
-  // modal view takes keys without focus) after the focused one,
-  // or before it if `backward`, wrapping around. With no focused view, it is
-  // the first such view (or the last, if `backward`). Focus is unchanged if no
-  // other view takes keys.
+  // Returns the focused view if it takes keys, which is where keys go and
+  // where a frontend shows a focus cursor (see TextCursorMode::kFocus), or
+  // null.
+  const View* GetKeyFocus() const;
+
+  // Moves focus to the next drawn view that takes keys and isn't modal after
+  // the focused one, or before it if `backward`, wrapping around. With no
+  // focused view, it is the first such view (or the last, if `backward`).
+  // Focus is unchanged if no other view takes keys, or a modal view has it.
   void FocusNext(bool backward);
 
-  // Gives `key` to the topmost shown modal view, or else the focused view if
-  // it takes keys. Returns whether one took it. A modal view that doesn't take
-  // a key still keeps it from the focused view.
+  // Gives `key` to the focused view if it takes keys. Returns whether it took
+  // it.
   bool HandleKey(uint16_t key);
   bool HandleKeyChange(const KeyChange& change);
 
@@ -355,18 +387,13 @@ class ViewSet final {
   // remove views.
   void Update();
 
-  // Returns the shown views, bottom up.
-  std::vector<const View*> GetShown() const;
-
-  // Returns the view whose cursor is shown, which is the one keys go to: the
-  // topmost shown modal view, or else the focused view if it takes keys, or
-  // null for none.
-  const View* GetInputView() const;
+  // Returns the drawn views, bottom up.
+  std::vector<const View*> GetDrawn() const;
 
   // Returns the newest stamp of any view in the set, or of the last change to
-  // which views are in it, shown, or focused. Stamps come from one sequence for
-  // the whole set, so a frontend keeps a single number: the newest stamp it
-  // drew.
+  // which views are in it, drawn, or focused. Stamps come from one sequence
+  // for the whole set, so a frontend keeps a single number: the newest stamp
+  // it drew.
   int64_t GetStamp() const { return stamp_; }
 
  private:
@@ -378,15 +405,32 @@ class ViewSet final {
     bool shown;
   };
 
+  // A modal view that is open, and the focus it gives back when it hides.
+  struct OpenModal {
+    View* view;
+    View* focus_before;
+  };
+
   int64_t NextStamp() { return ++stamp_; }
   void Remove(View* view);
   int FindIndex(const View* view) const;  // -1 if it isn't in the set.
-  View* GetModalView() const;
-  View* GetKeyView() const;  // The modal view, or a focused view taking keys.
+  bool IsDrawn(const Entry& entry) const;
   View* FindNextFocus(const View* from, bool backward) const;
+
+  // Sets focus_ to `view`, telling the views that gain and lose it.
+  void ChangeFocus(View* view);
+
+  // Updates focus and the open modal views after a change to which views are
+  // drawn.
+  void UpdateFocus();
 
   std::vector<Entry> entries_;
   View* focus_ = nullptr;
+  bool tool_views_shown_ = false;
+
+  // The modal views drawn, in the order they were shown.
+  std::vector<OpenModal> open_modals_;
+
   int64_t stamp_ = 0;
   bool updating_ = false;  // In Update, when views can't be added or removed.
 };

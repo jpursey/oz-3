@@ -67,6 +67,7 @@ set(oz3_ozzy_app_TEST_DEPS
   absl::algorithm_container
   absl::any_invocable
   gb_cli
+  gb_container
   gb_file
   oz3_disk_testing
   oz3_ozzy_testing

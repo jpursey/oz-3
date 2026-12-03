@@ -37,5 +37,24 @@ TEST(FrontendKeysTest, KeyNamesWithModifiers) {
             "Ctrl+Alt+Shift+q");
 }
 
+TEST(FrontendKeysTest, QuitKey) {
+  EXPECT_TRUE(IsQuitKey(CtrlKey('Q') | kKeyAlt));
+  EXPECT_TRUE(IsQuitKey(CtrlKey('Q') | kKeyAlt | kKeyShift));
+  EXPECT_FALSE(IsQuitKey(CtrlKey('Q')));
+  EXPECT_FALSE(IsQuitKey(0x11 | kKeyAlt));
+  EXPECT_FALSE(IsQuitKey('q' | kKeyCtrl | kKeyAlt));
+  EXPECT_FALSE(IsQuitKey(CtrlKey('P') | kKeyAlt));
+}
+
+TEST(FrontendKeysTest, PanelKey) {
+  EXPECT_EQ(CtrlKey('P'), 0x10 | kKeyCtrl);
+  EXPECT_TRUE(IsPanelKey(CtrlKey('P') | kKeyAlt));
+  EXPECT_TRUE(IsPanelKey(CtrlKey('P') | kKeyAlt | kKeyShift));
+  EXPECT_FALSE(IsPanelKey(CtrlKey('P')));
+  EXPECT_FALSE(IsPanelKey(0x10 | kKeyAlt));
+  EXPECT_FALSE(IsPanelKey('p' | kKeyCtrl | kKeyAlt));
+  EXPECT_FALSE(IsPanelKey(CtrlKey('Q') | kKeyAlt));
+}
+
 }  // namespace
 }  // namespace oz3

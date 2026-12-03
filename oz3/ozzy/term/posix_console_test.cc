@@ -181,12 +181,14 @@ TEST_F(PosixTerminalTest, KeysNotTakenAreDropped) {
   EXPECT_THAT(console->TakeKeys().typed, IsEmpty());
 }
 
-TEST_F(PosixTerminalTest, CtrlAltQQuits) {
+TEST_F(PosixTerminalTest, CtrlAltQIsTyped) {
+  // The app quits on it (see IsQuitKey), so the console doesn't.
   std::unique_ptr<Console> console = CreateConsole();
   ASSERT_NE(console, nullptr);
   Type("a\x1B\x11");
   const FrontendKeys keys = console->TakeKeys();
-  EXPECT_THAT(keys.typed, ElementsAre('a'));
+  ASSERT_THAT(keys.typed, ElementsAre('a', CtrlKey('Q') | kKeyAlt));
+  EXPECT_TRUE(IsQuitKey(keys.typed[1]));
   EXPECT_THAT(keys.changes,
               ElementsAre(KeyChange{.key = 'a', .held = true},
                           KeyChange{.key = 'a', .held = false},
@@ -196,12 +198,6 @@ TEST_F(PosixTerminalTest, CtrlAltQQuits) {
                           KeyChange{.key = 'q', .held = false},
                           KeyChange{.key = kKeyLeftCtrl, .held = false},
                           KeyChange{.key = kKeyLeftAlt, .held = false}));
-  EXPECT_TRUE(console->IsQuitRequested());
-
-  // A new console starts without a quit.
-  console.reset();
-  console = CreateConsole();
-  ASSERT_NE(console, nullptr);
   EXPECT_FALSE(console->IsQuitRequested());
 }
 

@@ -208,15 +208,11 @@ FrontendKeys PosixConsole::TakeKeys() {
     input.append(buffer, count);
   }
 
-  // Every key with a code is tapped, the keys that quit too.
+  // Every key with a code is tapped.
   FrontendKeys keys;
   for (const uint16_t key : key_reader_.ReadKeys(input)) {
     AddKeyTap(key, keys.changes);
-    if (IsQuitKey(key)) {
-      g_quit_requested = true;
-    } else {
-      keys.typed.push_back(key);
-    }
+    keys.typed.push_back(key);
   }
   return keys;
 }

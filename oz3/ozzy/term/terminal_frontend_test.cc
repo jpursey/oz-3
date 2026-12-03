@@ -20,10 +20,15 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/app/error_view.h"
 #include "oz3/ozzy/app/frontend.h"
 #include "oz3/ozzy/app/frontend_keys.h"
+#include "oz3/ozzy/app/log_view.h"
 #include "oz3/ozzy/app/machine_view.h"
+#include "oz3/ozzy/app/prompt_view.h"
+#include "oz3/ozzy/app/status_view.h"
 #include "oz3/ozzy/app/view.h"
+#include "oz3/ozzy/app/view_testing.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
@@ -80,9 +85,9 @@ class TerminalFrontendTest : public ::testing::Test {
   // composes it.
   TextContent ComposePicture() {
     const ConsoleSize size = console_->GetSize();
-    const std::vector<const View*> shown = set_.GetShown();
+    const std::vector<const View*> shown = set_.GetDrawn();
     TextContent picture;
-    ComposeConsoleText(LayOutConsole(shown, size), set_.GetInputView(), size,
+    ComposeConsoleText(LayOutConsole(shown, size), set_.GetKeyFocus(), size,
                        picture);
     return picture;
   }
@@ -205,6 +210,137 @@ TEST_F(TerminalFrontendTest, QuitIsTheConsoles) {
   EXPECT_FALSE(frontend_->IsQuitRequested());
   console_->SetQuitRequested();
   EXPECT_TRUE(frontend_->IsQuitRequested());
+}
+
+// Tests of a frontend showing the app's panel's views too, added to the set
+// as the app adds them, hidden until a test shows them.
+class TerminalFrontendPanelTest : public TerminalFrontendTest {
+ protected:
+  TerminalFrontendPanelTest() {
+    status_.SetText("Ozzy: on, 1 MHz");
+    log_.AddLines("> drives\nThe Ozzy has no drives.");
+  }
+
+  // Shows the status, log, and prompt, as an open panel with the log.
+  void OpenPanel() {
+    set_.SetShown(&status_, true);
+    set_.SetShown(&log_, true);
+    set_.SetShown(&prompt_, true);
+    set_.SetToolViewsShown(true);
+    set_.SetFocus(&prompt_);
+  }
+
+  // Hides the panel's views.
+  void ClosePanel() {
+    set_.SetToolViewsShown(false);
+    set_.SetShown(&error_, false);
+    set_.SetFocus(&machine_);
+  }
+
+  // Returns row `row` of the console's picture.
+  std::string GetPictureRow(int row) {
+    return GetRowText(ComposePicture(), row);
+  }
+
+  StatusView status_;
+  LogView log_;
+  PromptView prompt_;
+  ErrorView error_;
+  ViewRegistration status_registration_ = set_.Add(&status_);
+  ViewRegistration log_registration_ = set_.Add(&log_);
+  ViewRegistration prompt_registration_ = set_.Add(&prompt_);
+  ViewRegistration error_registration_ = set_.Add(&error_);
+};
+
+TEST_F(TerminalFrontendPanelTest, PanelTiledAroundTheScreen) {
+  // The log's 14 rows, with its border, are a third of the rows above the
+  // prompt, and the machine view has the rows between it and the status, for
+  // the screen and its frame.
+  const int columns = kDefaultScreenSize.columns + 2;
+  console_->SetSize({.columns = columns, .rows = 45});
+  BootOzzy();
+  OpenPanel();
+  const std::string text = Update();
+  EXPECT_EQ(text, DrawMachineWhole());
+  EXPECT_THAT(GetPictureRow(0), StartsWith("Ozzy: on, 1 MHz"));
+  EXPECT_THAT(GetPictureRow(1), StartsWith(Utf8(U"\u250C\u2500")));
+  EXPECT_THAT(GetPictureRow(2), HasSubstr(kBootVersion));
+  EXPECT_THAT(GetPictureRow(kDefaultScreenSize.rows + 2),
+              StartsWith(Utf8(U"\u2514\u2500")));
+  EXPECT_THAT(GetPictureRow(28), StartsWith(Utf8(U"\u250C\u2500")));
+  EXPECT_THAT(GetPictureRow(42), StartsWith(Utf8(U"\u2502The Ozzy has no")));
+  EXPECT_THAT(GetPictureRow(43), StartsWith(Utf8(U"\u2514\u2500")));
+  EXPECT_THAT(GetPictureRow(44),
+              StartsWith(absl::StrCat("> ", PromptView::kHint)));
+
+  // The prompt has focus and takes keys, so the console's cursor is shown.
+  EXPECT_THAT(text, EndsWith("\x1B[?25h"));
+}
+
+TEST_F(TerminalFrontendPanelTest, PanelTiledAroundTheTeletype) {
+  console_->SetSize({.columns = 40, .rows = 20});
+  BootOzzy(GetTeletypeSettings(9600));
+  OpenPanel();
+  const std::string text = Update();
+  EXPECT_EQ(text, DrawMachineWhole());
+
+  // The teletype's lines end at the bottom of the rows the panel leaves it,
+  // above the log.
+  EXPECT_THAT(GetPictureRow(0), StartsWith("Ozzy: on, 1 MHz"));
+  EXPECT_THAT(GetPictureRow(11), StartsWith("Press Enter to Boot..."));
+  EXPECT_THAT(GetPictureRow(12), StartsWith(Utf8(U"\u250C\u2500")));
+  EXPECT_THAT(GetPictureRow(19), StartsWith("> "));
+}
+
+TEST_F(TerminalFrontendPanelTest, ScreenDoesntFitBesideTheStatusAndPrompt) {
+  // In a console the screen's size, the status and prompt leave the machine
+  // view two rows short.
+  BootOzzy();
+  OpenPanel();
+  set_.SetShown(&log_, false);
+  const std::string text = Update();
+  EXPECT_EQ(text, DrawMachineWhole());
+  EXPECT_THAT(text, HasSubstr(absl::StrCat("There is room for ",
+                                           kDefaultScreenSize.columns, " by ",
+                                           kDefaultScreenSize.rows - 2, ",")));
+}
+
+TEST_F(TerminalFrontendPanelTest, ErrorFloatsWithItsBorder) {
+  BootOzzy();
+  OpenPanel();
+  Update();
+  const TextContent before = ComposePicture();
+  error_.SetMessage("Unknown command \"x\".");
+  set_.SetShown(&error_, true);
+  const std::string text = Update();
+  const TextContent with_error = ComposePicture();
+  EXPECT_THAT(text, HasSubstr(Utf8(U"\u2551Unknown command \"x\".\u2551")));
+  EXPECT_THAT(text, HasSubstr(Utf8(U"\u2554\u2550")));
+
+  // The error has focus, and has no cursor of its own.
+  EXPECT_THAT(text, EndsWith("\x1B[?25l"));
+
+  // Hiding it draws again the rows it covered.
+  set_.SetShown(&error_, false);
+  const std::string hidden = Update();
+  EXPECT_EQ(ComposePicture(), before);
+  EXPECT_EQ(hidden, DrawConsoleText(before, &with_error));
+}
+
+TEST_F(TerminalFrontendPanelTest, MachineDrawnWholeAgainOnceThePanelCloses) {
+  BootOzzy();
+  Update();
+  const TextContent machine_only = ComposePicture();
+  OpenPanel();
+  error_.SetMessage("An error.");
+  set_.SetShown(&error_, true);
+  Update();
+  const TextContent with_panel = ComposePicture();
+  ClosePanel();
+  const std::string text = Update();
+  EXPECT_EQ(ComposePicture(), machine_only);
+  EXPECT_EQ(text, DrawConsoleText(machine_only, &with_panel));
+  EXPECT_THAT(text, HasSubstr(kBootVersion));
 }
 
 TEST(TerminalFrontendTypeTest, CommandLineIsOzzytermsOwn) {

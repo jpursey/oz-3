@@ -52,15 +52,9 @@ class MachineView final : public View {
 
   // Stops showing the Ozzy attached, which there must be, taking the
   // teletype's last output (so a bell it printed still rings) and releasing the
-  // keys it holds (see ReleaseKeys), so the view says the Ozzy is off, with
-  // `exit_code` if a program shut it down with one. Called before the Ozzy
+  // keys it holds, so the view says the Ozzy is off. Called before the Ozzy
   // powers off.
-  void Detach(std::optional<int> exit_code);
-
-  // Releases every key the view holds down in the keyboard, so none stays held
-  // while the program can't see its release, such as when the view loses
-  // focus.
-  void ReleaseKeys();
+  void Detach();
 
   // Returns whether the teletype printed a bell since the last call, even one
   // printed by an Ozzy since detached.
@@ -88,6 +82,10 @@ class MachineView final : public View {
  protected:
   void LayOutText(TextContent& content) const override;
 
+  // Releases every key the view holds down in the keyboard once it loses
+  // focus, so none stays held while the program can't see its release.
+  void OnFocusChange(bool has_focus) override;
+
  private:
   //----------------------------------------------------------------------------
   // Implementation
@@ -97,13 +95,13 @@ class MachineView final : public View {
   // doesn't fit.
   void LayOutScreen(TextContent& content) const;
 
+  // Releases every key the view holds down in the keyboard.
+  void ReleaseKeys();
+
   // Copies the screen's pixels into image_.
   void UpdateImage();
 
   Ozzy* ozzy_ = nullptr;  // The Ozzy attached, or null for none.
-
-  // The exit code the Ozzy last shut down with, while none is attached.
-  std::optional<int> exit_code_;
 
   // The teletype's lines, while an Ozzy without a screen is attached.
   std::optional<TeletypeView> teletype_view_;
