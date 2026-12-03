@@ -18,11 +18,11 @@
 #include "gtest/gtest.h"
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/devices/screen/screen.h"
-#include "oz3/ozzy/app/view.h"
-#include "oz3/ozzy/app/view_testing.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
+#include "oz3/ozzy/ui/view.h"
+#include "oz3/ozzy/ui/view_testing.h"
 
 namespace oz3 {
 namespace {

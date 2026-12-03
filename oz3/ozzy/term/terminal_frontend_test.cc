@@ -27,8 +27,6 @@
 #include "oz3/ozzy/app/machine_view.h"
 #include "oz3/ozzy/app/prompt_view.h"
 #include "oz3/ozzy/app/status_view.h"
-#include "oz3/ozzy/app/view.h"
-#include "oz3/ozzy/app/view_testing.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
@@ -36,6 +34,9 @@
 #include "oz3/ozzy/term/console_layout.h"
 #include "oz3/ozzy/term/console_text.h"
 #include "oz3/ozzy/term/fake_console.h"
+#include "oz3/ozzy/ui/keys.h"
+#include "oz3/ozzy/ui/view.h"
+#include "oz3/ozzy/ui/view_testing.h"
 
 namespace oz3 {
 namespace {

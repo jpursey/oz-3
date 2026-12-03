@@ -14,9 +14,9 @@
 #include "absl/types/span.h"
 #include "gb/base/unicode.h"
 #include "oz3/devices/screen/screen.h"
-#include "oz3/ozzy/app/view.h"
 #include "oz3/ozzy/term/console.h"
 #include "oz3/ozzy/term/console_layout.h"
+#include "oz3/ozzy/ui/view.h"
 
 namespace oz3 {
 

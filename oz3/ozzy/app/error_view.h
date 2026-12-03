@@ -10,7 +10,7 @@
 #include <string>
 #include <string_view>
 
-#include "oz3/ozzy/app/view.h"
+#include "oz3/ozzy/ui/view.h"
 
 namespace oz3 {
 

@@ -14,6 +14,7 @@
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/frontend_keys.h"
 #include "oz3/ozzy/term/console.h"
+#include "oz3/ozzy/ui/keys.h"
 
 namespace oz3 {
 namespace {

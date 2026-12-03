@@ -43,6 +43,7 @@ set(oz3_ozzy_term_DEPS
   oz3_devices_screen
   oz3_ozzy_app
   oz3_ozzy_machine
+  oz3_ozzy_ui
 )
 set(oz3_ozzy_term_LIBS
   absl::check
@@ -51,7 +52,6 @@ set(oz3_ozzy_term_TEST_SOURCE
   console_layout_test.cc
   console_text_test.cc
   fake_console.h
-  fake_view.h
   terminal_frontend_test.cc
   terminal_keys_test.cc
   ${oz3_ozzy_term_internal_TEST_SOURCE}

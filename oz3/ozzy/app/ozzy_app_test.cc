@@ -36,11 +36,11 @@
 #include "oz3/devices/screen/screen.h"
 #include "oz3/disk/faulty_file_protocol.h"
 #include "oz3/ozzy/app/fake_frontend.h"
-#include "oz3/ozzy/app/frontend_keys.h"
 #include "oz3/ozzy/app/machine_view.h"
 #include "oz3/ozzy/app/prompt_view.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
+#include "oz3/ozzy/ui/keys.h"
 
 namespace oz3 {
 namespace {

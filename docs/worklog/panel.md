@@ -167,9 +167,10 @@ public, and a caller that attaches an image through it leaves the settings
 behind, so the disk changes back at the next power on. `OzzyHost`'s comment
 says to change disks through the host.
 
-### Views (ozzy/app)
+### Views (ozzy/ui)
 
-`view.h` is a small view framework, which knows nothing of the Ozzy:
+`view.h` is a small view framework, which knows nothing of the Ozzy. It was
+built in `ozzy/app`, and later moved into `ozzy/ui`, a library of its own:
 
 - **Content.** A `TextContent` is cells (`TextCell`: a `char32_t` code point and
   8 bits of attributes, which are a screen cell's high byte, so a screen's cells
@@ -275,7 +276,7 @@ change the set.
   itself on Enter or Escape.
 - None of them knows what the machine is. The app writes what they say.
 
-### The command registry (ozzy/app)
+### The command registry (ozzy/ui)
 
 - **`CommandDef`** is a command's name, its arguments as rule items in gb_parse
   program text (`$drive=%ident [^":"] $image=%string`), its usage, summary, and
@@ -310,8 +311,8 @@ then fails a `CHECK` ("A command can't unregister itself while it runs").
   `ShowOzzyShutDown` went. `RingBell()` rings its bell.
 - **`frontend_keys.h`** has what every frontend shares about keys: `IsQuitKey`
   and `IsPanelKey` (Ctrl+Alt+Q and Ctrl+Alt+P, with or without Shift, where
-  AltGr doesn't type a character), `CtrlKey`, and `GetKeyName`, which help
-  names hot keys with.
+  AltGr doesn't type a character). `CtrlKey` and `GetKeyName`, which help names
+  hot keys with, are in `ozzy/ui`'s `keys.h`, with `KeyChange`.
 - **`LayOutConsole`** places the drawn views in a console: those below the main
   view from the bottom row up, then those above it from the top row down, each
   starting with the furthest from the main view, so the prompt keeps its row on
@@ -362,19 +363,20 @@ Every path goes through `PowerOff`, which does both.
 ### Building blocks
 
 What other parts of the app can build on:
-- **The view framework** (`view.h`): views, their content, the set's drawing
-  and focus rules, and the writing functions. The backlog's *The ozzy/ui
-  library* moves it into a library of its own.
-- **`CommandRegistry`**, for any part of the app with commands of its own, such
-  as the debugger, held through registrations for as long as that part is
-  active.
+- **The view framework** (`view.h`, in `ozzy/ui`): views, their content, the
+  set's drawing and focus rules, and the writing functions.
+- **`CommandRegistry`** (in `ozzy/ui`), for any part of the app with commands of
+  its own, such as the debugger, held through registrations for as long as that
+  part is active.
 - **`LayOutConsole`**, **`ComposeConsoleText`**, and **`DrawConsoleText`**, for
   any view drawn in a console.
-- **`frontend_keys.h`**, for a new frontend's keys.
-- **Test support:** `view_testing.h` (the text content helpers: `Utf8`,
-  `MakeContent`, `GetRowText`, `GetRows`, `GetRowAttributes`, and `ViewInSet`),
-  `fake_view.h` in `ozzy/term`, and `fake_frontend.h`, whose frontend gives each
-  `TakeKeys` a frame's keys from a queue and records what each `Update` drew.
+- **`keys.h`** in `ozzy/ui`, and **`frontend_keys.h`**, for a new frontend's
+  keys.
+- **Test support:** `view_testing.h` in `ozzy/ui` (the text content helpers:
+  `Utf8`, `MakeContent`, `GetRowText`, `GetRows`, `GetRowAttributes`, and
+  `ViewInSet`), `fake_view.h` in `ozzy/ui`, and `fake_frontend.h`, whose
+  frontend gives each `TakeKeys` a frame's keys from a queue and records what
+  each `Update` drew.
 
 ### Testing
 

@@ -3,8 +3,8 @@
 // Use of this source code is governed by an MIT-style License that can be found
 // in the LICENSE file or at https://opensource.org/licenses/MIT.
 
-#ifndef OZ3_OZZY_APP_VIEW_H_
-#define OZ3_OZZY_APP_VIEW_H_
+#ifndef OZ3_OZZY_UI_VIEW_H_
+#define OZ3_OZZY_UI_VIEW_H_
 
 #include <cstdint>
 #include <string>
@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "oz3/devices/screen/screen.h"
-#include "oz3/ozzy/app/frontend_keys.h"
+#include "oz3/ozzy/ui/keys.h"
 
 namespace oz3 {
 
@@ -437,4 +437,4 @@ class ViewSet final {
 
 }  // namespace oz3
 
-#endif  // OZ3_OZZY_APP_VIEW_H_
+#endif  // OZ3_OZZY_UI_VIEW_H_

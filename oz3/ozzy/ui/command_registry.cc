@@ -3,7 +3,7 @@
 // Use of this source code is governed by an MIT-style License that can be found
 // in the LICENSE file or at https://opensource.org/licenses/MIT.
 
-#include "oz3/ozzy/app/command_registry.h"
+#include "oz3/ozzy/ui/command_registry.h"
 
 #include <algorithm>
 #include <memory>
@@ -23,7 +23,7 @@
 #include "gb/parse/lexer_program.h"
 #include "gb/parse/parser.h"
 #include "gb/parse/token.h"
-#include "oz3/ozzy/app/frontend_keys.h"
+#include "oz3/ozzy/ui/keys.h"
 
 namespace oz3 {
 

@@ -18,11 +18,11 @@
 #include "gb/cli/cli.h"
 #include "gb/cli/cli_command_line.h"
 #include "oz3/ozzy/app/frontend_keys.h"
-#include "oz3/ozzy/app/view.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
 #include "oz3/ozzy/term/console.h"
 #include "oz3/ozzy/term/console_layout.h"
 #include "oz3/ozzy/term/console_text.h"
+#include "oz3/ozzy/ui/view.h"
 
 namespace oz3 {
 
