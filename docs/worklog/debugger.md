@@ -55,13 +55,17 @@ handler. An idle or waiting core fetches nothing, so it stops only once it runs
 again.
 
 `Processor::Execute(cycles)` finishes the cycle a stop came in and returns the
-cycles it ran, which are fewer than asked for. The processor says which cores
-stopped in that cycle, as several can stop in the same one (a breakpoint on one
-and a step on another, or `T` set on two). Running it again carries on from
-there, exactly as if it had never stopped. At a stop, each core that stopped is
-about to fetch its next instruction. The other cores may be partway through an
-instruction, as cores run ahead of the processor's cycle count (see To
-confirm), and the views say so.
+cycles it ran, which are fewer than asked for. Running it again carries on from
+there, exactly as if it had never stopped. The only thing a stop adds is which
+cores stopped in that cycle:
+- A **stopped core** is at its fetch, stopped there for `T` or because the
+  observer said to (a breakpoint). Several may stop in the same cycle (a
+  breakpoint on one and a step on another, or `T` set on two), though nothing
+  makes that more or less likely than any two cores reaching a fetch at once.
+- Every other core is wherever its state machine is, as at the end of any
+  `Execute`: waiting, idle, or partway through an instruction. Each core runs
+  as many cycles at a time as nothing else can see or change, so each may be
+  at a different cycle of its own (see To confirm), and the views say where.
 
 The manual's `T` flag changes from "the core automatically halts after each
 instruction" to "the core stops the processor before each instruction it
