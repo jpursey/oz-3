@@ -443,12 +443,15 @@ class SourceFiles { ... };  // Reads and keeps a map's source files, at their
   segments overlap, and adding one drops any it overlaps, so a program loaded
   where another was doesn't leave a stale module behind.
 - **Breakpoints** are kept as the `Location` they were set with, never as an
-  offset in a segment. Their addresses are recomputed when a module is added,
-  replaced, given a new map, or removed, into a set of physical addresses by bank, each
-  with its cores. The debugger keeps `T` set on each core some breakpoint
-  applies to, and clears it on the others, so its handler checks only the
-  cores that can stop. A relative one matches modules by name, so it follows a
+  offset in a segment. A relative one matches modules by name, so it follows a
   module reloaded with a new id or at a new address.
+- **What the handler checks** is only absolute: whenever a breakpoint or a
+  module changes, every breakpoint is resolved again into physical addresses,
+  collapsed into a table for each core of the banks and addresses it stops at
+  (a bit for each word of a bank, 8 KiB, made only for banks the core has a
+  breakpoint in). So a trap costs one lookup, however the breakpoints were
+  written. The debugger keeps `T` set on each core whose table isn't empty,
+  and clears it on the others, so only the cores that can stop are asked.
 - **Stops** are gathered through the cycle: the handler records why each core
   it stops stopped, and the processor's stopped cores say which did. A stop
   ends every step and break, and leaves `T` only on cores with breakpoints.
