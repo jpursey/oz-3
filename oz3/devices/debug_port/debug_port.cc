@@ -37,7 +37,7 @@ constexpr int kMaxRecordWords = kSegmentsWord + kMaxSegments * kSegmentWords;
 // Port word 1 as a program writes it with a record's kind, to start the record.
 // Word 1 is 0 for each word after the kind, as a word write leaves it as the
 // debug port left it.
-constexpr uint16_t kStartTag = 0xDB00;
+constexpr uint16_t kStartTag = 1;
 
 constexpr uint16_t kNoDrive = 0xFFFF;
 
@@ -142,9 +142,9 @@ void DebugPort::Execute() {
       TakeWord(words.GetWord(0));
     }
   } else {
-    // A start, which drops the record in progress, and starts the next if it is
-    // tagged as one. Word 1 is cleared, so it is 0 for the next word a program
-    // writes as a word.
+    // A start, which drops the record in progress, and starts the next if word
+    // 1 is 1. Any other value is reserved, for other commands. Word 1 is
+    // cleared, so it is 0 for the next word a program writes as a word.
     PortWords().Store(port, *port_lock_, 0);
     words_.clear();
     if (words.GetWord(1) == kStartTag) {

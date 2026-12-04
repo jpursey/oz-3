@@ -35,7 +35,7 @@ using ::testing::UnorderedElementsAre;
 constexpr int kPort = 1;
 
 // Port word 1 as a program writes it with a record's kind, to start the record.
-constexpr uint16_t kStartTag = 0xDB00;
+constexpr uint16_t kStartTag = 1;
 
 // Packs `text` as two characters a word, the first in the low byte,
 // zero-padded to `words` words.
@@ -90,9 +90,9 @@ class DebugPortTest : public DeviceProgramTest {
   }
 
   // Runs a program that writes `words` to the debug port as a record: its
-  // kind with the start tag, with OUTS.ID, and the rest a word at a time with
-  // OUTR.IW, then waits for the status to clear. Returns whether it ran to its
-  // end, with each word taken before OUTR.IW wrote the next.
+  // kind with 1 in port word 1, with OUTS.ID, and the rest a word at a time
+  // with OUTR.IW, then waits for the status to clear. Returns whether it ran to
+  // its end, with each word taken before OUTR.IW wrote the next.
   bool RunRecord(absl::Span<const uint16_t> words) {
     if (words.size() < 2) {
       ADD_FAILURE() << "A record to run has words after its kind";
@@ -349,7 +349,7 @@ TEST_F(DebugPortTest, AProgramWritesFieldsFromRegisters) {
     .STACK 16
         MVQ R1, 2              ; Core 2
     start:
-        OUTS.ID 1, 0DB000003h  ; A break
+        OUTS.ID 1, 00010003h   ; Start a break
         JC NS, start
     core:
         OUTS.IW 1, R1
@@ -366,8 +366,8 @@ TEST_F(DebugPortTest, AProgramWritesFieldsFromRegisters) {
 
 TEST_F(DebugPortTest, MalformedStartDropsTheRecord) {
   ASSERT_TRUE(InitDebugPort());
-  for (const uint16_t tag : {0x0001, 0xDB01, 0xFFFF}) {
-    SCOPED_TRACE(absl::StrFormat("Tag %04X", tag));
+  for (const uint16_t tag : {0x0002, 0x0100, 0xFFFF}) {
+    SCOPED_TRACE(absl::StrFormat("Word 1 %04Xh", tag));
     WriteStart(3);
     WritePort(PortWords::FromWords(3, tag));
     EXPECT_EQ(GetPort(kPort).GetValue(1), 0);
