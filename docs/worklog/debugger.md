@@ -899,12 +899,12 @@ class ViewSet {
   group of alternatives, each starting with its sub-command's name, so the
   `CommandRegistry` needs no change for them. Its usage and help list each
   sub-command.
-- **The registry's lexer** gains the symbols a location uses (`[`, `]`, `@`,
-  `#`, `+`, and the rest of the usual punctuation), where it has only `:` now. A
-  symbol used where a command doesn't expect it is then a parse error rather
-  than a lexer error, which says as much. Identifiers are still read in lower
-  case, so labels are matched in any case, and module names, which are
-  strings, are compared in any case.
+- **The registry's lexer** (ozzy/ui) gains the symbols a location uses (`[`,
+  `]`, `@`, `#`, `+`, and the rest of the usual punctuation), where it has only
+  `:` now. A symbol used where a command doesn't expect it is then a parse
+  error rather than a lexer error, which says as much. Identifiers are still
+  read in lower case, so labels are matched in any case, and module names,
+  which are strings, are compared in any case.
 - **The views** (`ModulesView`, `CodeView`, `RegistersView`, and
   `MemoryView`) only read the debugger and the processor, and source lines
   through `SourceFiles`. They are tool views, so the panel's key closes them
@@ -1100,7 +1100,7 @@ Depends on: CL5, CL7.
   OS set before power on stops it, and again after a restart; a program
   without a map.
 
-### CL9 [ ] ozzy/app, manual: Break mode and commands
+### CL9 [ ] ozzy/ui, ozzy/app, manual: Break mode and commands
 
 Depends on: CL8.
 
