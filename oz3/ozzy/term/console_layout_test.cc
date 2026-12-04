@@ -452,8 +452,8 @@ TEST_F(ConsoleLayoutSplitTest, PreferredSizesLeaveTheRestEmpty) {
 }
 
 TEST_F(ConsoleLayoutSplitTest, PreferredSizesCutToTheArea) {
-  // The 9 rows left between the lines are too few for all three, so the
-  // second is cut, and the third has none, and no line before it.
+  // The 9 rows left between two lines are too few for all three, so the third
+  // has none. Its line goes to the second.
   Prefer(view_1_, 10, 5);
   Prefer(view_2_, 10, 5);
   Prefer(view_3_, 10, 2);
@@ -464,7 +464,20 @@ TEST_F(ConsoleLayoutSplitTest, PreferredSizesCutToTheArea) {
             Frame(ViewArea::kRight, 29, 1, 10, 11, "T", {6}));
   EXPECT_THAT(layout.places, ElementsAre(Place(main_, 1, 1, 27, 11),
                                          Place(view_1_, 29, 1, 10, 5),
-                                         Place(view_2_, 29, 7, 10, 4)));
+                                         Place(view_2_, 29, 7, 10, 5)));
+}
+
+TEST_F(ConsoleLayoutSplitTest, ViewPreferringNothingHasNoLine) {
+  // The second view prefers no rows, so the others share all but one line.
+  Prefer(view_2_, 10, 0);
+  ShowIn(ViewArea::kRight, 3);
+  const ConsoleLayout layout =
+      LayOutConsole(views_, {.columns = 40, .rows = 20});
+  EXPECT_EQ(layout.frames.back(),
+            Frame(ViewArea::kRight, 29, 1, 10, 18, "T", {10}));
+  EXPECT_THAT(layout.places, ElementsAre(Place(main_, 1, 1, 27, 18),
+                                         Place(view_1_, 29, 1, 10, 9),
+                                         Place(view_3_, 29, 11, 10, 8)));
 }
 
 TEST_F(ConsoleLayoutSplitTest, SideBySideInTheBottom) {

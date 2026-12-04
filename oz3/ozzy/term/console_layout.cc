@@ -131,28 +131,25 @@ int DivideSpace(int cells, int quarter, int main_preferred,
   }
 }
 
-// Splits `frame`'s inside between `drawn`, side by side or stacked as the
-// frame says, adding a place for each that has room to `places`, and the
-// lines between them to the frame's splits.
-void SplitArea(absl::Span<const View* const> drawn, ConsoleFrame& frame,
-               std::vector<ConsoleViewPlace>& places) {
-  const bool side_by_side = frame.side_by_side;
-  const int count = static_cast<int>(drawn.size());
-  const int space =
-      (side_by_side ? frame.size.columns : frame.size.rows) - (count - 1);
+// Returns the length of each of `views` split side by side if `side_by_side`
+// or else stacked, in an area of `size`, with a line between each.
+std::vector<int> GetSplitLengths(absl::Span<const View* const> views,
+                                 TextSize size, bool side_by_side) {
+  const int count = static_cast<int>(views.size());
+  std::vector<int> lengths(count);
+  const int space = (side_by_side ? size.columns : size.rows) - (count - 1);
   if (space <= 0) {
-    return;
+    return lengths;
   }
-  TextSize max = frame.size;
+  TextSize max = size;
   (side_by_side ? max.columns : max.rows) = space;
 
   // Each view that doesn't prefer all it is offered gets what it prefers while
   // there is room, and those that do share the rest (marked by -1 here).
-  std::vector<int> lengths(count);
   int fixed = 0;
   int fillers = 0;
   for (int index = 0; index < count; ++index) {
-    const TextSize preferred = GetPreferredSize(*drawn[index], max);
+    const TextSize preferred = GetPreferredSize(*views[index], max);
     const int length = side_by_side ? preferred.columns : preferred.rows;
     if (length >= space) {
       lengths[index] = -1;
@@ -170,21 +167,41 @@ void SplitArea(absl::Span<const View* const> drawn, ConsoleFrame& frame,
       ++filler;
     }
   }
+  return lengths;
+}
+
+// Splits `frame`'s inside between `drawn`, side by side or stacked as the
+// frame says, adding a place for each that has room to `places`, and the
+// lines between them to the frame's splits. A view with no room has no line
+// either, which goes to the others.
+void SplitArea(absl::Span<const View* const> drawn, ConsoleFrame& frame,
+               std::vector<ConsoleViewPlace>& places) {
+  const bool side_by_side = frame.side_by_side;
+  std::vector<const View*> split(drawn.begin(), drawn.end());
+  std::vector<int> lengths;
+  while (!split.empty()) {
+    lengths = GetSplitLengths(split, frame.size, side_by_side);
+    std::vector<const View*> placed;
+    for (int index = 0; index < static_cast<int>(split.size()); ++index) {
+      if (lengths[index] > 0) {
+        placed.push_back(split[index]);
+      }
+    }
+    if (placed.size() == split.size()) {
+      break;
+    }
+    split = std::move(placed);
+  }
 
   int at = side_by_side ? frame.position.column : frame.position.row;
-  bool first = true;
-  for (int index = 0; index < count; ++index) {
+  for (int index = 0; index < static_cast<int>(split.size()); ++index) {
     const int length = lengths[index];
-    if (length <= 0) {
-      continue;
-    }
-    if (!first) {
+    if (index > 0) {
       frame.splits.push_back(at);
       ++at;
     }
-    first = false;
     ConsoleViewPlace place = {
-        .view = drawn[index], .position = frame.position, .size = frame.size};
+        .view = split[index], .position = frame.position, .size = frame.size};
     if (side_by_side) {
       place.position.column = at;
       place.size.columns = length;
