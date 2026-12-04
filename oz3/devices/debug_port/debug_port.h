@@ -206,6 +206,14 @@ class DebugPort final : public Device {
 
   DebugPort(DeviceConfig config, Contract contract);
 
+  // Requests the port's lock, if it hasn't, and returns whether it holds it,
+  // waiting a cycle if not.
+  bool LockPortOrWait();
+
+  // Clears the port's status, with its lock held, and goes back to waiting for
+  // a record.
+  void ClearStatus();
+
   // Takes the record's address from the port, if a program wrote one, and
   // requests the lock of its bank.
   void TakeAddress();
@@ -215,15 +223,6 @@ class DebugPort final : public Device {
 
   // Clears the port's status, and passes on the record, if it was valid.
   void FinishRecord();
-
-  // Reads the record at the memory bank's current address, which `lock` holds,
-  // adding the cycles it takes to `cycles`. Returns the record, or nothing if
-  // it is not valid.
-  std::optional<DebugPortRecord> ReadRecordWords(MemoryBank* bank,
-                                                 const Lock& lock,
-                                                 Cycles& cycles);
-  std::optional<DebugPortRecord> ReadModule(MemoryBank* bank, const Lock& lock,
-                                            Cycles& cycles);
 
   // Updates the modules with `record`, and passes it to the callback.
   void Take(const DebugPortRecord& record);

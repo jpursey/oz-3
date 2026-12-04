@@ -55,12 +55,10 @@ std::vector<uint16_t> LoadedRecord(
     std::string_view extension, uint16_t cores,
     absl::Span<const std::array<uint16_t, 3>> segments) {
   std::vector<uint16_t> words = {1, id, drive};
-  for (const uint16_t word : PackText(name, 6)) {
-    words.push_back(word);
-  }
-  for (const uint16_t word : PackText(extension, 2)) {
-    words.push_back(word);
-  }
+  const std::vector<uint16_t> name_words = PackText(name, 6);
+  words.insert(words.end(), name_words.begin(), name_words.end());
+  const std::vector<uint16_t> extension_words = PackText(extension, 2);
+  words.insert(words.end(), extension_words.begin(), extension_words.end());
   words.push_back(cores);
   words.push_back(static_cast<uint16_t>(segments.size()));
   for (const std::array<uint16_t, 3>& segment : segments) {
