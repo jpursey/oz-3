@@ -943,7 +943,7 @@ class ViewSet {
 
 CL1, CL2, CL3, CL6, and CL10 can start at once.
 
-### CL1 [ ] core, manual: Stops
+### CL1 [x] core, manual: Stops
 
 Depends on: nothing.
 

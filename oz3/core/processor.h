@@ -16,6 +16,7 @@
 #include "oz3/core/core_types.h"
 #include "oz3/core/port.h"
 #include "oz3/core/processor_config.h"
+#include "oz3/core/trap_handler.h"
 
 namespace oz3 {
 
@@ -110,19 +111,30 @@ class Processor final {
   // Returns the number of cycles that have been executed.
   Cycles GetCycles() const;
 
+  // Returns the cores that stopped the last Execute, a bit for each core index,
+  // or 0 if it ran every cycle it was given.
+  uint8_t GetStoppedCores() const { return stopped_cores_; }
+
   //----------------------------------------------------------------------------
   // Operations
   //----------------------------------------------------------------------------
 
-  // Executes the processor for the specified number of cycles.
+  // Executes the processor for at most the specified number of cycles, and
+  // returns the cycles it ran.
   //
   // This simulates all executable components of the processor in sync. Each
   // cycle runs the cores in index order, and then the devices in the order
   // they were added, skipping any that are asleep.
   //
+  // A core whose trap flag is set can stop the processor before it fetches an
+  // instruction (see SetTrapHandler). Execute then finishes the cycle the stop
+  // came in, and returns early, with the cores that stopped in it in
+  // GetStoppedCores(). Executing again carries on from there exactly as if it
+  // had never stopped: a stop takes no cycles.
+  //
   // This is a public function for the game, and components must therefore *not*
   // execute this function.
-  void Execute(Cycles cycles);
+  Cycles Execute(Cycles cycles);
 
   // Raises the interrupt on the cores in `cores`, a mask with one bit for each
   // core index, ignoring bits for cores the processor doesn't have.
@@ -141,6 +153,34 @@ class Processor final {
   // see it. Returns the mask of cores it was newly raised on, so 0 means it was
   // already pending as a shared interrupt on each of them.
   uint8_t RaiseSharedInterrupt(int interrupt, uint8_t cores = kAllCores);
+
+  // Sets or clears the trap flag (T) on the cores in `cores`, a mask as for
+  // RaiseInterrupt.
+  //
+  // Like raising an interrupt, this takes no lock and may be done at any time.
+  // Each core takes the new value at the start of its next instruction, so T
+  // never changes partway through one. A core stopped before an instruction
+  // takes it at the instruction after. A program can read T, but not change
+  // it.
+  void SetTrap(uint8_t cores, bool trap);
+
+  // Sets the handler that a core with T set asks at each trap, before it
+  // fetches an instruction, whether to stop the processor. With no handler
+  // (null), every trap stops it.
+  //
+  // A processor has at most one handler: setting one while another is set fails
+  // a CHECK, so clear it first. The handler must stay valid while it is set,
+  // and is told when the processor is destroyed.
+  void SetTrapHandler(TrapHandler* handler);
+
+  //----------------------------------------------------------------------------
+  // Internal
+  //----------------------------------------------------------------------------
+
+  // Called by core `core`, whose T flag is set, before it fetches the
+  // instruction at `address` in physical memory bank `bank`. Returns true if
+  // the core stops the processor there.
+  bool Trap(CoreInternal, int core, int bank, uint16_t address);
 
  private:
   //----------------------------------------------------------------------------
@@ -168,6 +208,12 @@ class Processor final {
 
   const int64_t clock_hz_;
   Cycles cycles_ = 0;
+
+  TrapHandler* trap_handler_ = nullptr;
+
+  // The cores that stopped the last Execute. Each is stopped partway through
+  // its step of the last cycle, which the next Execute finishes first.
+  uint8_t stopped_cores_ = 0;
 };
 static_assert(sizeof(Processor) <= 1024, "Processor is too large");
 

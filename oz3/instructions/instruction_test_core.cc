@@ -121,7 +121,8 @@ TEST_F(CoreTest, RST_Code) {
                        {CpuCore::R6, 300},
                        {CpuCore::R7, 400}});
   state1.SetRegisters(
-      {{CpuCore::ST, CpuCore::T | ZC}, {CpuCore::SP, 50}, {CpuCore::FP, 60}});
+      {{CpuCore::ST, ZC}, {CpuCore::SP, 50}, {CpuCore::FP, 60}});
+  GetProcessor().SetTrap(0b10, true);
 
   // Interrupts are disabled on core 1, so its interrupt stays pending.
   state1.core.RaiseInterrupt(3);

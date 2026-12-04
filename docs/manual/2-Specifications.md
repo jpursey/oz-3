@@ -93,7 +93,7 @@ All 16-bit registers have a well defined association with a memory bank. This is
 Each OZ-3 core has several flags stored in the `ST` status and control register. There are two types of flags:
 
 * **Status:** Status flags can be modified by instructions (or by user programs if the configured instruction set exposes that). These have standard meanings, and the underlying OZ-3 microcode and default instruction set operates against these.
-* **Control:** Control flags cannot be changed by instructions, or by user programs (no matter what the instruction set). However, they can be read by microcode (and thus user programs, if exposed). Control flags may represent internal control state of the CPU (the `W` flag, for instance), or may be set by external code (the `T` flag is set by the OZ-3 debugger for instance, to step through code and handle breakpoints).
+* **Control:** Control flags cannot be changed by instructions, or by user programs (no matter what the instruction set). However, they can be read by microcode (and thus user programs, if exposed). Control flags may represent internal control state of the CPU (the `W` flag, for instance), or may be set by external code (the `T` flag is set by the OZ-3 debugger for instance, to step through code and handle breakpoints, see [Stops](#stops)).
 
 | Bit | Flag | Name      | Type    | Description                                                   |
 | --- | ---- | --------- | ------- | ------------------------------------------------------------- |
@@ -102,7 +102,7 @@ Each OZ-3 core has several flags stored in the `ST` status and control register.
 |  2  |  C   | Carry     | Status  | Set when an operation causes an unsigned overflow             |
 |  3  |  O   | Overflow  | Status  | Set when an operation causes a signed overflow or an error    |
 |  4  |  I   | Interrupt | Status  | When set, interrupts are enabled                              |
-|  8  |  T   | Trap      | Control | When set, the core automatically halts after each instruction |
+|  8  |  T   | Trap      | Control | When set, the core traps before each instruction it runs: it stops the processor, unless the host's trap handler lets it run on (see [Stops](#stops)) |
 |  9  |  W   | Wait      | Control | When set, the core has a WAIT instruction active              |
 | 10  |  N   | Notify    | Control | When set, the core's next WAIT ends at once                   |
 
@@ -131,6 +131,14 @@ There are 64 mailboxes, one from each core to each core, and each core names the
 * **Signals:** A mailbox raises no interrupt. A core that wants the other core to know about a message, rather than having it check, raises an interrupt on it or wakes it (`INTC` and `WAKE` in the default instruction set).
 
 The mailboxes don't depend on the processor's configured ports: a processor has them however many ports it has, and they aren't counted among them. No device can be wired to one.
+
+### Stops
+
+A **stop** is the whole machine stopping for the host, such as for a debugger at a breakpoint: every core and device stops at once, and nothing runs until the host runs the processor again. It isn't `HALT`, which a core runs to go idle, and it costs no cycles: a program runs the same, cycle for cycle, however often the machine stops, unless it reads `T`.
+
+* **Traps:** A core whose trap flag (`T`) is set **traps** just before it fetches each instruction, including an interrupt handler's first. It asks the host's trap handler, if the host gave the processor one, whether to stop, and stops the machine if the handler says so, or if there is no handler. The handler is told the core and where it is about to fetch from (`BC + IP`, in the physical memory bank that is the core's `CODE` bank). A core that is idle or waiting fetches nothing, so it traps only once it runs again.
+* **Setting `T`:** The host sets and clears `T` on any of the cores, at any time, as it raises an interrupt. A core takes the new value as it starts its next instruction, so `T` never changes partway through one, and a core stopped before an instruction takes it at the instruction after. A program can read `T` (which is how it can see that a debugger is watching its core), but never change it, and a reset keeps it.
+* **The cycle a stop comes in:** The processor finishes the cycle a stop comes in, so several cores can stop in the same cycle, and reports which cores stopped. A **stopped core** is at the fetch it trapped before. Every other core is wherever it was, as at the end of any run of the processor: idle, waiting, between instructions, or partway through one. Running the processor again carries on from there exactly as if it had never stopped: a stopped core fetches the instruction it stopped before without trapping again.
 
 ## Instruction Set
 

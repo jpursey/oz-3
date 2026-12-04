@@ -69,7 +69,11 @@ Processor::Processor(const ProcessorConfig& config, Contract contract)
   }
 }
 
-Processor::~Processor() = default;
+Processor::~Processor() {
+  if (trap_handler_ != nullptr) {
+    trap_handler_->OnProcessorDestroyed();
+  }
+}
 
 Device* Processor::GetDevice(std::string_view name) {
   for (const std::unique_ptr<Device>& device : devices_) {
@@ -80,9 +84,21 @@ Device* Processor::GetDevice(std::string_view name) {
   return nullptr;
 }
 
-void Processor::Execute(Cycles cycles) {
-  while (cycles > 0) {
-    --cycles;
+Cycles Processor::Execute(Cycles cycles) {
+  // Cores that stopped the last Execute finish their step of the cycle they
+  // stopped in, which the other components have already run, before the next
+  // cycle starts.
+  const uint8_t resumed_cores = stopped_cores_;
+  stopped_cores_ = 0;
+  for (int i = 0; resumed_cores != 0 && i < num_cores_; ++i) {
+    if ((resumed_cores & (1 << i)) != 0) {
+      cores_[i]->Step({});
+    }
+  }
+
+  Cycles executed = 0;
+  while (executed < cycles && stopped_cores_ == 0) {
+    ++executed;
     ++cycles_;
     for (int i = 0; i < num_cores_; ++i) {
       if (cores_[i]->GetDueCycle() < cycles_) {
@@ -95,6 +111,7 @@ void Processor::Execute(Cycles cycles) {
       }
     }
   }
+  return executed;
 }
 
 uint8_t Processor::RaiseInterrupt(int interrupt, uint8_t cores) {
@@ -103,6 +120,29 @@ uint8_t Processor::RaiseInterrupt(int interrupt, uint8_t cores) {
 
 uint8_t Processor::RaiseSharedInterrupt(int interrupt, uint8_t cores) {
   return DoRaiseInterrupt(interrupt, cores, /*shared=*/true);
+}
+
+void Processor::SetTrap(uint8_t cores, bool trap) {
+  for (int i = 0; i < num_cores_; ++i) {
+    if ((cores & (1 << i)) != 0) {
+      cores_[i]->SetTrap(trap);
+    }
+  }
+}
+
+void Processor::SetTrapHandler(TrapHandler* handler) {
+  CHECK(handler == nullptr || trap_handler_ == nullptr)
+      << "The processor already has a trap handler";
+  trap_handler_ = handler;
+}
+
+bool Processor::Trap(CoreInternal, int core, int bank, uint16_t address) {
+  if (trap_handler_ != nullptr &&
+      !trap_handler_->ShouldStop(core, bank, address)) {
+    return false;
+  }
+  stopped_cores_ |= static_cast<uint8_t>(1 << core);
+  return true;
 }
 
 uint8_t Processor::DoRaiseInterrupt(int interrupt, uint8_t cores, bool shared) {

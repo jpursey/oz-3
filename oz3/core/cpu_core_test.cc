@@ -15,11 +15,14 @@
 #include "oz3/core/memory_bank.h"
 #include "oz3/core/memory_bank_config.h"
 #include "oz3/core/port.h"
+#include "oz3/core/processor.h"
 #include "oz3/core/processor_config.h"
+#include "oz3/core/trap_handler.h"
 
 namespace oz3 {
 namespace {
 
+using ::testing::ElementsAre;
 using ::testing::IsEmpty;
 
 enum MicroTestOp : uint8_t {
@@ -5410,12 +5413,14 @@ TEST_F(CpuCoreTest, CstWritesStatusFlagsOfSelf) {
   ASSERT_TRUE(Init());
   CoreState& state = GetState();
   state.ResetCore();
-  state.SetRegisters({{CpuCore::ST, CpuCore::T | CpuCore::Z | CpuCore::S},
+  state.SetRegisters({{CpuCore::ST, CpuCore::Z | CpuCore::S},
                       {CpuCore::R1, 0xFF00 | CpuCore::C | CpuCore::O},
                       {CpuCore::R6, 0xFFFF}});
+  GetProcessor().SetTrap(0b1, true);
 
   // The flags are the ones the instruction ends with, and the trap flag is
-  // kept.
+  // kept. With no trap handler, the core stops before each instruction, which
+  // executing again resumes.
   state.code.AddValue(Encode(kTestOp_CSTST, CpuCore::R1));
   const uint16_t ip1 = state.code.AddNopGetAddress();
 
@@ -5820,6 +5825,420 @@ TEST_F(CpuCoreTest, ReadOnlyRegisters) {
   ASSERT_TRUE(ExecuteUntilIp(ip1));
   EXPECT_EQ(state.st, 0x0000);
   EXPECT_EQ(state.mb, 0x0000);
+}
+
+//==============================================================================
+// Traps and stops
+//==============================================================================
+
+// A trap handler that records every trap, and stops at the ones it is told to.
+class FakeTrapHandler : public TrapHandler {
+ public:
+  struct Trap {
+    int core;
+    int bank;
+    uint16_t address;
+
+    auto operator<=>(const Trap&) const = default;
+  };
+
+  // Stops at every trap.
+  void StopAlways() { stop_always_ = true; }
+
+  // Stops when `core` traps before the instruction at `address`.
+  void StopAt(int core, uint16_t address) {
+    stop_at_.push_back({core, address});
+  }
+
+  // Returns every trap so far, in order.
+  const std::vector<Trap>& GetTraps() const { return traps_; }
+
+  // Returns the addresses `core` trapped at, in order.
+  std::vector<uint16_t> GetTrapAddresses(int core) const {
+    std::vector<uint16_t> addresses;
+    for (const Trap& trap : traps_) {
+      if (trap.core == core) {
+        addresses.push_back(trap.address);
+      }
+    }
+    return addresses;
+  }
+
+  bool ShouldStop(int core, int bank, uint16_t address) override {
+    traps_.push_back({core, bank, address});
+    if (stop_always_) {
+      return true;
+    }
+    for (const auto& [stop_core, stop_address] : stop_at_) {
+      if (stop_core == core && stop_address == address) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+ private:
+  bool stop_always_ = false;
+  std::vector<std::pair<int, uint16_t>> stop_at_;
+  std::vector<Trap> traps_;
+};
+
+// Executes `cycles` cycles of `processor`, resuming after each stop, and then
+// finishes the step of any core that stopped in the last cycle, so the machine
+// is as a run without stops leaves it. Returns the number of stops.
+int ExecuteThroughStops(Processor& processor, Cycles cycles) {
+  int stops = 0;
+  while (cycles > 0) {
+    const Cycles executed = processor.Execute(cycles);
+    EXPECT_GT(executed, 0);
+    EXPECT_LE(executed, cycles);
+    cycles -= executed;
+    if (processor.GetStoppedCores() != 0) {
+      ++stops;
+    }
+  }
+  EXPECT_EQ(processor.Execute(0), 0);
+  return stops;
+}
+
+// Everything a program running on a processor can change: each core's
+// registers, cycles, and state, and the memory of bank 0 below the cores'
+// stacks. T is left out of ST, and the stacks, where an interrupt pushes ST,
+// are left out of memory, as only a program that reads T sees it.
+struct MachineSnapshot {
+  static constexpr int kMemorySize = 0x4000;
+
+  explicit MachineSnapshot(Processor& processor)
+      : cycles(processor.GetCycles()) {
+    for (int i = 0; i < processor.GetNumCores(); ++i) {
+      CpuCore* const core = processor.GetCore(i);
+      CpuCore::Registers core_registers;
+      core->GetRegisters(core_registers);
+      core_registers[CpuCore::ST] &= ~CpuCore::T;
+      registers.insert(registers.end(), core_registers.begin(),
+                       core_registers.end());
+      core_cycles.push_back(core->GetCycles());
+      states.push_back(core->GetState());
+    }
+    const absl::Span<const uint16_t> mem =
+        processor.GetMemory(0)->GetMem(0, kMemorySize);
+    memory.assign(mem.begin(), mem.end());
+  }
+
+  bool operator==(const MachineSnapshot&) const = default;
+
+  Cycles cycles;
+  std::vector<uint16_t> registers;
+  std::vector<Cycles> core_cycles;
+  std::vector<CpuCore::State> states;
+  std::vector<uint16_t> memory;
+};
+
+class CpuCoreTrapTest : public CpuCoreTest {
+ protected:
+  enum class StopMode {
+    kNone,              // T is never set.
+    kEveryInstruction,  // T is set on every core, with no handler.
+    kAtLoop,            // T is set on every core, and core 1 stops at a loop.
+  };
+
+  // Runs three cores contending for one memory bank, each adding to a counter
+  // in memory they share and handling interrupts the host raises, and returns
+  // the machine as it ends, and the number of stops in `stops`.
+  MachineSnapshot RunContention(StopMode mode, int& stops) {
+    // The handler outlives the processor, which tells it when it is destroyed.
+    FakeTrapHandler handler;
+    ProcessorConfig config;
+    for (int i = 0; i < 3; ++i) {
+      config.AddCpuCore(CpuCoreConfig(GetMicroTestInstructionSet()));
+    }
+    config.SetMemoryBank(0, MemoryBankConfig::MaxRam());
+    Processor processor(config);
+
+    MemAccessor code(processor.GetMemory(0));
+    code.AddValue(Encode(kTestOp_LV, CpuCore::R0)).AddValue(1);
+    code.AddValue(Encode(kTestOp_LV, CpuCore::R1)).AddValue(100);
+    code.AddValue(Encode(kTestOp_IST, CpuCore::R0, CpuCore::R1));
+    code.AddValue(Encode(kTestOp_EI));
+    const uint16_t loop = code.GetAddress();
+    code.AddValue(Encode(kTestOp_LDATA, CpuCore::R2, 0));
+    code.AddValue(Encode(kTestOp_ADDI, CpuCore::R2));
+    code.AddValue(Encode(kTestOp_SDATA, 0, CpuCore::R2));
+    code.AddValue(Encode(kTestOp_ADDI, CpuCore::R3));
+    code.AddValue(Encode(kTestOp_JMP));
+    code.AddValue(static_cast<uint16_t>(loop - (code.GetAddress() + 1)));
+    code.SetAddress(100);
+    code.AddValue(Encode(kTestOp_ADDI, CpuCore::R4));
+    code.AddValue(Encode(kTestOp_IRET));
+
+    for (int i = 0; i < 3; ++i) {
+      CoreState state(*processor.GetCore(i));
+      state.ResetCore(
+          {.bs = static_cast<uint16_t>(0x8000 + i * 0x100), .bd = 1000});
+    }
+    if (mode != StopMode::kNone) {
+      processor.SetTrap(kAllCores, true);
+    }
+    if (mode == StopMode::kAtLoop) {
+      handler.StopAt(1, loop);
+      processor.SetTrapHandler(&handler);
+    }
+
+    stops = ExecuteThroughStops(processor, 500);
+    processor.RaiseInterrupt(1, 0b010);
+    stops += ExecuteThroughStops(processor, 500);
+    processor.RaiseInterrupt(1);
+    stops += ExecuteThroughStops(processor, 2000);
+    return MachineSnapshot(processor);
+  }
+};
+
+TEST_F(CpuCoreTrapTest, StopsBeforeEachInstructionWithoutHandler) {
+  ASSERT_TRUE(Init());
+  CoreState& state = GetState();
+  state.ResetCore();
+  state.code.AddValue(Encode(kTestOp_NOP));
+  state.code.AddValue(Encode(kTestOp_NOP));
+  state.code.AddValue(Encode(kTestOp_MOVI, CpuCore::R0));
+  state.code.AddValue(Encode(kTestOp_HALT));
+  Processor& processor = GetProcessor();
+  processor.SetTrap(0b1, true);
+
+  // Each stop finishes the cycle the core fetches in, which is where a run
+  // without T fetches it too.
+  std::vector<uint16_t> stop_ips;
+  std::vector<Cycles> stop_cycles;
+  while (true) {
+    const Cycles executed = processor.Execute(1000);
+    state.Update();
+    if (processor.GetStoppedCores() == 0) {
+      EXPECT_EQ(executed, 1000);
+      break;
+    }
+    EXPECT_EQ(processor.GetStoppedCores(), 0b1);
+    EXPECT_EQ(state.core.GetState(), CpuCore::State::kFetchInstruction);
+    EXPECT_NE(state.st & CpuCore::T, 0);
+    stop_ips.push_back(state.ip);
+    stop_cycles.push_back(GetCycles());
+    ASSERT_LT(stop_ips.size(), 10);
+  }
+  EXPECT_THAT(stop_ips, ElementsAre(0, 1, 2, 3));
+  ASSERT_EQ(stop_cycles.size(), 4);
+  EXPECT_EQ(stop_cycles[0], 1);
+  EXPECT_EQ(stop_cycles[1], 1 + kCpuCoreFetchAndDecodeCycles);
+  EXPECT_EQ(stop_cycles[2], 1 + 2 * kCpuCoreFetchAndDecodeCycles);
+  EXPECT_EQ(state.r0, 42);
+  EXPECT_EQ(state.core.GetState(), CpuCore::State::kIdle);
+}
+
+TEST_F(CpuCoreTrapTest, HandlerStopsAtOneAddress) {
+  ASSERT_TRUE(Init());
+  CoreState& state = GetState();
+  state.ResetCore();
+  for (int i = 0; i < 5; ++i) {
+    state.code.AddValue(Encode(kTestOp_NOP));
+  }
+  state.code.AddValue(Encode(kTestOp_HALT));
+  Processor& processor = GetProcessor();
+  FakeTrapHandler handler;
+  handler.StopAt(0, 2);
+  processor.SetTrapHandler(&handler);
+  processor.SetTrap(0b1, true);
+
+  EXPECT_LT(processor.Execute(1000), 1000);
+  EXPECT_EQ(processor.GetStoppedCores(), 0b1);
+  state.Update();
+  EXPECT_EQ(state.ip, 2);
+  EXPECT_THAT(handler.GetTrapAddresses(0), ElementsAre(0, 1, 2));
+
+  // Resuming doesn't ask again at the instruction it stopped before.
+  EXPECT_EQ(processor.Execute(1000), 1000);
+  EXPECT_EQ(processor.GetStoppedCores(), 0);
+  EXPECT_THAT(handler.GetTrapAddresses(0), ElementsAre(0, 1, 2, 3, 4, 5));
+  processor.SetTrapHandler(nullptr);
+}
+
+TEST_F(CpuCoreTrapTest, TrapsInPhysicalBankAfterReset) {
+  ASSERT_TRUE(Init({.num_memory_banks = 2}));
+  CoreState& state = GetState();
+  Processor& processor = GetProcessor();
+  FakeTrapHandler handler;
+  handler.StopAlways();
+  processor.SetTrapHandler(&handler);
+  processor.SetTrap(0b1, true);
+
+  // An idle core fetches nothing, so it never traps.
+  EXPECT_EQ(processor.Execute(100), 100);
+  EXPECT_EQ(processor.GetStoppedCores(), 0);
+  EXPECT_THAT(handler.GetTraps(), IsEmpty());
+
+  // A reset keeps T, so the core traps before its first instruction.
+  state.ResetCore({.mb = CpuCore::Banks().SetCode(1).ToWord(), .bc = 100});
+  EXPECT_EQ(processor.Execute(100), 1);
+  EXPECT_EQ(processor.GetStoppedCores(), 0b1);
+  EXPECT_THAT(handler.GetTraps(),
+              ElementsAre(FakeTrapHandler::Trap{0, 1, 100}));
+  processor.SetTrapHandler(nullptr);
+}
+
+TEST_F(CpuCoreTrapTest, TrapsBeforeInterruptHandler) {
+  ASSERT_TRUE(Init());
+  CoreState& state = GetState();
+  state.ResetCore();
+  state.code.AddValue(Encode(kTestOp_LV, CpuCore::R0)).AddValue(1);
+  state.code.AddValue(Encode(kTestOp_LV, CpuCore::R1)).AddValue(100);
+  state.code.AddValue(Encode(kTestOp_IST, CpuCore::R0, CpuCore::R1));
+  state.code.AddValue(Encode(kTestOp_EI));
+  const uint16_t loop = state.code.GetAddress();
+  state.code.AddValue(Encode(kTestOp_JMP)).AddValue(static_cast<uint16_t>(-2));
+  state.code.SetAddress(100);
+  state.code.AddValue(Encode(kTestOp_IRET));
+  ASSERT_TRUE(ExecuteUntilIp(loop));
+
+  Processor& processor = GetProcessor();
+  FakeTrapHandler handler;
+  handler.StopAt(0, 100);
+  processor.SetTrapHandler(&handler);
+  processor.SetTrap(0b1, true);
+  processor.RaiseInterrupt(1);
+  EXPECT_LT(processor.Execute(1000), 1000);
+  EXPECT_EQ(processor.GetStoppedCores(), 0b1);
+  state.Update();
+  EXPECT_EQ(state.core.GetState(), CpuCore::State::kFetchInstruction);
+  EXPECT_EQ(state.ip, 100);
+  EXPECT_EQ(state.st, CpuCore::T);
+  EXPECT_THAT(handler.GetTrapAddresses(0), ElementsAre(100));
+
+  // The handler returns to the loop, trapping before each instruction.
+  EXPECT_EQ(processor.Execute(100), 100);
+  const std::vector<uint16_t> addresses = handler.GetTrapAddresses(0);
+  ASSERT_GE(addresses.size(), 3);
+  EXPECT_EQ(addresses[1], loop);
+  EXPECT_EQ(addresses.back(), loop);
+  processor.SetTrapHandler(nullptr);
+}
+
+TEST_F(CpuCoreTrapTest, CoresStopInTheSameCycle) {
+  ASSERT_TRUE(InitAndReset({.num_cores = 3, .num_memory_banks = 3}));
+  Processor& processor = GetProcessor();
+  processor.SetTrap(0b101, true);
+
+  // Every core runs through the cycle, so both stops are reported, and the
+  // core without T runs on.
+  EXPECT_EQ(processor.Execute(100), 1);
+  EXPECT_EQ(processor.GetStoppedCores(), 0b101);
+  EXPECT_EQ(GetState(0).core.GetState(), CpuCore::State::kFetchInstruction);
+  EXPECT_EQ(GetState(0).core.GetCycles(), 0);
+  EXPECT_EQ(GetState(1).core.GetState(), CpuCore::State::kRunInstruction);
+  EXPECT_EQ(GetState(1).core.GetCycles(), kCpuCoreFetchAndDecodeCycles);
+  EXPECT_EQ(GetState(2).core.GetState(), CpuCore::State::kFetchInstruction);
+  EXPECT_EQ(GetState(2).core.GetCycles(), 0);
+
+  // Resuming finishes their steps in the cycle they stopped in, so they stop
+  // together again before their next instructions.
+  EXPECT_EQ(processor.Execute(100), kCpuCoreFetchAndDecodeCycles);
+  EXPECT_EQ(processor.GetStoppedCores(), 0b101);
+  for (int i : {0, 2}) {
+    GetState(i).Update();
+    EXPECT_EQ(GetState(i).ip, 1) << "Core " << i;
+    EXPECT_EQ(GetState(i).core.GetCycles(), kCpuCoreFetchAndDecodeCycles)
+        << "Core " << i;
+  }
+}
+
+TEST_F(CpuCoreTrapTest, SetTrapTakesEffectAtEachCoresNextInstruction) {
+  ASSERT_TRUE(InitAndReset({.num_cores = 3, .num_memory_banks = 3}));
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 20; ++j) {
+      GetState(i).code.AddValue(Encode(kTestOp_LV, CpuCore::R0)).AddValue(j);
+    }
+  }
+  Processor& processor = GetProcessor();
+  FakeTrapHandler handler;
+  processor.SetTrapHandler(&handler);
+
+  // Each core's next fetch is at its IP, whether it is partway through an
+  // instruction or between two.
+  Execute(5);
+  uint16_t next_ips[3];
+  for (int i = 0; i < 3; ++i) {
+    next_ips[i] = GetState(i).ip;
+  }
+  processor.SetTrap(0b101, true);
+  EXPECT_EQ(processor.Execute(20), 20);
+  EXPECT_EQ(handler.GetTrapAddresses(0).front(), next_ips[0]);
+  EXPECT_THAT(handler.GetTrapAddresses(1), IsEmpty());
+  EXPECT_EQ(handler.GetTrapAddresses(2).front(), next_ips[2]);
+
+  // Clearing T takes effect at each core's next instruction too, so no core
+  // traps again.
+  processor.SetTrap(0b101, false);
+  const int trap_count = static_cast<int>(handler.GetTraps().size());
+  EXPECT_EQ(processor.Execute(20), 20);
+  EXPECT_EQ(static_cast<int>(handler.GetTraps().size()), trap_count);
+  processor.SetTrapHandler(nullptr);
+}
+
+TEST_F(CpuCoreTrapTest, TrapFlagKeptThroughInstructionsThatWriteStatus) {
+  ASSERT_TRUE(Init());
+  CoreState& state = GetState();
+  state.ResetCore();
+  state.SetRegisters({{CpuCore::R5, 0xFFFF}, {CpuCore::R6, 0}});
+  state.code.AddValue(Encode(kTestOp_SETF, CpuCore::Z, CpuCore::R0));
+  state.code.AddValue(Encode(kTestOp_CLRF, CpuCore::ZSCOI, CpuCore::R1));
+  state.code.AddValue(Encode(kTestOp_CSTST, CpuCore::R5));
+  state.code.AddValue(Encode(kTestOp_SETF, CpuCore::Z, CpuCore::R2));
+  state.code.AddValue(Encode(kTestOp_SETF, CpuCore::Z, CpuCore::R3));
+  state.code.AddValue(Encode(kTestOp_HALT));
+  Processor& processor = GetProcessor();
+  processor.SetTrap(0b1, true);
+
+  // A program reads T, and can't clear it by writing ST.
+  for (uint16_t ip = 0; ip <= 3; ++ip) {
+    EXPECT_LT(processor.Execute(1000), 1000);
+    state.Update();
+    EXPECT_EQ(state.ip, ip);
+    EXPECT_NE(state.st & CpuCore::T, 0) << "IP " << ip;
+  }
+  EXPECT_EQ(state.r0, CpuCore::T | CpuCore::Z);
+  EXPECT_EQ(state.r1, CpuCore::T);
+
+  // Clearing T while stopped takes effect at the instruction after the one the
+  // core stopped before, which runs with the T it stopped with.
+  processor.SetTrap(0b1, false);
+  EXPECT_EQ(processor.Execute(1000), 1000);
+  EXPECT_EQ(processor.GetStoppedCores(), 0);
+  state.Update();
+  EXPECT_EQ(state.core.GetState(), CpuCore::State::kIdle);
+  EXPECT_EQ(state.r2 & CpuCore::T, CpuCore::T);
+  EXPECT_EQ(state.r3 & CpuCore::T, 0);
+  EXPECT_EQ(state.st & CpuCore::T, 0);
+}
+
+TEST_F(CpuCoreTrapTest, RunsCycleForCycleAsWithoutStops) {
+  ASSERT_TRUE(Init());  // For Encode.
+  int stops = 0;
+  const MachineSnapshot without = RunContention(StopMode::kNone, stops);
+  EXPECT_EQ(stops, 0);
+
+  // The program ran: each core looped and handled its interrupts, and they
+  // raced on the counter they share.
+  ASSERT_EQ(without.cycles, 3000);
+  for (int i = 0; i < 3; ++i) {
+    const uint16_t* const r = &without.registers[i * CpuCore::kRegisterCount];
+    EXPECT_GT(r[CpuCore::R3], 10) << "Core " << i;
+    EXPECT_EQ(r[CpuCore::R4], i == 1 ? 2 : 1) << "Core " << i;
+  }
+  EXPECT_GT(without.memory[1000], 10);
+
+  const MachineSnapshot every_instruction =
+      RunContention(StopMode::kEveryInstruction, stops);
+  EXPECT_GT(stops, 100);
+  EXPECT_TRUE(every_instruction == without);
+
+  const MachineSnapshot at_loop = RunContention(StopMode::kAtLoop, stops);
+  EXPECT_GT(stops, 10);
+  EXPECT_TRUE(at_loop == without);
 }
 
 }  // namespace

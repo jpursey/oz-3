@@ -34,7 +34,7 @@ namespace oz3 {
 // Loading and unloading programs via this class are *not* simulated operations,
 // and do not consume any cycles on the Processor. As such, this class is
 // intended for use where program loading is a fully external operation (for
-// instance by the ProgramDebugger).
+// instance by a debugger).
 //
 // For simulated program loading, the Ozzy virtual computer supports this as
 // part of its ROM program (which may also be loaded via this class), or its

@@ -371,7 +371,7 @@ void CpuCore::Execute() {
         RunInstruction();
         break;
     }
-  } while (exec_cycles_ == 0);
+  } while (exec_cycles_ == 0 && !stopped_);
   AdvanceCycles(exec_cycles_);
 }
 
@@ -515,6 +515,23 @@ void CpuCore::StartInstruction() {
 
 void CpuCore::FetchInstruction() {
   DCHECK(lock_ != nullptr && locked_bank_ == CODE);
+
+  // The trap comes before the fetch has done anything, and no cycle of this
+  // step has passed, so a stop ends the step with no cycle. The processor
+  // finishes the step once it is resumed, before its next cycle, and the core
+  // carries on from here with the T it stopped with.
+  DCHECK(exec_cycles_ == 0);
+  if (stopped_) {
+    stopped_ = false;
+  } else {
+    r_[ST] = (r_[ST] & ~T) | trap_;
+    if (trap_ != 0 &&
+        processor_->Trap({}, core_index_, Banks::FromWord(r_[MB]).code,
+                         static_cast<uint16_t>(r_[BC] + r_[IP]))) {
+      stopped_ = true;
+      return;
+    }
+  }
   banks_[CODE]->SetAddress(*lock_, r_[BC] + r_[IP]);
   uint16_t code;
   banks_[CODE]->LoadWord(*lock_, code);

@@ -24,6 +24,7 @@ set(oz3_core_SOURCE
   port.cc port.h
   processor.cc processor.h
   processor_config.cc processor_config.h
+  trap_handler.h
 )
 set(oz3_core_DEPS
   absl::civil_time

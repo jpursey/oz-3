@@ -13,12 +13,30 @@
 #include "oz3/core/cpu_core.h"
 #include "oz3/core/instruction_compiler.h"
 #include "oz3/core/memory_bank.h"
+#include "oz3/core/trap_handler.h"
 
 namespace oz3 {
 namespace {
 
 constexpr InstructionDef kNopInstructions[] = {
     {.op = 0, .op_name = "NOP", .code = "UL;"},
+};
+
+// A trap handler that stops at every trap, and records when its processor is
+// destroyed.
+class StopTrapHandler : public TrapHandler {
+ public:
+  bool ShouldStop(int core, int bank, uint16_t address) override {
+    return true;
+  }
+
+  bool IsProcessorDestroyed() const { return processor_destroyed_; }
+
+ protected:
+  void OnProcessorDestroyed() override { processor_destroyed_ = true; }
+
+ private:
+  bool processor_destroyed_ = false;
 };
 
 std::shared_ptr<const InstructionSet> GetNopInstructionSet() {
@@ -183,6 +201,57 @@ TEST(ProcessorTest, RaiseSharedInterruptIgnoresMissingCores) {
   EXPECT_EQ(processor.GetCore(1)->GetSharedInterrupts(), 1u << 3);
   EXPECT_EQ(processor.RaiseSharedInterrupt(4, 0b1100), 0);
   EXPECT_EQ(processor.RaiseSharedInterrupt(4, 0), 0);
+}
+
+TEST(ProcessorTest, ExecuteReturnsCyclesRun) {
+  Processor processor(ProcessorConfig::MultiCore(2, GetNopInstructionSet()));
+  EXPECT_EQ(processor.Execute(10), 10);
+  EXPECT_EQ(processor.Execute(0), 0);
+  EXPECT_EQ(processor.GetCycles(), 10);
+  EXPECT_EQ(processor.GetStoppedCores(), 0);
+}
+
+TEST(ProcessorTest, TrapHandlerToldWhenProcessorDestroyed) {
+  StopTrapHandler handler;
+  {
+    Processor processor(ProcessorConfig::OneCore(GetNopInstructionSet()));
+    processor.SetTrapHandler(&handler);
+  }
+  EXPECT_TRUE(handler.IsProcessorDestroyed());
+
+  // A handler cleared before the processor is destroyed isn't told.
+  StopTrapHandler cleared_handler;
+  {
+    Processor processor(ProcessorConfig::OneCore(GetNopInstructionSet()));
+    processor.SetTrapHandler(&cleared_handler);
+    processor.SetTrapHandler(nullptr);
+  }
+  EXPECT_FALSE(cleared_handler.IsProcessorDestroyed());
+}
+
+TEST(ProcessorTest, TrapHandlerReplacedOnlyOnceCleared) {
+  Processor processor(ProcessorConfig::OneCore(GetNopInstructionSet()));
+  StopTrapHandler handler1;
+  StopTrapHandler handler2;
+  processor.SetTrapHandler(&handler1);
+  EXPECT_DEATH_IF_SUPPORTED(processor.SetTrapHandler(&handler2),
+                            "already has a trap handler");
+  processor.SetTrapHandler(nullptr);
+  processor.SetTrapHandler(&handler2);
+  processor.SetTrapHandler(nullptr);
+}
+
+TEST(ProcessorTest, SetTrapIgnoresMissingCores) {
+  Processor processor(ProcessorConfig::MultiCore(2, GetNopInstructionSet()));
+  processor.SetTrap(0b1110, true);
+  for (int i = 0; i < 2; ++i) {
+    auto lock = processor.GetCore(i)->RequestLock();
+    processor.GetCore(i)->Reset(*lock, {});
+  }
+
+  // Only core 1 has T, so only it stops, once core 0 lets it fetch.
+  EXPECT_LT(processor.Execute(10), 10);
+  EXPECT_EQ(processor.GetStoppedCores(), 0b10);
 }
 
 }  // namespace

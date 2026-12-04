@@ -531,6 +531,9 @@ class CpuCore final : public ExecutionComponent {
   // Returns true if an interrupt is pending (will be handled next).
   bool IsInterruptPending() const;
 
+  // Sets or clears the trap flag (T), as Processor::SetTrap does for this core.
+  void SetTrap(bool trap) { trap_ = trap ? T : 0; }
+
   //----------------------------------------------------------------------------
   // ExecutionComponent implementation
   //----------------------------------------------------------------------------
@@ -571,6 +574,13 @@ class CpuCore final : public ExecutionComponent {
   // Owning processor, and this core's index in it.
   Processor* processor_ = nullptr;
   const int core_index_;
+
+  // The trap flag (T, or 0) the core copies into ST at its next instruction.
+  uint16_t trap_ = 0;
+
+  // True while the core is stopped before a fetch, so it fetches without
+  // trapping again when the processor resumes it.
+  bool stopped_ = false;
 
   // Current execution state.
   State state_ = State::kIdle;
