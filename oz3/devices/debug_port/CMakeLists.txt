@@ -8,9 +8,10 @@ set(oz3_devices_debug_port_SOURCE
 )
 set(oz3_devices_debug_port_DEPS
   absl::any_invocable
-  absl::btree
+  absl::flat_hash_map
   absl::memory
   absl::span
+  absl::strings
   gb_base
   oz3_core
 )

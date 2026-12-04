@@ -6,9 +6,12 @@
 #include "oz3/devices/debug_port/debug_port.h"
 
 #include <array>
+#include <optional>
+#include <string>
 #include <utility>
 
 #include "absl/memory/memory.h"
+#include "absl/strings/str_cat.h"
 #include "absl/types/span.h"
 #include "oz3/core/core_types.h"
 #include "oz3/core/port.h"
@@ -25,42 +28,44 @@ constexpr int kNameFieldWords = 6;  // The name, before the extension.
 constexpr int kSegmentWords = 3;    // Bank, address, and size.
 constexpr int kMaxSegments = 256;
 constexpr uint16_t kNoDrive = 0xFFFF;
-constexpr int kMaxDrive = 3;
 
-// Appends the packed text in `words` (two characters a word, the first in the
-// low byte, zero-padded) to `text`. Returns false if a character isn't
-// printable ASCII, or follows the padding.
-bool UnpackText(absl::Span<const uint16_t> words, std::string& text) {
+// Returns the packed text in `words` (two characters a word, the first in the
+// low byte, zero-padded), or nothing if a character isn't printable ASCII, or
+// follows the padding.
+std::optional<std::string> UnpackText(absl::Span<const uint16_t> words) {
+  std::string text;
+  text.reserve(words.size() * 2);
   bool padding = false;
   for (const uint16_t word : words) {
     for (const int ch : {word & 0xFF, word >> 8}) {
       if (ch == 0) {
         padding = true;
       } else if (padding || ch < 0x20 || ch > 0x7E) {
-        return false;
+        return std::nullopt;
       } else {
         text.push_back(static_cast<char>(ch));
       }
     }
   }
-  return true;
+  return text;
 }
 
 // Returns the name in the 8 words of `words`, packed as a disk's directory
 // entry packs one, with a dot before the extension if it has one, or nothing
 // if it is empty or not printable ASCII.
 std::optional<std::string> UnpackName(absl::Span<const uint16_t> words) {
-  std::string name;
-  if (!UnpackText(words.subspan(0, kNameFieldWords), name) || name.empty()) {
+  std::optional<std::string> name =
+      UnpackText(words.subspan(0, kNameFieldWords));
+  if (!name.has_value() || name->empty()) {
     return std::nullopt;
   }
-  std::string extension;
-  if (!UnpackText(words.subspan(kNameFieldWords), extension)) {
+  const std::optional<std::string> extension =
+      UnpackText(words.subspan(kNameFieldWords));
+  if (!extension.has_value()) {
     return std::nullopt;
   }
-  if (!extension.empty()) {
-    name.push_back('.');
-    name.append(extension);
+  if (!extension->empty()) {
+    absl::StrAppend(&*name, ".", *extension);
   }
   return name;
 }
@@ -79,8 +84,7 @@ std::optional<DebugPortRecord> ReadModule(MemoryBank* bank, const Lock& lock,
   const uint16_t cores = header[2 + kNameWords];
   const int segment_count = header[3 + kNameWords];
   std::optional<std::string> name = UnpackName(name_words);
-  if (id == 0 || (drive > kMaxDrive && drive != kNoDrive) ||
-      !name.has_value() || cores > kAllCores || segment_count == 0 ||
+  if (id == 0 || !name.has_value() || cores > kAllCores || segment_count == 0 ||
       segment_count > kMaxSegments) {
     return std::nullopt;
   }

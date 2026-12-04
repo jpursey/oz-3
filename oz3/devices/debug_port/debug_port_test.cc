@@ -29,6 +29,7 @@ using ::testing::ElementsAre;
 using ::testing::Field;
 using ::testing::IsEmpty;
 using ::testing::Pair;
+using ::testing::UnorderedElementsAre;
 
 // The processor port the debug port is on.
 constexpr int kPort = 1;
@@ -168,6 +169,18 @@ TEST_F(DebugPortTest, NameMayHoldWhatADiskDoesNot) {
               })));
 }
 
+TEST_F(DebugPortTest, AnyDriveButFFFFhIsADrive) {
+  ASSERT_TRUE(InitDebugPort());
+  SetRecord(LoadedRecord(1, 0xFFFE, "A", "", 1, {{{0, 0, 1}}}));
+  ASSERT_TRUE(RunRecord());
+  SetRecord(LoadedRecord(2, 4, "B", "", 1, {{{0, 0, 1}}}));
+  ASSERT_TRUE(RunRecord());
+  EXPECT_THAT(
+      GetDebugPort()->GetModules(),
+      UnorderedElementsAre(Pair(1, Field(&DebugPortModule::drive, 0xFFFE)),
+                           Pair(2, Field(&DebugPortModule::drive, 4))));
+}
+
 TEST_F(DebugPortTest, NameAndExtensionFillTheirFields) {
   ASSERT_TRUE(InitDebugPort());
   SetRecord(LoadedRecord(1, 0, "ABCDEFGHIJKL", "MNOP", 0xFF, {{{0, 0, 1}}}));
@@ -186,9 +199,10 @@ TEST_F(DebugPortTest, LoadedRecordReplacesTheModuleWithItsId) {
   SetRecord(LoadedRecord(2, 0, "NEW", "SYS", 2, {{{0, 0x2000, 0x20}}}));
   ASSERT_TRUE(RunRecord());
   EXPECT_EQ(records_.size(), 3);
-  EXPECT_THAT(GetDebugPort()->GetModules(),
-              ElementsAre(Pair(2, Field(&DebugPortModule::name, "NEW.SYS")),
-                          Pair(4, Field(&DebugPortModule::name, "OTHER"))));
+  EXPECT_THAT(
+      GetDebugPort()->GetModules(),
+      UnorderedElementsAre(Pair(2, Field(&DebugPortModule::name, "NEW.SYS")),
+                           Pair(4, Field(&DebugPortModule::name, "OTHER"))));
 }
 
 TEST_F(DebugPortTest, UnloadedRecordRemovesTheModule) {
@@ -218,16 +232,14 @@ TEST_F(DebugPortTest, BreakRecordIsPassedOn) {
 
 TEST_F(DebugPortTest, OutOfRangeRecordsAreIgnored) {
   const std::vector<std::vector<uint16_t>> records = {
-      {0, 1},                                         // No kind 0.
-      {4, 1},                                         // No kind 4.
-      {2, 0},                                         // Unloaded with no id.
-      {3, 8},                                         // Break of core 8.
-      LoadedRecord(0, 0, "A", "", 1, {{{0, 0, 1}}}),  // No id.
-      LoadedRecord(1, 4, "A", "", 1, {{{0, 0, 1}}}),  // Drive 4.
-      LoadedRecord(1, 0xFFFE, "A", "", 1, {{{0, 0, 1}}}),  // Drive FFFEh.
-      LoadedRecord(1, 0, "", "SYS", 1, {{{0, 0, 1}}}),     // No name.
-      LoadedRecord(1, 0, "A\x7F", "", 1, {{{0, 0, 1}}}),   // Not printable.
-      LoadedRecord(1, 0, "A", "\x1F", 1, {{{0, 0, 1}}}),   // Not printable.
+      {0, 1},                                           // No kind 0.
+      {4, 1},                                           // No kind 4.
+      {2, 0},                                           // Unloaded with no id.
+      {3, 8},                                           // Break of core 8.
+      LoadedRecord(0, 0, "A", "", 1, {{{0, 0, 1}}}),    // No id.
+      LoadedRecord(1, 0, "", "SYS", 1, {{{0, 0, 1}}}),  // No name.
+      LoadedRecord(1, 0, "A\x7F", "", 1, {{{0, 0, 1}}}),  // Not printable.
+      LoadedRecord(1, 0, "A", "\x1F", 1, {{{0, 0, 1}}}),  // Not printable.
       LoadedRecord(1, 0, std::string_view("A\0B", 3), "", 1,
                    {{{0, 0, 1}}}),                        // After padding.
       LoadedRecord(1, 0, "A", "", 0x100, {{{0, 0, 1}}}),  // Core 8.

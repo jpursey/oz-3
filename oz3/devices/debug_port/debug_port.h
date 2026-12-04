@@ -14,7 +14,7 @@
 #include <variant>
 #include <vector>
 
-#include "absl/container/btree_map.h"
+#include "absl/container/flat_hash_map.h"
 #include "absl/functional/any_invocable.h"
 #include "gb/base/validated_context.h"
 #include "oz3/core/device.h"
@@ -52,7 +52,7 @@ struct DebugPortModule {
 
   int id = 0;  // From 1 to FFFFh, as the program picks.
 
-  // The drive the module was loaded from, from 0 to 3, or -1 for none.
+  // The drive the module was loaded from, or -1 for none.
   int drive = -1;
 
   // The module's name, shaped as a file name, with a dot before its extension
@@ -178,7 +178,7 @@ class DebugPort final : public Device {
 
   // Returns the modules loaded and not since unloaded, by id. A module loaded
   // again with the same id replaces the one before.
-  const absl::btree_map<int, DebugPortModule>& GetModules() const {
+  const absl::flat_hash_map<int, DebugPortModule>& GetModules() const {
     return modules_;
   }
 
@@ -235,7 +235,7 @@ class DebugPort final : public Device {
   uint16_t address_ = 0;             // The record's address in bank_.
   std::unique_ptr<Lock> bank_lock_;  // bank_'s lock, while requested.
   std::optional<DebugPortRecord> record_;  // The record read, if valid.
-  absl::btree_map<int, DebugPortModule> modules_;
+  absl::flat_hash_map<int, DebugPortModule> modules_;
 };
 
 }  // namespace oz3
