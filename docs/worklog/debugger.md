@@ -794,8 +794,8 @@ class DebugPort final : public Device {
 - Records stream through the port, as every device's arguments do, rather
   than the device reading them from memory: a device works through its ports,
   interrupts, and memory maps, and only a coprocessor reaches further into
-  memory. The device keeps the record so far, checks each field as its last
-  word comes, and takes the record as its last dword comes.
+  memory. The device keeps the record so far, knows where it ends from its
+  kind and segment count, and checks its fields once its last dword comes.
 - The callback is optional, so a host that doesn't debug needs nothing in its
   context. It is called from inside `Processor::Execute`, so it must not run or
   destroy the processor.
@@ -937,8 +937,8 @@ class ViewSet {
 - **CL5:** that `out`'s test (`SP` above where it started, and `IP` the word
   just popped) holds for the default instruction set's `RET`, `RET.A`, `RETC`,
   and `IRT`, and isn't met by `FEND`, `POP`, or `MVQ` to `SP`.
-- **CL6:** how many cycles the device takes to read a record, and when it
-  clears the status.
+- **CL6:** how soon the device takes each dword of a record, and when the host
+  has the record.
 - **CL7:** that the default loader has room for its record and the code that
   writes it (an `OUTR.ID` loop and a `TSTP` wait, a few words more than one
   `OUTS` of an address) within its 224 words, and what changes in the boot

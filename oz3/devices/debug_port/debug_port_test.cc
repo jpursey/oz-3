@@ -91,7 +91,7 @@ class DebugPortTest : public DeviceProgramTest {
 
   // Runs a program that writes `words` to the debug port as a record, a dword
   // at a time with OUTR.ID, and waits for the status to clear. Returns whether
-  // it ran to its end.
+  // it ran to its end, with each dword taken before OUTR.ID wrote the next.
   bool RunRecord(absl::Span<const uint16_t> words) {
     std::vector<uint16_t> padded(words.begin(), words.end());
     if (padded.size() % 2 != 0) {
@@ -103,7 +103,9 @@ class DebugPortTest : public DeviceProgramTest {
               MOV R7, %d
           send:
               OUTR.ID 1, [R1]
-              JC NS, send
+              JC S, wait
+              MVQ R0, 1          ; A dword wasn't taken before the next
+              JP send
           wait:
               TSTP.I 1
               JC S, wait
@@ -116,7 +118,7 @@ class DebugPortTest : public DeviceProgramTest {
       return false;
     }
     SetData("RECORD", padded);
-    return ExecuteUntilHalt();
+    return ExecuteUntilHalt() && GetState().r0 == 0;
   }
 
   // Writes `dword` to the debug port as OUTS.ID does, and runs the cycle after,
@@ -335,6 +337,25 @@ TEST_F(DebugPortTest, TakesEachDwordTheCycleAfter) {
   WriteWords(words, 18, 19);
   EXPECT_EQ(GetPort(kPort).GetStatus(), 0);
   EXPECT_EQ(records_.size(), 1);
+}
+
+TEST_F(DebugPortTest, WordWriteTakesTheOtherWordAsItIs) {
+  ASSERT_TRUE(InitDebugPort());
+  ASSERT_TRUE(Load(R"---(
+    .STACK 16
+        OUTS.ID 1, 00070000h   ; A reserved kind, leaving word 1 as 7
+    wait_dword:
+        TSTP.I 1
+        JC S, wait_dword
+        OUTS.IW 1, 3           ; A break, of the core in word 1
+    wait_word:
+        TSTP.I 1
+        JC S, wait_word
+        HALT
+  )---"));
+  ASSERT_TRUE(ExecuteUntilHalt());
+  EXPECT_THAT(records_,
+              ElementsAre(DebugPortRecord(DebugPortBreak{.core = 7})));
 }
 
 TEST_F(DebugPortTest, WaitsForThePort) {
