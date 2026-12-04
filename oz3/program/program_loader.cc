@@ -61,8 +61,9 @@ ProgramLoader::Handle ProgramLoader::Load(const Program& program) {
   LoadedProgram& loaded_program = loaded_[next_handle_];
   loaded_program.segments.resize(program.segments.size());
 
-  auto GetSegment = [&program](int segment) -> int {
-    if (segment < 0 || segment >= program.segments.size()) {
+  const int segment_count = static_cast<int>(program.segments.size());
+  auto GetSegment = [segment_count](int segment) -> int {
+    if (segment < 0 || segment >= segment_count) {
       return -1;
     }
     return segment;
@@ -164,7 +165,8 @@ bool ProgramLoader::GetRequirements(const Program& program,
   }
 
   // Add Segment requirements
-  for (int i = 0; i < program.segments.size(); ++i) {
+  const int segment_count = static_cast<int>(program.segments.size());
+  for (int i = 0; i < segment_count; ++i) {
     const Program::Segment& segment = program.segments[i];
     BankReq& req = reqs[segment.bank];
     const bool read_only =
