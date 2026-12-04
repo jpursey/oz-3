@@ -61,14 +61,11 @@ ProgramLoader::Handle ProgramLoader::Load(const Program& program) {
   LoadedProgram& loaded_program = loaded_[next_handle_];
   loaded_program.segments.resize(program.segments.size());
 
-  auto GetSegment = [&program](int segment) -> const Program::Segment* {
-    if (segment == 0xFFFF) {
-      return nullptr;
-    }
+  auto GetSegment = [&program](int segment) -> int {
     if (segment < 0 || segment >= program.segments.size()) {
-      return nullptr;
+      return -1;
     }
-    return &program.segments[segment];
+    return segment;
   };
 
   SegmentAssign segments[4];
@@ -120,23 +117,23 @@ ProgramLoader::Handle ProgramLoader::Load(const Program& program) {
     CpuCore::ResetParams& reset_params =
         loaded_program.instances.emplace_back();
     reset_params.mask = 0;
-    if (auto& code = segments[CpuCore::CODE]; code.segment != nullptr) {
+    if (auto& code = segments[CpuCore::CODE]; code.segment >= 0) {
       reset_params.mask |= CpuCore::ResetParams::MC | CpuCore::ResetParams::RBC;
       reset_params.mb |= CpuCore::Banks::Default().SetCode(code.bank).ToWord();
       reset_params.bc = (code.span.begin * kMemoryBankPageSize) + instance.code;
     }
-    if (auto& stack = segments[CpuCore::STACK]; stack.segment != nullptr) {
+    if (auto& stack = segments[CpuCore::STACK]; stack.segment >= 0) {
       reset_params.mask |= CpuCore::ResetParams::MS | CpuCore::ResetParams::RBS;
       reset_params.mb |=
           CpuCore::Banks::Default().SetStack(stack.bank).ToWord();
       reset_params.bs = (stack.span.end * kMemoryBankPageSize) - instance.stack;
     }
-    if (auto& data = segments[CpuCore::DATA]; data.segment != nullptr) {
+    if (auto& data = segments[CpuCore::DATA]; data.segment >= 0) {
       reset_params.mask |= CpuCore::ResetParams::MD | CpuCore::ResetParams::RBD;
       reset_params.mb |= CpuCore::Banks::Default().SetData(data.bank).ToWord();
       reset_params.bd = (data.span.begin * kMemoryBankPageSize) + instance.data;
     }
-    if (auto& extra = segments[CpuCore::EXTRA]; extra.segment != nullptr) {
+    if (auto& extra = segments[CpuCore::EXTRA]; extra.segment >= 0) {
       reset_params.mask |= CpuCore::ResetParams::ME | CpuCore::ResetParams::RBE;
       reset_params.mb |=
           CpuCore::Banks::Default().SetExtra(extra.bank).ToWord();
@@ -167,15 +164,15 @@ bool ProgramLoader::GetRequirements(const Program& program,
   }
 
   // Add Segment requirements
-  for (const auto& segment : program.segments) {
+  for (int i = 0; i < program.segments.size(); ++i) {
+    const Program::Segment& segment = program.segments[i];
     BankReq& req = reqs[segment.bank];
     const bool read_only =
         segment.access == Program::Segment::Access::kReadOnly;
     if (segment.page_start == 0xFFFF) {
-      (read_only ? req.any_read_only : req.any_read_write).push_back(&segment);
+      (read_only ? req.any_read_only : req.any_read_write).push_back(i);
     } else {
-      (read_only ? req.fixed_read_only : req.fixed_read_write)
-          .push_back(&segment);
+      (read_only ? req.fixed_read_only : req.fixed_read_write).push_back(i);
     }
   }
 
@@ -194,63 +191,67 @@ bool ProgramLoader::AllocateBankPages(const Program& source,
 
   // Attempt to allocate all the pages. Fixed pages before dynamic pages, and
   // read-write pages before read-only pages.
-  for (const Program::Segment* segment : reqs.fixed_read_write) {
+  for (int index : reqs.fixed_read_write) {
+    const Program::Segment& segment = source.segments[index];
     std::optional<PageSpan> program_span = AllocateFixedSpan(
-        new_pages.read_write, segment->page_start, segment->page_count);
+        new_pages.read_write, segment.page_start, segment.page_count);
     if (!program_span.has_value()) {
       return false;
     }
     new_program_pages.read_write.push_back(*program_span);
-    UpdateSegmentAssignments(source, segment, pages.bank, *program_span,
-                             segments, program);
+    UpdateSegmentAssignments(index, pages.bank, *program_span, segments,
+                             program);
     WriteSegmentData(pages.bank, *program_span, segment);
   }
 
-  for (const Program::Segment* segment : reqs.fixed_read_only) {
+  for (int index : reqs.fixed_read_only) {
+    const Program::Segment& segment = source.segments[index];
     std::optional<PageSpan> program_span = AllocateFixedSpan(
-        new_pages.read_only, segment->page_start, segment->page_count);
+        new_pages.read_only, segment.page_start, segment.page_count);
     if (program_span.has_value()) {
       new_program_pages.read_only.push_back(*program_span);
     } else {
-      program_span = AllocateFixedSpan(
-          new_pages.read_write, segment->page_start, segment->page_count);
+      program_span = AllocateFixedSpan(new_pages.read_write, segment.page_start,
+                                       segment.page_count);
       if (!program_span.has_value()) {
         return false;
       }
       new_program_pages.read_write.push_back(*program_span);
     }
-    UpdateSegmentAssignments(source, segment, pages.bank, *program_span,
-                             segments, program);
+    UpdateSegmentAssignments(index, pages.bank, *program_span, segments,
+                             program);
     WriteSegmentData(pages.bank, *program_span, segment);
   }
 
-  for (const Program::Segment* segment : reqs.any_read_write) {
+  for (int index : reqs.any_read_write) {
+    const Program::Segment& segment = source.segments[index];
     std::optional<PageSpan> program_span =
-        AllocateDynamicSpan(new_pages.read_write, segment->page_count);
+        AllocateDynamicSpan(new_pages.read_write, segment.page_count);
     if (!program_span.has_value()) {
       return false;
     }
     new_program_pages.read_write.push_back(*program_span);
-    UpdateSegmentAssignments(source, segment, pages.bank, *program_span,
-                             segments, program);
+    UpdateSegmentAssignments(index, pages.bank, *program_span, segments,
+                             program);
     WriteSegmentData(pages.bank, *program_span, segment);
   }
 
-  for (const Program::Segment* segment : reqs.any_read_only) {
+  for (int index : reqs.any_read_only) {
+    const Program::Segment& segment = source.segments[index];
     std::optional<PageSpan> program_span =
-        AllocateDynamicSpan(new_pages.read_only, segment->page_count);
+        AllocateDynamicSpan(new_pages.read_only, segment.page_count);
     if (program_span.has_value()) {
       new_program_pages.read_only.push_back(*program_span);
     } else {
       program_span =
-          AllocateDynamicSpan(new_pages.read_write, segment->page_count);
+          AllocateDynamicSpan(new_pages.read_write, segment.page_count);
       if (!program_span.has_value()) {
         return false;
       }
       new_program_pages.read_write.push_back(*program_span);
     }
-    UpdateSegmentAssignments(source, segment, pages.bank, *program_span,
-                             segments, program);
+    UpdateSegmentAssignments(index, pages.bank, *program_span, segments,
+                             program);
     WriteSegmentData(pages.bank, *program_span, segment);
   }
 
@@ -261,9 +262,8 @@ bool ProgramLoader::AllocateBankPages(const Program& source,
   return true;
 }
 
-void ProgramLoader::UpdateSegmentAssignments(const Program& source,
-                                             const Program::Segment* segment,
-                                             int bank, PageSpan span,
+void ProgramLoader::UpdateSegmentAssignments(int segment, int bank,
+                                             PageSpan span,
                                              SegmentAssign segments[4],
                                              LoadedProgram& program) {
   for (int i = 0; i < 4; ++i) {
@@ -272,16 +272,16 @@ void ProgramLoader::UpdateSegmentAssignments(const Program& source,
       segments[i].span = span;
     }
   }
-  program.segments[segment - source.segments.data()] = {
+  program.segments[segment] = {
       .bank = bank,
       .address = static_cast<uint16_t>(span.begin * kMemoryBankPageSize)};
 }
 
 void ProgramLoader::WriteSegmentData(int bank, PageSpan span,
-                                     const Program::Segment* segment) {
+                                     const Program::Segment& segment) {
   MemoryBank* memory = processor_->GetMemory(bank);
   int start_address = span.begin * kMemoryBankPageSize;
-  for (const auto& data : segment->data) {
+  for (const auto& data : segment.data) {
     auto dst = memory->GetMem(start_address + data.offset, data.data.size());
     DCHECK(dst.size() == data.data.size());
     std::memcpy(dst.data(), data.data.data(),

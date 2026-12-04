@@ -177,7 +177,7 @@ class ProgramLoader final {
  private:
   // Tracks a segment assignment in a loaded program.
   struct SegmentAssign {
-    const Program::Segment* segment = nullptr;
+    int segment = -1;  // Index into the program's segments, or -1 for none.
     int bank = 0;
     PageSpan span;
   };
@@ -185,10 +185,10 @@ class ProgramLoader final {
   // Set of requirements for a bank allocated to a program being loaded.
   struct BankReq {
     uint32_t bank_mask = 0;
-    std::vector<const Program::Segment*> fixed_read_only;
-    std::vector<const Program::Segment*> fixed_read_write;
-    std::vector<const Program::Segment*> any_read_only;
-    std::vector<const Program::Segment*> any_read_write;
+    std::vector<int> fixed_read_only;
+    std::vector<int> fixed_read_write;
+    std::vector<int> any_read_only;
+    std::vector<int> any_read_write;
   };
   using BankReqs = std::vector<BankReq>;
 
@@ -220,14 +220,13 @@ class ProgramLoader final {
   // Updates assignments for the program banks (CODE, STACK, DATA, and EXTRA)
   // tied to specific program segments, and records the segment's placement in
   // the loaded program.
-  void UpdateSegmentAssignments(const Program& source,
-                                const Program::Segment* segment, int bank,
-                                PageSpan span, SegmentAssign segments[4],
+  void UpdateSegmentAssignments(int segment, int bank, PageSpan span,
+                                SegmentAssign segments[4],
                                 LoadedProgram& program);
 
   // Writes any specified segment data to the allocated page span.
   void WriteSegmentData(int bank, PageSpan span,
-                        const Program::Segment* segment);
+                        const Program::Segment& segment);
 
   // Returns memory pages allocated to a program.
   void ReturnPages(std::vector<PageSpan>& pages,
