@@ -83,9 +83,10 @@ cores stopped in that cycle:
   at a different cycle of its own (see To confirm), and the views say where.
 
 The manual's `T` flag changes from "the core automatically halts after each
-instruction" to "the core traps before each instruction it runs: it stops
-the processor, unless the host's trap handler lets it run on", with a short section in [Specifications](../manual/2-Specifications.md)
-on what a stop is. A program can still read `T`, and still can't change it.
+instruction" to "the core traps before each instruction it runs: it stops the
+processor, unless the host's trap handler lets it run on", with a short section
+in [Specifications](../manual/2-Specifications.md) on what a stop is. A program
+can still read `T`, and still can't change it.
 
 ### Map and listing files (cli/asm, manual)
 
@@ -165,38 +166,44 @@ an editor's are (VS Code's side bars and panel):
   is either **full**, across the whole width below the left, main, and right
   (layout 1), or **between**, below the main view only, so the left and right
   run from the header to the footer (layout 2).
-- **Tabs and splits:** an area holds tabs, each a group of views. With more
-  than one, a row of their names heads the area, the selected one inverse.
-  The selected tab's views split the area along its length: stacked in the
-  left and right, and side by side in the bottom.
+- **Tabs and splits:** an area holds tabs, each a group of views. The
+  selected tab's views split the area along its length: stacked in the left
+  and right, and side by side in the bottom.
+- **Borders** are the layout's, not each view's: the main, left, right, and
+  bottom areas are always framed, with a line between the views of a split, and
+  areas side by side share the line between them. The header and footer never
+  have one. The tabs' names are written in the area's top line, the selected
+  one inverse, so a tab costs no row, and an area of one tab shows its name as
+  a title. The area with focus has its frame in double lines. Only floating
+  views still choose their own border (the error's).
+- **Focus within a view** is the view's to show: the prompt shows a cursor, as
+  now, and a view with a selected line (the modules and code views, and a
+  view of the breakpoints later) shows it inverse.
 - **Floating:** over the rest, centered, as the error is now.
 
 ```
- Layout 1 (full)                        Layout 2 (between)
- ┌─────────────────────────────────┐    ┌─────────────────────────────────┐
- │ header                          │    │ header                          │
- ├───────┬─────────────────┬───────┤    ├───────┬─────────────────┬───────┤
- │ left  │                 │ right │    │ left  │                 │ right │
- │ tabs  │      main       │ tabs  │    │ tabs  │      main       │ tabs  │
- │ left 1│                 │right 1│    │ left 1│                 │right 1│
- │ ...   │                 │ ...   │    │ ...   ├─────────────────┤ ...   │
- ├───────┴─────────────────┴───────┤    │       │ bottom tabs     │       │
- │ bottom tabs                     │    │       │ bot 1  │ bot 2  │       │
- │ bottom 1 │ ... │ bottom N       │    │ left N│        │        │right N│
- ├─────────────────────────────────┤    ├───────┴─────────────────┴───────┤
- │ footer                          │    │ footer                          │
- └─────────────────────────────────┘    └─────────────────────────────────┘
+ Layout 1 (full)                      Layout 2 (between)
+  header                               header
+ ┌ left ─┬─────────────────┬ right ┐  ┌ left ─┬─────────────────┬ right ┐
+ │ left 1│                 │right 1│  │ left 1│                 │right 1│
+ │ ...   │      main       │ ...   │  │ ...   │      main       │ ...   │
+ ├───────┤                 ├───────┤  │       ├ tab 1 ─ tab 2 ──┤       │
+ │ left N│                 │right N│  ├───────┤ bot 1  │ bot 2  ├───────┤
+ ├ tab 1 ─ tab 2 ──────────┴───────┤  │ left N│        │        │right N│
+ │ bot 1   │ ...   │ bottom N      │  │       │        │        │       │
+ └─────────────────────────────────┘  └───────┴────────┴────────┴───────┘
+  footer                               footer
 ```
 
 - **Showing:** the panel key shows and hides everything but the main view, as
   it shows the panel now: closed, the machine has the whole console (full
-  screen), and open, it has the header, the footer, and the areas. While open,
-  each of the left, right, and bottom is hidden or shown on its own, with
-  `area` or Ctrl+Alt+Left, Ctrl+Alt+Right, and Ctrl+Alt+Down, and stays as it
-  was set while the panel is closed and opened. Ctrl+Alt+Up switches the
-  bottom's layout. While the panel is closed, those keys go to the machine. An
-  area with no views to draw isn't drawn, and neither is a tab whose views are
-  all hidden.
+  screen), unframed, as now, and open, it has the header, the footer, and the
+  areas. While open, each of the left, right, and bottom is hidden or shown on
+  its own, with `area` or Ctrl+Alt+Left, Ctrl+Alt+Right, and Ctrl+Alt+Down, and
+  stays as it was set while the panel is closed and opened. Ctrl+Alt+Up
+  switches the bottom's layout. While the panel is closed, those keys go to the
+  machine. An area with no views to draw isn't drawn, and neither is a tab
+  whose views are all hidden.
 - **Views:** the app decides which area, tab, and place each view has; there
   is no way to move one. `view <name>` hides or shows a view, wherever it is,
   and stays as it was set. It takes over from the `status` and `log`
@@ -242,13 +249,26 @@ breakpoints in it are set before the code it announces runs. Source files are
 read at the paths their map holds, or, where one doesn't read, found by name
 in the folders of the config's `maps`.
 
-**Locations**, in commands, are absolute or relative to a module:
+**Locations**, in commands, are absolute or relative to a module. A relative
+one is always in brackets, after its module's name if it gives one, so it can
+never be read as an address, and a label can't be read as a module's name:
 - **Absolute:** an address, `<bank>:<address>` in hexadecimal (`0:1200`).
-- **Relative:** a label, `<label>` or `<label>+<n>` (`MAIN@LOOP+2`); an offset
-  in a module's first segment, `<module>+<n>` (`OZOS.SYS+1A0`); or a source
-  line, `"<file>":<line>`, matched against the end of each module's source file
-  paths (`"loader.oza":42`). A label or line may name its module,
-  `<module>/<label>`, where more than one module has it.
+- **Relative:** `["<module>"] "[" <place> "]"`, where the module's name is a
+  string, as a file's is, since a name can hold any printable character
+  (`"<LOADER>"`), and is matched in any case. The place is one of:
+  - a source line, `"<file>":<line>`, the line in decimal, matched against the
+    end of each module's source file paths (`["loader.oza":42]`);
+  - a label, `<label>` or `<label>+<n>`, the offset in hexadecimal
+    (`[MAIN@LOOP+2]`);
+  - an offset in a segment, `<segment>:<offset>`, the segment's index from 0
+    in decimal and the offset in hexadecimal (`"OZOS.SYS"[0:1A0]`). A file is
+    a string and a segment a number, so it is never read as a line.
+
+  Without a module, a place is in every module that has it
+  (`[MAIN@LOOP]`); with one, only in that module
+  (`"OZOS.SYS"[MAIN@LOOP+2]`). A module whose name holds a `"` can't be named,
+  as strings have no escapes, so its places are given without a module or as
+  addresses. The Ozzy's names never do.
 
 **Breakpoints** are kept as they were written, never as where they resolved
 to. Each is resolved again, against the module's current map, whenever a
@@ -259,7 +279,7 @@ and with any id:
 - A **source line** follows the line: the first statement at or after it in
   that file. If the file has no statement there any more, the breakpoint is
   pending until a build that has one.
-- An **offset in a module** stays at that offset, whatever is there now.
+- An **offset in a segment** stays at that offset, whatever is there now.
 - An **absolute** one stays at its address.
 
 One on a label, line, or module that isn't loaded is pending, and is set when
@@ -284,49 +304,57 @@ panel's areas (see The panel's layout above):
 
 ```
  Layout 1 (full)
- status ────────────────────────────────────────────────────────────────────
- Modules           │ machine                       │ → 0042 LOOP: LD R0, .. 
- ▾ <BOOTROM> 0     │                               │   0043       ADD R0,.. 
- ▾ OZOS.SYS 2      │                               │ ● 0044       JP NZ, .. 
-     kernel.oza    │                               │────────────────────────
-     memory.oza    │                               │ R0 0000  R1 1200  ...  
- ───────────────────────────────────────────────────────────────────────────
-  Log   Memory                                                              
- 0:1200  0048 0065 006C 006C 006F 0000 0000 0000  H.e.l.l.o.......          
- > _ ───────────────────────────────────────────────────────────────────────
+ Stopped: core 0 at breakpoint 2
+ ┌ Modules ─────────┬───────────────────────────────┬ Debug ────────────────┐
+ │▾ <BOOTROM> 0     │ machine                       │→ 0042 LOOP: LD R0, .. │
+ │▾ OZOS.SYS 2      │                               │  0043       ADD R0,.. │
+ │    kernel.oza    │                               │● 0044       JP NZ, .. │
+ │    memory.oza    │                               ├───────────────────────┤
+ │                  │                               │R0 0000  R1 1200  ...  │
+ ├─ Log ─ Memory ───┴───────────────────────────────┴───────────────────────┤
+ │0:1200  0048 0065 006C 006C 006F 0000 0000 0000  H.e.l.l.o.......         │
+ └──────────────────────────────────────────────────────────────────────────┘
+ > _
 
  Layout 2 (between)
- status ────────────────────────────────────────────────────────────────────
- Modules           │ machine                       │ → 0042 LOOP: LD R0, .. 
- ▾ <BOOTROM> 0     │                               │   0043       ADD R0,.. 
- ▾ OZOS.SYS 2      │                               │ ● 0044       JP NZ, .. 
-     kernel.oza    │───────────────────────────────│                        
-     memory.oza    │ 0:1200  0048 0065 ...│ log    │────────────────────────
-                   │                      │        │ R0 0000  R1 1200  ...  
- > _ ───────────────────────────────────────────────────────────────────────
+ Stopped: core 0 at breakpoint 2
+ ┌ Modules ─────────┬───────────────────────────────┬ Debug ────────────────┐
+ │▾ <BOOTROM> 0     │ machine                       │→ 0042 LOOP: LD R0, .. │
+ │▾ OZOS.SYS 2      │                               │  0043       ADD R0,.. │
+ │    kernel.oza    │                               │● 0044       JP NZ, .. │
+ │    memory.oza    ├────────────────────┬──────────┼───────────────────────┤
+ │                  │0:1200  0048 0065.. │ log      │R0 0000  R1 1200  ...  │
+ └──────────────────┴────────────────────┴──────────┴───────────────────────┘
+ > _
 ```
+
+In both, the selected tab's name (`Memory`) is inverse, and the area with
+focus, the right at a stop, has its frame in double lines, which the sketch
+leaves out.
 
 - **Modules** (left): each module, in memory order, with its name and id, and
   under it, the source files its map names, in the map's order; a module
   without a map has none. It takes focus: Up and Down move a selected line,
-  Right and Left open and close a module, and Enter shows the selected file in
-  the code view, or a module's start, its first segment's first word.
-- **Code** (right, above the registers): the current core's code, a
-  line each, with a column of marks: `→` at the next instruction, and `●` at
-  a breakpoint, or `○` at one that is disabled. Where the module has a map and
+  shown inverse, Right and Left open and close a module, and Enter shows the
+  selected file in the code view, or a module's start, its first segment's
+  first word.
+- **Code** (right, above the registers): the current core's code, a line each,
+  with a column of marks: `→` at the next instruction, and `●` at a
+  breakpoint, or `○` at one that is disabled. Where the module has a map and
   its source file reads, the lines are the source file's, those that wrote
   nothing faint, and each line that wrote code starting with its address;
   otherwise they are its disassembly with the core's instruction set, an
-  instruction a line, with its address and any label. Its first line names
-  the module and the file. It takes focus: Up and Down move a selected line,
-  Page Up and Page Down scroll, Ctrl+Home and Ctrl+End go to the file's start
-  and end, and Home goes back to the next instruction, where it opens at each
-  stop. Ctrl+Left and Ctrl+Right go to the module's previous and next source
-  file, in the map's order, and Tab between the source and the disassembly at
-  the selected line. `code <location>` shows any location, in any module's
-  files (`code "kernel.oza"`, `code "kernel.oza":120`, or `code MAIN@LOOP`),
-  as the modules view does a file. Disassembly scrolls back by the map's
-  statements, or a word at a time outside them.
+  instruction a line, with its address and any label. Its first line names the
+  module and the file. It takes focus: Up and Down move a selected line, shown
+  inverse, Page Up and Page Down scroll, Ctrl+Home and Ctrl+End go to the
+  file's start and end, and Home goes back to the next instruction, where it
+  opens at each stop. Ctrl+Left and Ctrl+Right go to the module's previous and
+  next source file, in the map's order, and Tab between the source and the
+  disassembly at the selected line. `code <location>` shows any location, in
+  any module's files (`code ["kernel.oza":1]`, `code
+  "OZOS.SYS"["kernel.oza":120]`, or `code [MAIN@LOOP]`), as the modules view
+  does a file. Disassembly scrolls back by the map's statements, or a word at
+  a time outside them.
 - **Registers** (right, below the code): the current core's registers, flags,
   banks, and state, and a line for each other core, with its state, where it
   is, and whether it is partway through an instruction. It takes no focus.
@@ -375,7 +403,7 @@ debugger's commands stay grouped as more come.
 | `area left \| right \| bottom`           | Ctrl+Alt+Left, Right, Down | Hides or shows an area of the panel, in or out of break mode |
 | `layout full \| between`                 | Ctrl+Alt+Up | Lays the bottom out across the whole width, or between the left and right (the key switches) |
 | `module list`                            |            | Lists the modules: their ids, names, cores, segments, and maps             |
-| `module map <name> "<map>"`              |            | Gives the module of that name a map from the host, now and when it loads   |
+| `module map "<name>" "<map>"`            |            | Gives the module of that name a map from the host, now and when it loads   |
 
 The hot keys other than Ctrl+Alt+B and the arrows' work only in break mode.
 Ctrl+Alt+B works whenever the Ozzy is on, as Ctrl+Alt+P does. Ctrl+Alt with
@@ -385,12 +413,13 @@ then. `view`, `area`, and `layout` are the panel's, not only the debugger's.
 Where a desktop takes Ctrl+Alt with an arrow for itself (to switch
 workspaces), the commands still work.
 
-`bp toggle` clears every breakpoint that resolves to the location's address,
-or sets one if none does. `bp switch` keeps them, but disables or enables
-them, so a breakpoint set on cores of its own isn't lost. A
-disabled breakpoint stops nothing, but is kept, resolved, and shown. At the code view's selected line, it is written as
-relative as the view can: the source line where it shows source, the nearest
-label and an offset where the module has a map, and the address otherwise.
+`bp toggle` clears every breakpoint that resolves to the location's address, or
+sets one if none does. `bp switch` keeps them, but disables or enables them, so
+a breakpoint set on cores of its own isn't lost. A disabled breakpoint stops
+nothing, but is kept, resolved, and shown. A breakpoint set at the code view's
+selected line is written as relative as the view can, with its module's name:
+the source line where it shows source, the nearest label and an offset where
+the module has a map, and the address otherwise.
 
 A stop ends every step in progress, so a breakpoint on core 0 that stops the
 machine while core 2 is stepped over a call leaves core 2 where it got to, to
@@ -533,7 +562,7 @@ The library has two parts, kept apart:
   A host can drive them from anything: commands, menus, or a test.
 - **Text:** functions any host's commands and views can share, which turn
   values to text and back: `ParseLocation` and `FormatLocation` (in the
-  syntax above), `FormatAddress` (`OZOS.SYS/MAIN@LOOP+2`, or `0:1234` outside
+  syntax above), `FormatAddress` (`"OZOS.SYS"[MAIN@LOOP+2]`, or `0:1234` outside
   every module), and `FormatStops`. Commands themselves, with their names,
   grammar, help, and hot keys, are the host's: in the Ozzy, `ozzy/app`'s.
 
@@ -577,8 +606,7 @@ struct DebugAddressInfo {
 };
 
 // An absolute address, or a location relative to a module (by name, or any
-// module): a label and offset, an offset in its first segment, or a source
-// line.
+// module): a source line, a label and offset, or a segment and offset.
 struct DebugLocation { ... };
 
 // A core's instruction set syntax, for disassembly, on the cores in `cores`.
@@ -812,6 +840,11 @@ class ViewSet {
   app can place a view again, as it does the memory and log views when the
   bottom's layout changes. A view still says what size it prefers
   (`GetPreferredTextSize`), now in both directions.
+- **Borders move to the layout.** `View` keeps a `ViewBorder` only for a
+  floating view; the tiled views lose theirs (the log's frame is now its
+  area's). A frontend frames the areas and splits, writes the tabs' names in
+  the top lines, and draws the focused area's frame in double lines
+  (`ViewSet::GetFocus` says which area has focus, by its view's placement).
 - **The tool views are the panel**, as now: everything but the main view, which
   the panel key shows and hides as a group. The areas' shown state, the
   bottom's layout, and each area's selected tab are the set's, and change its
@@ -819,14 +852,16 @@ class ViewSet {
 - **`LayOutConsole`** (ozzy/term) places the header's views from the top row
   down and the footer's from the bottom row up, then the bottom, across the
   rows left (full) or after the left and right (between), then the left and
-  right columns, and gives the main view the rest. In each area, it writes the
-  tab row if there is more than one tab, and splits the selected tab's views,
-  with a line between each. `ComposeConsoleText` draws the tab rows.
+  right columns, and gives the main view the rest, each inside its frame. In
+  each area, it splits the selected tab's views, with a line between each.
+  `ComposeConsoleText` draws the frames, the shared lines and where they meet,
+  the tabs' names in the top lines, and the focused area's frame in double
+  lines.
 - **`OzzyApp`** places the status in the header, the prompt in the footer, and
   the log in the bottom; registers `view`, `area`, and `layout`, with `area`'s
   and `layout`'s hot keys; and has the tab keys among the panel's hot keys,
-  which it already takes only while the panel is open. `status` and `log` become `view status`
-  and `view log`, and the manual's panel section says so.
+  which it already takes only while the panel is open. `status` and `log`
+  become `view status` and `view log`, and the manual's panel section says so.
 - The fake frontend lays nothing out, so the app's tests only see the set.
 
 ### The app's debugger (ozzy/app)
@@ -852,11 +887,12 @@ class ViewSet {
   group of alternatives, each starting with its sub-command's name, so the
   `CommandRegistry` needs no change for them. Its usage and help list each
   sub-command.
-- **The registry's lexer** gains the symbols a location uses (`@`, `#`, `+`,
-  `/`, and the rest of the usual punctuation), where it has only `:` now. A
+- **The registry's lexer** gains the symbols a location uses (`[`, `]`, `@`,
+  `#`, `+`, and the rest of the usual punctuation), where it has only `:` now. A
   symbol used where a command doesn't expect it is then a parse error rather
   than a lexer error, which says as much. Identifiers are still read in lower
-  case, so labels and module names are matched in any case.
+  case, so labels are matched in any case, and module names, which are
+  strings, are compared in any case.
 - **The views** (`ModulesView`, `CodeView`, `RegistersView`, and
   `MemoryView`) only read the debugger and the processor, and source lines
   through `SourceFiles`. They are tool views, so the panel's key closes them
@@ -896,6 +932,9 @@ class ViewSet {
   loader's tests that count cycles.
 - **CL8:** that a file can be read from a disk in a running drive, from the
   host, without disturbing the drive.
+- **CL11:** which box characters join a double frame to the single lines it
+  meets, where Unicode has no mixed junction for a cell, and whether a line
+  two areas share is drawn double when either has focus.
 - **CL10:** that Ctrl+Alt with an arrow reaches the app from Windows' console
   and the common terminals (the terminal key reader decodes xterm's modified
   arrows), and isn't AltGr typing a character on some layout.
@@ -967,8 +1006,10 @@ Depends on: CL2.
 - Unit tests: lookup with and without maps, overlapping modules, absolute and
   relative locations resolved in several modules, a label in several modules,
   a line in a macro's definition, modules dropped at detach, the processor
-  destroyed first and the debugger first, locations
-  parsed and formatted, disassembly with the default instruction set, and
+  destroyed first and the debugger first, locations parsed and formatted (each
+  place with and without a module, a module name with any printable
+  character, a label that is also a module's name, and a segment's offset
+  beside a file's line), disassembly with the default instruction set, and
   maps and sources found in a memory file system by file and by folder.
 
 ### CL5 [ ] debugger: Breakpoints and steps
@@ -977,8 +1018,8 @@ Depends on: CL1, CL4.
 
 - Breakpoints (set, pending, recomputed as modules change, on a module's cores
   or given ones, found by address, enabled and disabled, and kept through
-  detaching and attaching again), `BreakAll`, `Break`, `Step`, `StepOver`, `StepOut`, `Continue`, and
-  `GetStops`.
+  detaching and attaching again), `BreakAll`, `Break`, `Step`, `StepOver`,
+  `StepOut`, `Continue`, and `GetStops`.
 
 **Verify**
 - Standard checks.
@@ -1076,16 +1117,19 @@ Depends on: nothing.
   the header, the prompt in the footer, and the log in the bottom. `view`,
   `area`, and `layout`, with their hot keys (Ctrl+Alt with an arrow, only
   while the panel is open), and `status` and `log` becoming `view status` and
-  `view log`.
+  `view log`. Borders only on floating views, the tiled views' dropped, and
+  the area with focus.
 - `ozzy/term` only maps the new areas onto what it lays out now (the header
-  above the main view, and the rest below it), so the panel looks as it did.
+  above the main view, and the rest below it), framing the areas' views as it
+  frames a bordered view now, so the panel looks as it did.
 - Manual: the panel's commands and keys in Ozzy Computer.
 
 **Verify**
 - Standard checks.
 - Unit tests: placing and placing again, tabs selected by name and in turn,
   a tab whose views are all hidden passed over, the areas shown and hidden
-  through the panel closing and opening, the stamp changed by each, and the
+  through the panel closing and opening, the stamp changed by each, the area
+  with focus as focus moves, and the
   app's commands, their hot keys taken only while the panel is open, and the
   tab keys.
 
@@ -1094,14 +1138,17 @@ Depends on: nothing.
 Depends on: CL10.
 
 - `LayOutConsole` and `ComposeConsoleText` lay out the header, footer, left,
-  right, and bottom, in both layouts, with tab rows and splits.
+  right, and bottom, in both layouts, with their frames, shared lines, tabs'
+  names in the top lines, splits, and the focused area's double frame.
 - Manual: the panel's layout in Ozzy Computer.
 
 **Verify**
 - Standard checks.
 - Unit tests: each area alone and together, both layouts, one and several
-  tabs, splits of one to three views with preferred and filling sizes, hidden
-  areas, and the panel as it is now laid out as before. Sizes: every area at
+  tabs, the selected tab's name inverse, splits of one to three views with
+  preferred and filling sizes, the lines where frames and splits meet, focus
+  moving the double frame, hidden areas, and the panel with only the header,
+  footer, and bottom, as it is now. Sizes: every area at
   its preferred size with room to spare; areas held to what lets the main view
   fit, the right growing to its full width before the left past a quarter; and
   a console too small for the main view, every area at most a quarter.
