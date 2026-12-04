@@ -131,11 +131,12 @@ int DivideSpace(int cells, int quarter, int main_preferred,
   }
 }
 
-// Splits `frame`'s inside between `drawn`, side by side if `side_by_side` or
-// else stacked, adding a place for each that has room to `places`, and the
+// Splits `frame`'s inside between `drawn`, side by side or stacked as the
+// frame says, adding a place for each that has room to `places`, and the
 // lines between them to the frame's splits.
-void SplitArea(absl::Span<const View* const> drawn, bool side_by_side,
-               ConsoleFrame& frame, std::vector<ConsoleViewPlace>& places) {
+void SplitArea(absl::Span<const View* const> drawn, ConsoleFrame& frame,
+               std::vector<ConsoleViewPlace>& places) {
+  const bool side_by_side = frame.side_by_side;
   const int count = static_cast<int>(drawn.size());
   const int space =
       (side_by_side ? frame.size.columns : frame.size.rows) - (count - 1);
@@ -292,16 +293,16 @@ void LayOutFramed(const ViewSet& views, ConsoleSize size, FreeRows rows,
                           .position = area.position,
                           .size = area.size,
                           .focused = focus_area == area.area};
-    if (area.area == ViewArea::kMain) {
-      for (const View* view : main) {
+    if (IsTabbedArea(area.area)) {
+      frame.side_by_side = area.area == ViewArea::kBottom;
+      frame.tabs = views.GetTabs(area.area);
+      frame.selected_tab = views.GetSelectedTab(area.area);
+      SplitArea(*area.drawn, frame, layout.places);
+    } else {
+      for (const View* view : *area.drawn) {
         layout.places.push_back(
             {.view = view, .position = area.position, .size = area.size});
       }
-    } else {
-      frame.tabs = views.GetTabs(area.area);
-      frame.selected_tab = views.GetSelectedTab(area.area);
-      SplitArea(*area.drawn, area.area == ViewArea::kBottom, frame,
-                layout.places);
     }
     layout.frames.push_back(std::move(frame));
   }

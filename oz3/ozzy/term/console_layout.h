@@ -38,9 +38,10 @@ struct ConsoleFrame {
   TextPosition position;
   TextSize size;
 
-  // The lines between the views of the area's split, across its inside: the
-  // columns of those in the bottom, and the rows of those in the left and
-  // right.
+  // Whether the area's views are side by side (in the bottom), or else
+  // stacked, and the lines between them, across its inside: the columns of
+  // the lines if they are side by side, or else their rows.
+  bool side_by_side = false;
   std::vector<int> splits;
 
   // The names of the area's tabs (see ViewSet::GetTabs), and the selected one,

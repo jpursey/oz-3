@@ -6,6 +6,7 @@
 #include "oz3/ozzy/term/console_text.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -130,46 +131,37 @@ void DrawCustomCursor(ScreenCursorStyle style, TextCell& cell) {
 // Frames
 //==============================================================================
 
-// The lines out of each cell of a picture, toward each side: two bits each,
-// a weight of 0 for none, 1 for single, and 2 for double.
-using CellLines = std::vector<uint8_t>;
-constexpr int kLeftLine = 0;
-constexpr int kRightLine = 2;
-constexpr int kUpLine = 4;
-constexpr int kDownLine = 6;
+// The sides of a cell a line goes toward.
+enum CellSide { kLeft, kRight, kUp, kDown };
 
-// Returns the weight of `cell_lines`' line at `side` (one of the k*Line
-// constants).
-int GetLine(uint8_t cell_lines, int side) { return (cell_lines >> side) & 3; }
+// The weights of the lines out of a cell of a picture, by side: 0 for none, 1
+// for single, and 2 for double.
+using CellLines = std::array<int, 4>;
 
 // Adds a line of `weight` out of the cell at `position` toward `side`, unless
 // the cell is outside `size`. A line already there keeps the greater weight.
-void AddLineSide(ConsoleSize size, TextPosition position, int side, int weight,
-                 CellLines& lines) {
+void AddLineSide(ConsoleSize size, TextPosition position, CellSide side,
+                 int weight, std::vector<CellLines>& lines) {
   if (position.column < 0 || position.column >= size.columns ||
       position.row < 0 || position.row >= size.rows) {
     return;
   }
-  uint8_t& cell_lines = lines[position.row * size.columns + position.column];
-  if (weight > GetLine(cell_lines, side)) {
-    cell_lines =
-        static_cast<uint8_t>((cell_lines & ~(3 << side)) | (weight << side));
-  }
+  int& line = lines[position.row * size.columns + position.column][side];
+  line = std::max(line, weight);
 }
 
 // Adds a line of `weight` from the cell at `from` to the cell `length` cells
 // right of it if `across`, or else below it.
 void AddLine(ConsoleSize size, TextPosition from, int length, bool across,
-             int weight, CellLines& lines) {
+             int weight, std::vector<CellLines>& lines) {
   for (int index = 0; index <= length; ++index) {
     TextPosition position = from;
     (across ? position.column : position.row) += index;
     if (index > 0) {
-      AddLineSide(size, position, across ? kLeftLine : kUpLine, weight, lines);
+      AddLineSide(size, position, across ? kLeft : kUp, weight, lines);
     }
     if (index < length) {
-      AddLineSide(size, position, across ? kRightLine : kDownLine, weight,
-                  lines);
+      AddLineSide(size, position, across ? kRight : kDown, weight, lines);
     }
   }
 }
@@ -197,16 +189,12 @@ constexpr char32_t kBoxCharacters[16][4] = {
     {U'\u253C', U'\u256A', U'\u256B', U'\u256C'},  // All four.
 };
 
-// Returns the box character that draws `cell_lines`, which aren't none.
-char32_t GetBoxCharacter(uint8_t cell_lines) {
-  const int left = GetLine(cell_lines, kLeftLine);
-  const int right = GetLine(cell_lines, kRightLine);
-  const int up = GetLine(cell_lines, kUpLine);
-  const int down = GetLine(cell_lines, kDownLine);
-  const int sides = (left > 0 ? 1 : 0) | (right > 0 ? 2 : 0) |
-                    (up > 0 ? 4 : 0) | (down > 0 ? 8 : 0);
-  const int weights =
-      (std::max(left, right) == 2 ? 1 : 0) | (std::max(up, down) == 2 ? 2 : 0);
+// Returns the box character that draws `lines`, which aren't none.
+char32_t GetBoxCharacter(const CellLines& lines) {
+  const int sides = (lines[kLeft] > 0 ? 1 : 0) | (lines[kRight] > 0 ? 2 : 0) |
+                    (lines[kUp] > 0 ? 4 : 0) | (lines[kDown] > 0 ? 8 : 0);
+  const int weights = (std::max(lines[kLeft], lines[kRight]) == 2 ? 1 : 0) |
+                      (std::max(lines[kUp], lines[kDown]) == 2 ? 2 : 0);
   return kBoxCharacters[sides][weights];
 }
 
@@ -235,7 +223,7 @@ void WriteTabs(const ConsoleFrame& frame, TextContent& picture) {
 // Draws `frames` in `picture` (see ComposeConsoleText), which is `size`.
 void DrawFrames(absl::Span<const ConsoleFrame> frames, ConsoleSize size,
                 TextContent& picture) {
-  CellLines lines(size.columns * size.rows);
+  std::vector<CellLines> lines(size.columns * size.rows);
   for (const ConsoleFrame& frame : frames) {
     const int weight = frame.focused ? 2 : 1;
     const TextPosition top_left = {.column = frame.position.column - 1,
@@ -248,9 +236,8 @@ void DrawFrames(absl::Span<const ConsoleFrame> frames, ConsoleSize size,
     AddLine(size, top_left, height, /*across=*/false, weight, lines);
     AddLine(size, {.column = top_left.column + width, .row = top_left.row},
             height, /*across=*/false, weight, lines);
-    const bool side_by_side = frame.area == ViewArea::kBottom;
     for (const int split : frame.splits) {
-      if (side_by_side) {
+      if (frame.side_by_side) {
         AddLine(size, {.column = split, .row = top_left.row}, height,
                 /*across=*/false, 1, lines);
       } else {
@@ -260,7 +247,7 @@ void DrawFrames(absl::Span<const ConsoleFrame> frames, ConsoleSize size,
     }
   }
   for (int index = 0; index < static_cast<int>(lines.size()); ++index) {
-    if (lines[index] != 0) {
+    if (lines[index] != CellLines{}) {
       picture.cells[index] = {.code_point = GetBoxCharacter(lines[index])};
     }
   }

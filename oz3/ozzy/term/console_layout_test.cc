@@ -38,12 +38,14 @@ ConsoleViewPlace Place(const View& view, int column, int row, int columns,
 }
 
 // Returns the frame of `area` around the inside at `column` and `row`, of
-// `columns` by `rows`, with `splits` and one tab, `tab`, unless it is empty.
+// `columns` by `rows`, with `splits` (side by side in the bottom) and one tab,
+// `tab`, unless it is empty.
 ConsoleFrame Frame(ViewArea area, int column, int row, int columns, int rows,
                    std::string_view tab = {}, std::vector<int> splits = {}) {
   ConsoleFrame frame = {.area = area,
                         .position = {.column = column, .row = row},
                         .size = {.columns = columns, .rows = rows},
+                        .side_by_side = area == ViewArea::kBottom,
                         .splits = std::move(splits)};
   if (!tab.empty()) {
     frame.tabs = {tab};
