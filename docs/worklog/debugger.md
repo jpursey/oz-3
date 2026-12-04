@@ -980,7 +980,7 @@ Depends on: nothing.
 - Standard checks.
 - Unit tests: placements for fixed and any-page segments, and several banks.
 
-### CL3 [ ] cli/asm, manual: Map and listing extensions
+### CL3 [x] cli/asm, manual: Map and listing extensions
 
 Depends on: nothing.
 

@@ -482,7 +482,7 @@ words it assembled to. It is optional, and is what a programmer reads to check
 what an instruction became. `FormatProgramListing`
 (`oz3/program/program_listing.h`) formats it from a program, its map, and its
 source files' text, and `WriteProgramListingFile` writes it, reading the source
-files by the map's paths. `oz3asm` writes it beside the program file (`.oz3lst`).
+files by the map's paths. `oz3asm` writes it beside the program file (`.oz3l`).
 
 ## Library and tool
 
@@ -610,11 +610,11 @@ in lower case (`mov r1, message`), it assembles the same.
 | Name             | Candidates                                    | Avoids                                                                       | Recommendation                                       |
 | ---------------- | --------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------- |
 | Source file      | `.oza`, `.asm`, `.oz3s`                       | `.izm` (instruction set source); `.asm` is every assembler's                 | `.oza`                                               |
-| Program file     | `.oz3`, `.ozp`, `.oz3prg`                     | `.oz3map`, which it pairs with                                               | `.oz3` (`hello.oz3` and `hello.oz3map`)              |
+| Program file     | `.oz3`, `.ozp`, `.oz3prg`                     | `.oz3m`, which it pairs with                                                 | `.oz3` (`hello.oz3` and `hello.oz3m`)                |
 | Table of forms   | `InstructionSetSyntax`, `InstructionSetForms` | `InstructionSet` (compiled microcode), `InstructionSetDef` (its source data) | `InstructionSetSyntax`, holding `InstructionForm`s   |
 | Assembled result | `AsmProgram`, `AssembledProgram`              | `Program`, `LoadedProgram`                                                   | `AsmProgram`, after `AsmInstructionSet`              |
-| Map              | `ProgramMap`, `SourceMap`, `DebugMap`         | `MemoryMap` (core's memory mapped devices)                                   | `ProgramMap`, after `.oz3map`                        |
-| Listing file     | `.oz3lst`, `.ozl`, `.lst`                     | `.lst`, which is every assembler's                                           | `.oz3lst`, as `.oz3map` pairs with `.oz3`            |
+| Map              | `ProgramMap`, `SourceMap`, `DebugMap`         | `MemoryMap` (core's memory mapped devices)                                   | `ProgramMap`, after `.oz3m`                          |
+| Listing file     | `.oz3l`, `.ozl`, `.lst`                       | `.lst`, which is every assembler's                                           | `.oz3l`, as `.oz3m` pairs with `.oz3`                |
 | Named values     | `values`, `enum`, `names` (`ValueSetDef`)     | `$v`/`$V` placeholders, which are values in words                            | `values`, with `ValueSetDef` in `InstructionSetDef`  |
 | Executables      | `apps`, `cli`, `cmd`                          | `bin/` (where executables are built), `tools` (libraries)                    | `apps`, as the debugger may not be command line only |
 

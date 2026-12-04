@@ -221,12 +221,11 @@ TEST_F(ProgramListingTest, Files) {
       AssembleProgramFile(*syntax_, file_system_, "mem:/main.oza", &errors);
   EXPECT_THAT(errors, IsEmpty());
   ASSERT_NE(program, nullptr);
-  const absl::Status status =
-      WriteProgramListingFile(file_system_, "mem:/main.oz3lst",
-                              program->GetProgram(), program->GetMap());
+  const absl::Status status = WriteProgramListingFile(
+      file_system_, "mem:/main.oz3l", program->GetProgram(), program->GetMap());
   ASSERT_TRUE(status.ok()) << status;
   std::string listing;
-  ASSERT_TRUE(file_system_.ReadFile("mem:/main.oz3lst", &listing));
+  ASSERT_TRUE(file_system_.ReadFile("mem:/main.oz3l", &listing));
   EXPECT_EQ(listing,
             "mem:/main.oza\n"
             "                           .STACK 1\n"
@@ -243,7 +242,7 @@ TEST_F(ProgramListingTest, FileErrors) {
   std::unique_ptr<AsmProgram> program = Assemble(".STACK 1\nNOP\n");
   ASSERT_NE(program, nullptr);
   absl::Status status =
-      WriteProgramListingFile(file_system_, "mem:/program.oz3lst",
+      WriteProgramListingFile(file_system_, "mem:/program.oz3l",
                               program->GetProgram(), program->GetMap());
   EXPECT_EQ(status.code(), absl::StatusCode::kNotFound);
   EXPECT_THAT(status.message(), HasSubstr("Could not read file: program"));
@@ -251,11 +250,11 @@ TEST_F(ProgramListingTest, FileErrors) {
   ASSERT_TRUE(file_system_.WriteFile("mem:/main.oza", ".STACK 1\nNOP\n"));
   program = AssembleProgramFile(*syntax_, file_system_, "mem:/main.oza");
   ASSERT_NE(program, nullptr);
-  status = WriteProgramListingFile(file_system_, "mem:/missing/main.oz3lst",
+  status = WriteProgramListingFile(file_system_, "mem:/missing/main.oz3l",
                                    program->GetProgram(), program->GetMap());
   EXPECT_EQ(status.code(), absl::StatusCode::kUnavailable);
   EXPECT_THAT(status.message(),
-              HasSubstr("Could not write file: mem:/missing/main.oz3lst"));
+              HasSubstr("Could not write file: mem:/missing/main.oz3l"));
 }
 
 TEST_F(ProgramListingTest, WrongSourceCount) {
