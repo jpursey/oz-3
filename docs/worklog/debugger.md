@@ -1040,7 +1040,7 @@ Depends on: nothing.
 - Standard checks.
 - Unit tests: `oz3asm`'s tests with the new extensions.
 
-### CL4 [~] debugger: Modules, locations, and files
+### CL4 [x] debugger: Modules, locations, and files
 
 Depends on: CL2.
 

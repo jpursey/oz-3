@@ -407,6 +407,9 @@ TEST_F(DebuggerTest, ResolveInvalidRelative) {
   Attach();
   EXPECT_FALSE(debugger_.Resolve(Line("a.oza", 0)).ok());
   EXPECT_FALSE(debugger_.Resolve(Label("MAIN", -1)).ok());
+  DebugLocation label = Label("MAIN");
+  label.segment = -1;  // Unused by a label.
+  EXPECT_TRUE(debugger_.Resolve(label).ok());
   EXPECT_FALSE(debugger_.Resolve(Segment(-1, 0)).ok());
   EXPECT_FALSE(debugger_.Resolve(Segment(0, -1)).ok());
 }
@@ -505,6 +508,28 @@ TEST_F(DebuggerTest, ResolveLine) {
   EXPECT_THAT(Resolve(Line("ain.oza", 2)), IsEmpty());
   EXPECT_THAT(Resolve(Line("other.oza", 2)), IsEmpty());
   EXPECT_THAT(Resolve(Line("main.oza", 2, "B")), IsEmpty());
+}
+
+TEST_F(DebuggerTest, ResolveLineInFilesOfOneName) {
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/a"));
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/b"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/main.oza",
+                                     ".STACK 1\n"
+                                     ".INCLUDE \"a/util.oza\"\n"
+                                     ".INCLUDE \"b/util.oza\"\n"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/a/util.oza", "NOP\nNOP\n"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/b/util.oza", "\n\n\nNOP\n"));
+  std::unique_ptr<AsmProgram> program = AssembleFile("mem:/main.oza");
+  ASSERT_NE(program, nullptr);
+  Attach();
+  DebugModule module = Load(*program, "A");
+  const DebugSegment segment = module.segments[0];
+  ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
+
+  // Each file the location matches has its own next line that wrote words.
+  EXPECT_THAT(Resolve(Line("util.oza", 2)),
+              ElementsAre(At(segment, 1), At(segment, 2)));
+  EXPECT_THAT(Resolve(Line("b/util.oza", 2)), ElementsAre(At(segment, 2)));
 }
 
 TEST_F(DebuggerTest, ResolveLineInMacroOrIncludedTwice) {

@@ -206,8 +206,9 @@ class Debugger final : public TrapHandler {
   // Disassembly
   //----------------------------------------------------------------------------
 
-  // Disassembles `count` instructions from `address`, as `core` would run
-  // them, with its instruction set syntax. Each follows the one before it,
+  // Disassembles `count` instructions from `address`, whose bank must be a
+  // memory bank's index, as `core` would run them, with its instruction set
+  // syntax. Each follows the one before it,
   // wrapping at the end of the bank. A word that is no instruction, or any
   // word of a core without a syntax, is one word on its own. Words outside a
   // bank's memory read as 0, as they do to a core.

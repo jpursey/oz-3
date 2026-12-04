@@ -41,11 +41,12 @@ absl::StatusOr<ProgramMap> FindMap(gb::FileSystem& file_system,
 // The lines of source files that maps name, each read once, when first asked
 // for.
 //
-// A map holds each source file's path as the assembler was given it: the main
+// A map holds each source file's path as the assembler found it: the main
 // file's as given to it, absolute or relative to where it ran, and each
-// included file's relative to the file that includes it. So a file is read at
-// its path first, which reads while the host runs where the assembler did, and
-// otherwise is looked for by its name in the folders the host gives.
+// included file's joined to the folder of the file that includes it. So a file
+// is read at its path first, which reads while the host runs where the
+// assembler did, and otherwise is looked for by its name in the folders the
+// host gives.
 class SourceFiles final {
  public:
   // Reads files in `file_system`, which must outlive this. A file that doesn't

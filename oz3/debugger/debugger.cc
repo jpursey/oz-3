@@ -262,9 +262,14 @@ absl::StatusOr<std::vector<DebugAddress>> Debugger::Resolve(
       }
       break;
     case DebugLocation::Kind::kLabel:
+      if (location.offset < 0) {
+        return absl::InvalidArgumentError("An offset can't be negative");
+      }
+      break;
     case DebugLocation::Kind::kSegment:
       if (location.segment < 0 || location.offset < 0) {
-        return absl::InvalidArgumentError("An offset can't be negative");
+        return absl::InvalidArgumentError(
+            "A segment or offset can't be negative");
       }
       break;
   }
@@ -319,20 +324,18 @@ void Debugger::ResolveLine(const DebugLocation& location,
     in_file.push_back(PathEndsWith(path, file));
   }
 
-  // The statements are in memory order, not by line, so the first line
-  // at or after the one asked for is found before its statements are.
+  // The statements are in memory order, not by line, so the first line at or
+  // after the one asked for in each file is found before its statements are.
   absl::Span<const ProgramMap::Statement> statements = map.GetStatements();
   const int wanted = location.line - 1;
-  std::optional<int> found;
+  std::vector<int> found(in_file.size(), -1);
   for (const ProgramMap::Statement& statement : statements) {
+    const int file_index = statement.location.file;
     const int line = statement.location.line;
-    if (line >= wanted && (!found.has_value() || line < *found) &&
-        in_file[statement.location.file]) {
-      found = line;
+    if (in_file[file_index] && line >= wanted &&
+        (found[file_index] < 0 || line < found[file_index])) {
+      found[file_index] = line;
     }
-  }
-  if (!found.has_value()) {
-    return;
   }
 
   // A line can write several statements in a row (a macro's use, or a
@@ -343,7 +346,7 @@ void Debugger::ResolveLine(const DebugLocation& location,
                               last->location == statement.location &&
                               last->segment == statement.segment &&
                               last->offset + last->size == statement.offset;
-    if (statement.location.line == *found && in_file[statement.location.file] &&
+    if (statement.location.line == found[statement.location.file] &&
         !follows_last) {
       AddSegmentAddress(module, statement.segment, statement.offset, addresses);
     }
@@ -379,6 +382,7 @@ std::vector<DebugInstruction> Debugger::Disassemble(int core,
                                                     int count) const {
   CHECK(processor_ != nullptr) << "The debugger isn't attached";
   CHECK(core >= 0 && core < processor_->GetNumCores());
+  CHECK(address.bank >= 0 && address.bank < kMaxMemoryBanks);
   const InstructionSetSyntax* syntax = syntax_[core];
   std::vector<DebugInstruction> instructions;
   instructions.reserve(std::max(count, 0));
