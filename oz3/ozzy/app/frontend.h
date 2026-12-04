@@ -48,7 +48,7 @@ class Frontend {
   // Operations
   //----------------------------------------------------------------------------
 
-  // Shows the shown views of `views`, each placed as it asks (see
+  // Shows the drawn views of `views`, each where the set places it (see
   // ViewPlacement), drawing again only what changed since the last call (see
   // ViewSet::GetStamp). The app calls it every frame, after updating the
   // views, with the same set each time.

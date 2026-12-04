@@ -151,7 +151,7 @@ The device has its own page in the manual, `3.7-Debug-Port.md`.
 debug: { maps: ["build", "tools/ozos.oz3m"] }
 ```
 
-### The panel's layout (ozzy/app, ozzy/term)
+### The panel's layout (ozzy/ui, ozzy/app, ozzy/term)
 
 The panel's views tile only above and below the machine now, which leaves no
 room for the debugger's views beside it. They are laid out in areas instead, as
@@ -814,10 +814,10 @@ class DebugPort final : public Device {
 - `OzzySettings` reads the config's `debug` map, and keeps its `maps` as paths,
   resolved as an image's are. The machine doesn't use them.
 
-### The panel's layout (ozzy/app, ozzy/term)
+### The panel's layout (ozzy/ui, ozzy/app, ozzy/term)
 
 ```
-// oz3/ozzy/app/view.h
+// oz3/ozzy/ui/view.h
 enum class ViewArea {
   kHeader, kFooter,        // Rows across the console, stacked.
   kMain,                   // The space the others leave.
@@ -836,15 +836,22 @@ struct ViewPlacement {
 
 enum class ViewBottomLayout { kFull, kBetween };
 
+// oz3/ozzy/ui/view_set.h
 class ViewSet {
   // As now, and a view's placement given with it, which the set keeps.
   ViewRegistration Add(View* view, ViewPlacement placement);
   void SetPlacement(View* view, ViewPlacement placement);
 
   void SetAreaShown(ViewArea area, bool shown);  // Left, right, or bottom.
+  bool IsAreaShown(ViewArea area) const;
   void SetBottomLayout(ViewBottomLayout layout);
+  ViewBottomLayout GetBottomLayout() const;
+  std::vector<std::string_view> GetTabs(ViewArea area) const;  // Shown ones.
   void SelectTab(ViewArea area, std::string_view tab);
   void SelectNextTab(ViewArea area, bool backward);
+  std::string_view GetSelectedTab(ViewArea area) const;
+  std::vector<const View*> GetDrawnIn(ViewArea area) const;  // In order.
+  std::optional<ViewArea> GetFocusArea() const;
   ...
 };
 ```
@@ -857,12 +864,14 @@ class ViewSet {
   floating view; the tiled views lose theirs (the log's frame is now its
   area's). A frontend frames the areas and splits, writes the tabs' names in
   the top lines, and draws the focused area's frame in double lines
-  (`ViewSet::GetFocus` says which area has focus, by its view's placement).
+  (`ViewSet::GetFocusArea` says which area has focus, by its view's
+  placement).
 - **The tool views are the panel**, as now: everything but the main view, which
   the panel key shows and hides as a group. The areas' shown state, the
   bottom's layout, and each area's selected tab are the set's, and change its
   stamp, so a frontend redraws.
-- **`LayOutConsole`** (ozzy/term) places the header's views from the top row
+- **`LayOutConsole`** (ozzy/term), which takes the `ViewSet`, and gives each
+  place the border it draws, places the header's views from the top row
   down and the footer's from the bottom row up, then the bottom, across the
   rows left (full) or after the left and right (between), then the left and
   right columns, and gives the main view the rest, each inside its frame. In
@@ -875,6 +884,9 @@ class ViewSet {
   and `layout`'s hot keys; and has the tab keys among the panel's hot keys,
   which it already takes only while the panel is open. `status` and `log`
   become `view status` and `view log`, and the manual's panel section says so.
+  The `CommandRegistry` (ozzy/ui) gives a hot key arguments
+  (`CommandHotKey`), so `area`'s keys each name an area, and Ctrl+L stays
+  `view log`.
 - The fake frontend lays nothing out, so the app's tests only see the set.
 
 ### The app's debugger (ozzy/app)
@@ -900,12 +912,12 @@ class ViewSet {
   group of alternatives, each starting with its sub-command's name, so the
   `CommandRegistry` needs no change for them. Its usage and help list each
   sub-command.
-- **The registry's lexer** gains the symbols a location uses (`[`, `]`, `@`,
-  `#`, `+`, and the rest of the usual punctuation), where it has only `:` now. A
-  symbol used where a command doesn't expect it is then a parse error rather
-  than a lexer error, which says as much. Identifiers are still read in lower
-  case, so labels are matched in any case, and module names, which are
-  strings, are compared in any case.
+- **The registry's lexer** (ozzy/ui) gains the symbols a location uses (`[`,
+  `]`, `@`, `#`, `+`, and the rest of the usual punctuation), where it has only
+  `:` now. A symbol used where a command doesn't expect it is then a parse
+  error rather than a lexer error, which says as much. Identifiers are still
+  read in lower case, so labels are matched in any case, and module names,
+  which are strings, are compared in any case.
 - **The views** (`ModulesView`, `CodeView`, `RegistersView`, and
   `MemoryView`) only read the debugger and the processor, and source lines
   through `SourceFiles`. They are tool views, so the panel's key closes them
@@ -1103,7 +1115,7 @@ Depends on: CL5, CL7.
   OS set before power on stops it, and again after a restart; a program
   without a map.
 
-### CL9 [ ] ozzy/app, manual: Break mode and commands
+### CL9 [ ] ozzy/ui, ozzy/app, manual: Break mode and commands
 
 Depends on: CL8.
 
@@ -1123,17 +1135,18 @@ Depends on: CL8.
 - By hand: debugging the boot ROM and the default loader in `ozzyterm` (left
   for the user, and said so in the PR).
 
-### CL10 [ ] ozzy/app, manual: Areas and tabs
+### CL10 [x] ozzy/ui, ozzy/app, ozzy/term, manual: Areas and tabs
 
 Depends on: nothing.
 
-- `ViewArea`, `ViewPlacement` as a struct kept by the `ViewSet`, the areas'
-  shown state, the bottom's layout, and tabs, with the tab keys. The status in
-  the header, the prompt in the footer, and the log in the bottom. `view`,
-  `area`, and `layout`, with their hot keys (Ctrl+Alt with an arrow, only
-  while the panel is open), and `status` and `log` becoming `view status` and
-  `view log`. Borders only on floating views, the tiled views' dropped, and
-  the area with focus.
+- `ozzy/ui`: `ViewArea`, `ViewPlacement` as a struct kept by the `ViewSet`,
+  the areas' shown state, the bottom's layout, tabs, and the area with focus.
+  Borders only on floating views, the tiled views' dropped. Hot keys with
+  arguments in the `CommandRegistry`.
+- `ozzy/app`: the status in the header, the prompt in the footer, and the log
+  in the bottom. `view`, `area`, and `layout`, with their hot keys (Ctrl+Alt
+  with an arrow, only while the panel is open), the tab keys, and `status` and
+  `log` becoming `view status` and `view log`.
 - `ozzy/term` only maps the new areas onto what it lays out now (the header
   above the main view, and the rest below it), framing the areas' views as it
   frames a bordered view now, so the panel looks as it did.

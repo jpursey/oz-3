@@ -44,8 +44,7 @@ void LayOutMessage(TextContent& content,
 
 }  // namespace
 
-MachineView::MachineView()
-    : View(kName, ViewPlacement::kMain, ViewBorder::kNone) {}
+MachineView::MachineView() : View(kName) {}
 
 void MachineView::Attach(Ozzy* ozzy) {
   CHECK(ozzy != nullptr);

@@ -54,7 +54,7 @@ class CommandRegistryTest : public ::testing::Test {
   // values of `arg_names` in `runs_`, and says `name` and those values.
   CommandRegistration Register(std::string_view name, std::string_view args,
                                std::vector<std::string> arg_names = {},
-                               std::vector<uint16_t> hot_keys = {}) {
+                               std::vector<CommandHotKey> hot_keys = {}) {
     auto def = std::make_unique<CommandDef>();
     def->name = std::string(name);
     def->args = std::string(args);
@@ -193,9 +193,9 @@ TEST_F(CommandRegistryTest, HandlerError) {
 }
 
 TEST_F(CommandRegistryTest, HotKeys) {
-  CommandRegistration log = Register("log", "", {}, {CtrlKey('L')});
+  CommandRegistration log = Register("log", "", {}, {{CtrlKey('L')}});
   CommandRegistration help = Register("help", "[$command=%ident]", {"command"},
-                                      {CtrlKey('H'), kKeyF1});
+                                      {{CtrlKey('H')}, {kKeyF1}});
 
   EXPECT_EQ(Said(registry_.RunHotKey(CtrlKey('L'))), "log");
   EXPECT_EQ(Said(registry_.RunHotKey(kKeyF1)), "help command=[]");
@@ -205,9 +205,20 @@ TEST_F(CommandRegistryTest, HotKeys) {
   EXPECT_THAT(runs_, ElementsAre("log", "help command=[]", "help command=[]"));
 }
 
+TEST_F(CommandRegistryTest, HotKeysWithArguments) {
+  CommandRegistration area =
+      Register("area", "[$area=%ident]", {"area"},
+               {{kKeyLeft, "left"}, {kKeyRight, "RIGHT"}, {kKeyDown}});
+  EXPECT_EQ(Said(registry_.RunHotKey(kKeyLeft)), "area area=[left]");
+  EXPECT_EQ(Said(registry_.RunHotKey(kKeyRight)), "area area=[right]");
+  EXPECT_EQ(Said(registry_.RunHotKey(kKeyDown)), "area area=[]");
+  EXPECT_EQ(registry_.GetHelp(),
+            "area  Runs area. (Left: area left, Right: area RIGHT, Down)");
+}
+
 TEST_F(CommandRegistryTest, DestroyedRegistrationRemovesCommand) {
   CommandRegistration on = Register("on", "");
-  CommandRegistration log = Register("log", "", {}, {CtrlKey('L')});
+  CommandRegistration log = Register("log", "", {}, {{CtrlKey('L')}});
   EXPECT_EQ(Said(registry_.Run("log")), "log");
 
   log = CommandRegistration();
@@ -220,7 +231,7 @@ TEST_F(CommandRegistryTest, DestroyedRegistrationRemovesCommand) {
   // The name and hot key are free again, with a new grammar.
   {
     CommandRegistration log_view =
-        Register("log", "$view=%ident", {"view"}, {CtrlKey('L')});
+        Register("log", "$view=%ident", {"view"}, {{CtrlKey('L')}});
     EXPECT_TRUE(log_view);
     EXPECT_EQ(Said(registry_.Run("log all")), "log view=[all]");
     EXPECT_EQ(Said(registry_.RunHotKey(CtrlKey('L'))), "log view=[]");
@@ -255,7 +266,7 @@ CommandRegistration RegisterHandler(CommandRegistry& registry,
   auto def = std::make_unique<CommandDef>();
   def->name = std::string(name);
   def->usage = std::string(name);
-  def->hot_keys = {hot_key};
+  def->hot_keys = {{hot_key}};
   def->run = [run = std::move(run)](
                  const gb::ParsedItem&) mutable -> absl::StatusOr<std::string> {
     run();
@@ -342,9 +353,9 @@ TEST_F(CommandRegistryTest, HelpForEveryCommand) {
   insert->run = [](const gb::ParsedItem&) { return std::string(); };
   CommandRegistration insert_registration =
       registry_.Register(std::move(insert));
-  CommandRegistration log = Register("log", "", {}, {CtrlKey('L')});
+  CommandRegistration log = Register("log", "", {}, {{CtrlKey('L')}});
   CommandRegistration help = Register("help", "[$command=%ident]", {"command"},
-                                      {CtrlKey('H'), kKeyF1});
+                                      {{CtrlKey('H')}, {kKeyF1}});
 
   EXPECT_EQ(registry_.GetHelp(),
             "insert <drive> \"<image>\"  Puts the image in the drive.\n"
@@ -363,7 +374,7 @@ TEST_F(CommandRegistryTest, HelpForOneCommand) {
   CommandRegistration insert_registration =
       registry_.Register(std::move(insert));
   CommandRegistration help = Register("help", "[$command=%ident]", {"command"},
-                                      {CtrlKey('H'), kKeyF1});
+                                      {{CtrlKey('H')}, {kKeyF1}});
 
   EXPECT_EQ(Said(registry_.GetHelp("insert")),
             "insert <drive> \"<image>\"\n"

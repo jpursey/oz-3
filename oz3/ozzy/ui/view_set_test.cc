@@ -6,6 +6,7 @@
 #include "oz3/ozzy/ui/view_set.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -31,15 +32,20 @@ using ::testing::IsEmpty;
 
 // A view that records the keys it is given, and takes them while `takes_keys`
 // is set, and records each time it is told it gained or lost focus. It closes
-// itself on kCloseKey.
+// itself on kCloseKey. It is added to a set in `area` (see AddTo).
 class TestView final : public View {
  public:
-  explicit TestView(std::string_view name,
-                    ViewPlacement placement = ViewPlacement::kMain,
+  explicit TestView(std::string_view name, ViewArea area = ViewArea::kMain,
                     ViewInput input = ViewInput::kFocused,
                     bool takes_keys = true)
-      : View(name, placement, ViewBorder::kNone, input),
+      : View(name, ViewBorder::kNone, input),
+        area_(area),
         takes_keys_(takes_keys) {}
+
+  // Adds the view to `views` in its area, with no tab.
+  [[nodiscard]] ViewRegistration AddTo(ViewSet& views) {
+    return views.Add(this, {.area = area_});
+  }
 
   void SetTakesKeys(bool takes_keys) { takes_keys_ = takes_keys; }
   void Change() { Changed(); }
@@ -98,6 +104,7 @@ class TestView final : public View {
   }
 
  private:
+  const ViewArea area_;
   std::string text_;
   mutable int lay_out_count_ = 0;
   bool takes_keys_;
@@ -114,7 +121,7 @@ class TestView final : public View {
 TEST(ViewTest, GetTextInASet) {
   ViewSet views;
   TestView view("view");
-  ViewRegistration registration = views.Add(&view);
+  ViewRegistration registration = view.AddTo(views);
   view.GetText({.columns = 2, .rows = 1});
   view.SetText("a");
   EXPECT_THAT(GetRows(view.GetText({.columns = 2, .rows = 1})),
@@ -137,8 +144,8 @@ TEST(ViewSetTest, AddedViewsAreHidden) {
   ViewSet views;
   TestView a("a");
   TestView b("b");
-  ViewRegistration a_reg = views.Add(&a);
-  ViewRegistration b_reg = views.Add(&b);
+  ViewRegistration a_reg = a.AddTo(views);
+  ViewRegistration b_reg = b.AddTo(views);
   EXPECT_THAT(views.GetDrawn(), IsEmpty());
   EXPECT_EQ(views.GetFocus(), nullptr);
   EXPECT_EQ(views.GetKeyFocus(), nullptr);
@@ -149,11 +156,11 @@ TEST(ViewSetTest, DrawnViewsInOrder) {
   // shown as a group.
   ViewSet views;
   TestView a("a");
-  TestView b("b", ViewPlacement::kBelow);
-  TestView c("c", ViewPlacement::kBelow);
-  ViewRegistration a_reg = views.Add(&a);
-  ViewRegistration b_reg = views.Add(&b);
-  ViewRegistration c_reg = views.Add(&c);
+  TestView b("b", ViewArea::kBottom);
+  TestView c("c", ViewArea::kBottom);
+  ViewRegistration a_reg = a.AddTo(views);
+  ViewRegistration b_reg = b.AddTo(views);
+  ViewRegistration c_reg = c.AddTo(views);
   EXPECT_FALSE(views.AreToolViewsShown());
 
   views.SetShown(&c, true);
@@ -185,9 +192,9 @@ TEST(ViewSetTest, DrawnViewsInOrder) {
 TEST(ViewSetTest, HidingToolViewsMovesFocusOffThem) {
   ViewSet views;
   TestView a("a");
-  TestView b("b", ViewPlacement::kBelow);
-  ViewRegistration a_reg = views.Add(&a);
-  ViewRegistration b_reg = views.Add(&b);
+  TestView b("b", ViewArea::kBottom);
+  ViewRegistration a_reg = a.AddTo(views);
+  ViewRegistration b_reg = b.AddTo(views);
   views.SetShown(&a, true);
   views.SetShown(&b, true);
   views.SetToolViewsShown(true);
@@ -200,9 +207,9 @@ TEST(ViewSetTest, RegistrationDestroyedRemovesView) {
   ViewSet views;
   TestView a("a");
   TestView b("b");
-  ViewRegistration a_reg = views.Add(&a);
+  ViewRegistration a_reg = a.AddTo(views);
   {
-    ViewRegistration b_reg = views.Add(&b);
+    ViewRegistration b_reg = b.AddTo(views);
     views.SetShown(&a, true);
     views.SetShown(&b, true);
     views.SetFocus(&b);
@@ -212,11 +219,11 @@ TEST(ViewSetTest, RegistrationDestroyedRemovesView) {
   EXPECT_EQ(views.GetFocus(), &a);
 
   // The view can be added again, hidden, and once reset, added to another set.
-  ViewRegistration b_reg = views.Add(&b);
+  ViewRegistration b_reg = b.AddTo(views);
   EXPECT_THAT(views.GetDrawn(), ElementsAre(&a));
   b_reg.Reset();
   ViewSet other;
-  ViewRegistration other_reg = other.Add(&b);
+  ViewRegistration other_reg = b.AddTo(other);
   other.SetShown(&b, true);
   EXPECT_THAT(other.GetDrawn(), ElementsAre(&b));
   EXPECT_THAT(views.GetDrawn(), ElementsAre(&a));
@@ -226,7 +233,7 @@ TEST(ViewSetTest, RegistrationMoves) {
   ViewSet views;
   TestView a("a");
   TestView b("b");
-  ViewRegistration a_reg = views.Add(&a);
+  ViewRegistration a_reg = a.AddTo(views);
   ViewRegistration moved = std::move(a_reg);
   views.SetShown(&a, true);
 
@@ -235,7 +242,7 @@ TEST(ViewSetTest, RegistrationMoves) {
   EXPECT_THAT(views.GetDrawn(), ElementsAre(&a));
 
   // Assigning removes the view the registration held.
-  moved = views.Add(&b);
+  moved = b.AddTo(views);
   views.SetShown(&b, true);
   EXPECT_THAT(views.GetDrawn(), ElementsAre(&b));
   moved = ViewRegistration();
@@ -246,8 +253,8 @@ TEST(ViewSetTest, UpdateCallsEveryView) {
   ViewSet views;
   TestView a("a");
   TestView b("b");
-  ViewRegistration a_reg = views.Add(&a);
-  ViewRegistration b_reg = views.Add(&b);
+  ViewRegistration a_reg = a.AddTo(views);
+  ViewRegistration b_reg = b.AddTo(views);
   views.SetShown(&a, true);
   views.Update();
   views.Update();
@@ -262,16 +269,16 @@ TEST(ViewSetTest, UpdateCallsEveryView) {
 TEST(ViewSetTest, FocusNextAmongShownViewsThatTakeKeys) {
   ViewSet views;
   TestView a("a");
-  TestView b("b", ViewPlacement::kAbove, ViewInput::kFocused,
+  TestView b("b", ViewArea::kHeader, ViewInput::kFocused,
              /*takes_keys=*/false);
   TestView c("c");
   TestView d("d");
   TestView e("e");
-  ViewRegistration a_reg = views.Add(&a);
-  ViewRegistration b_reg = views.Add(&b);
-  ViewRegistration c_reg = views.Add(&c);
-  ViewRegistration d_reg = views.Add(&d);
-  ViewRegistration e_reg = views.Add(&e);
+  ViewRegistration a_reg = a.AddTo(views);
+  ViewRegistration b_reg = b.AddTo(views);
+  ViewRegistration c_reg = c.AddTo(views);
+  ViewRegistration d_reg = d.AddTo(views);
+  ViewRegistration e_reg = e.AddTo(views);
   views.SetShown(&a, true);
   views.SetShown(&b, true);
   views.SetShown(&c, true);
@@ -305,10 +312,10 @@ TEST(ViewSetTest, FocusNextAmongShownViewsThatTakeKeys) {
 TEST(ViewSetTest, FocusNextWithNoOtherViewKeepsFocus) {
   ViewSet views;
   TestView a("a");
-  TestView b("b", ViewPlacement::kAbove, ViewInput::kFocused,
+  TestView b("b", ViewArea::kHeader, ViewInput::kFocused,
              /*takes_keys=*/false);
-  ViewRegistration a_reg = views.Add(&a);
-  ViewRegistration b_reg = views.Add(&b);
+  ViewRegistration a_reg = a.AddTo(views);
+  ViewRegistration b_reg = b.AddTo(views);
   views.SetShown(&a, true);
   views.SetShown(&b, true);
   views.SetFocus(&a);
@@ -328,10 +335,10 @@ TEST(ViewSetTest, ModalViewKeepsFocus) {
   ViewSet views;
   TestView a("a");
   TestView b("b");
-  TestView modal("modal", ViewPlacement::kFloating, ViewInput::kModal);
-  ViewRegistration a_reg = views.Add(&a);
-  ViewRegistration b_reg = views.Add(&b);
-  ViewRegistration modal_reg = views.Add(&modal);
+  TestView modal("modal", ViewArea::kFloating, ViewInput::kModal);
+  ViewRegistration a_reg = a.AddTo(views);
+  ViewRegistration b_reg = b.AddTo(views);
+  ViewRegistration modal_reg = modal.AddTo(views);
   views.SetShown(&a, true);
   views.SetShown(&b, true);
   views.SetFocus(&b);
@@ -362,14 +369,14 @@ TEST(ViewSetTest, ModalViewKeepsFocus) {
 TEST(ViewSetTest, HidingFocusedViewMovesFocus) {
   ViewSet views;
   TestView a("a");
-  TestView b("b", ViewPlacement::kAbove, ViewInput::kFocused,
+  TestView b("b", ViewArea::kHeader, ViewInput::kFocused,
              /*takes_keys=*/false);
   TestView c("c");
   TestView d("d");
-  ViewRegistration a_reg = views.Add(&a);
-  ViewRegistration b_reg = views.Add(&b);
-  ViewRegistration c_reg = views.Add(&c);
-  ViewRegistration d_reg = views.Add(&d);
+  ViewRegistration a_reg = a.AddTo(views);
+  ViewRegistration b_reg = b.AddTo(views);
+  ViewRegistration c_reg = c.AddTo(views);
+  ViewRegistration d_reg = d.AddTo(views);
   views.SetShown(&a, true);
   views.SetShown(&b, true);
   views.SetShown(&c, true);
@@ -398,7 +405,7 @@ TEST(ViewSetTest, HidingFocusedViewMovesFocus) {
 TEST(ViewSetTest, FocusedViewThatTakesNoKeysKeepsFocus) {
   ViewSet views;
   TestView a("a");
-  ViewRegistration a_reg = views.Add(&a);
+  ViewRegistration a_reg = a.AddTo(views);
   views.SetShown(&a, true);
   a.SetTakesKeys(false);
   views.SetFocus(&a);
@@ -424,8 +431,8 @@ TEST(ViewSetTest, KeysGoToFocusedView) {
   ViewSet views;
   TestView a("a");
   TestView b("b");
-  ViewRegistration a_reg = views.Add(&a);
-  ViewRegistration b_reg = views.Add(&b);
+  ViewRegistration a_reg = a.AddTo(views);
+  ViewRegistration b_reg = b.AddTo(views);
   views.SetShown(&a, true);
   views.SetShown(&b, true);
   views.SetFocus(&b);
@@ -446,7 +453,7 @@ TEST(ViewSetTest, NoViewTakesKeys) {
   EXPECT_FALSE(views.HandleKeyChange({.key = 'x', .held = true}));
 
   TestView a("a");
-  ViewRegistration a_reg = views.Add(&a);
+  ViewRegistration a_reg = a.AddTo(views);
   views.SetShown(&a, true);
   EXPECT_FALSE(views.HandleKey('x'));
   EXPECT_FALSE(views.HandleKeyChange({.key = 'x', .held = true}));
@@ -456,13 +463,13 @@ TEST(ViewSetTest, NoViewTakesKeys) {
 TEST(ViewSetTest, ModalViewsAreAStack) {
   ViewSet views;
   TestView a("a");
-  TestView modal_1("modal_1", ViewPlacement::kFloating, ViewInput::kModal);
-  TestView modal_2("modal_2", ViewPlacement::kFloating, ViewInput::kModal);
-  TestView floating("floating", ViewPlacement::kFloating);
-  ViewRegistration a_reg = views.Add(&a);
-  ViewRegistration modal_1_reg = views.Add(&modal_1);
-  ViewRegistration modal_2_reg = views.Add(&modal_2);
-  ViewRegistration floating_reg = views.Add(&floating);
+  TestView modal_1("modal_1", ViewArea::kFloating, ViewInput::kModal);
+  TestView modal_2("modal_2", ViewArea::kFloating, ViewInput::kModal);
+  TestView floating("floating", ViewArea::kFloating);
+  ViewRegistration a_reg = a.AddTo(views);
+  ViewRegistration modal_1_reg = modal_1.AddTo(views);
+  ViewRegistration modal_2_reg = modal_2.AddTo(views);
+  ViewRegistration floating_reg = floating.AddTo(views);
   views.SetShown(&a, true);
   views.SetShown(&floating, true);
   views.SetToolViewsShown(true);
@@ -517,6 +524,292 @@ TEST(ViewSetTest, ModalViewsAreAStack) {
 }
 
 //==============================================================================
+// ViewSet: areas and tabs
+//==============================================================================
+
+TEST(ViewSetTest, PlacedAndPlacedAgain) {
+  // An area's views are in order, those of the same order as added.
+  ViewSet views;
+  TestView a("a");
+  TestView b("b");
+  TestView c("c");
+  ViewRegistration a_reg =
+      views.Add(&a, {.area = ViewArea::kHeader, .order = 2});
+  ViewRegistration b_reg =
+      views.Add(&b, {.area = ViewArea::kHeader, .order = 1});
+  ViewRegistration c_reg =
+      views.Add(&c, {.area = ViewArea::kHeader, .order = 2});
+  views.SetShown(&a, true);
+  views.SetShown(&b, true);
+  views.SetShown(&c, true);
+  views.SetToolViewsShown(true);
+  EXPECT_THAT(views.GetDrawnIn(ViewArea::kHeader), ElementsAre(&b, &a, &c));
+  EXPECT_THAT(views.GetDrawnIn(ViewArea::kFooter), IsEmpty());
+
+  // Placed again, in another area and order, which changes the stamp.
+  int64_t stamp = views.GetStamp();
+  views.SetPlacement(&b, {.area = ViewArea::kFooter});
+  EXPECT_GT(views.GetStamp(), stamp);
+  EXPECT_THAT(views.GetDrawnIn(ViewArea::kHeader), ElementsAre(&a, &c));
+  EXPECT_THAT(views.GetDrawnIn(ViewArea::kFooter), ElementsAre(&b));
+  views.SetPlacement(&c, {.area = ViewArea::kHeader, .order = 1});
+  EXPECT_THAT(views.GetDrawnIn(ViewArea::kHeader), ElementsAre(&c, &a));
+
+  // Drawing order is still the order added.
+  EXPECT_THAT(views.GetDrawn(), ElementsAre(&a, &b, &c));
+
+  // The same placement is no change.
+  stamp = views.GetStamp();
+  views.SetPlacement(&c, {.area = ViewArea::kHeader, .order = 1});
+  EXPECT_EQ(views.GetStamp(), stamp);
+}
+
+TEST(ViewSetTest, PlacedOutOfTheMainAreaIsAToolView) {
+  ViewSet views;
+  TestView a("a");
+  ViewRegistration a_reg = a.AddTo(views);
+  views.SetShown(&a, true);
+  EXPECT_TRUE(views.IsDrawn(&a));
+  views.SetPlacement(&a, {.area = ViewArea::kRight, .tab = "A"});
+  EXPECT_FALSE(views.IsDrawn(&a));
+  views.SetToolViewsShown(true);
+  EXPECT_TRUE(views.IsDrawn(&a));
+}
+
+TEST(ViewSetTest, TabsInOrderAndSelectedByName) {
+  // A tab is in the order of its lowest view, and its views are drawn while it
+  // is selected. The first tab is selected at first.
+  ViewSet views;
+  TestView log("log");
+  TestView memory("memory");
+  TestView watch("watch");
+  TestView code("code");
+  ViewRegistration log_reg =
+      views.Add(&log, {.area = ViewArea::kBottom, .tab = "Log", .order = 1});
+  ViewRegistration memory_reg = views.Add(
+      &memory, {.area = ViewArea::kBottom, .tab = "Memory", .order = 2});
+  ViewRegistration watch_reg = views.Add(
+      &watch, {.area = ViewArea::kBottom, .tab = "Memory", .order = 0});
+  ViewRegistration code_reg =
+      views.Add(&code, {.area = ViewArea::kRight, .tab = "Debug"});
+  for (View* view : {&log, &memory, &watch, &code}) {
+    views.SetShown(view, true);
+  }
+  views.SetToolViewsShown(true);
+  EXPECT_THAT(views.GetTabs(ViewArea::kBottom), ElementsAre("Memory", "Log"));
+  EXPECT_THAT(views.GetTabs(ViewArea::kRight), ElementsAre("Debug"));
+  EXPECT_THAT(views.GetTabs(ViewArea::kLeft), IsEmpty());
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kBottom), "Memory");
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kLeft), "");
+  EXPECT_THAT(views.GetDrawnIn(ViewArea::kBottom),
+              ElementsAre(&watch, &memory));
+  EXPECT_THAT(views.GetDrawn(), ElementsAre(&memory, &watch, &code));
+
+  // Selecting a tab is a change, and selecting it again isn't.
+  int64_t stamp = views.GetStamp();
+  views.SelectTab(ViewArea::kBottom, "Log");
+  EXPECT_GT(views.GetStamp(), stamp);
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kBottom), "Log");
+  EXPECT_THAT(views.GetDrawnIn(ViewArea::kBottom), ElementsAre(&log));
+  stamp = views.GetStamp();
+  views.SelectTab(ViewArea::kBottom, "Log");
+  EXPECT_EQ(views.GetStamp(), stamp);
+
+  // A tab whose views are all hidden isn't one, so the first tab is drawn,
+  // until the selected tab has a shown view again.
+  views.SetShown(&log, false);
+  EXPECT_THAT(views.GetTabs(ViewArea::kBottom), ElementsAre("Memory"));
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kBottom), "Memory");
+  EXPECT_THAT(views.GetDrawnIn(ViewArea::kBottom),
+              ElementsAre(&watch, &memory));
+  views.SetShown(&log, true);
+  EXPECT_THAT(views.GetDrawnIn(ViewArea::kBottom), ElementsAre(&log));
+
+  // A tab that has no view yet is selected once it has one.
+  views.SelectTab(ViewArea::kBottom, "Later");
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kBottom), "Memory");
+  views.SetPlacement(&log,
+                     {.area = ViewArea::kBottom, .tab = "Later", .order = 1});
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kBottom), "Later");
+  EXPECT_THAT(views.GetDrawnIn(ViewArea::kBottom), ElementsAre(&log));
+}
+
+TEST(ViewSetTest, TabsOfTheSameOrderAsTheirLowestViewsWereAdded) {
+  // A's first view is added first, but B's view of the lowest order is added
+  // before A's.
+  ViewSet views;
+  TestView a_1("a 1");
+  TestView b("b");
+  TestView a_2("a 2");
+  ViewRegistration a_1_reg =
+      views.Add(&a_1, {.area = ViewArea::kLeft, .tab = "A", .order = 1});
+  ViewRegistration b_reg =
+      views.Add(&b, {.area = ViewArea::kLeft, .tab = "B", .order = 0});
+  ViewRegistration a_2_reg =
+      views.Add(&a_2, {.area = ViewArea::kLeft, .tab = "A", .order = 0});
+  for (View* view : {&a_1, &b, &a_2}) {
+    views.SetShown(view, true);
+  }
+  EXPECT_THAT(views.GetTabs(ViewArea::kLeft), ElementsAre("B", "A"));
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kLeft), "B");
+}
+
+TEST(ViewSetTest, TabsSelectedInTurn) {
+  ViewSet views;
+  TestView a("a");
+  TestView b("b");
+  TestView c("c");
+  ViewRegistration a_reg =
+      views.Add(&a, {.area = ViewArea::kLeft, .tab = "A", .order = 0});
+  ViewRegistration b_reg =
+      views.Add(&b, {.area = ViewArea::kLeft, .tab = "B", .order = 1});
+  ViewRegistration c_reg =
+      views.Add(&c, {.area = ViewArea::kLeft, .tab = "C", .order = 2});
+  for (View* view : {&a, &b, &c}) {
+    views.SetShown(view, true);
+  }
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kLeft), "A");
+  views.SelectNextTab(ViewArea::kLeft, /*backward=*/false);
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kLeft), "B");
+  views.SelectNextTab(ViewArea::kLeft, /*backward=*/false);
+  views.SelectNextTab(ViewArea::kLeft, /*backward=*/false);
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kLeft), "A");
+  views.SelectNextTab(ViewArea::kLeft, /*backward=*/true);
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kLeft), "C");
+
+  // A tab whose views are all hidden is passed over.
+  views.SetShown(&b, false);
+  views.SelectNextTab(ViewArea::kLeft, /*backward=*/true);
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kLeft), "A");
+  views.SelectNextTab(ViewArea::kLeft, /*backward=*/false);
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kLeft), "C");
+
+  // With no tabs, there is nothing to select.
+  views.SelectNextTab(ViewArea::kRight, /*backward=*/false);
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kRight), "");
+}
+
+TEST(ViewSetTest, AreasShownAndHiddenThroughThePanel) {
+  // Each tabbed area is shown at first, and keeps its state while the tool
+  // views are hidden.
+  ViewSet views;
+  TestView main("main");
+  TestView left("left");
+  TestView right("right");
+  TestView bottom("bottom");
+  ViewRegistration main_reg = main.AddTo(views);
+  ViewRegistration left_reg =
+      views.Add(&left, {.area = ViewArea::kLeft, .tab = "Left"});
+  ViewRegistration right_reg =
+      views.Add(&right, {.area = ViewArea::kRight, .tab = "Right"});
+  ViewRegistration bottom_reg = views.Add(&bottom, {.area = ViewArea::kBottom});
+  for (View* view : {&main, &left, &right, &bottom}) {
+    views.SetShown(view, true);
+  }
+  views.SetToolViewsShown(true);
+  for (const ViewArea area :
+       {ViewArea::kLeft, ViewArea::kRight, ViewArea::kBottom}) {
+    EXPECT_TRUE(views.IsAreaShown(area));
+  }
+  EXPECT_THAT(views.GetDrawn(), ElementsAre(&main, &left, &right, &bottom));
+
+  int64_t stamp = views.GetStamp();
+  views.SetAreaShown(ViewArea::kLeft, false);
+  EXPECT_GT(views.GetStamp(), stamp);
+  views.SetAreaShown(ViewArea::kBottom, false);
+  EXPECT_FALSE(views.IsAreaShown(ViewArea::kLeft));
+  EXPECT_THAT(views.GetDrawn(), ElementsAre(&main, &right));
+  EXPECT_TRUE(views.IsShown(&left));
+  stamp = views.GetStamp();
+  views.SetAreaShown(ViewArea::kLeft, false);
+  EXPECT_EQ(views.GetStamp(), stamp);
+
+  views.SetToolViewsShown(false);
+  EXPECT_THAT(views.GetDrawn(), ElementsAre(&main));
+  views.SetAreaShown(ViewArea::kBottom, true);
+  EXPECT_THAT(views.GetDrawn(), ElementsAre(&main));
+  views.SetToolViewsShown(true);
+  EXPECT_THAT(views.GetDrawn(), ElementsAre(&main, &right, &bottom));
+}
+
+TEST(ViewSetTest, RevealShowsTheViewItsAreaAndItsTab) {
+  ViewSet views;
+  TestView log("log");
+  TestView memory("memory");
+  TestView status("status");
+  ViewRegistration log_reg =
+      views.Add(&log, {.area = ViewArea::kBottom, .tab = "Log"});
+  ViewRegistration memory_reg =
+      views.Add(&memory, {.area = ViewArea::kBottom, .tab = "Memory"});
+  ViewRegistration status_reg = views.Add(&status, {.area = ViewArea::kHeader});
+  views.SetToolViewsShown(true);
+  views.SetShown(&memory, true);
+  views.SetAreaShown(ViewArea::kBottom, false);
+  views.Reveal(&log);
+  EXPECT_TRUE(views.IsAreaShown(ViewArea::kBottom));
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kBottom), "Log");
+  EXPECT_THAT(views.GetDrawn(), ElementsAre(&log));
+  views.Reveal(&status);
+  EXPECT_THAT(views.GetDrawn(), ElementsAre(&log, &status));
+}
+
+TEST(ViewSetTest, BottomLayout) {
+  ViewSet views;
+  EXPECT_EQ(views.GetBottomLayout(), ViewBottomLayout::kFull);
+  int64_t stamp = views.GetStamp();
+  views.SetBottomLayout(ViewBottomLayout::kBetween);
+  EXPECT_EQ(views.GetBottomLayout(), ViewBottomLayout::kBetween);
+  EXPECT_GT(views.GetStamp(), stamp);
+  stamp = views.GetStamp();
+  views.SetBottomLayout(ViewBottomLayout::kBetween);
+  EXPECT_EQ(views.GetStamp(), stamp);
+}
+
+TEST(ViewSetTest, AreaWithFocus) {
+  ViewSet views;
+  TestView main("main");
+  TestView prompt("prompt");
+  TestView log("log");
+  TestView memory("memory");
+  TestView watch("watch");
+  ViewRegistration main_reg = main.AddTo(views);
+  ViewRegistration prompt_reg = views.Add(&prompt, {.area = ViewArea::kFooter});
+  ViewRegistration log_reg =
+      views.Add(&log, {.area = ViewArea::kBottom, .tab = "Log"});
+  ViewRegistration memory_reg = views.Add(
+      &memory, {.area = ViewArea::kBottom, .tab = "Memory", .order = 1});
+  ViewRegistration watch_reg = views.Add(
+      &watch, {.area = ViewArea::kBottom, .tab = "Memory", .order = 0});
+  for (View* view : {&main, &prompt, &log, &memory, &watch}) {
+    views.SetShown(view, true);
+  }
+  views.SetToolViewsShown(true);
+  EXPECT_EQ(views.GetFocusArea(), std::nullopt);
+  views.SetFocus(&main);
+  EXPECT_EQ(views.GetFocusArea(), ViewArea::kMain);
+  views.FocusNext(/*backward=*/false);
+  EXPECT_EQ(views.GetFocus(), &prompt);
+  EXPECT_EQ(views.GetFocusArea(), ViewArea::kFooter);
+  views.FocusNext(/*backward=*/false);
+  EXPECT_EQ(views.GetFocus(), &log);
+  EXPECT_EQ(views.GetFocusArea(), ViewArea::kBottom);
+
+  // Selecting another tab keeps focus in the area, on the tab's first view
+  // that takes keys.
+  views.SelectTab(ViewArea::kBottom, "Memory");
+  EXPECT_EQ(views.GetFocus(), &watch);
+  watch.SetTakesKeys(false);
+  views.SelectTab(ViewArea::kBottom, "Log");
+  views.SelectTab(ViewArea::kBottom, "Memory");
+  EXPECT_EQ(views.GetFocus(), &memory);
+
+  // Hiding the area moves focus out of it.
+  views.SetAreaShown(ViewArea::kBottom, false);
+  EXPECT_EQ(views.GetFocus(), &main);
+  EXPECT_EQ(views.GetFocusArea(), ViewArea::kMain);
+}
+
+//==============================================================================
 // ViewSet: stamps
 //==============================================================================
 
@@ -525,8 +818,8 @@ TEST(ViewSetTest, StampsFromOneSequence) {
   TestView a("a");
   TestView b("b");
   EXPECT_EQ(views.GetStamp(), 0);
-  ViewRegistration a_reg = views.Add(&a);
-  ViewRegistration b_reg = views.Add(&b);
+  ViewRegistration a_reg = a.AddTo(views);
+  ViewRegistration b_reg = b.AddTo(views);
   EXPECT_GT(b.GetStamp(), a.GetStamp());
   EXPECT_EQ(views.GetStamp(), b.GetStamp());
 
@@ -549,8 +842,8 @@ TEST(ViewSetTest, StampsForShownAndFocus) {
   ViewSet views;
   TestView a("a");
   TestView b("b");
-  ViewRegistration a_reg = views.Add(&a);
-  ViewRegistration b_reg = views.Add(&b);
+  ViewRegistration a_reg = a.AddTo(views);
+  ViewRegistration b_reg = b.AddTo(views);
 
   int64_t stamp = views.GetStamp();
   views.SetShown(&a, true);
@@ -599,8 +892,8 @@ TEST(ViewSetTest, ViewClosesItself) {
   ViewSet set;
   TestView a("a");
   TestView b("b");
-  ViewRegistration a_registration = set.Add(&a);
-  ViewRegistration b_registration = set.Add(&b);
+  ViewRegistration a_registration = a.AddTo(set);
+  ViewRegistration b_registration = b.AddTo(set);
   set.SetShown(&a, true);
   set.SetShown(&b, true);
   set.SetFocus(&b);
@@ -619,10 +912,10 @@ TEST(ViewSetTest, ViewsToldOfFocusChanges) {
   ViewSet views;
   TestView a("a");
   TestView b("b");
-  TestView modal("modal", ViewPlacement::kFloating, ViewInput::kModal);
-  ViewRegistration a_reg = views.Add(&a);
-  ViewRegistration b_reg = views.Add(&b);
-  ViewRegistration modal_reg = views.Add(&modal);
+  TestView modal("modal", ViewArea::kFloating, ViewInput::kModal);
+  ViewRegistration a_reg = a.AddTo(views);
+  ViewRegistration b_reg = b.AddTo(views);
+  ViewRegistration modal_reg = modal.AddTo(views);
   views.SetShown(&a, true);
   views.SetShown(&b, true);
   EXPECT_THAT(a.TakeFocusChanges(), IsEmpty());

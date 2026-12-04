@@ -10,8 +10,7 @@
 
 namespace oz3 {
 
-StatusView::StatusView()
-    : View("status", ViewPlacement::kAbove, ViewBorder::kNone) {}
+StatusView::StatusView() : View("status") {}
 
 void StatusView::SetText(std::string_view text) {
   if (text != text_) {

@@ -105,7 +105,6 @@ const std::vector<std::string>& GetWrittenRows() {
 TEST(MachineViewTest, Properties) {
   MachineView view;
   EXPECT_EQ(view.GetName(), "machine");
-  EXPECT_EQ(view.GetPlacement(), ViewPlacement::kMain);
   EXPECT_EQ(view.GetBorder(), ViewBorder::kNone);
   EXPECT_FALSE(view.IsModal());
 }
@@ -533,7 +532,7 @@ TEST(MachineViewTest, KeysReleasedWhenNoLongerTheInputView) {
   ASSERT_TRUE(LoadOnCore0(*ozzy, kReadKeysProgram));
   MachineView view;
   ViewSet set;
-  ViewRegistration registration = set.Add(&view);
+  ViewRegistration registration = set.Add(&view, {.area = ViewArea::kMain});
   set.SetShown(&view, true);
   set.SetFocus(&view);
   view.Attach(ozzy.get());

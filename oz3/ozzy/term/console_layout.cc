@@ -8,18 +8,25 @@
 #include <algorithm>
 #include <vector>
 
-#include "absl/types/span.h"
 #include "oz3/ozzy/term/console.h"
 #include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
+#include "oz3/ozzy/ui/view_set.h"
 
 namespace oz3 {
 
 namespace {
 
-// Returns the cells `view`'s border takes on each side.
-int GetBorderCells(const View& view) {
-  return view.GetBorder() == ViewBorder::kNone ? 0 : 1;
+// The rows of the console the tiled views haven't taken, from `top` to before
+// `bottom`.
+struct FreeRows {
+  int top = 0;
+  int bottom = 0;
+};
+
+// Returns the cells `border` takes on each side.
+int GetBorderCells(ViewBorder border) {
+  return border == ViewBorder::kNone ? 0 : 1;
 }
 
 // Returns the size `view` prefers within `max`, cut to it.
@@ -29,82 +36,90 @@ TextSize GetPreferredSize(const View& view, TextSize max) {
           .rows = std::clamp(preferred.rows, 0, max.rows)};
 }
 
-// Returns the place of `view` centered in the area of the console's rows from
-// `top` of `rows`, a console's `columns` wide, less its border: at its
-// preferred size if `preferred`, or else the whole area. It has no view if
-// there is no room.
-ConsoleViewPlace PlaceCentered(const View* view, int top, int rows, int columns,
-                               bool preferred) {
-  const int border = GetBorderCells(*view);
-  const TextSize max = {.columns = columns - 2 * border,
-                        .rows = rows - 2 * border};
+// Places `view` in the free rows, inside `border`, at its preferred height,
+// below the others if `below` or else above them, a console's `columns` wide.
+// Adds its place to `places`, unless there is no room for it.
+void PlaceTiled(const View* view, ViewBorder border, bool below, int columns,
+                FreeRows& rows, std::vector<ConsoleViewPlace>& places) {
+  const int cells = GetBorderCells(border);
+  const TextSize max = {.columns = columns - 2 * cells,
+                        .rows = rows.bottom - rows.top - 2 * cells};
   if (max.columns <= 0 || max.rows <= 0) {
-    return {};
+    return;
+  }
+  const int height = GetPreferredSize(*view, max).rows;
+  if (height == 0) {
+    return;
+  }
+  int row = 0;
+  if (below) {
+    rows.bottom -= height + 2 * cells;
+    row = rows.bottom + cells;
+  } else {
+    row = rows.top + cells;
+    rows.top += height + 2 * cells;
+  }
+  places.push_back({.view = view,
+                    .position = {.column = cells, .row = row},
+                    .size = {.columns = max.columns, .rows = height},
+                    .border = border});
+}
+
+// Places `view` centered in the area of the console's rows from `top` of
+// `rows`, a console's `columns` wide, less its border: at its preferred size
+// if `preferred`, or else the whole area. Adds its place to `places`, unless
+// there is no room for it.
+void PlaceCentered(const View* view, ViewBorder border, int top, int rows,
+                   int columns, bool preferred,
+                   std::vector<ConsoleViewPlace>& places) {
+  const int cells = GetBorderCells(border);
+  const TextSize max = {.columns = columns - 2 * cells,
+                        .rows = rows - 2 * cells};
+  if (max.columns <= 0 || max.rows <= 0) {
+    return;
   }
   const TextSize area = preferred ? GetPreferredSize(*view, max) : max;
   if (area.columns <= 0 || area.rows <= 0) {
-    return {};
+    return;
   }
-  return {.view = view,
-          .position = {.column = (max.columns - area.columns) / 2 + border,
-                       .row = top + (max.rows - area.rows) / 2 + border},
-          .size = area};
+  places.push_back(
+      {.view = view,
+       .position = {.column = (max.columns - area.columns) / 2 + cells,
+                    .row = top + (max.rows - area.rows) / 2 + cells},
+       .size = area,
+       .border = border});
 }
 
 }  // namespace
 
-std::vector<ConsoleViewPlace> LayOutConsole(absl::Span<const View* const> views,
+std::vector<ConsoleViewPlace> LayOutConsole(const ViewSet& views,
                                             ConsoleSize size) {
-  const int count = static_cast<int>(views.size());
-  std::vector<ConsoleViewPlace> places(count);
+  std::vector<ConsoleViewPlace> places;
+  FreeRows rows = {.top = 0, .bottom = size.rows};
 
-  // The rows from `top` to `bottom` are those the tiled views left so far.
-  int top = 0;
-  int bottom = size.rows;
-  for (const ViewPlacement placement :
-       {ViewPlacement::kBelow, ViewPlacement::kAbove}) {
-    for (int index = count - 1; index >= 0; --index) {
-      const View* const view = views[index];
-      if (view->GetPlacement() != placement) {
-        continue;
-      }
-      const int border = GetBorderCells(*view);
-      const TextSize max = {.columns = size.columns - 2 * border,
-                            .rows = bottom - top - 2 * border};
-      if (max.columns <= 0 || max.rows <= 0) {
-        continue;
-      }
-      const int rows = GetPreferredSize(*view, max).rows;
-      if (rows == 0) {
-        continue;
-      }
-      int row = 0;
-      if (placement == ViewPlacement::kBelow) {
-        bottom -= rows + 2 * border;
-        row = bottom + border;
-      } else {
-        row = top + border;
-        top += rows + 2 * border;
-      }
-      places[index] = {.view = view,
-                       .position = {.column = border, .row = row},
-                       .size = {.columns = max.columns, .rows = rows}};
+  // The left, right, and bottom are framed, as the layout frames them, and
+  // the header and footer never are.
+  for (const ViewArea area : {ViewArea::kFooter, ViewArea::kBottom,
+                              ViewArea::kRight, ViewArea::kLeft}) {
+    const ViewBorder border =
+        IsTabbedArea(area) ? ViewBorder::kNormal : ViewBorder::kNone;
+    const std::vector<const View*> drawn = views.GetDrawnIn(area);
+    for (auto it = drawn.rbegin(); it != drawn.rend(); ++it) {
+      PlaceTiled(*it, border, /*below=*/true, size.columns, rows, places);
     }
   }
-
-  for (int index = 0; index < count; ++index) {
-    const View* const view = views[index];
-    if (view->GetPlacement() == ViewPlacement::kMain) {
-      places[index] =
-          PlaceCentered(view, top, bottom - top, size.columns, false);
-    } else if (view->GetPlacement() == ViewPlacement::kFloating) {
-      places[index] = PlaceCentered(view, 0, size.rows, size.columns, true);
-    }
+  for (const View* view : views.GetDrawnIn(ViewArea::kHeader)) {
+    PlaceTiled(view, ViewBorder::kNone, /*below=*/false, size.columns, rows,
+               places);
   }
-
-  std::erase_if(places, [](const ConsoleViewPlace& place) {
-    return place.view == nullptr;
-  });
+  for (const View* view : views.GetDrawnIn(ViewArea::kMain)) {
+    PlaceCentered(view, ViewBorder::kNone, rows.top, rows.bottom - rows.top,
+                  size.columns, /*preferred=*/false, places);
+  }
+  for (const View* view : views.GetDrawnIn(ViewArea::kFloating)) {
+    PlaceCentered(view, view->GetBorder(), 0, size.rows, size.columns,
+                  /*preferred=*/true, places);
+  }
   return places;
 }
 

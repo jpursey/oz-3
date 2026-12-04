@@ -63,7 +63,7 @@ inline std::vector<uint8_t> GetRowAttributes(const TextContent& content,
 // Keeps a view in a set of its own, so its changes are stamped.
 class ViewInSet {
  public:
-  explicit ViewInSet(View* view) : registration_(set_.Add(view)) {}
+  explicit ViewInSet(View* view) : registration_(set_.Add(view, {})) {}
 
   // Returns whether the view changed since the last call.
   bool Changed() {

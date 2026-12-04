@@ -58,9 +58,7 @@ std::vector<std::string_view> WrapWords(std::string_view text, int columns) {
 
 }  // namespace
 
-ErrorView::ErrorView()
-    : View("error", ViewPlacement::kFloating, ViewBorder::kBold,
-           ViewInput::kModal) {}
+ErrorView::ErrorView() : View("error", ViewBorder::kBold, ViewInput::kModal) {}
 
 void ErrorView::SetMessage(std::string_view message) {
   if (message != message_) {

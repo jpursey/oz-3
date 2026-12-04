@@ -75,11 +75,12 @@ using OzzyPowerOnCallback = absl::AnyInvocable<void(Ozzy& ozzy)>;
 // Ozzy is on.
 //
 // The quit key (see IsQuitKey) quits. The panel is the host's controls for the
-// Ozzy, which the panel key (see IsPanelKey) opens and closes: a status above
-// the machine view, a log and a command prompt below it, and an error over them
-// all until it is dismissed. Its commands power the Ozzy on and off, change
-// disks, and quit. A program's shutdown, or a power on that fails, leaves the
-// Ozzy off with the panel open.
+// Ozzy, which the panel key (see IsPanelKey) opens and closes: the views
+// around the machine view, in the areas of its layout (see ViewArea): a status
+// in the header, a log in the bottom, a command prompt in the footer, and an
+// error over them all until it is dismissed. Its commands power the Ozzy on
+// and off, change disks, show and hide views and areas, and quit. A program's
+// shutdown, or a power on that fails, leaves the Ozzy off with the panel open.
 //
 // Each frame runs the Ozzy for the time since the last, at most kMaxRunTime,
 // so a host that falls behind slows the Ozzy rather than racing to catch up.
@@ -202,7 +203,8 @@ class OzzyApp final : public gb::Game {
 
   // Gives the frontend's typed keys to the first that takes each: the quit
   // key, the panel key, a shown modal view, the panel's hot keys while it is
-  // open, then the focused view. Key changes go to the focused view, unless
+  // open (its commands', and those that move focus and select tabs), then the
+  // focused view. Key changes go to the focused view, unless
   // the typed keys moved focus to another view.
   void HandleKeys();
   void HandleKey(uint16_t key);
@@ -254,8 +256,9 @@ class OzzyApp final : public gb::Game {
   absl::StatusOr<std::string> RunEject(const gb::ParsedItem& args);
   absl::StatusOr<std::string> RunDrives(const gb::ParsedItem& args) const;
   absl::StatusOr<std::string> RunStats(const gb::ParsedItem& args) const;
-  absl::StatusOr<std::string> RunStatus(const gb::ParsedItem& args);
-  absl::StatusOr<std::string> RunLog(const gb::ParsedItem& args);
+  absl::StatusOr<std::string> RunView(const gb::ParsedItem& args);
+  absl::StatusOr<std::string> RunArea(const gb::ParsedItem& args);
+  absl::StatusOr<std::string> RunLayout(const gb::ParsedItem& args);
   absl::StatusOr<std::string> RunHelp(const gb::ParsedItem& args);
   absl::StatusOr<std::string> RunQuit(const gb::ParsedItem& args);
 

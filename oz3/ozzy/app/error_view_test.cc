@@ -27,7 +27,6 @@ using ::testing::IsEmpty;
 TEST(ErrorViewTest, Properties) {
   ErrorView error;
   EXPECT_EQ(error.GetName(), "error");
-  EXPECT_EQ(error.GetPlacement(), ViewPlacement::kFloating);
   EXPECT_EQ(error.GetBorder(), ViewBorder::kBold);
   EXPECT_TRUE(error.IsModal());
   EXPECT_TRUE(error.TakesKeys());
@@ -100,7 +99,8 @@ TEST(ErrorViewTest, LinesCentered) {
 TEST(ErrorViewTest, TakesEveryKeyAndEnterOrEscapeCloses) {
   ErrorView error;
   ViewSet set;
-  ViewRegistration registration = set.Add(&error);
+  ViewRegistration registration =
+      set.Add(&error, {.area = ViewArea::kFloating});
   error.SetMessage("Failed.");
   for (const uint16_t close_key : {kKeyEnter, kKeyEscape}) {
     SCOPED_TRACE(GetKeyName(close_key));

@@ -103,7 +103,7 @@ void AppendCursor(const TextContent& picture, std::string& text) {
 
 // Returns whether `place`, with its border, covers `cell`.
 bool Covers(const ConsoleViewPlace& place, TextPosition cell) {
-  const int border = place.view->GetBorder() == ViewBorder::kNone ? 0 : 1;
+  const int border = place.border == ViewBorder::kNone ? 0 : 1;
   return cell.column >= place.position.column - border &&
          cell.column < place.position.column + place.size.columns + border &&
          cell.row >= place.position.row - border &&
@@ -144,8 +144,7 @@ void ComposeConsoleText(absl::Span<const ConsoleViewPlace> places,
                     (place.position.row + row) * size.columns +
                     place.position.column);
     }
-    WriteTextFrame(picture, place.position, place.size,
-                   place.view->GetBorder());
+    WriteTextFrame(picture, place.position, place.size, place.border);
     if (picture.cursor_mode == TextCursorMode::kFocus &&
         Covers(place, picture.cursor)) {
       picture.cursor_mode = TextCursorMode::kNone;

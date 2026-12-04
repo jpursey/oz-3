@@ -19,9 +19,8 @@ namespace oz3 {
 // View
 //==============================================================================
 
-View::View(std::string_view name, ViewPlacement placement, ViewBorder border,
-           ViewInput input)
-    : name_(name), placement_(placement), border_(border), input_(input) {}
+View::View(std::string_view name, ViewBorder border, ViewInput input)
+    : name_(name), border_(border), input_(input) {}
 
 View::~View() {
   CHECK(set_ == nullptr) << "View \"" << name_

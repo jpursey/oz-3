@@ -99,6 +99,19 @@ TEST(TerminalKeysTest, ModifiersOfSequences) {
   EXPECT_THAT(ReadAllKeys("\x1B[Z"), ElementsAre(kKeyTab | kKeyShift));
 }
 
+TEST(TerminalKeysTest, CtrlAltArrows) {
+  // xterm's modified arrows, as the panel's area and layout keys are typed.
+  EXPECT_THAT(
+      ReadAllKeys("\x1B[1;7A\x1B[1;7B\x1B[1;7C\x1B[1;7D"),
+      ElementsAre(kKeyUp | kKeyCtrl | kKeyAlt, kKeyDown | kKeyCtrl | kKeyAlt,
+                  kKeyRight | kKeyCtrl | kKeyAlt,
+                  kKeyLeft | kKeyCtrl | kKeyAlt));
+
+  // A terminal that sends Alt as Escape before the key.
+  EXPECT_THAT(ReadAllKeys("\x1B\x1B[1;5D"),
+              ElementsAre(kKeyLeft | kKeyCtrl | kKeyAlt));
+}
+
 TEST(TerminalKeysTest, EscapeBeforeAKeyIsAlt) {
   EXPECT_THAT(ReadAllKeys("\x1Bx\x1BX\x1B\x11\x1B\r"),
               ElementsAre('x' | kKeyAlt, 'X' | kKeyAlt,

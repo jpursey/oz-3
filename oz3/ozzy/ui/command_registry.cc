@@ -86,9 +86,13 @@ std::string UnknownCommandMessage(std::string_view name) {
 }
 
 std::string GetHotKeyNames(const CommandDef& def) {
-  return absl::StrJoin(def.hot_keys, ", ", [](std::string* out, uint16_t key) {
-    absl::StrAppend(out, GetKeyName(key));
-  });
+  return absl::StrJoin(def.hot_keys, ", ",
+                       [&def](std::string* out, const CommandHotKey& key) {
+                         absl::StrAppend(out, GetKeyName(key.key));
+                         if (!key.args.empty()) {
+                           absl::StrAppend(out, ": ", def.name, " ", key.args);
+                         }
+                       });
 }
 
 }  // namespace
@@ -140,8 +144,12 @@ CommandRegistration CommandRegistry::Register(std::unique_ptr<CommandDef> def) {
       << "Command \"" << def->name << "\" is already registered";
   CHECK(def->run != nullptr)
       << "Command \"" << def->name << "\" has no handler";
-  for (uint16_t key : def->hot_keys) {
-    CHECK(absl::c_count(def->hot_keys, key) == 1)
+  for (const CommandHotKey& hot_key : def->hot_keys) {
+    const uint16_t key = hot_key.key;
+    CHECK(absl::c_count_if(def->hot_keys,
+                           [key](const CommandHotKey& other) {
+                             return other.key == key;
+                           }) == 1)
         << "Hot key " << GetKeyName(key) << " of command \"" << def->name
         << "\" is listed more than once";
     const Command* other = FindHotKey(key);
@@ -177,9 +185,16 @@ CommandRegistry::Command* CommandRegistry::FindCommand(
   return nullptr;
 }
 
-CommandRegistry::Command* CommandRegistry::FindHotKey(uint16_t hot_key) const {
+CommandRegistry::Command* CommandRegistry::FindHotKey(
+    uint16_t hot_key, std::string_view* args) const {
   for (const auto& command : commands_) {
-    if (absl::c_linear_search(command->def->hot_keys, hot_key)) {
+    for (const CommandHotKey& key : command->def->hot_keys) {
+      if (key.key != hot_key) {
+        continue;
+      }
+      if (args != nullptr) {
+        *args = key.args;
+      }
       return command.get();
     }
   }
@@ -235,9 +250,13 @@ absl::StatusOr<std::string> CommandRegistry::Run(std::string_view line) {
 
 std::optional<absl::StatusOr<std::string>> CommandRegistry::RunHotKey(
     uint16_t hot_key) {
-  Command* command = FindHotKey(hot_key);
+  std::string_view args;
+  Command* command = FindHotKey(hot_key, &args);
   if (command == nullptr) {
     return std::nullopt;
+  }
+  if (!args.empty()) {
+    return Run(absl::StrCat(command->def->name, " ", args));
   }
   return RunCommand(command, gb::ParsedItem());
 }

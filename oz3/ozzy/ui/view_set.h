@@ -6,7 +6,11 @@
 #ifndef OZ3_OZZY_UI_VIEW_SET_H_
 #define OZ3_OZZY_UI_VIEW_SET_H_
 
+#include <array>
 #include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "oz3/ozzy/ui/keys.h"
@@ -44,17 +48,23 @@ class ViewRegistration final {
 // ViewSet
 //==============================================================================
 
-// The views an app shows, in drawing order (bottom up), which are drawn, and
-// which has focus. It must outlive every registration it gives.
+// The views an app shows, in drawing order (bottom up), where each is placed
+// (see ViewPlacement), which are drawn, and which has focus. It must outlive
+// every registration it gives.
 //
 // A view is drawn while it is shown (see SetShown), and it is the main view
-// (ViewPlacement::kMain), modal, or one of the tool views while they are shown
-// (see SetToolViewsShown). The tool views are every other view, such as an
-// app's controls around its main view.
+// (ViewArea::kMain), modal, or one of the tool views while they are shown (see
+// SetToolViewsShown). The tool views are every other view, such as an app's
+// controls around its main view. A tool view in the left, right, or bottom is
+// drawn only while its area is shown (see SetAreaShown), and its tab is the
+// area's selected tab (see GetSelectedTab).
 //
 // Focus is on a drawn view, or none. Showing a modal view gives it focus, and
 // hiding it gives focus back to what had it before, so the modal views open
 // at once are a stack, the focus on the last opened.
+//
+// Every change to the views, where they are, the areas, or focus changes the
+// set's stamp, so a frontend draws again.
 class ViewSet final {
  public:
   ViewSet() = default;
@@ -66,17 +76,27 @@ class ViewSet final {
   // Views
   //----------------------------------------------------------------------------
 
-  // Adds `view` on top of the others, hidden. It is removed when the handle is
-  // destroyed, which must be before `view` is, and focus moves as if it were
-  // hidden. `view` must not be in a set, and its name must not be another's in
-  // this one.
-  ViewRegistration Add(View* view);
+  // Adds `view` on top of the others, hidden, at `placement`. It is removed
+  // when the handle is destroyed, which must be before `view` is, and focus
+  // moves as if it were hidden. `view` must not be in a set, and its name must
+  // not be another's in this one. Only a view in the left, right, or bottom
+  // may have a tab.
+  ViewRegistration Add(View* view, ViewPlacement placement);
+
+  // Places `view`, which must be in the set, again, as Add does.
+  void SetPlacement(View* view, ViewPlacement placement);
 
   // Shows or hides `view`, which must be in the set: whether it is drawn while
   // the rules above allow it. A focused view that is no longer drawn loses
-  // focus to the next view as FocusNext finds it, or to none.
+  // focus to the first drawn view in its area that takes keys, or if there is
+  // none, to the next view as FocusNext finds it, or to none. So does one that
+  // a change to its placement, its area, or its area's tab no longer draws.
   void SetShown(View* view, bool shown);
   bool IsShown(const View* view) const;
+
+  // Shows `view`, which must be in the set, with its area, and selects its
+  // tab, so it is drawn while the tool views are shown.
+  void Reveal(View* view);
 
   // Shows or hides the tool views, as a group, keeping each view's own shown
   // state. They are hidden at first.
@@ -85,6 +105,40 @@ class ViewSet final {
 
   // Returns whether `view` is drawn.
   bool IsDrawn(const View* view) const;
+
+  //----------------------------------------------------------------------------
+  // Areas and tabs
+  //----------------------------------------------------------------------------
+
+  // Shows or hides the left, right, or bottom `area`, as a group, keeping each
+  // view's own shown state. They are shown at first.
+  void SetAreaShown(ViewArea area, bool shown);
+  bool IsAreaShown(ViewArea area) const;
+
+  // Sets how the bottom is laid out, which is kFull at first.
+  void SetBottomLayout(ViewBottomLayout layout);
+  ViewBottomLayout GetBottomLayout() const { return bottom_layout_; }
+
+  // Returns the tabs of the left, right, or bottom `area` that have a shown
+  // view, in order (see ViewPlacement). Each is valid until the set changes.
+  std::vector<std::string_view> GetTabs(ViewArea area) const;
+
+  // Selects `tab` in the left, right, or bottom `area`, which may be a tab
+  // that has no shown view now, to be selected once it has one.
+  void SelectTab(ViewArea area, std::string_view tab);
+
+  // Selects the tab after the selected one in `area`, or before it if
+  // `backward`, wrapping around, of those GetTabs returns.
+  void SelectNextTab(ViewArea area, bool backward);
+
+  // Returns the tab of the left, right, or bottom `area` whose views are drawn
+  // while it is shown: the selected tab, or if it has no shown view, the
+  // first that does (see GetTabs). Empty if none does. It is valid until the
+  // set changes.
+  std::string_view GetSelectedTab(ViewArea area) const;
+
+  // Returns the drawn views in `area`, in order (see ViewPlacement).
+  std::vector<const View*> GetDrawnIn(ViewArea area) const;
 
   //----------------------------------------------------------------------------
   // Focus and keys
@@ -96,6 +150,9 @@ class ViewSet final {
   // a view that isn't modal is given focus once the modal views are hidden.
   void SetFocus(View* view);
   View* GetFocus() const { return focus_; }
+
+  // Returns the area of the focused view, or none if no view has focus.
+  std::optional<ViewArea> GetFocusArea() const;
 
   // Returns the focused view if it takes keys, which is where keys go and
   // where a frontend shows a focus cursor (see TextCursorMode::kFocus), or
@@ -136,7 +193,14 @@ class ViewSet final {
 
   struct Entry {
     View* view;
+    ViewPlacement placement;
     bool shown;
+  };
+
+  // The state of a tabbed area (see GetTabbedIndex).
+  struct TabbedArea {
+    bool shown = true;
+    std::string selected_tab;
   };
 
   // A modal view that is open, and the focus it gives back when it hides.
@@ -149,7 +213,18 @@ class ViewSet final {
   void Remove(View* view);
   int FindIndex(const View* view) const;  // -1 if it isn't in the set.
   bool IsDrawn(const Entry& entry) const;
+
+  // Returns whether focus may move to `entry`'s view: it is drawn, takes keys,
+  // and isn't modal.
+  bool IsFocusable(const Entry& entry) const;
   View* FindNextFocus(const View* from, bool backward) const;
+
+  // Returns the index of `area` in tabbed_areas_, which it must be in.
+  static int GetTabbedIndex(ViewArea area);
+
+  // Returns the first drawn view in `area` that takes keys and isn't modal, or
+  // null if there is none.
+  View* FindFocusIn(ViewArea area) const;
 
   // Sets focus_ to `view`, telling the views that gain and lose it.
   void ChangeFocus(View* view);
@@ -161,6 +236,10 @@ class ViewSet final {
   std::vector<Entry> entries_;
   View* focus_ = nullptr;
   bool tool_views_shown_ = false;
+
+  // The left, right, and bottom.
+  std::array<TabbedArea, 3> tabbed_areas_;
+  ViewBottomLayout bottom_layout_ = ViewBottomLayout::kFull;
 
   // The modal views drawn, in the order they were shown.
   std::vector<OpenModal> open_modals_;

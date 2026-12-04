@@ -32,8 +32,7 @@ std::string Letters(int count) {
 TEST(LogViewTest, Properties) {
   LogView log;
   EXPECT_EQ(log.GetName(), "log");
-  EXPECT_EQ(log.GetPlacement(), ViewPlacement::kBelow);
-  EXPECT_EQ(log.GetBorder(), ViewBorder::kNormal);
+  EXPECT_EQ(log.GetBorder(), ViewBorder::kNone);
   EXPECT_FALSE(log.IsModal());
   EXPECT_TRUE(log.TakesKeys());
 }
