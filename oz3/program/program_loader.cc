@@ -118,7 +118,9 @@ ProgramLoader::Handle ProgramLoader::Load(const Program& program) {
   // Record where every segment was placed, in the program's segment order.
   loaded_program.segments.reserve(program.segments.size());
   for (const Program::Segment& segment : program.segments) {
-    loaded_program.segments.push_back(placed.at(&segment));
+    auto it = placed.find(&segment);
+    CHECK(it != placed.end());
+    loaded_program.segments.push_back(it->second);
   }
 
   // Set ResetParams for each instance.

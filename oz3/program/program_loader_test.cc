@@ -1253,6 +1253,37 @@ TEST(ProgramLoaderTest, SegmentPlacementsForReadOnlySegments) {
           SegmentPlacement{.bank = 0, .address = 6 * kMemoryBankPageSize}));
 }
 
+TEST(ProgramLoaderTest, SegmentPlacementsForReadOnlySegmentsInReadWritePages) {
+  // Read-only pages 4-5, and read-write pages 8-11.
+  Processor processor(ProcessorConfig::Empty().SetMemoryBank(
+      0, MemoryBankConfig::Empty().SetMemPages(
+             MemoryPageRange::Max(),
+             MemoryPageMasks{.read_mask = 0x0F30, .write_mask = 0x0F00})));
+  ProgramLoader loader(&processor);
+
+  Program program = {};
+  program.banks.resize(1);
+  program.segments.resize(3);
+  for (auto& segment : program.segments) {
+    segment.bank = 0;
+    segment.access = Program::Segment::Access::kReadOnly;
+  }
+  program.segments[0].page_count = 2;   // Fits the read-only pages.
+  program.segments[1].page_count = 3;   // Too big, so read-write pages.
+  program.segments[2].page_start = 11;  // Fixed, and not read-only pages.
+  ProgramLoader::Handle handle = loader.Load(program);
+  ASSERT_NE(handle, ProgramLoader::kInvalidHandle);
+
+  const auto* loaded_program = loader.GetProgram(handle);
+  ASSERT_NE(loaded_program, nullptr);
+  EXPECT_THAT(
+      loaded_program->segments,
+      ElementsAre(
+          SegmentPlacement{.bank = 0, .address = 4 * kMemoryBankPageSize},
+          SegmentPlacement{.bank = 0, .address = 8 * kMemoryBankPageSize},
+          SegmentPlacement{.bank = 0, .address = 11 * kMemoryBankPageSize}));
+}
+
 TEST(ProgramLoaderTest, NoSegmentPlacementsWithoutSegments) {
   Processor processor(ProcessorConfig::MultiBank(1));
   ProgramLoader loader(&processor);
