@@ -727,8 +727,12 @@ class SourceFiles { ... };  // Reads and keeps a map's source files, at their
   fetch, to tell at the next whether the instruction between returned.
 - **Breaks** from the debug port name a core, so `Break(core)` stops that
   core's next instruction, as a step does. `BreakAll` stops every core's.
-- Reading registers and memory while stopped uses the processor's own
-  accessors, through locks the stopped machine grants at once.
+- Reading registers and memory while stopped takes no locks: registers through
+  `CpuCore::GetRegisters`, and memory through `MemoryBank::GetMem` (const),
+  which reads the bank's own words, not a memory-mapped device's. A lock
+  request would wait until the processor runs again: a stopped core holds its
+  `CODE` bank's lock and prevents locks on itself, and any core partway through
+  an instruction may hold others.
 - A program `ProgramLoader` loaded is added with a function that turns its
   `LoadedProgram` and map into a `DebugModule`.
 - **`FindMap`** looks in each place in order: a map file whose name is the
