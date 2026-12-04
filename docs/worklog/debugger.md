@@ -1039,7 +1039,7 @@ Depends on: CL1, CL4.
 - Performance: the handler's sorted lists against a bit table, with 1, 10, and
   100 breakpoints, keeping the table only if it is clearly faster.
 
-### CL6 [~] devices/debug_port, manual: The debug port
+### CL6 [x] devices/debug_port, manual: The debug port
 
 Depends on: nothing.
 

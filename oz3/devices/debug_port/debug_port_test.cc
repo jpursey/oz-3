@@ -295,6 +295,31 @@ TEST_F(DebugPortTest, StatusClearsOnceTheRecordIsRead) {
   EXPECT_EQ(records_.size(), 2);
 }
 
+TEST_F(DebugPortTest, IgnoredRecordsTakeTheCyclesOfTheWordsRead) {
+  struct Case {
+    std::vector<uint16_t> record;
+    int cycles;
+  };
+  const std::vector<Case> cases = {
+      {{4, 0}, 2},                                                 // Reserved.
+      {{3, 8}, 3},                                                 // Core 8.
+      {LoadedRecord(0, 0, "A", "", 1, {{{0, 0, 1}}}), 14},         // No id.
+      {LoadedRecord(1, 0, "A", "", 1, {{{0, 0, 1}, {16, 0, 1}}}),  // Bank 16.
+       20},
+  };
+  ASSERT_TRUE(InitDebugPort());
+  for (int i = 0; i < static_cast<int>(cases.size()); ++i) {
+    SCOPED_TRACE(absl::StrFormat("Case %d", i));
+    SetRecord(cases[i].record);
+    WriteAddress();
+    Execute(cases[i].cycles);
+    EXPECT_EQ(GetPort(kPort).GetStatus(), 1);
+    Execute(1);
+    EXPECT_EQ(GetPort(kPort).GetStatus(), 0);
+  }
+  EXPECT_THAT(records_, IsEmpty());
+}
+
 TEST_F(DebugPortTest, WaitsForTheBank) {
   ASSERT_TRUE(InitDebugPort());
   SetRecord({3, 0});
