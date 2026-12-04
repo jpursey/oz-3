@@ -970,7 +970,7 @@ Depends on: nothing.
 - Performance: a long run of the default instruction set's tests, before and
   after, with no core's `T` set.
 
-### CL2 [ ] program: Segment placements
+### CL2 [x] program: Segment placements
 
 Depends on: nothing.
 

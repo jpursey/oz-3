@@ -27,6 +27,7 @@ using ::testing::IsEmpty;
 using PageSpan = ::oz3::ProgramLoader::PageSpan;
 using BankPages = ::oz3::ProgramLoader::BankPages;
 using LoadedProgram = ::oz3::ProgramLoader::LoadedProgram;
+using SegmentPlacement = ::oz3::ProgramLoader::SegmentPlacement;
 
 std::vector<BankPages> EmptyFreePages() {
   std::vector<BankPages> free_pages(kMaxMemoryBanks);
@@ -1158,6 +1159,108 @@ TEST(ProgramLoaderTest, GetResetParamsWithDataAndExtra) {
        .be = kMemoryBankPageSize * 5 + 200}};
   EXPECT_EQ(loader.GetResetParams(handle, 0), expected_params[0]);
   EXPECT_EQ(loader.GetResetParams(handle, 1), expected_params[1]);
+}
+
+TEST(ProgramLoaderTest, SegmentPlacementsForFixedAndAnyPageSegments) {
+  Processor processor(ProcessorConfig::MultiBank(1));
+  ProgramLoader loader(&processor);
+
+  Program program = {};
+  program.banks.resize(1);
+  program.segments.resize(3);
+  program.segments[0].bank = 0;  // Any page, placed after the fixed ones.
+  program.segments[0].page_count = 2;
+  program.segments[1].bank = 0;
+  program.segments[1].page_start = 0;
+  program.segments[1].page_count = 3;
+  program.segments[2].bank = 0;
+  program.segments[2].page_start = 8;
+  program.segments[2].page_count = 1;
+  ProgramLoader::Handle handle = loader.Load(program);
+  ASSERT_NE(handle, ProgramLoader::kInvalidHandle);
+
+  const auto* loaded_program = loader.GetProgram(handle);
+  ASSERT_NE(loaded_program, nullptr);
+  EXPECT_THAT(
+      loaded_program->segments,
+      ElementsAre(
+          SegmentPlacement{.bank = 0, .address = 3 * kMemoryBankPageSize},
+          SegmentPlacement{.bank = 0, .address = 0},
+          SegmentPlacement{.bank = 0, .address = 8 * kMemoryBankPageSize}));
+}
+
+TEST(ProgramLoaderTest, SegmentPlacementsAcrossBanks) {
+  Processor processor(ProcessorConfig::MultiBank(3));
+  ProgramLoader loader(&processor);
+
+  Program program = {};
+  program.banks.resize(3);
+  program.banks[0].assign_mask = 0b100;
+  program.banks[1].assign_mask = 0b001;
+  program.banks[2].assign_mask = 0b010;
+  program.segments.resize(4);
+  program.segments[0].bank = 2;
+  program.segments[0].page_start = 5;
+  program.segments[0].page_count = 2;
+  program.segments[1].bank = 1;
+  program.segments[1].page_count = 4;
+  program.segments[2].bank = 0;
+  program.segments[2].page_start = 15;
+  program.segments[3].bank = 0;
+  program.segments[3].page_count = 2;
+  ProgramLoader::Handle handle = loader.Load(program);
+  ASSERT_NE(handle, ProgramLoader::kInvalidHandle);
+
+  // Program banks 0, 1, and 2 map to processor banks 2, 0, and 1, and segments
+  // are reported in the program's order, whatever order the banks were
+  // allocated in.
+  const auto* loaded_program = loader.GetProgram(handle);
+  ASSERT_NE(loaded_program, nullptr);
+  EXPECT_THAT(
+      loaded_program->segments,
+      ElementsAre(
+          SegmentPlacement{.bank = 1, .address = 5 * kMemoryBankPageSize},
+          SegmentPlacement{.bank = 0, .address = 0},
+          SegmentPlacement{.bank = 2, .address = 15 * kMemoryBankPageSize},
+          SegmentPlacement{.bank = 2, .address = 0}));
+}
+
+TEST(ProgramLoaderTest, SegmentPlacementsForReadOnlySegments) {
+  Processor processor(ProcessorConfig::Empty().SetMemoryBank(
+      0, MemoryBankConfig::Empty().SetMemPages(
+             MemoryPageRange::Max(), MemoryPageMasks::ReadOnly(0x00F0))));
+  ProgramLoader loader(&processor);
+
+  Program program = {};
+  program.banks.resize(1);
+  program.segments.resize(2);
+  program.segments[0].bank = 0;
+  program.segments[0].access = Program::Segment::Access::kReadOnly;
+  program.segments[0].page_count = 2;
+  program.segments[1].bank = 0;
+  program.segments[1].access = Program::Segment::Access::kReadOnly;
+  program.segments[1].page_start = 6;
+  program.segments[1].page_count = 1;
+  ProgramLoader::Handle handle = loader.Load(program);
+  ASSERT_NE(handle, ProgramLoader::kInvalidHandle);
+
+  const auto* loaded_program = loader.GetProgram(handle);
+  ASSERT_NE(loaded_program, nullptr);
+  EXPECT_THAT(
+      loaded_program->segments,
+      ElementsAre(
+          SegmentPlacement{.bank = 0, .address = 4 * kMemoryBankPageSize},
+          SegmentPlacement{.bank = 0, .address = 6 * kMemoryBankPageSize}));
+}
+
+TEST(ProgramLoaderTest, NoSegmentPlacementsWithoutSegments) {
+  Processor processor(ProcessorConfig::MultiBank(1));
+  ProgramLoader loader(&processor);
+  Program program = {};
+  program.banks.resize(1);
+  ProgramLoader::Handle handle = loader.Load(program);
+  ASSERT_NE(handle, ProgramLoader::kInvalidHandle);
+  EXPECT_THAT(loader.GetProgram(handle)->segments, IsEmpty());
 }
 
 }  // namespace

@@ -6,6 +6,7 @@
 #ifndef OZ3_PROGRAM_PROGRAM_LOADER_H_
 #define OZ3_PROGRAM_PROGRAM_LOADER_H_
 
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <set>
@@ -78,8 +79,32 @@ class ProgramLoader final {
     }
   };
 
+  // Where one of a program's segments was loaded.
+  struct SegmentPlacement {
+    // The memory bank's index.
+    int bank = 0;
+
+    // The address of the segment's first word within the bank.
+    uint16_t address = 0;
+
+    auto operator<=>(const SegmentPlacement&) const = default;
+
+    template <typename Sink>
+    friend void AbslStringify(Sink& sink, const SegmentPlacement& placement) {
+      absl::Format(&sink, "{bank=%v, address=%v}", placement.bank,
+                   placement.address);
+    }
+  };
+
+  static_assert(kMemoryBankPageCount * kMemoryBankPageSize <= 0x10000,
+                "SegmentPlacement::address must hold any address in a bank");
+
   // Defines a loaded program.
   struct LoadedProgram {
+    // This contains where each of the program's segments was loaded, in the
+    // program's segment order.
+    std::vector<SegmentPlacement> segments;
+
     // This contains one set of pages for each program bank, which maps each one
     // to an actual bank.
     std::vector<BankPages> pages;
@@ -169,6 +194,8 @@ class ProgramLoader final {
     std::vector<const Program::Segment*> any_read_write;
   };
   using BankReqs = std::vector<BankReq>;
+  using PlacedSegments =
+      absl::flat_hash_map<const Program::Segment*, SegmentPlacement>;
 
   // Sorted containers indexed by bank. This results in well-defined allocation
   // behavior when loading programs.
@@ -184,7 +211,8 @@ class ProgramLoader final {
 
   // Attempts to allocate pages for a program bank into the speciied bank pages.
   bool AllocateBankPages(LoadedProgram& program, SegmentAssign segments[4],
-                         BankPages& pages, const BankReq& bank_req);
+                         PlacedSegments& placed, BankPages& pages,
+                         const BankReq& bank_req);
 
   // Removes the page requiest from the ordered set of page spans, returning the
   // resulting page span on success.
@@ -195,9 +223,11 @@ class ProgramLoader final {
                                               uint16_t page_count);
 
   // Updates assignments for the program banks (CODE, STACK, DATA, and EXTRA)
-  // tied to specific program segments.
+  // tied to specific program segments, and records the segment's placement in
+  // `placed`.
   void UpdateSegmentAssignments(const Program::Segment* segment, int bank,
-                                PageSpan span, SegmentAssign segments[4]);
+                                PageSpan span, SegmentAssign segments[4],
+                                PlacedSegments& placed);
 
   // Writes any specified segment data to the allocated page span.
   void WriteSegmentData(int bank, PageSpan span,

@@ -76,6 +76,8 @@ ProgramLoader::Handle ProgramLoader::Load(const Program& program) {
   segments[CpuCore::DATA] = {GetSegment(program.data_segment)};
   segments[CpuCore::EXTRA] = {GetSegment(program.extra_segment)};
 
+  PlacedSegments placed;
+
   // Creaste a working copy of the current free pages, so we can undo if we
   // fail.
   FreePages free_pages = free_pages_;
@@ -101,7 +103,7 @@ ProgramLoader::Handle ProgramLoader::Load(const Program& program) {
       if ((bank_req.bank_mask & (1 << b)) == 0) {
         continue;
       }
-      if (AllocateBankPages(loaded_program, segments, free_pages[b],
+      if (AllocateBankPages(loaded_program, segments, placed, free_pages[b],
                             bank_req)) {
         found = true;
         break;
@@ -111,6 +113,12 @@ ProgramLoader::Handle ProgramLoader::Load(const Program& program) {
       loaded_.erase(next_handle_);
       return kInvalidHandle;
     }
+  }
+
+  // Record where every segment was placed, in the program's segment order.
+  loaded_program.segments.reserve(program.segments.size());
+  for (const Program::Segment& segment : program.segments) {
+    loaded_program.segments.push_back(placed.at(&segment));
   }
 
   // Set ResetParams for each instance.
@@ -184,7 +192,8 @@ bool ProgramLoader::GetRequirements(const Program& program,
 
 bool ProgramLoader::AllocateBankPages(LoadedProgram& program,
                                       SegmentAssign segments[4],
-                                      BankPages& pages, const BankReq& reqs) {
+                                      PlacedSegments& placed, BankPages& pages,
+                                      const BankReq& reqs) {
   absl::flat_hash_map<const Program::Segment*, PageSpan> assigned;
   BankPages new_pages = pages;
   BankPages new_program_pages;
@@ -199,7 +208,8 @@ bool ProgramLoader::AllocateBankPages(LoadedProgram& program,
       return false;
     }
     new_program_pages.read_write.push_back(*program_span);
-    UpdateSegmentAssignments(segment, pages.bank, *program_span, segments);
+    UpdateSegmentAssignments(segment, pages.bank, *program_span, segments,
+                             placed);
     WriteSegmentData(pages.bank, *program_span, segment);
   }
 
@@ -216,7 +226,8 @@ bool ProgramLoader::AllocateBankPages(LoadedProgram& program,
       }
       new_program_pages.read_write.push_back(*program_span);
     }
-    UpdateSegmentAssignments(segment, pages.bank, *program_span, segments);
+    UpdateSegmentAssignments(segment, pages.bank, *program_span, segments,
+                             placed);
     WriteSegmentData(pages.bank, *program_span, segment);
   }
 
@@ -227,7 +238,8 @@ bool ProgramLoader::AllocateBankPages(LoadedProgram& program,
       return false;
     }
     new_program_pages.read_write.push_back(*program_span);
-    UpdateSegmentAssignments(segment, pages.bank, *program_span, segments);
+    UpdateSegmentAssignments(segment, pages.bank, *program_span, segments,
+                             placed);
     WriteSegmentData(pages.bank, *program_span, segment);
   }
 
@@ -244,7 +256,8 @@ bool ProgramLoader::AllocateBankPages(LoadedProgram& program,
       }
       new_program_pages.read_write.push_back(*program_span);
     }
-    UpdateSegmentAssignments(segment, pages.bank, *program_span, segments);
+    UpdateSegmentAssignments(segment, pages.bank, *program_span, segments,
+                             placed);
     WriteSegmentData(pages.bank, *program_span, segment);
   }
 
@@ -257,13 +270,17 @@ bool ProgramLoader::AllocateBankPages(LoadedProgram& program,
 
 void ProgramLoader::UpdateSegmentAssignments(const Program::Segment* segment,
                                              int bank, PageSpan span,
-                                             SegmentAssign segments[4]) {
+                                             SegmentAssign segments[4],
+                                             PlacedSegments& placed) {
   for (int i = 0; i < 4; ++i) {
     if (segments[i].segment == segment) {
       segments[i].bank = bank;
       segments[i].span = span;
     }
   }
+  placed[segment] = {
+      .bank = bank,
+      .address = static_cast<uint16_t>(span.begin * kMemoryBankPageSize)};
 }
 
 void ProgramLoader::WriteSegmentData(int bank, PageSpan span,
