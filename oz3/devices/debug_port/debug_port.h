@@ -138,9 +138,9 @@ class DebugPortFactory final : public DeviceFactory {
 // A debug port lets a program tell the host about the code it puts in memory,
 // and ask it to stop a core, by writing records to its port.
 //
-// A program starts a record by writing its kind as a dword, the kind
-// in port word 0 and 1 in word 1 (OUTS.ID of 0001xxxxh), and writes the
-// rest a word at a time, with OUTR.IW, OUTS.IW, or OUT.IW. The cycle after each
+// A program starts a record by writing its kind as a dword, the kind in port
+// word 0 and the value 1 in word 1 (OUTS.ID of 0001xxxxh), and writes the rest
+// a word at a time, with OUTR.IW, OUTS.IW, or OUT.IW. The cycle after each
 // write, the debug port takes it and clears the status, and after a start, it
 // clears the port's words, so word 1 is 0 for each word after the kind. It
 // knows a record's length from its kind, and for a loaded record from its

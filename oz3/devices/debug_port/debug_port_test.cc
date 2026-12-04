@@ -35,7 +35,7 @@ using ::testing::UnorderedElementsAre;
 constexpr int kPort = 1;
 
 // Port word 1 as a program writes it with a record's kind, to start the record.
-constexpr uint16_t kStartTag = 1;
+constexpr uint16_t kStartCommand = 1;
 
 // Packs `text` as two characters a word, the first in the low byte,
 // zero-padded to `words` words.
@@ -90,9 +90,9 @@ class DebugPortTest : public DeviceProgramTest {
   }
 
   // Runs a program that writes `words` to the debug port as a record: its
-  // kind with 1 in port word 1, with OUTS.ID, and the rest a word at a time
-  // with OUTR.IW, then waits for the status to clear. Returns whether it ran to
-  // its end, with each word taken before OUTR.IW wrote the next.
+  // kind with the value 1 in port word 1, with OUTS.ID, and the rest a word at
+  // a time with OUTR.IW, then waits for the status to clear. Returns whether it
+  // ran to its end, with each word taken before OUTR.IW wrote the next.
   bool RunRecord(absl::Span<const uint16_t> words) {
     if (words.size() < 2) {
       ADD_FAILURE() << "A record to run has words after its kind";
@@ -119,7 +119,8 @@ class DebugPortTest : public DeviceProgramTest {
           record:
               .DS %d
         )---",
-                              kStartTag, words[0], rest.size(), rest.size()))) {
+                              kStartCommand, words[0], rest.size(),
+                              rest.size()))) {
       return false;
     }
     SetData("RECORD", rest);
@@ -151,7 +152,7 @@ class DebugPortTest : public DeviceProgramTest {
 
   // Writes the start of a record of `kind`, as OUTS.ID does.
   void WriteStart(uint16_t kind) {
-    WritePort(PortWords::FromWords(kind, kStartTag));
+    WritePort(PortWords::FromWords(kind, kStartCommand));
   }
 
   // Writes `words` as a record: the kind as a start, and the rest as words.
@@ -366,7 +367,7 @@ TEST_F(DebugPortTest, AProgramWritesFieldsFromRegisters) {
 
 TEST_F(DebugPortTest, MalformedStartDropsTheRecord) {
   ASSERT_TRUE(InitDebugPort());
-  for (const uint16_t tag : {0x0002, 0x0100, 0xFFFF}) {
+  for (const uint16_t tag : {0x0002, 0x0100, 0xDB00, 0xFFFF}) {
     SCOPED_TRACE(absl::StrFormat("Word 1 %04Xh", tag));
     WriteStart(3);
     WritePort(PortWords::FromWords(3, tag));
@@ -385,7 +386,7 @@ TEST_F(DebugPortTest, LostStartStartsNoRecord) {
   // A core reads the start before the debug port takes it.
   std::unique_ptr<Lock> lock = LockPort(kPort);
   ASSERT_TRUE(lock->IsLocked());
-  PortWords::FromWords(2, kStartTag)
+  PortWords::FromWords(2, kStartCommand)
       .Store(GetPort(kPort), *lock, Port::T | Port::S);
   PortWords().Load(GetPort(kPort), *lock, Port::T | Port::S);
   lock.reset();
@@ -401,7 +402,7 @@ TEST_F(DebugPortTest, WaitsForThePort) {
   ASSERT_TRUE(InitDebugPort());
   std::unique_ptr<Lock> lock = LockPort(kPort);
   ASSERT_TRUE(lock->IsLocked());
-  PortWords::FromWords(3, kStartTag)
+  PortWords::FromWords(3, kStartCommand)
       .Store(GetPort(kPort), *lock, Port::T | Port::S);
   Execute(3);
   EXPECT_EQ(GetPort(kPort).GetStatus(), 1);
