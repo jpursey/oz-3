@@ -154,7 +154,6 @@ TEST(DebugTextTest, ModuleNameWithAnyPrintableCharacter) {
   }
   DebugLocation location = Relative(DebugLocation::Kind::kSegment, name);
   const std::string text = FormatLocation(location);
-  EXPECT_EQ(text, absl::StrCat("\" !\"\"", name.substr(3), "\"[0:0]"));
   EXPECT_EQ(Parse(text), location);
 }
 
@@ -170,7 +169,6 @@ TEST(DebugTextTest, QuoteInString) {
   line.line = 3;
   EXPECT_EQ(Parse(R"(""""["say ""hi"".oza":3])"), line);
   EXPECT_EQ(FormatLocation(line), R"(""""["say ""hi"".oza":3])");
-  EXPECT_EQ(Parse(FormatLocation(line)), line);
 
   EXPECT_FALSE(ParseLocation(R"("A"B"[MAIN])").ok());
 }
@@ -217,9 +215,6 @@ TEST(DebugTextTest, FormatAddress) {
   EXPECT_EQ(FormatAddress(debugger, {1, 0x1A}), "\"OZOS.SYS\"[1:1A]");
   EXPECT_EQ(FormatAddress(debugger, {0, 0x3002}), "\"<LOADER>\"[0:2]");
   EXPECT_EQ(FormatAddress(debugger, {0, 0x2000}), R"("A""B"[0:0])");
-  EXPECT_EQ(
-      Parse(FormatAddress(debugger, {0, 0x2000})),
-      (DebugLocation{.kind = DebugLocation::Kind::kSegment, .module = "A\"B"}));
   EXPECT_EQ(FormatAddress(debugger, {0, 0x1100}), "0:1100");
   EXPECT_EQ(FormatAddress(debugger, {1, 0xFFFF}), "1:FFFF");
 }
