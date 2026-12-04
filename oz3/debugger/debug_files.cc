@@ -90,10 +90,10 @@ absl::Span<const std::string> SourceFiles::GetLines(std::string_view path) {
         lines = ReadLines(*found);
       }
     }
-    it = files_
-             .emplace(path,
-                      std::move(lines).value_or(std::vector<std::string>{}))
-             .first;
+    it = files_.try_emplace(path).first;
+    if (lines.has_value()) {
+      it->second = *std::move(lines);
+    }
   }
   return it->second;
 }

@@ -252,11 +252,20 @@ class Debugger final : public TrapHandler {
                               const DebugModule& module,
                               std::vector<DebugAddress>& addresses);
 
-  // Appends to `addresses` each place `location` is in `module`, whose map is
-  // `map`.
-  static void ResolveLine(const DebugLine& location, const DebugModule& module,
-                          const ProgramMap& map,
-                          std::vector<DebugAddress>& addresses);
+  // Each appends to `addresses` each place a location of its kind is in
+  // `module`, which is none for an absolute one.
+  static void ResolveLocation(const DebugAddress& location,
+                              const DebugModule& module,
+                              std::vector<DebugAddress>& addresses);
+  static void ResolveLocation(const DebugLine& location,
+                              const DebugModule& module,
+                              std::vector<DebugAddress>& addresses);
+  static void ResolveLocation(const DebugLabel& location,
+                              const DebugModule& module,
+                              std::vector<DebugAddress>& addresses);
+  static void ResolveLocation(const DebugSegmentOffset& location,
+                              const DebugModule& module,
+                              std::vector<DebugAddress>& addresses);
 
   // Appends to `addresses` the address `offset` words into `module`'s segment
   // `segment`, if the segment has it.

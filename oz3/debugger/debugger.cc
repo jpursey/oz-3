@@ -43,28 +43,34 @@ bool IsNamed(const DebugModule& module,
   return !name.has_value() || absl::EqualsIgnoreCase(*name, module.name);
 }
 
-// Returns an error if `location` isn't valid, as Debugger::Resolve describes.
-absl::Status ValidateLocation(const DebugLocation& location) {
-  if (const DebugAddress* address = std::get_if<DebugAddress>(&location)) {
-    if (address->bank < 0 || address->bank >= kMaxMemoryBanks) {
-      return absl::InvalidArgumentError(
-          absl::StrCat("Bank ", address->bank, " isn't a memory bank"));
-    }
-  } else if (const DebugLine* line = std::get_if<DebugLine>(&location)) {
-    if (line->line < 1) {
-      return absl::InvalidArgumentError(
-          absl::StrCat("Line ", line->line, " isn't a line"));
-    }
-  } else if (const DebugLabel* label = std::get_if<DebugLabel>(&location)) {
-    if (label->offset < 0) {
-      return absl::InvalidArgumentError("An offset can't be negative");
-    }
-  } else if (const DebugSegmentOffset* offset =
-                 std::get_if<DebugSegmentOffset>(&location)) {
-    if (offset->segment < 0 || offset->offset < 0) {
-      return absl::InvalidArgumentError(
-          "A segment or offset can't be negative");
-    }
+// Each returns an error if a location of its kind isn't valid, as
+// Debugger::Resolve describes.
+absl::Status ValidateLocation(const DebugAddress& address) {
+  if (address.bank < 0 || address.bank >= kMaxMemoryBanks) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("Bank ", address.bank, " isn't a memory bank"));
+  }
+  return absl::OkStatus();
+}
+
+absl::Status ValidateLocation(const DebugLine& line) {
+  if (line.line < 1) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("Line ", line.line, " isn't a line"));
+  }
+  return absl::OkStatus();
+}
+
+absl::Status ValidateLocation(const DebugLabel& label) {
+  if (label.offset < 0) {
+    return absl::InvalidArgumentError("An offset can't be negative");
+  }
+  return absl::OkStatus();
+}
+
+absl::Status ValidateLocation(const DebugSegmentOffset& offset) {
+  if (offset.segment < 0 || offset.offset < 0) {
+    return absl::InvalidArgumentError("A segment or offset can't be negative");
   }
   return absl::OkStatus();
 }
@@ -281,7 +287,11 @@ std::optional<DebugAddressInfo> Debugger::FindAddress(
 
 absl::StatusOr<std::vector<DebugAddress>> Debugger::Resolve(
     const DebugLocation& location) const {
-  if (absl::Status status = ValidateLocation(location); !status.ok()) {
+  // Each kind of location has its own overload, so a kind without one doesn't
+  // compile.
+  if (absl::Status status = std::visit(
+          [](const auto& typed) { return ValidateLocation(typed); }, location);
+      !status.ok()) {
     return status;
   }
   if (const DebugAddress* address = std::get_if<DebugAddress>(&location)) {
@@ -300,31 +310,45 @@ absl::StatusOr<std::vector<DebugAddress>> Debugger::Resolve(
 void Debugger::ResolveInModule(const DebugLocation& location,
                                const DebugModule& module,
                                std::vector<DebugAddress>& addresses) {
-  const ProgramMap* map = module.map.get();
-  if (const DebugLine* line = std::get_if<DebugLine>(&location)) {
-    if (IsNamed(module, line->module) && map != nullptr) {
-      ResolveLine(*line, module, *map, addresses);
-    }
-  } else if (const DebugLabel* label = std::get_if<DebugLabel>(&location)) {
-    if (IsNamed(module, label->module) && map != nullptr) {
-      for (const ProgramMap::Label& map_label : map->GetLabels()) {
-        if (absl::EqualsIgnoreCase(map_label.name, label->label)) {
-          AddSegmentAddress(module, map_label.segment,
-                            map_label.offset + label->offset, addresses);
-        }
-      }
-    }
-  } else if (const DebugSegmentOffset* offset =
-                 std::get_if<DebugSegmentOffset>(&location)) {
-    if (IsNamed(module, offset->module)) {
-      AddSegmentAddress(module, offset->segment, offset->offset, addresses);
+  std::visit(
+      [&](const auto& typed) { ResolveLocation(typed, module, addresses); },
+      location);
+}
+
+void Debugger::ResolveLocation(const DebugAddress& location,
+                               const DebugModule& module,
+                               std::vector<DebugAddress>& addresses) {}
+
+void Debugger::ResolveLocation(const DebugLabel& location,
+                               const DebugModule& module,
+                               std::vector<DebugAddress>& addresses) {
+  if (!IsNamed(module, location.module) || module.map == nullptr) {
+    return;
+  }
+  for (const ProgramMap::Label& label : module.map->GetLabels()) {
+    if (absl::EqualsIgnoreCase(label.name, location.label)) {
+      AddSegmentAddress(module, label.segment, label.offset + location.offset,
+                        addresses);
     }
   }
 }
 
-void Debugger::ResolveLine(const DebugLine& location, const DebugModule& module,
-                           const ProgramMap& map,
-                           std::vector<DebugAddress>& addresses) {
+void Debugger::ResolveLocation(const DebugSegmentOffset& location,
+                               const DebugModule& module,
+                               std::vector<DebugAddress>& addresses) {
+  if (IsNamed(module, location.module)) {
+    AddSegmentAddress(module, location.segment, location.offset, addresses);
+  }
+}
+
+void Debugger::ResolveLocation(const DebugLine& location,
+                               const DebugModule& module,
+                               std::vector<DebugAddress>& addresses) {
+  if (!IsNamed(module, location.module) || module.map == nullptr) {
+    return;
+  }
+  const ProgramMap& map = *module.map;
+
   // A map's paths are normalized, as the assembler normalizes them.
   const std::string file = gb::NormalizePath(location.file);
   std::vector<bool> in_file;

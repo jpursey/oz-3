@@ -59,9 +59,9 @@ class SourceFiles final {
   ~SourceFiles() = default;
 
   // Returns the lines of the source file a map names as `path`, without their
-  // line breaks, or none if it can't be read. The first call for a path reads
-  // it, and later calls return what it read, until ForgetFiles. The lines are
-  // valid until then.
+  // line breaks, or no lines if it can't be read. The first call for a path
+  // reads it, and later calls return what it read, until ForgetFiles. The lines
+  // are valid until then.
   absl::Span<const std::string> GetLines(std::string_view path);
 
   // Forgets every file, so each is read again when next asked for. A host calls
@@ -77,8 +77,8 @@ class SourceFiles final {
   gb::FileSystem* const file_system_;
   const std::vector<std::string> folders_;
 
-  // The lines of each file asked for, by its path in the map, with none for
-  // one that couldn't be read. A rehash moves each vector, which keeps its
+  // The lines of each file asked for, by its path in the map, with no lines
+  // for one that couldn't be read. A rehash moves each vector, which keeps its
   // lines where they are, so GetLines' spans stay valid.
   absl::flat_hash_map<std::string, std::vector<std::string>> files_;
 };

@@ -202,6 +202,32 @@ void AppendModule(const std::optional<std::string>& module, std::string& text) {
   }
 }
 
+// Each appends a location of its kind to `text`.
+void AppendLocation(const DebugAddress& location, std::string& text) {
+  absl::StrAppendFormat(&text, "%X:%04X", location.bank, location.address);
+}
+
+void AppendLocation(const DebugLine& location, std::string& text) {
+  AppendModule(location.module, text);
+  text.push_back('[');
+  AppendString(location.file, text);
+  absl::StrAppend(&text, ":", location.line, "]");
+}
+
+void AppendLocation(const DebugLabel& location, std::string& text) {
+  AppendModule(location.module, text);
+  absl::StrAppend(&text, "[", location.label);
+  if (location.offset != 0) {
+    absl::StrAppendFormat(&text, "+%X", location.offset);
+  }
+  text.push_back(']');
+}
+
+void AppendLocation(const DebugSegmentOffset& location, std::string& text) {
+  AppendModule(location.module, text);
+  absl::StrAppendFormat(&text, "[%d:%X]", location.segment, location.offset);
+}
+
 }  // namespace
 
 //==============================================================================
@@ -245,27 +271,11 @@ absl::StatusOr<DebugLocation> ParseLocation(std::string_view text) {
 }
 
 std::string FormatLocation(const DebugLocation& location) {
-  if (const DebugAddress* address = std::get_if<DebugAddress>(&location)) {
-    return absl::StrFormat("%X:%04X", address->bank, address->address);
-  }
+  // Each kind of location has its own overload, so a kind without one doesn't
+  // compile.
   std::string text;
-  if (const DebugLine* line = std::get_if<DebugLine>(&location)) {
-    AppendModule(line->module, text);
-    text.push_back('[');
-    AppendString(line->file, text);
-    absl::StrAppend(&text, ":", line->line);
-  } else if (const DebugLabel* label = std::get_if<DebugLabel>(&location)) {
-    AppendModule(label->module, text);
-    absl::StrAppend(&text, "[", label->label);
-    if (label->offset != 0) {
-      absl::StrAppendFormat(&text, "+%X", label->offset);
-    }
-  } else if (const DebugSegmentOffset* offset =
-                 std::get_if<DebugSegmentOffset>(&location)) {
-    AppendModule(offset->module, text);
-    absl::StrAppendFormat(&text, "[%d:%X", offset->segment, offset->offset);
-  }
-  text.push_back(']');
+  std::visit([&text](const auto& typed) { AppendLocation(typed, text); },
+             location);
   return text;
 }
 
