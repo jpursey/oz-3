@@ -138,7 +138,7 @@ class DebugPortTest : public DeviceProgramTest {
 TEST_F(DebugPortTest, LoadedRecordAddsAModule) {
   ASSERT_TRUE(InitDebugPort());
   SetRecord(LoadedRecord(3, 1, "OZOS", "SYS", 0x05,
-                         {{{0, 0x1000, 0x0200}, {1, 0xF000, 0}}}));
+                         {{{0, 0x1000, 0x0200}, {1, 0x0000, 0}}}));
   ASSERT_TRUE(RunRecord());
   const DebugPortModule expected = {
       .id = 3,
@@ -146,7 +146,7 @@ TEST_F(DebugPortTest, LoadedRecordAddsAModule) {
       .name = "OZOS.SYS",
       .cores = 0x05,
       .segments = {{.bank = 0, .address = 0x1000, .size = 0x200},
-                   {.bank = 1, .address = 0xF000, .size = 0x10000}},
+                   {.bank = 1, .address = 0x0000, .size = 0x10000}},
   };
   EXPECT_THAT(records_, ElementsAre(DebugPortRecord(expected)));
   EXPECT_THAT(GetDebugPort()->GetModules(), ElementsAre(Pair(3, expected)));
@@ -235,6 +235,8 @@ TEST_F(DebugPortTest, OutOfRangeRecordsAreIgnored) {
       LoadedRecord(1, 0, "A", "", 1,
                    std::vector<std::array<uint16_t, 3>>(257, {0, 0, 1})),
       LoadedRecord(1, 0, "A", "", 1, {{{0, 0, 1}, {16, 0, 1}}}),  // Bank 16.
+      LoadedRecord(1, 0, "A", "", 1, {{{0, 0xFF00, 0x200}}}),  // Past the end.
+      LoadedRecord(1, 0, "A", "", 1, {{{0, 1, 0}}}),           // Past the end.
   };
   ASSERT_TRUE(InitDebugPort());
   for (int i = 0; i < static_cast<int>(records.size()); ++i) {
@@ -262,6 +264,20 @@ TEST_F(DebugPortTest, MostSegmentsAreRead) {
   ASSERT_EQ(module.segments.size(), 256);
   EXPECT_EQ(module.segments[255],
             (DebugPortSegment{.bank = 15, .address = 0xFF00, .size = 0x10}));
+}
+
+TEST_F(DebugPortTest, SegmentMayEndAtTheEndOfItsBank) {
+  ASSERT_TRUE(InitDebugPort());
+  SetRecord(LoadedRecord(1, 0, "A", "", 1, {{{0, 0xF000, 0x1000}}}));
+  ASSERT_TRUE(RunRecord());
+  EXPECT_THAT(records_,
+              ElementsAre(DebugPortRecord(DebugPortModule{
+                  .id = 1,
+                  .drive = 0,
+                  .name = "A",
+                  .cores = 1,
+                  .segments = {{.bank = 0, .address = 0xF000, .size = 0x1000}},
+              })));
 }
 
 TEST_F(DebugPortTest, RecordInABankTheProcessorCantHaveIsIgnored) {

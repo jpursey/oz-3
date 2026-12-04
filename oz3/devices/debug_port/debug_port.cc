@@ -96,12 +96,11 @@ std::optional<DebugPortRecord> ReadModule(MemoryBank* bank, const Lock& lock,
   for (int i = 0; i < segment_count; ++i) {
     std::array<uint16_t, kSegmentWords> segment;
     cycles += bank->ReadWords(lock, absl::MakeSpan(segment));
-    valid = valid && segment[0] < kMaxMemoryBanks;
-    module.segments.push_back({
-        .bank = segment[0],
-        .address = segment[1],
-        .size = segment[2] == 0 ? kMemoryBankMaxSize : segment[2],
-    });
+    const int size = segment[2] == 0 ? kMemoryBankMaxSize : segment[2];
+    valid = valid && segment[0] < kMaxMemoryBanks &&
+            segment[1] + size <= kMemoryBankMaxSize;
+    module.segments.push_back(
+        {.bank = segment[0], .address = segment[1], .size = size});
   }
   if (!valid) {
     return std::nullopt;
