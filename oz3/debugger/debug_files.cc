@@ -75,13 +75,13 @@ SourceFiles::SourceFiles(gb::FileSystem* file_system,
                          std::vector<std::string> folders)
     : file_system_(file_system), folders_(std::move(folders)) {}
 
-const std::vector<std::string>* SourceFiles::GetLines(std::string_view path) {
+absl::Span<const std::string> SourceFiles::GetLines(std::string_view path) {
   auto it = files_.find(path);
   if (it == files_.end()) {
-    std::unique_ptr<std::vector<std::string>> lines = ReadLines(path);
+    std::optional<std::vector<std::string>> lines = ReadLines(path);
     const std::string name = gb::RemoveFolder(gb::NormalizePath(path));
     for (const std::string& folder : folders_) {
-      if (lines != nullptr) {
+      if (lines.has_value()) {
         break;
       }
       if (std::optional<std::string> found =
@@ -90,28 +90,27 @@ const std::vector<std::string>* SourceFiles::GetLines(std::string_view path) {
         lines = ReadLines(*found);
       }
     }
-    it = files_.emplace(path, std::move(lines)).first;
+    it = files_
+             .emplace(path,
+                      std::move(lines).value_or(std::vector<std::string>{}))
+             .first;
   }
-  return it->second.get();
+  return it->second;
 }
 
-void SourceFiles::ForgetFiles(const ProgramMap& map) {
-  for (const std::string& path : map.GetFiles()) {
-    files_.erase(path);
-  }
-}
+void SourceFiles::ForgetFiles() { files_.clear(); }
 
-std::unique_ptr<std::vector<std::string>> SourceFiles::ReadLines(
+std::optional<std::vector<std::string>> SourceFiles::ReadLines(
     std::string_view path) {
   std::unique_ptr<gb::File> file =
       file_system_->OpenFile(path, gb::kReadFileFlags);
   if (file == nullptr) {
-    return nullptr;
+    return std::nullopt;
   }
-  auto lines = std::make_unique<std::vector<std::string>>();
-  file->ReadRemainingLines(lines.get());
+  std::vector<std::string> lines;
+  file->ReadRemainingLines(&lines);
   if (!file->IsValid()) {
-    return nullptr;
+    return std::nullopt;
   }
   return lines;
 }

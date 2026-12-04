@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "absl/strings/str_cat.h"
+#include "absl/types/span.h"
 #include "gb/file/file_system.h"
 #include "gb/file/memory_file_protocol.h"
 #include "gmock/gmock.h"
@@ -102,18 +104,20 @@ TEST_F(DebugFilesTest, LinesAtPath) {
   ASSERT_TRUE(file_system_.WriteFile("mem:/src/last.oza", "NOP\n  NOP"));
   SourceFiles files(&file_system_, {});
 
-  const std::vector<std::string>* lines = files.GetLines("mem:/src/main.oza");
-  ASSERT_NE(lines, nullptr);
-  EXPECT_THAT(*lines, ElementsAre("MAIN: NOP", "  ; Comment", "", "  NOP"));
-  EXPECT_EQ(files.GetLines("mem:/src/main.oza"), lines);
+  absl::Span<const std::string> lines = files.GetLines("mem:/src/main.oza");
+  EXPECT_THAT(lines, ElementsAre("MAIN: NOP", "  ; Comment", "", "  NOP"));
+  EXPECT_EQ(files.GetLines("mem:/src/main.oza").data(), lines.data());
 
-  lines = files.GetLines("mem:/src/empty.oza");
-  ASSERT_NE(lines, nullptr);
-  EXPECT_THAT(*lines, IsEmpty());
-  lines = files.GetLines("mem:/src/last.oza");
-  ASSERT_NE(lines, nullptr);
-  EXPECT_THAT(*lines, ElementsAre("NOP", "  NOP"));
-  EXPECT_EQ(files.GetLines("mem:/src/missing.oza"), nullptr);
+  EXPECT_THAT(files.GetLines("mem:/src/empty.oza"), IsEmpty());
+  EXPECT_THAT(files.GetLines("mem:/src/last.oza"), ElementsAre("NOP", "  NOP"));
+  EXPECT_THAT(files.GetLines("mem:/src/missing.oza"), IsEmpty());
+
+  // Reading more files doesn't move the lines already read.
+  for (int i = 0; i < 100; ++i) {
+    files.GetLines(absl::StrCat("mem:/src/missing", i, ".oza"));
+  }
+  EXPECT_EQ(files.GetLines("mem:/src/main.oza").data(), lines.data());
+  EXPECT_THAT(lines, ElementsAre("MAIN: NOP", "  ; Comment", "", "  NOP"));
 }
 
 TEST_F(DebugFilesTest, LinesFoundByNameInFolders) {
@@ -124,38 +128,26 @@ TEST_F(DebugFilesTest, LinesFoundByNameInFolders) {
   ASSERT_TRUE(file_system_.WriteFile("mem:/b/lib.oza", "B\n"));
   SourceFiles files(&file_system_, {"mem:/missing", "mem:/a", "mem:/b"});
 
-  const std::vector<std::string>* lines =
-      files.GetLines("C:/build/src/main.oza");
-  ASSERT_NE(lines, nullptr);
-  EXPECT_THAT(*lines, ElementsAre("B"));
-  lines = files.GetLines("src/lib.oza");
-  ASSERT_NE(lines, nullptr);
-  EXPECT_THAT(*lines, ElementsAre("A"));
-  EXPECT_EQ(files.GetLines("src/other.oza"), nullptr);
+  EXPECT_THAT(files.GetLines("C:/build/src/main.oza"), ElementsAre("B"));
+  EXPECT_THAT(files.GetLines("src/lib.oza"), ElementsAre("A"));
+  EXPECT_THAT(files.GetLines("src/other.oza"), IsEmpty());
 }
 
 TEST_F(DebugFilesTest, ForgetFilesReadsThemAgain) {
   ASSERT_TRUE(file_system_.WriteFile("mem:/main.oza", "OLD\n"));
-  ASSERT_TRUE(file_system_.WriteFile("mem:/other.oza", "OTHER\n"));
   SourceFiles files(&file_system_, {});
-  ASSERT_NE(files.GetLines("mem:/main.oza"), nullptr);
-  ASSERT_NE(files.GetLines("mem:/other.oza"), nullptr);
-  EXPECT_EQ(files.GetLines("mem:/new.oza"), nullptr);
+  EXPECT_THAT(files.GetLines("mem:/main.oza"), ElementsAre("OLD"));
+  EXPECT_THAT(files.GetLines("mem:/new.oza"), IsEmpty());
 
-  // What was read is kept, until the map that names it is forgotten.
+  // What was read is kept, until every file is forgotten.
   ASSERT_TRUE(file_system_.WriteFile("mem:/main.oza", "NEW\n"));
-  ASSERT_TRUE(file_system_.WriteFile("mem:/other.oza", "CHANGED\n"));
   ASSERT_TRUE(file_system_.WriteFile("mem:/new.oza", "NEW\n"));
-  EXPECT_THAT(*files.GetLines("mem:/main.oza"), ElementsAre("OLD"));
-  EXPECT_EQ(files.GetLines("mem:/new.oza"), nullptr);
+  EXPECT_THAT(files.GetLines("mem:/main.oza"), ElementsAre("OLD"));
+  EXPECT_THAT(files.GetLines("mem:/new.oza"), IsEmpty());
 
-  absl::StatusOr<ProgramMap> map =
-      ProgramMap::Create({"mem:/main.oza", "mem:/new.oza"}, {""}, {}, {}, {});
-  ASSERT_TRUE(map.ok()) << map.status();
-  files.ForgetFiles(*map);
-  EXPECT_THAT(*files.GetLines("mem:/main.oza"), ElementsAre("NEW"));
-  EXPECT_THAT(*files.GetLines("mem:/new.oza"), ElementsAre("NEW"));
-  EXPECT_THAT(*files.GetLines("mem:/other.oza"), ElementsAre("OTHER"));
+  files.ForgetFiles();
+  EXPECT_THAT(files.GetLines("mem:/main.oza"), ElementsAre("NEW"));
+  EXPECT_THAT(files.GetLines("mem:/new.oza"), ElementsAre("NEW"));
 }
 
 }  // namespace

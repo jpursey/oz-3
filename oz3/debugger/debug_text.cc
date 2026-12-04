@@ -35,15 +35,22 @@ namespace {
 // Grammar
 //==============================================================================
 
-// A word is a name or a number, which the grammar can't tell apart, as
-// hexadecimal numbers have no prefix, and labels may have digits, '@', and
-// '#'. Which it is depends on where it is, so the reader decides.
-constexpr gb::TokenType kTokenWord = gb::kTokenUser + 0;
+// A number starts with a digit, and a label doesn't. A hexadecimal number has
+// no prefix, so one that starts with a letter ("BEEF") is a label to the lexer,
+// and the grammar takes either where it wants a hexadecimal number. Numbers
+// may have letters, so the reader reports a number with the wrong digits.
+constexpr gb::TokenType kTokenNumber = gb::kTokenUser + 0;
+constexpr gb::TokenType kTokenLabel = gb::kTokenUser + 1;
 
 constexpr gb::Symbol kSymbols[] = {'[', ']', ':', '+'};
 
 constexpr gb::LexerConfig::UserToken kUserTokens[] = {
-    {.name = "word", .type = kTokenWord, .regex = R"-(([0-9A-Za-z_@#]+))-"},
+    {.name = "number",
+     .type = kTokenNumber,
+     .regex = R"-(([0-9][0-9A-Za-z]*))-"},
+    {.name = "label",
+     .type = kTokenLabel,
+     .regex = R"-(([A-Za-z_@][0-9A-Za-z_@#]*))-"},
 };
 
 // A string can hold any character, with "" for a '"', as program source does.
@@ -54,22 +61,22 @@ constexpr gb::LexerConfig kLexerConfig = {
     .user_tokens = kUserTokens,
 };
 
-// The place's alternatives are tried in order, so a word followed by ':' is a
-// segment, and any other word a label.
 constexpr std::string_view kProgram = R"---(
-  %word = 0;
+  %number = 0;
+  %label = 1;
 
   Location {
     [$module=%string] "[" $place=Place "]"
         %end:"Unexpected text after the location";
-    $bank=%word ":" $address=%word:"Expected an address"
+    $bank=Hex ":" $address=Hex:"Expected an address"
         %end:"Unexpected text after the address";
   }
   Place {
-    $file=%string ":" $line=%word:"Expected a line number";
-    $segment=%word ":" $offset=%word:"Expected an offset";
-    $label=%word ["+" $offset=%word:"Expected an offset"];
+    $file=%string ":" $line=%number:"Expected a line number";
+    $segment=%number ":" $offset=Hex:"Expected an offset";
+    $label=%label ["+" $offset=Hex:"Expected an offset"];
   }
+  Hex { %number; %label; }
 )---";
 
 std::shared_ptr<const gb::ParserProgram> CreateProgram() {
@@ -87,14 +94,14 @@ std::shared_ptr<const gb::ParserProgram> GetProgram() {
 }
 
 //==============================================================================
-// Reading words
+// Reading numbers
 //==============================================================================
 
-// Reads the words of a parsed location as numbers and names, reporting an
-// error at the word at fault.
-class WordReader final {
+// Reads the numbers of a parsed location, reporting an error at the number at
+// fault.
+class NumberReader final {
  public:
-  explicit WordReader(const gb::Lexer* lexer) : lexer_(lexer) {}
+  explicit NumberReader(const gb::Lexer* lexer) : lexer_(lexer) {}
 
   // Returns the hexadecimal number `token` writes, if it is at most `max`.
   absl::StatusOr<int> ReadHex(const gb::Token& token, int max,
@@ -124,15 +131,6 @@ class WordReader final {
     return value;
   }
 
-  // Returns the label `token` writes, which doesn't start with a digit.
-  absl::StatusOr<std::string> ReadLabel(const gb::Token& token) const {
-    std::string_view text = token.GetString();
-    if (absl::ascii_isdigit(text[0])) {
-      return Error(token, absl::StrCat(text, " isn't a label"));
-    }
-    return std::string(text);
-  }
-
  private:
   absl::Status Error(const gb::Token& token, std::string_view message) const {
     return absl::InvalidArgumentError(
@@ -144,7 +142,7 @@ class WordReader final {
 };
 
 // Reads the place of a relative location from `place` into `location`.
-absl::Status ReadPlace(const WordReader& reader, const gb::ParsedItem& place,
+absl::Status ReadPlace(const NumberReader& reader, const gb::ParsedItem& place,
                        DebugLocation& location) {
   if (const gb::ParsedItem* file = place.GetItem("file"); file != nullptr) {
     location.kind = DebugLocation::Kind::kLine;
@@ -169,12 +167,7 @@ absl::Status ReadPlace(const WordReader& reader, const gb::ParsedItem& place,
     location.segment = *index;
   } else {
     location.kind = DebugLocation::Kind::kLabel;
-    absl::StatusOr<std::string> label =
-        reader.ReadLabel(place.GetToken("label"));
-    if (!label.ok()) {
-      return label.status();
-    }
-    location.label = *std::move(label);
+    location.label = std::string(place.GetToken("label").GetString());
   }
   if (const gb::ParsedItem* offset = place.GetItem("offset");
       offset != nullptr) {
@@ -217,7 +210,7 @@ absl::StatusOr<DebugLocation> ParseLocation(std::string_view text) {
     return absl::InvalidArgumentError(result.GetError().FormatMessage());
   }
 
-  const WordReader reader(&lexer);
+  const NumberReader reader(&lexer);
   DebugLocation location;
   if (const gb::ParsedItem* place = result->GetItem("place");
       place != nullptr) {

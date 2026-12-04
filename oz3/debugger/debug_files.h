@@ -6,7 +6,7 @@
 #ifndef OZ3_DEBUGGER_DEBUG_FILES_H_
 #define OZ3_DEBUGGER_DEBUG_FILES_H_
 
-#include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -59,27 +59,28 @@ class SourceFiles final {
   ~SourceFiles() = default;
 
   // Returns the lines of the source file a map names as `path`, without their
-  // line breaks, or null if it can't be read. The first call for a path reads
-  // it, and later calls return what it read (or that it didn't), until
-  // ForgetFiles. The lines are valid until then.
-  const std::vector<std::string>* GetLines(std::string_view path);
+  // line breaks, or none if it can't be read. The first call for a path reads
+  // it, and later calls return what it read, until ForgetFiles. The lines are
+  // valid until then.
+  absl::Span<const std::string> GetLines(std::string_view path);
 
-  // Forgets the files `map` names, so each is read again when next asked for.
-  // A host calls this when it gives a module a new map, as a rebuild may have
-  // changed its source files.
-  void ForgetFiles(const ProgramMap& map);
+  // Forgets every file, so each is read again when next asked for. A host calls
+  // this when it gives a module a new map, as a rebuild may have changed its
+  // source files.
+  void ForgetFiles();
 
  private:
-  // Reads the lines of the file at `path`, or returns null if it doesn't read.
-  std::unique_ptr<std::vector<std::string>> ReadLines(std::string_view path);
+  // Reads the lines of the file at `path`, or returns nullopt if it doesn't
+  // read.
+  std::optional<std::vector<std::string>> ReadLines(std::string_view path);
 
   gb::FileSystem* const file_system_;
   const std::vector<std::string> folders_;
 
-  // Each file asked for by its path in the map, with null for one that
-  // couldn't be read.
-  absl::flat_hash_map<std::string, std::unique_ptr<std::vector<std::string>>>
-      files_;
+  // The lines of each file asked for, by its path in the map, with none for
+  // one that couldn't be read. A rehash moves each vector, which keeps its
+  // lines where they are, so GetLines' spans stay valid.
+  absl::flat_hash_map<std::string, std::vector<std::string>> files_;
 };
 
 }  // namespace oz3

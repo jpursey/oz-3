@@ -54,6 +54,7 @@ TEST(DebugTextTest, Address) {
   EXPECT_EQ(FormatLocation({.address = {0, 0x1200}}), "0:1200");
   EXPECT_EQ(FormatLocation({.address = {10, 0xA0}}), "A:00A0");
   EXPECT_EQ(Parse("A:00A0"), (DebugLocation{.address = {10, 0xA0}}));
+  EXPECT_EQ(Parse("a:beef"), (DebugLocation{.address = {10, 0xBEEF}}));
 
   EXPECT_THAT(ParseError("10:0"), HasSubstr("A bank must be"));
   EXPECT_THAT(ParseError("0:10000"), HasSubstr("An address must be"));
@@ -100,12 +101,17 @@ TEST(DebugTextTest, Label) {
   label.label = "WAITIN#2@WAIT";
   label.offset = 1;
   EXPECT_EQ(Parse("[WAITIN#2@WAIT+1]"), label);
+  label.offset = 0xBEEF;
+  EXPECT_EQ(Parse("[WAITIN#2@WAIT+BEEF]"), label);
+  label.offset = 1;
   EXPECT_EQ(FormatLocation(label), "[WAITIN#2@WAIT+1]");
   label.label = "_A1";
   label.offset = 0;
   EXPECT_EQ(Parse("[_A1]"), label);
 
-  EXPECT_THAT(ParseError("[1A]"), HasSubstr("1A isn't a label"));
+  // A label never starts with a digit, so this is a segment missing its
+  // offset.
+  EXPECT_THAT(ParseError("[1A]"), HasSubstr("Expected ':'"));
   EXPECT_THAT(ParseError("[MAIN+]"), HasSubstr("Expected an offset"));
   EXPECT_THAT(ParseError("[MAIN+10000]"), HasSubstr("An offset must be"));
   EXPECT_FALSE(ParseLocation("[MAIN").ok());
@@ -142,7 +148,8 @@ TEST(DebugTextTest, SegmentOffset) {
   line.file = "12";
   EXPECT_EQ(Parse("[\"12\":1]"), line);
 
-  EXPECT_THAT(ParseError("[A:0]"), HasSubstr("A segment must be"));
+  EXPECT_THAT(ParseError("[A:0]"), HasSubstr("Expected ']'"));
+  EXPECT_THAT(ParseError("[1A:0]"), HasSubstr("A segment must be"));
   EXPECT_THAT(ParseError("[0:]"), HasSubstr("Expected an offset"));
   EXPECT_THAT(ParseError("[0:X]"), HasSubstr("An offset must be"));
 }
