@@ -5850,7 +5850,8 @@ int ExecuteThroughStops(Processor& processor, Cycles cycles) {
 // Everything a program running on a processor can change: each core's
 // registers, cycles, and state, and the memory of bank 0. A core whose trap is
 // set waits for its CODE lock in kTrap rather than kFetchInstruction, so the
-// two are the same here.
+// two are the same here for a core that is waiting, and not one that trapped
+// (whose step of the cycle ended early).
 struct MachineSnapshot {
   explicit MachineSnapshot(Processor& processor)
       : cycles(processor.GetCycles()) {
@@ -5859,9 +5860,10 @@ struct MachineSnapshot {
       CpuCore::Registers& core_registers = registers.emplace_back();
       core->GetRegisters(core_registers);
       core_cycles.push_back(core->GetCycles());
-      states.push_back(core->GetState() == CpuCore::State::kTrap
-                           ? CpuCore::State::kFetchInstruction
-                           : core->GetState());
+      const bool waiting_to_trap = core->GetState() == CpuCore::State::kTrap &&
+                                   core->GetDueCycle() >= processor.GetCycles();
+      states.push_back(waiting_to_trap ? CpuCore::State::kFetchInstruction
+                                       : core->GetState());
     }
     const MemoryBank* const bank = processor.GetMemory(0);
     const absl::Span<const uint16_t> mem =

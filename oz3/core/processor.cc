@@ -146,7 +146,9 @@ void Processor::SetTrapHandler(TrapHandler* handler) {
 
 void Processor::HandleTrap(int core_index) {
   CpuCore* const core = cores_[core_index].get();
-  DCHECK(core->GetState() == CpuCore::State::kTrap);
+  CHECK(core->GetState() == CpuCore::State::kTrap)
+      << "Core " << core_index << " ended a step without a cycle, but not at "
+      << "a trap";
   if (trap_handler_ == nullptr ||
       trap_handler_->ShouldStop(core_index, core->GetFetchBank(),
                                 core->GetFetchAddress())) {

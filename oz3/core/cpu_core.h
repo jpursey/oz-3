@@ -349,15 +349,14 @@ class CpuCore final : public ExecutionComponent {
   // Reset() parameters for the CPU core.
   //
   // A reset always clears the general purpose registers (R0 to R7), the wait
-  // flag (W), and the notify flag (N), and starts the core running. Beyond
-  // that, only what `mask` selects is reset, and the rest is left unchanged:
+  // flag (W), and the notify flag (N), and starts the core running. It never
+  // changes the core's trap (see SetTrap). Beyond that, only what `mask`
+  // selects is reset, and the rest is left unchanged:
   // - MC, MS, MD, ME: The CODE, STACK, DATA, and EXTRA bank assignments in MB
   //   are set from `mb`.
   // - RBC: BC is set to `bc`, and IP to zero. This starts a new program, as the
   //   RST instruction does when it resets CODE, so the interrupt handlers and
   //   the status flags (ZSCOI) are also cleared. Pending interrupts are kept.
-  //
-  // A reset never changes the core's trap (see SetTrap).
   // - RBS: BS is set to `bs`, and SP and FP to zero.
   // - RBD: BD is set to `bd`.
   // - RBE: BE is set to `be`.
