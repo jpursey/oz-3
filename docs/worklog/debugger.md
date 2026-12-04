@@ -112,18 +112,20 @@ printable ASCII (20h to 7Eh), not only what a disk's names allow. So a program
 loaded from a file is named by its file (`OZOS.SYS`), and code that isn't a
 file can have a name no file has (`<LOADER>`).
 
-A program writes the record through the port a dword at a time, as it writes a
-disk drive's arguments: with `OUTR.ID` in a loop on `S`, from where it laid the
-record out. The device takes each dword the cycle after it is written, and
-clears the port's status. It knows a record's length from its kind, and for a
-loaded record from its segment count, and takes the record whole as it takes
-the last dword, before clearing the status. So a program waits with `TSTP` for
-the last dword to be taken before it runs the code it announced, and the host
-knows of the code before it runs. A record with a field out of range is
+A program writes the record through the port a word at a time, every field a
+whole number of words, as it writes a disk drive's arguments: with `OUTR.IW`
+from where it laid the record out, or `OUTS.IW` field by field from registers.
+The device takes each word the cycle after it is written, and clears the port's
+status. It knows a record's length from its kind, and for a loaded record from
+its segment count, and takes the record whole as it takes the last word, before
+clearing the status. So a program waits with `TSTP` for the last word to be
+taken before it runs the code it announced, and the host knows of the code
+before it runs. A record with a field out of range is
 ignored, but still ends where its length says; a reserved kind, or a segment
-count out of range, ends it at once. The dword `FFFFFFFFh`, which no record has,
-ends the record so far, so a program that loses its place starts over by
-writing it.
+count out of range, ends it at once. The device clears port word 1 as it takes
+each word, so a word write comes with word 1 as 0; a write with word 1 as 1
+(`OUTS.ID` of `00010000h`) ends the record so far, so a program that loses its
+place starts over with it.
 
 The device keeps a table of the modules loaded and not yet unloaded, by id. A
 loaded record for an id already in the table replaces its entry. It tells the
@@ -794,8 +796,10 @@ class DebugPort final : public Device {
 - Records stream through the port, as every device's arguments do, rather
   than the device reading them from memory: a device works through its ports,
   interrupts, and memory maps, and only a coprocessor reaches further into
-  memory. The device keeps the record so far, knows where it ends from its
-  kind and segment count, and checks its fields once its last dword comes.
+  memory. Every field is a whole number of words, so a program can send a
+  record from memory or from registers. The device keeps the record so far,
+  knows where it ends from its kind and segment count, and checks its fields
+  once its last word comes.
 - The callback is optional, so a host that doesn't debug needs nothing in its
   context. It is called from inside `Processor::Execute`, so it must not run or
   destroy the processor.
@@ -808,8 +812,8 @@ class DebugPort final : public Device {
 - `Ozzy::Run` returns the cycles run when the processor stops early, and drops
   the time left over.
 - `boot_rom.oza` and `loader.oza` lay their records out in a few words of their
-  own memory, write them to the port with `OUTR.ID` in a loop on `S`, and wait
-  with `TSTP` for the last dword to be taken before starting the code.
+  own memory, write them to the port with `OUTR.IW` in a loop on `S`, and wait
+  with `TSTP` for the last word to be taken before starting the code.
 - `OzzySettings` reads the config's `debug` map, and keeps its `maps` as paths,
   resolved as an image's are. The machine doesn't use them.
 
@@ -937,11 +941,11 @@ class ViewSet {
 - **CL5:** that `out`'s test (`SP` above where it started, and `IP` the word
   just popped) holds for the default instruction set's `RET`, `RET.A`, `RETC`,
   and `IRT`, and isn't met by `FEND`, `POP`, or `MVQ` to `SP`.
-- **CL6:** how soon the device takes each dword of a record, and when the host
+- **CL6:** how soon the device takes each word of a record, and when the host
   has the record.
 - **CL7:** that the default loader has room for its record and the code that
-  writes it (an `OUTR.ID` loop and a `TSTP` wait, a few words more than one
-  `OUTS` of an address) within its 224 words, and what changes in the boot
+  writes it (16 words of record, and an `OUTR.IW` loop and a `TSTP` wait, a
+  few words more than one `OUTS` of an address) within its 224 words, and what changes in the boot
   ROM's and the loader's tests that count cycles.
 - **CL8:** that a file can be read from a disk in a running drive, from the
   host, without disturbing the drive.
@@ -1065,8 +1069,8 @@ Depends on: nothing.
 - Standard checks.
 - Unit tests, with `DeviceProgramTest`: each kind of record, a name with
   characters a disk doesn't allow, a record replaced, unloaded, and out of
-  range, each dword taken the cycle after, a record taken with its last
-  dword, starting over with `FFFFFFFFh`, the table, and no
+  range, each word taken the cycle after, a record taken with its last
+  word, starting over with port word 1, the table, and no
   callback in the context.
 
 ### CL7 [ ] ozzy/machine, manual: The debug port in the Ozzy

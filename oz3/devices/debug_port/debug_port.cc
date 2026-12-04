@@ -34,8 +34,9 @@ constexpr int kSegmentWords = 3;  // Bank, address, and size.
 constexpr int kMaxSegments = 256;
 constexpr int kMaxRecordWords = kSegmentsWord + kMaxSegments * kSegmentWords;
 
-// The dword that ends the record so far.
-constexpr uint32_t kStartOver = 0xFFFFFFFF;
+// Port word 1 as a program writes it to end the record so far. Word 1 is 0 for
+// each word of a record, as a word write leaves it as the debug port left it.
+constexpr uint16_t kStartOver = 1;
 
 constexpr uint16_t kNoDrive = 0xFFFF;
 
@@ -113,7 +114,7 @@ DebugPort::DebugPort(DeviceConfig config, Contract contract)
 void DebugPort::Execute() {
   if (port_lock_ == nullptr) {
     // The port wakes the debug port whenever it is used, so it locks the port
-    // only once a dword is there.
+    // only once a word is there.
     if (GetPort(0).GetStatus() == 0) {
       Sleep();
       return;
@@ -124,33 +125,31 @@ void DebugPort::Execute() {
     AdvanceCycles(1);
     return;
   }
+  Port& port = GetPort(0);
   PortWords words;
-  const bool written =
-      words.Load(GetPort(0), *port_lock_, Port::T | Port::S) != 0;
-  port_lock_.reset();
-
-  if (written) {
-    // Each record starts at a dword, so one that ends at a dword's low word
-    // takes the high word with it.
-    if (words.GetDword() == kStartOver) {
+  if (words.Load(port, *port_lock_, Port::T | Port::S) != 0) {
+    // Both words are cleared once taken, so word 1 is 0 for the next word a
+    // program writes as a word.
+    PortWords().Store(port, *port_lock_, 0);
+    if (words.GetWord(1) == 0) {
+      TakeWord(words.GetWord(0));
+    } else if (words.GetWord(1) == kStartOver) {
       words_.clear();
-    } else if (!TakeWord(words.GetWord(0))) {
-      TakeWord(words.GetWord(1));
     }
   }
+  port_lock_.reset();
   Sleep();
 }
 
-bool DebugPort::TakeWord(uint16_t word) {
+void DebugPort::TakeWord(uint16_t word) {
   words_.push_back(word);
   if (!RecordEnded()) {
-    return false;
+    return;
   }
   if (std::optional<DebugPortRecord> record = MakeRecord()) {
     Take(*record);
   }
   words_.clear();
-  return true;
 }
 
 bool DebugPort::RecordEnded() const {
