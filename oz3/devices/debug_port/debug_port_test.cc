@@ -299,7 +299,7 @@ TEST_F(DebugPortTest, WordsWithNoRecordAreIgnored) {
               ElementsAre(DebugPortRecord(DebugPortBreak{.core = 4})));
 }
 
-TEST_F(DebugPortTest, MostSegmentsAreTaken) {
+TEST_F(DebugPortTest, MostSegmentsAreAdded) {
   ASSERT_TRUE(InitDebugPort());
   std::vector<std::array<uint16_t, 3>> segments;
   for (int i = 0; i < 256; ++i) {
@@ -332,7 +332,7 @@ TEST_F(DebugPortTest, SegmentMayEndAtTheEndOfItsBank) {
 TEST_F(DebugPortTest, TakesEachWriteTheCycleAfter) {
   ASSERT_TRUE(InitDebugPort());
 
-  // A loaded record with 2 segments is 19 words. It is taken with its last.
+  // A loaded record with 2 segments is 19 words. It is added with its last.
   const std::vector<uint16_t> words =
       LoadedRecord(1, 0, "A", "", 1, {{{0, 0, 1}, {0, 1, 1}}});
   WriteRecord(absl::MakeConstSpan(words).subspan(0, 18));

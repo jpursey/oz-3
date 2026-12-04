@@ -117,15 +117,15 @@ port word 1 (`OUTS.ID`), then writes the rest a word at a time, every field a
 whole number of words: with `OUTR.IW` from where it laid the record out, or
 `OUTS.IW` field by field from registers. The device takes each write the cycle
 after it is written, and clears the port's status. It knows a record's length
-from its kind, and for a loaded record from its segment count, and takes the
-record whole as it takes the last word, before clearing the status. So a program
-waits with `TSTP` for the last word to be taken before it runs the code it
-announced, and the host knows of the code before it runs. The device clears the
-port's words after a start, so each word write comes with word 1 as 0. A start
-drops any record in progress, so a program that loses its place simply starts
-its next record; any other nonzero word 1 drops it and starts none. A record
-with a field out of range, or of a reserved kind, is ignored, as are the words
-after it until the next start.
+from its kind, and for a loaded record from its segment count, and adds the
+record as it takes the last word, before clearing the status. So a program waits
+with `TSTP` for the last word to be taken before it runs the code it announced,
+and the host knows of the code before it runs. The device clears the port's
+words after a start, so each word write comes with word 1 as 0. A start drops
+any record in progress, so a program that loses its place simply starts its next
+record; any other nonzero word 1 drops it and starts none. A record with a field
+out of range, or of a reserved kind, is ignored, as are the words after it until
+the next start.
 
 The device keeps a table of the modules loaded and not yet unloaded, by id. A
 loaded record for an id already in the table replaces its entry. It tells the
@@ -1071,7 +1071,7 @@ Depends on: nothing.
 - Standard checks.
 - Unit tests, with `DeviceProgramTest`: each kind of record, a name with
   characters a disk doesn't allow, a record replaced, unloaded, and out of
-  range, each word taken the cycle after, a record taken with its last
+  range, each word taken the cycle after, a record added with its last
   word, a start dropping a record in progress, the table, and no
   callback in the context.
 

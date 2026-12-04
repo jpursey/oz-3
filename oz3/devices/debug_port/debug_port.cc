@@ -20,9 +20,10 @@ namespace {
 
 // Where each field is in a record, by word.
 constexpr int kKindWord = 0;
-constexpr int kIdWord = 1;            // In a loaded or unloaded record.
-constexpr int kCoreWord = 1;          // In a break record.
-constexpr int kShortRecordWords = 2;  // An unloaded or break record.
+constexpr int kIdWord = 1;    // In a loaded or unloaded record.
+constexpr int kCoreWord = 1;  // In a break record.
+constexpr int kUnloadedRecordWords = 2;
+constexpr int kBreakRecordWords = 2;
 constexpr int kDriveWord = 2;
 constexpr int kNameWord = 3;
 constexpr int kNameWords = 8;
@@ -139,7 +140,7 @@ void DebugPort::Execute() {
   } else if (words.GetWord(1) == 0) {
     // A word of the record in progress, if there is one.
     if (!words_.empty()) {
-      TakeWord(words.GetWord(0));
+      AppendWord(words.GetWord(0));
     }
   } else {
     // A start, which drops the record in progress, and starts the next if word
@@ -148,20 +149,20 @@ void DebugPort::Execute() {
     PortWords().Store(port, *port_lock_, 0);
     words_.clear();
     if (words.GetWord(1) == kStartCommand) {
-      TakeWord(words.GetWord(0));
+      AppendWord(words.GetWord(0));
     }
   }
   port_lock_.reset();
   Sleep();
 }
 
-void DebugPort::TakeWord(uint16_t word) {
+void DebugPort::AppendWord(uint16_t word) {
   words_.push_back(word);
   if (!RecordEnded()) {
     return;
   }
   if (std::optional<DebugPortRecord> record = MakeRecord()) {
-    Take(*record);
+    AddRecord(*record);
   }
   words_.clear();
 }
@@ -170,8 +171,9 @@ bool DebugPort::RecordEnded() const {
   const int size = static_cast<int>(words_.size());
   switch (static_cast<DebugPortKind>(words_[kKindWord])) {
     case DebugPortKind::kUnloaded:
+      return size == kUnloadedRecordWords;
     case DebugPortKind::kBreak:
-      return size == kShortRecordWords;
+      return size == kBreakRecordWords;
     case DebugPortKind::kLoaded:
       break;
     default:
@@ -238,7 +240,7 @@ std::optional<DebugPortRecord> DebugPort::MakeRecord() const {
   return module;
 }
 
-void DebugPort::Take(const DebugPortRecord& record) {
+void DebugPort::AddRecord(const DebugPortRecord& record) {
   if (const auto* module = std::get_if<DebugPortModule>(&record)) {
     modules_[module->id] = *module;
   } else if (const auto* unloaded = std::get_if<DebugPortUnloaded>(&record)) {

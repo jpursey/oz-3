@@ -86,7 +86,7 @@ struct DebugPortBreak {
 using DebugPortRecord =
     std::variant<DebugPortModule, DebugPortUnloaded, DebugPortBreak>;
 
-// Called with each record the debug port takes, once it has updated its
+// Called with each record the debug port adds, once it has updated its
 // modules (see DebugPort::GetModules), from inside Processor::Execute, so it
 // must not destroy the Processor or call into it to run it.
 using DebugPortCallback = absl::AnyInvocable<void(const DebugPortRecord&)>;
@@ -144,10 +144,10 @@ class DebugPortFactory final : public DeviceFactory {
 // write, the debug port takes it and clears the status, and after a start, it
 // clears the port's words, so word 1 is 0 for each word after the kind. It
 // knows a record's length from its kind, and for a loaded record from its
-// segment count. As it takes a record's last word, it updates its modules and
-// passes the record to the host's callback, if the processor's context has one
-// (see kConstraintDebugPortCallback), so once the status is clear, the host has
-// the record.
+// segment count. As it takes a record's last word, it adds the record: it
+// updates its modules and passes the record to the host's callback, if the
+// processor's context has one (see kConstraintDebugPortCallback), so once the
+// status is clear, the host has the record.
 //
 // A start drops any record in progress, so a program that loses its place in a
 // record starts over with its next. A write with any other value in word 1 is
@@ -205,9 +205,9 @@ class DebugPort final : public Device {
 
   DebugPort(DeviceConfig config, Contract contract);
 
-  // Adds `word` to the record so far, and takes the record if it has ended
+  // Appends `word` to the record so far, and adds the record if it has ended
   // and is in range.
-  void TakeWord(uint16_t word);
+  void AppendWord(uint16_t word);
 
   // Returns whether the record in words_ has ended: it is whole, or its length
   // can't be known.
@@ -218,7 +218,7 @@ class DebugPort final : public Device {
   std::optional<DebugPortRecord> MakeRecord() const;
 
   // Updates the modules with `record`, and passes it to the callback.
-  void Take(const DebugPortRecord& record);
+  void AddRecord(const DebugPortRecord& record);
 
   gb::ValidatedContext context_;
   DebugPortCallback* const callback_;  // In context_, or null.
