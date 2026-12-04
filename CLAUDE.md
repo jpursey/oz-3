@@ -32,7 +32,7 @@ This is a CMake project, starting at the root. The directory structure is as fol
 
 Libraries are in tiers, as Game Bits' are (see its README): a library uses lower tiers freely, its own tier as little as possible, and a higher tier never.
 - Tier 0, foundation: `core`, which uses nothing in OZ-3.
-- Tier 1, common: `disk`, `program`, `instructions`, and the devices (`devices/teletype`, `devices/keyboard`, `devices/screen`, `devices/timer`, `devices/disk_drive`, and `devices/power_control`), the parts of a machine and the formats it uses. Dependencies within the tier are few, and each is named here: `devices/disk_drive` uses `disk`, and its tests `oz3_disk_testing`; every device's tests use `oz3_devices_testing`, which uses `instructions` and `program`; and the tests of `disk` and `instructions` use `program`.
+- Tier 1, common: `disk`, `program`, `instructions`, and the devices (`devices/teletype`, `devices/keyboard`, `devices/screen`, `devices/timer`, `devices/disk_drive`, `devices/power_control`, and `devices/debug_port`), the parts of a machine and the formats it uses. Dependencies within the tier are few, and each is named here: `devices/disk_drive` uses `disk`, and its tests `oz3_disk_testing`; every device's tests use `oz3_devices_testing`, which uses `instructions` and `program`; and the tests of `disk` and `instructions` use `program`.
 - Tier 2, tools: `syntax`, `asm`, and `microasm`, used by the tools and by the machine's hosts. Libraries in this tier may use each other as they need to, without cycles.
 - Tier 3, hosts: `cli/asm`, `cli/disk`, and `cli/microasm`, each executable's command line, and `ozzy/machine`, `ozzy/ui`, `ozzy/app`, and `ozzy/term`, which keep their own chain: `ozzy/app` uses `ozzy/machine` and `ozzy/ui`, which don't use each other, and `ozzy/term` uses `ozzy/app`. The `cli` and `ozzy` libraries never use each other.
 - Tier 4, apps: `apps`, each executable linking only what it uses.
@@ -49,6 +49,7 @@ Only tests reach up a tier: a tier 1 library's tests, and its `*_testing` librar
   - `devices/timer` (`oz3_devices_timer`), uses `core`; its tests also use `oz3_devices_testing`: `Timer`, a periodic interrupt and the host's clock.
   - `devices/disk_drive` (`oz3_devices_disk_drive`), uses `core` and `disk`; its tests also use `oz3_devices_testing` and `oz3_disk_testing`: `DiskDrive` and its commands.
   - `devices/power_control` (`oz3_devices_power_control`), uses `core`; its tests also use `oz3_devices_testing`: `PowerControl`, a program's shutdown and restart requests, to the host.
+  - `devices/debug_port` (`oz3_devices_debug_port`), uses `core`; its tests also use `oz3_devices_testing`: `DebugPort`, a program's records of the code it loads, and its breaks, to the host, and its table of modules.
 - `syntax` (`oz3_syntax`), tier 2, uses `core`; its tests also use `microasm`: How instructions are written in source, shared by both assemblers: `InstructionSetSyntax`, `SourcePattern`, and the program lexer.
 - `asm` (`oz3_asm`), tier 2, uses `core`, `program`, and `syntax`; its tests also use `microasm`: The program assembler, `AssembleProgramFile` (`program_assembler.h`).
 - `microasm` (`oz3_microasm`), tier 2, uses `core` and `syntax`: The instruction set assembler, `InstructionAssembler`, and `InstructionDefExporter`, which writes an `InstructionSetDef` as C++.
@@ -115,7 +116,7 @@ OZ-3 code (everything under `oz3/`) compiles with warnings as errors (`/WX` on M
 
 ### Test
 
-Tests are GoogleTest binaries registered with ctest, one per library (`oz3_core_test`, `oz3_disk_test`, `oz3_program_test`, `oz3_syntax_test`, `oz3_asm_test`, `oz3_microasm_test`, `oz3_instructions_test`, `oz3_devices_teletype_test`, `oz3_devices_keyboard_test`, `oz3_devices_screen_test`, `oz3_devices_timer_test`, `oz3_devices_disk_drive_test`, `oz3_devices_power_control_test`, `oz3_cli_asm_test`, `oz3_cli_disk_test`, `oz3_cli_microasm_test`, `oz3_ozzy_machine_test`, `oz3_ozzy_ui_test`, `oz3_ozzy_app_test`, `oz3_ozzy_term_test`).
+Tests are GoogleTest binaries registered with ctest, one per library (`oz3_core_test`, `oz3_disk_test`, `oz3_program_test`, `oz3_syntax_test`, `oz3_asm_test`, `oz3_microasm_test`, `oz3_instructions_test`, `oz3_devices_teletype_test`, `oz3_devices_keyboard_test`, `oz3_devices_screen_test`, `oz3_devices_timer_test`, `oz3_devices_disk_drive_test`, `oz3_devices_power_control_test`, `oz3_devices_debug_port_test`, `oz3_cli_asm_test`, `oz3_cli_disk_test`, `oz3_cli_microasm_test`, `oz3_ozzy_machine_test`, `oz3_ozzy_ui_test`, `oz3_ozzy_app_test`, `oz3_ozzy_term_test`).
 
 ```
 ctest --test-dir out/build/x64-Debug --output-on-failure

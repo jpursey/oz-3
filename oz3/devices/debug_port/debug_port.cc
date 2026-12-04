@@ -1,0 +1,256 @@
+// Copyright (c) 2026 John Pursey
+//
+// Use of this source code is governed by an MIT-style License that can be found
+// in the LICENSE file or at https://opensource.org/licenses/MIT.
+
+#include "oz3/devices/debug_port/debug_port.h"
+
+#include <array>
+#include <utility>
+
+#include "absl/memory/memory.h"
+#include "absl/types/span.h"
+#include "oz3/core/core_types.h"
+#include "oz3/core/port.h"
+
+namespace oz3 {
+
+namespace {
+
+// The words of a loaded record after its kind: the id, the drive, the name,
+// the cores, and the segment count.
+constexpr int kModuleHeaderWords = 12;
+constexpr int kNameWords = 8;
+constexpr int kNameFieldWords = 6;  // The name, before the extension.
+constexpr int kSegmentWords = 3;    // Bank, address, and size.
+constexpr int kMaxSegments = 256;
+constexpr uint16_t kNoDrive = 0xFFFF;
+constexpr int kMaxDrive = 3;
+
+// Appends the packed text in `words` (two characters a word, the first in the
+// low byte, zero-padded) to `text`. Returns false if a character isn't
+// printable ASCII, or follows the padding.
+bool UnpackText(absl::Span<const uint16_t> words, std::string& text) {
+  bool padding = false;
+  for (const uint16_t word : words) {
+    for (const int ch : {word & 0xFF, word >> 8}) {
+      if (ch == 0) {
+        padding = true;
+      } else if (padding || ch < 0x20 || ch > 0x7E) {
+        return false;
+      } else {
+        text.push_back(static_cast<char>(ch));
+      }
+    }
+  }
+  return true;
+}
+
+// Returns the name in the 8 words of `words`, packed as a disk's directory
+// entry packs one, with a dot before the extension if it has one, or nothing
+// if it is empty or not printable ASCII.
+std::optional<std::string> UnpackName(absl::Span<const uint16_t> words) {
+  std::string name;
+  if (!UnpackText(words.subspan(0, kNameFieldWords), name) || name.empty()) {
+    return std::nullopt;
+  }
+  std::string extension;
+  if (!UnpackText(words.subspan(kNameFieldWords), extension)) {
+    return std::nullopt;
+  }
+  if (!extension.empty()) {
+    name.push_back('.');
+    name.append(extension);
+  }
+  return name;
+}
+
+}  // namespace
+
+//==============================================================================
+// DebugPortFactory
+//==============================================================================
+
+DebugPortFactory::DebugPortFactory(std::string_view name,
+                                   const DebugPortSettings& settings)
+    : config_({.name = std::string(name), .ports = {settings.port}}) {}
+
+std::unique_ptr<Device> DebugPortFactory::CreateDevice(
+    gb::ValidatedContext& context) const {
+  DebugPort::Contract contract(context);
+  if (!contract.IsValid()) {
+    return nullptr;
+  }
+  return absl::WrapUnique(new DebugPort(config_, std::move(contract)));
+}
+
+//==============================================================================
+// DebugPort
+//==============================================================================
+
+DebugPort::DebugPort(DeviceConfig config, Contract contract)
+    : Device(std::move(config)),
+      context_(std::move(contract)),
+      callback_(context_.GetPtr<DebugPortCallback>()) {}
+
+void DebugPort::Execute() {
+  switch (state_) {
+    case State::kIdle:
+      TakeAddress();
+      return;
+    case State::kReading:
+      ReadRecord();
+      return;
+    case State::kDone:
+      FinishRecord();
+      return;
+  }
+}
+
+void DebugPort::TakeAddress() {
+  if (port_lock_ == nullptr) {
+    port_lock_ = LockPort(0);
+  }
+  if (!port_lock_->IsLocked()) {
+    AdvanceCycles(1);
+    return;
+  }
+
+  // The status stays set until the record is read, so a program knows when it
+  // may change it.
+  PortWords words;
+  if (words.Load(GetPort(0), *port_lock_, Port::T) == 0) {
+    port_lock_.reset();
+    Sleep();
+    return;
+  }
+  const int bank = words.GetWord(1);
+  if (bank >= kMaxMemoryBanks) {
+    state_ = State::kDone;
+    FinishRecord();
+    return;
+  }
+  port_lock_.reset();
+  bank_ = GetMemory(bank);
+  address_ = words.GetWord(0);
+  bank_lock_ = bank_->RequestLock();
+  state_ = State::kReading;
+  ReadRecord();
+}
+
+void DebugPort::ReadRecord() {
+  if (!bank_lock_->IsLocked()) {
+    AdvanceCycles(1);
+    return;
+  }
+
+  // The bank stays locked until the cycles of the read have passed, when
+  // FinishRecord releases it.
+  Cycles cycles = 0;
+  record_ = ReadRecordWords(bank_, *bank_lock_, cycles);
+  state_ = State::kDone;
+  AdvanceCycles(cycles);
+}
+
+void DebugPort::FinishRecord() {
+  bank_lock_.reset();
+  bank_ = nullptr;
+  if (port_lock_ == nullptr) {
+    port_lock_ = LockPort(0);
+  }
+  if (!port_lock_->IsLocked()) {
+    AdvanceCycles(1);
+    return;
+  }
+  PortWords().Load(GetPort(0), *port_lock_, Port::S);
+  port_lock_.reset();
+  state_ = State::kIdle;
+  if (record_.has_value()) {
+    Take(*record_);
+    record_.reset();
+  }
+  Sleep();
+}
+
+std::optional<DebugPortRecord> DebugPort::ReadRecordWords(MemoryBank* bank,
+                                                          const Lock& lock,
+                                                          Cycles& cycles) {
+  cycles += bank->SetAddress(lock, address_);
+  uint16_t kind = 0;
+  cycles += bank->LoadWord(lock, kind);
+  switch (static_cast<DebugPortKind>(kind)) {
+    case DebugPortKind::kLoaded:
+      return ReadModule(bank, lock, cycles);
+    case DebugPortKind::kUnloaded: {
+      uint16_t id = 0;
+      cycles += bank->LoadWord(lock, id);
+      if (id == 0) {
+        return std::nullopt;
+      }
+      return DebugPortUnloaded{.id = id};
+    }
+    case DebugPortKind::kBreak: {
+      uint16_t core = 0;
+      cycles += bank->LoadWord(lock, core);
+      if (core >= kMaxCores) {
+        return std::nullopt;
+      }
+      return DebugPortBreak{.core = core};
+    }
+  }
+  return std::nullopt;
+}
+
+std::optional<DebugPortRecord> DebugPort::ReadModule(MemoryBank* bank,
+                                                     const Lock& lock,
+                                                     Cycles& cycles) {
+  std::array<uint16_t, kModuleHeaderWords> header;
+  cycles += bank->ReadWords(lock, absl::MakeSpan(header));
+  const uint16_t id = header[0];
+  const uint16_t drive = header[1];
+  const absl::Span<const uint16_t> name_words =
+      absl::MakeConstSpan(header).subspan(2, kNameWords);
+  const uint16_t cores = header[2 + kNameWords];
+  const int segment_count = header[3 + kNameWords];
+  std::optional<std::string> name = UnpackName(name_words);
+  if (id == 0 || (drive > kMaxDrive && drive != kNoDrive) ||
+      !name.has_value() || cores > kAllCores || segment_count == 0 ||
+      segment_count > kMaxSegments) {
+    return std::nullopt;
+  }
+
+  std::vector<uint16_t> segment_words(segment_count * kSegmentWords);
+  cycles += bank->ReadWords(lock, absl::MakeSpan(segment_words));
+  DebugPortModule module = {
+      .id = id,
+      .drive = drive == kNoDrive ? -1 : drive,
+      .name = *std::move(name),
+      .cores = static_cast<uint8_t>(cores),
+  };
+  module.segments.reserve(segment_count);
+  for (int i = 0; i < segment_count; ++i) {
+    const uint16_t* segment = &segment_words[i * kSegmentWords];
+    if (segment[0] >= kMaxMemoryBanks) {
+      return std::nullopt;
+    }
+    module.segments.push_back({
+        .bank = segment[0],
+        .address = segment[1],
+        .size = segment[2] == 0 ? kMemoryBankMaxSize : segment[2],
+    });
+  }
+  return module;
+}
+
+void DebugPort::Take(const DebugPortRecord& record) {
+  if (const auto* module = std::get_if<DebugPortModule>(&record)) {
+    modules_[module->id] = *module;
+  } else if (const auto* unloaded = std::get_if<DebugPortUnloaded>(&record)) {
+    modules_.erase(unloaded->id);
+  }
+  if (callback_ != nullptr) {
+    (*callback_)(record);
+  }
+}
+
+}  // namespace oz3
