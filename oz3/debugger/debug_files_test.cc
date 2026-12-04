@@ -97,7 +97,7 @@ TEST_F(DebugFilesTest, FindMapThatDoesNotRead) {
 TEST_F(DebugFilesTest, LinesAtPath) {
   ASSERT_TRUE(file_system_.CreateFolder("mem:/src"));
   ASSERT_TRUE(file_system_.WriteFile("mem:/src/main.oza",
-                                     "MAIN: NOP\r\n  ; Comment\n\n  NOP\n"));
+                                     "MAIN: NOP\r\n  ; Comment\r\r  NOP\n"));
   ASSERT_TRUE(file_system_.WriteFile("mem:/src/empty.oza", ""));
   ASSERT_TRUE(file_system_.WriteFile("mem:/src/last.oza", "NOP\n  NOP"));
   SourceFiles files(&file_system_, {});

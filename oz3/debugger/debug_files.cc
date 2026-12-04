@@ -11,8 +11,7 @@
 #include "absl/status/status.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_split.h"
-#include "absl/strings/strip.h"
+#include "gb/file/file.h"
 #include "gb/file/path.h"
 #include "oz3/program/program_map_file.h"
 
@@ -103,21 +102,15 @@ void SourceFiles::ForgetFiles(const ProgramMap& map) {
 
 std::unique_ptr<std::vector<std::string>> SourceFiles::ReadLines(
     std::string_view path) {
-  std::string text;
-  if (!file_system_->ReadFile(path, &text)) {
+  std::unique_ptr<gb::File> file =
+      file_system_->OpenFile(path, gb::kReadFileFlags);
+  if (file == nullptr) {
     return nullptr;
   }
   auto lines = std::make_unique<std::vector<std::string>>();
-  if (text.empty()) {
-    return lines;
-  }
-
-  // A final line break ends the last line, rather than starting another.
-  std::string_view content = text;
-  absl::ConsumeSuffix(&content, "\n");
-  for (std::string_view line : absl::StrSplit(content, '\n')) {
-    absl::ConsumeSuffix(&line, "\r");
-    lines->emplace_back(line);
+  file->ReadRemainingLines(lines.get());
+  if (!file->IsValid()) {
+    return nullptr;
   }
   return lines;
 }
