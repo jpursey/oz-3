@@ -205,27 +205,53 @@ and the error, which reports a command that fails. The machine stays where it
 stopped, and its view shows what it last drew. The status says why it stopped,
 for each core that did (`Stopped: core 0 at breakpoint 2, core 2 stepped`), and
 the first of them becomes the current core. Three views are added to the
-panel's, shown while in break mode:
-- **Code** (above the machine, half the rows): the current core's code, a line
-  each, with a column of marks (`>` at the next instruction, `*` at a
-  breakpoint, and both). Where the module has a map and its source file reads,
-  the lines are the source file's, those that wrote nothing faint, and each
-  line that wrote code starting with its address; otherwise they are its
-  disassembly with the core's instruction set, an instruction a line, with its
-  address and any label. Its first line names the module and the file. It
-  takes focus: Up and Down move a selected line, Page Up and Page Down scroll,
-  and Home goes back to the next instruction, where it opens at each stop.
-  Disassembly scrolls back by the map's statements, or a word at a time
-  outside them.
-- **Registers** (above the code, a few rows): the current core's registers,
-  flags, banks, and state, and a line for each other core, with its state,
-  where it is, and whether it is partway through an instruction. It takes no
-  focus.
-- **Memory** (below the machine, 8 rows): words in hexadecimal, 8 a row, each
-  row starting with its address, and its label where a module has one. `mem`
-  moves it to a location. It takes focus, and scrolls a row with Up and Down,
-  and a page with Page Up and Page Down. Editing memory in it comes later
-  (*Changing state in the debugger* in the backlog).
+panel's, shown while in break mode, laid out with the machine as below (the
+status and the prompt keep the console's whole width):
+
+```
+ status ─────────────────────────────────────────────────────────────────
+ machine                              │ code
+                                      │
+                                      │
+ ─────────────────────────────────────│
+ memory                               │
+                                      │─────────────────────────────────
+ ─────────────────────────────────────│ registers
+ log                                  │
+ prompt ─────────────────────────────────────────────────────────────────
+```
+
+- **Code** (on the right, above the registers): the current core's code, a
+  line each, with a column of marks: `→` at the next instruction, and `●` at
+  a breakpoint, or `○` at one that is disabled. Where the module has a map and
+  its source file reads, the lines are the source file's, those that wrote
+  nothing faint, and each line that wrote code starting with its address;
+  otherwise they are its disassembly with the core's instruction set, an
+  instruction a line, with its address and any label. Its first line names
+  the module and the file. It takes focus: Up and Down move a selected line,
+  Page Up and Page Down scroll, Ctrl+Home and Ctrl+End go to the file's start
+  and end, and Home goes back to the next instruction, where it opens at each
+  stop. Ctrl+Left and Ctrl+Right go to the module's previous and next source
+  file, in the map's order, and Tab between the source and the disassembly at
+  the selected line. `code <location>` shows any location, in any module's
+  files (`code "kernel.oza"`, `code "kernel.oza":120`, or `code MAIN@LOOP`),
+  and `module files` lists a module's files. Disassembly scrolls back by the
+  map's statements, or a word at a time outside them.
+- **Registers** (on the right, below the code, to the right of the log): the
+  current core's registers, flags, banks, and state, and a line for each other
+  core, with its state, where it is, and whether it is partway through an
+  instruction. It takes no focus.
+- **Memory** (below the machine, above the log): 8 words a row, each row its
+  address, the words in hexadecimal, and the words' bytes as characters, low
+  byte first, as packed strings are, with a faint `.` for a byte that isn't
+  printable ASCII. So a string of a character a word reads `H.e.l.l.o.`, and a
+  packed one `Hello.`. A label in a module's map gets a faint line of its own,
+  above the row it is in. `mem <location>` moves it to a location. It takes
+  focus: Up and Down scroll a row, Page Up and Page Down a page of the view,
+  Ctrl+Up and Ctrl+Down a memory page (1000h words), Ctrl+Left and Ctrl+Right
+  go to the same address in the previous and next bank, and Home goes back to
+  where `mem` last put it. Editing memory in it comes later (*Changing state
+  in the debugger* in the backlog).
 
 At a stop, the code view has focus, and F6 moves it to the prompt and the
 other views, as it does now. The hot keys work whatever has focus, and keys
@@ -249,17 +275,24 @@ debugger's commands stay grouped as more come.
 | `bp set <location> [core <n> \| all]`    |            | Sets a breakpoint, on its module's cores, one core, or all                 |
 | `bp clear <n> \| all`                    |            | Clears a breakpoint, by its number, or all of them                         |
 | `bp toggle [<location>]`                 | F9         | Sets a breakpoint, or clears those there: at a location, or the code view's selected line |
-| `bp list`                                |            | Lists the breakpoints, and whether each is set or pending                  |
+| `bp enable <n> \| all`                   |            | Enables a breakpoint, or all of them                                       |
+| `bp disable <n> \| all`                  |            | Disables a breakpoint, or all of them, keeping it to enable again          |
+| `bp switch [<location>]`                 | Ctrl+F9    | Disables the breakpoints there, or enables them if all are disabled        |
+| `bp list`                                |            | Lists the breakpoints, and whether each is set, pending, or disabled       |
+| `code <location>`                        |            | Shows a location in the code view: a file, a line, a label, or an address  |
 | `mem <location>`                         |            | Shows memory from a location in the memory view                           |
 | `view code \| registers \| memory`       |            | Hides or shows one of the debugger's views                                 |
 | `module list`                            |            | Lists the modules: their ids, names, cores, segments, and maps             |
+| `module files <name>`                    |            | Lists the source files of the module of that name                          |
 | `module map <name> "<map>"`              |            | Gives the module of that name a map from the host, now and when it loads   |
 
 The hot keys other than Ctrl+Alt+B work only in break mode. Ctrl+Alt+B works
 whenever the Ozzy is on, as Ctrl+Alt+P does.
 
 `bp toggle` clears every breakpoint that resolves to the location's address,
-or sets one if none does. At the code view's selected line, it is written as
+or sets one if none does. `bp switch` keeps them, but disables or enables
+them, so a breakpoint set on cores of its own isn't lost. A
+disabled breakpoint stops nothing, but is kept, resolved, and shown. At the code view's selected line, it is written as
 relative as the view can: the source line where it shows source, the nearest
 label and an offset where the module has a map, and the address otherwise.
 
@@ -497,6 +530,7 @@ class Debugger final : public TrapHandler {
   // one every core. Numbers are kept through Detach and Attach.
   int AddBreakpoint(DebugLocation location, std::optional<uint8_t> cores = {});
   void RemoveBreakpoint(int number);
+  void EnableBreakpoint(int number, bool enabled);  // Enabled when added.
   std::vector<DebugBreakpoint> GetBreakpoints() const;
   std::vector<int> FindBreakpoints(DebugAddress address) const;
 
@@ -672,8 +706,18 @@ class DebugPort final : public Device {
   them to the view set at `OnEnter`, shown as `view` last left them, gives the
   code view focus, and drops them at `OnExit`. While it is the state, the
   machine view takes no keys, so F6 passes over it. `CodeView` keeps its
-  selected line's address, which `bp toggle` reads, and `MemoryView` the
-  address of its first row.
+  selected line's address, which `bp toggle` and `bp switch` read, and
+  `MemoryView` the address of its first row.
+- **Placing them** needs more than the placements views have now, which tile
+  only above and below the main view. `ViewPlacement` gains `kRight`, a column
+  on the right at its views' preferred width, beside the main view and the
+  views above and below it, its views stacked from the top at their preferred
+  heights, the first given the rows the others leave; and `kTop` and
+  `kBottom`, rows across the whole console at its edges, which the status and
+  the prompt move to. The code and registers views are `kRight`, and the
+  memory view `kBelow`, nearest the machine. `LayOutConsole` in `ozzy/term`
+  places them, and any frontend that doesn't know `kRight` may place it as
+  `kBelow`.
 - `break`, `bp`, `module`, and `mem` are registered while the Ozzy is on; the
   others only in break mode.
 
@@ -700,15 +744,14 @@ class DebugPort final : public Device {
   loader's tests that count cycles.
 - **CL8:** that a file can be read from a disk in a running drive, from the
   host, without disturbing the drive.
-- **CL10:** whether the terminal's placements (`kMain`, `kAbove`, `kBelow`,
-  `kFloating`) lay out three views with the machine well enough on an 80 by 25
-  terminal, or `ozzy/term` needs a change too, such as placements beside the
-  main view, or hiding the machine view in break mode until `view machine`
-  shows it.
+- **CL10:** how the right column shares a console too narrow for it and the
+  machine's screen side by side: whether it takes its width and leaves the
+  machine view its "doesn't fit" message, narrows to what the screen leaves,
+  or, below some width, is placed below as on a frontend without `kRight`.
 
 ## CLs
 
-CL1, CL2, CL3, and CL6 can start at once.
+CL1, CL2, CL3, CL6, and CL10 can start at once.
 
 ### CL1 [ ] core, manual: Stops
 
@@ -782,8 +825,8 @@ Depends on: CL2.
 Depends on: CL1, CL4.
 
 - Breakpoints (set, pending, recomputed as modules change, on a module's cores
-  or given ones, found by address, and kept through detaching and attaching
-  again), `BreakAll`, `Break`, `Step`, `StepOver`, `StepOut`, `Continue`, and
+  or given ones, found by address, enabled and disabled, and kept through
+  detaching and attaching again), `BreakAll`, `Break`, `Step`, `StepOver`, `StepOut`, `Continue`, and
   `GetStops`.
 
 **Verify**
@@ -799,7 +842,8 @@ Depends on: CL1, CL4.
   that returns with `RET.A`; a step ended by another core's breakpoint; a break
   for one core while every core waits; a run with breakpoints matching one
   without, cycle for cycle; breakpoints stopping a processor attached after
-  the one they were set on.
+  the one they were set on; a disabled breakpoint stopping nothing, and
+  stopping again once enabled.
 - Performance: the handler's sorted lists against a bit table, with 1, 10, and
   100 breakpoints, keeping the table only if it is clearly faster.
 
@@ -867,27 +911,45 @@ Depends on: CL8.
 - Standard checks.
 - Unit tests, with the fake frontend: each command, sub-command, and hot key,
   break mode entered and left, the panel opened and closed with it, keys not
-  reaching the Ozzy while stopped, `bp toggle` setting and clearing.
+  reaching the Ozzy while stopped, `bp toggle` setting and clearing, `bp switch`
+  disabling and enabling, `code` and `module files`.
 - By hand: debugging the boot ROM and the default loader in `ozzyterm` (left
   for the user, and said so in the PR).
 
-### CL10 [ ] ozzy/app, manual: The debugger's views
+### CL10 [ ] ozzy/app, ozzy/term: Placements on the right and at the edges
 
-Depends on: CL9.
+Depends on: nothing.
+
+- `ViewPlacement::kRight`, `kTop`, and `kBottom`, laid out by
+  `LayOutConsole`, and the status and prompt moved to `kTop` and `kBottom`.
+  Nothing is placed `kRight` yet, so the panel looks as it did.
+
+**Verify**
+- Standard checks.
+- Unit tests: `LayOutConsole` with a right column of one and two views, beside
+  views above and below the main view, under and over the edge rows, on a
+  console too narrow for it (see To confirm), and with no right column, as
+  now.
+
+### CL11 [ ] ozzy/app, manual: The debugger's views
+
+Depends on: CL9, CL10.
 
 - `CodeView`, `RegistersView`, and `MemoryView`, shown in break mode, with
-  their keys, focus, and `view`, and `bp toggle` and F9 at the code view's
-  selected line.
-- `ozzy/term`, if its placements need it (see To confirm).
+  their keys, focus, and `view`, and `bp toggle` (F9) and `bp switch`
+  (Ctrl+F9) at the code view's selected line.
 - Manual: the views, in the Debugging section.
 
 **Verify**
 - Standard checks.
 - Unit tests, with `view_testing.h`: each view's text at a stop, with source,
-  without a map, with several cores, and with memory across a module's end;
-  scrolling the code view through source and disassembly, and the memory
-  view; F9 setting and clearing a breakpoint at a source line, a label, and an
-  address; F6 passing over the machine view; `view` hiding a view through
-  later stops.
+  without a map, with several cores, with breakpoints enabled and disabled,
+  and with memory across a module's end, with words of single and packed
+  characters; the code view scrolling through source and disassembly, moving
+  between a module's files, and switching to disassembly; the memory view
+  scrolling by rows, pages, memory pages, and banks; F9 and Ctrl+F9 at a
+  source line, a label, and an address; F6 passing over the machine view;
+  `view` hiding a view through later stops; the layout of the debugger's
+  views beside the machine.
 - By hand: stepping through the boot ROM and the loader in `ozzyterm` (left for
   the user).

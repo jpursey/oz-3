@@ -201,10 +201,9 @@ the panel gains `watch` commands beside `bp`.
 - **Background:** [debugger.md](worklog/debugger.md)
 
 A view of the breakpoints in break mode, a line each as `bp list` shows it,
-that takes focus: Enter shows the selected one in the code view, Delete clears
-it, and Space disables or enables it. Disabling is new to the debugger: a
-disabled breakpoint keeps its number and location but stops nothing, which
-`bp disable` and `bp enable` also do.
+with `●` or `○` as the code view marks it, that takes focus: Enter shows the
+selected one in the code view, Delete clears it, and Space disables or
+enables it.
 
 ## Device state in the debugger
 
