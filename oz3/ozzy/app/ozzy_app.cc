@@ -176,11 +176,6 @@ constexpr uint16_t kRightAreaKey = kKeyRight | kKeyCtrl | kKeyAlt;
 constexpr uint16_t kBottomAreaKey = kKeyDown | kKeyCtrl | kKeyAlt;
 constexpr uint16_t kLayoutKey = kKeyUp | kKeyCtrl | kKeyAlt;
 
-// Where the panel's views are.
-const ViewPlacement kStatusPlacement = {.area = ViewArea::kHeader};
-const ViewPlacement kPromptPlacement = {.area = ViewArea::kFooter};
-const ViewPlacement kLogPlacement = {.area = ViewArea::kBottom, .tab = "Log"};
-
 // The areas `area` names, by their names.
 struct AreaName {
   std::string_view name;
@@ -206,9 +201,12 @@ absl::Status CommandError(std::string_view message) {
 OzzyApp::OzzyApp() {
   view_registrations_.push_back(
       views_.Add(&machine_view_, {.area = ViewArea::kMain}));
-  view_registrations_.push_back(views_.Add(&status_view_, kStatusPlacement));
-  view_registrations_.push_back(views_.Add(&log_view_, kLogPlacement));
-  view_registrations_.push_back(views_.Add(&prompt_view_, kPromptPlacement));
+  view_registrations_.push_back(
+      views_.Add(&status_view_, {.area = ViewArea::kHeader}));
+  view_registrations_.push_back(
+      views_.Add(&log_view_, {.area = ViewArea::kBottom, .tab = "Log"}));
+  view_registrations_.push_back(
+      views_.Add(&prompt_view_, {.area = ViewArea::kFooter}));
   view_registrations_.push_back(
       views_.Add(&error_view_, {.area = ViewArea::kFloating}));
 
@@ -409,7 +407,7 @@ void OzzyApp::DoPowerRequest(const PowerRequest& request) {
       PowerOff();
       log_view_.AddLines(absl::StrCat("The Ozzy shut down, exit code ",
                                       request.exit_code, "."));
-      views_.SetShown(&log_view_, true);
+      views_.Reveal(&log_view_);
       SetPanelOpen(true);
       return;
     case PowerCommand::kRestart:
@@ -499,8 +497,8 @@ bool OzzyApp::RunHotKey(uint16_t key) {
     const std::optional<ViewArea> area = views_.GetFocusArea();
     if (area.has_value() && IsTabbedArea(*area)) {
       views_.SelectNextTab(*area, /*backward=*/key == kPreviousTabKey);
+      return true;
     }
-    return true;
   }
   std::optional<absl::StatusOr<std::string>> result = commands_.RunHotKey(key);
   if (!result.has_value()) {
@@ -765,7 +763,11 @@ absl::StatusOr<std::string> OzzyApp::RunView(const gb::ParsedItem& args) {
   for (View* const view :
        std::initializer_list<View*>{&status_view_, &log_view_}) {
     if (view->GetName() == name) {
-      views_.SetShown(view, !views_.IsShown(view));
+      if (views_.IsDrawn(view)) {
+        views_.SetShown(view, false);
+      } else {
+        views_.Reveal(view);
+      }
       return std::string();
     }
   }
@@ -807,7 +809,7 @@ absl::StatusOr<std::string> OzzyApp::RunHelp(const gb::ParsedItem& args) {
   absl::StatusOr<std::string> help =
       name.empty() ? commands_.GetHelp() : commands_.GetHelp(name);
   if (help.ok()) {
-    views_.SetShown(&log_view_, true);
+    views_.Reveal(&log_view_);
   }
   return help;
 }

@@ -732,6 +732,27 @@ TEST(ViewSetTest, AreasShownAndHiddenThroughThePanel) {
   EXPECT_THAT(views.GetDrawn(), ElementsAre(&main, &right, &bottom));
 }
 
+TEST(ViewSetTest, RevealShowsTheViewItsAreaAndItsTab) {
+  ViewSet views;
+  TestView log("log");
+  TestView memory("memory");
+  TestView status("status");
+  ViewRegistration log_reg =
+      views.Add(&log, {.area = ViewArea::kBottom, .tab = "Log"});
+  ViewRegistration memory_reg =
+      views.Add(&memory, {.area = ViewArea::kBottom, .tab = "Memory"});
+  ViewRegistration status_reg = views.Add(&status, {.area = ViewArea::kHeader});
+  views.SetToolViewsShown(true);
+  views.SetShown(&memory, true);
+  views.SetAreaShown(ViewArea::kBottom, false);
+  views.Reveal(&log);
+  EXPECT_TRUE(views.IsAreaShown(ViewArea::kBottom));
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kBottom), "Log");
+  EXPECT_THAT(views.GetDrawn(), ElementsAre(&log));
+  views.Reveal(&status);
+  EXPECT_THAT(views.GetDrawn(), ElementsAre(&log, &status));
+}
+
 TEST(ViewSetTest, BottomLayout) {
   ViewSet views;
   EXPECT_EQ(views.GetBottomLayout(), ViewBottomLayout::kFull);

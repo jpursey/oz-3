@@ -1229,23 +1229,39 @@ TEST_F(OzzyAppTest, AreaWithFocus) {
   EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kMain);
 }
 
-TEST_F(OzzyAppTest, TabKeysTakenWhileThePanelIsOpen) {
-  // With the machine focused and the panel open, the tab keys don't reach it,
-  // as they select tabs, and with the panel closed, they do. The log's area
-  // has one tab, which they keep selected.
+TEST_F(OzzyAppTest, TabKeysTakenInAnAreaWithTabs) {
+  // With the log focused, the tab keys select tabs (the log's area has one,
+  // which they keep selected). With the machine focused, they reach it, as
+  // its area has no tabs.
   LoadAtFirstPowerOn(kShutDownWithTypedKey);
   AddFrame({kPanelKey, kHelpKey, kKeyF6, kKeyF6, kNextTabKey, kPreviousTabKey});
-  AddFrame({kKeyF6 | kKeyShift, kNextTabKey, kPreviousTabKey});
-  AddFrame({kPanelKey, kNextTabKey});
+  AddFrame({kKeyF6 | kKeyShift, kNextTabKey});
   AddFrame();
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_EQ(GetFrame(0).focus_area, ViewArea::kBottom);
   EXPECT_THAT(GetShownNames(0),
               ElementsAre("machine", "status", "log", "prompt"));
-  EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kMain);
   EXPECT_THAT(GetLogLines(),
               Contains(absl::StrCat("The Ozzy shut down, exit code ",
                                     kNextTabKey, ".")));
+}
+
+TEST_F(OzzyAppTest, ShowingTheLogShowsItsArea) {
+  // Help, and Ctrl+L, show the log with its area, which was hidden.
+  AddFrame({kPanelKey, kBottomAreaKey, kHelpKey});
+  AddFrame({kBottomAreaKey});
+  AddFrame({kLogKey});
+  AddFrame({kLogKey});
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_THAT(GetShownNames(0),
+              ElementsAre("machine", "status", "log", "prompt"));
+  EXPECT_THAT(GetShownNames(1), ElementsAre("machine", "status", "prompt"));
+  EXPECT_THAT(GetShownNames(2),
+              ElementsAre("machine", "status", "log", "prompt"));
+  EXPECT_THAT(
+      GetFrame(2).shown_areas,
+      ElementsAre(ViewArea::kLeft, ViewArea::kRight, ViewArea::kBottom));
+  EXPECT_THAT(GetShownNames(3), ElementsAre("machine", "status", "prompt"));
 }
 
 TEST_F(OzzyAppTest, HelpShowsTheLog) {

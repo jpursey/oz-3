@@ -133,6 +133,19 @@ void ViewSet::SetPlacement(View* view, ViewPlacement placement) {
   UpdateFocus();
 }
 
+void ViewSet::Reveal(View* view) {
+  const int index = FindIndex(view);
+  CHECK(index >= 0) << "View is not in this ViewSet";
+  SetShown(view, true);
+
+  // The placement is copied, as selecting a tab may change the entries.
+  const ViewPlacement placement = entries_[index].placement;
+  if (IsTabbedArea(placement.area)) {
+    SetAreaShown(placement.area, true);
+    SelectTab(placement.area, placement.tab);
+  }
+}
+
 bool ViewSet::IsShown(const View* view) const {
   const int index = FindIndex(view);
   return index >= 0 && entries_[index].shown;
@@ -160,6 +173,10 @@ bool ViewSet::IsDrawn(const Entry& entry) const {
   const ViewArea area = entry.placement.area;
   return !IsTabbedArea(area) || (tabbed_areas_[GetTabbedIndex(area)].shown &&
                                  entry.placement.tab == GetSelectedTab(area));
+}
+
+bool ViewSet::IsFocusable(const Entry& entry) const {
+  return IsDrawn(entry) && !entry.view->IsModal() && entry.view->TakesKeys();
 }
 
 bool ViewSet::IsDrawn(const View* view) const {
@@ -210,8 +227,7 @@ View* ViewSet::FindFocusIn(ViewArea area) const {
   View* found = nullptr;
   int found_order = 0;
   for (const Entry& entry : entries_) {
-    if (entry.placement.area != area || !IsDrawn(entry) ||
-        entry.view->IsModal() || !entry.view->TakesKeys()) {
+    if (entry.placement.area != area || !IsFocusable(entry)) {
       continue;
     }
     if (found == nullptr || entry.placement.order < found_order) {
@@ -282,8 +298,7 @@ View* ViewSet::FindNextFocus(const View* from, bool backward) const {
   for (int i = 1; i <= count; ++i) {
     const int next = index + (backward ? -i : i);
     const Entry& entry = entries_[(next + count) % count];
-    if (entry.view != from && IsDrawn(entry) && !entry.view->IsModal() &&
-        entry.view->TakesKeys()) {
+    if (entry.view != from && IsFocusable(entry)) {
       return entry.view;
     }
   }
@@ -404,24 +419,14 @@ void ViewSet::SelectNextTab(ViewArea area, bool backward) {
 }
 
 std::string_view ViewSet::GetSelectedTab(ViewArea area) const {
-  // The first tab (see GetTabs) is that of the first shown view of the lowest
-  // order.
+  const std::vector<std::string_view> tabs = GetTabs(area);
+  if (tabs.empty()) {
+    return {};
+  }
   const std::string& selected =
       tabbed_areas_[GetTabbedIndex(area)].selected_tab;
-  const Entry* first = nullptr;
-  for (const Entry& entry : entries_) {
-    if (entry.placement.area != area || !entry.shown) {
-      continue;
-    }
-    if (entry.placement.tab == selected) {
-      return entry.placement.tab;
-    }
-    if (first == nullptr || entry.placement.order < first->placement.order) {
-      first = &entry;
-    }
-  }
-  return first != nullptr ? std::string_view(first->placement.tab)
-                          : std::string_view();
+  const auto it = absl::c_find(tabs, selected);
+  return it != tabs.end() ? *it : tabs.front();
 }
 
 std::vector<const View*> ViewSet::GetDrawnIn(ViewArea area) const {

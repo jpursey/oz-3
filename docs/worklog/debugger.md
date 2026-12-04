@@ -1120,7 +1120,7 @@ Depends on: CL8.
 - By hand: debugging the boot ROM and the default loader in `ozzyterm` (left
   for the user, and said so in the PR).
 
-### CL10 [~] ozzy/ui, ozzy/app, ozzy/term, manual: Areas and tabs
+### CL10 [x] ozzy/ui, ozzy/app, ozzy/term, manual: Areas and tabs
 
 Depends on: nothing.
 

@@ -94,6 +94,10 @@ class ViewSet final {
   void SetShown(View* view, bool shown);
   bool IsShown(const View* view) const;
 
+  // Shows `view`, which must be in the set, with its area, and selects its
+  // tab, so it is drawn while the tool views are shown.
+  void Reveal(View* view);
+
   // Shows or hides the tool views, as a group, keeping each view's own shown
   // state. They are hidden at first.
   void SetToolViewsShown(bool shown);
@@ -209,6 +213,10 @@ class ViewSet final {
   void Remove(View* view);
   int FindIndex(const View* view) const;  // -1 if it isn't in the set.
   bool IsDrawn(const Entry& entry) const;
+
+  // Returns whether focus may move to `entry`'s view: it is drawn, takes keys,
+  // and isn't modal.
+  bool IsFocusable(const Entry& entry) const;
   View* FindNextFocus(const View* from, bool backward) const;
 
   // Returns the index of `area` in tabbed_areas_, which it must be in.
