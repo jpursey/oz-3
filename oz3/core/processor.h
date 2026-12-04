@@ -181,9 +181,9 @@ class Processor final {
 
   uint8_t DoRaiseInterrupt(int interrupt, uint8_t cores, bool shared);
 
-  // Called when core `core_index` traps, partway through its step of the
-  // current cycle: stops the processor, or lets the core run on in the same
-  // cycle, as the trap handler says.
+  // Called when core `core_index` has trapped in its step of the current
+  // cycle: stops the processor, or lets the core run on in the same cycle, as
+  // the trap handler says.
   void HandleTrap(int core_index);
 
   // Returns the index in mailboxes_ of the mailbox from `from_core` to
@@ -208,8 +208,8 @@ class Processor final {
 
   TrapHandler* trap_handler_ = nullptr;
 
-  // The cores that stopped the last Execute. Each is in its trap, partway
-  // through its step of the last cycle, which the next Execute finishes first.
+  // The cores that stopped the last Execute. Each is in its trap, which the
+  // next Execute ends, so the core fetches in its next step.
   uint8_t stopped_cores_ = 0;
 };
 static_assert(sizeof(Processor) <= 1024, "Processor is too large");

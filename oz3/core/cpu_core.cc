@@ -364,6 +364,10 @@ void CpuCore::Execute() {
       case State::kStartInstruction:
         StartInstruction();
         break;
+      case State::kPendingTrap:
+        // The CODE lock is held, as the lock check above passed.
+        state_ = State::kTrap;
+        break;
       case State::kTrap:
         // A trap ends the step without a cycle, so a stop costs none. The
         // processor decides whether to stop, and ends the trap.
@@ -473,7 +477,7 @@ void CpuCore::StartInterrupt() {
   if (!lock_->IsLocked()) {
     exec_cycles_ += 1;
   }
-  state_ = trap_ ? State::kTrap : State::kFetchInstruction;
+  state_ = trap_ ? State::kPendingTrap : State::kFetchInstruction;
 }
 
 void CpuCore::ReturnFromInterrupt() {
@@ -515,7 +519,7 @@ void CpuCore::StartInstruction() {
   if (!lock_->IsLocked()) {
     exec_cycles_ += 1;
   }
-  state_ = trap_ ? State::kTrap : State::kFetchInstruction;
+  state_ = trap_ ? State::kPendingTrap : State::kFetchInstruction;
 }
 
 void CpuCore::FetchInstruction() {

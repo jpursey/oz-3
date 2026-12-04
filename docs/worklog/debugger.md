@@ -516,22 +516,22 @@ class CpuCore {
   // As Processor::SetTrap, for this core.
   void SetTrap(bool trap);
 
-  // Where the next fetch is: the physical bank, and BC + IP.
-  int GetFetchBank() const;
-  uint16_t GetFetchAddress() const;
+  // Where a core in kTrap trapped: the physical bank, and BC + IP.
+  int GetTrapBank() const;
+  uint16_t GetTrapAddress() const;
 };
 ```
 
 - **The core's state machine holds the trap** (`State::kTrap`). A core whose
-  trap is set goes from `kStartInstruction` or `kStartInterrupt` to `kTrap`
-  rather than `kFetchInstruction`, and once it holds its `CODE` lock, `kTrap`
-  ends its step without a cycle. The core has no notion of a breakpoint, and
-  never calls the processor.
-- **The processor decides.** A core step that ends without a cycle has
+  trap is set goes from `kStartInstruction` or `kStartInterrupt` to
+  `kPendingTrap` rather than `kFetchInstruction`. Once it holds its `CODE`
+  lock, it goes to `kTrap`, which ends its step without a cycle. The core has
+  no notion of a breakpoint, and never calls the processor.
+- **The processor decides.** A core that ends its step in `kTrap` has
   trapped. The processor asks the handler (a virtual call per instruction on
   that core), and either ends the trap and steps the core again in the same
-  cycle, or records the stop. The next `Execute` ends each stopped core's trap
-  and steps it, in the cycle it stopped in, before its first cycle.
+  cycle, or records the stop. The next `Execute` ends each stopped core's
+  trap, and the core's step is still due, so the first cycle runs it.
 - **Setting a trap takes no lock.** The core keeps the value it was given, and
   reads it only as it starts an instruction, as it takes a raised interrupt
   between instructions. So the debugger can set it on many cores at once

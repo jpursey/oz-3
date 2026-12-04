@@ -85,14 +85,12 @@ Device* Processor::GetDevice(std::string_view name) {
 }
 
 Cycles Processor::Execute(Cycles cycles) {
-  // Cores that stopped the last Execute finish their step of the cycle they
-  // stopped in, which the other components have already run, before the next
-  // cycle starts.
+  // Cores that stopped the last Execute fetch the instruction they stopped
+  // before in their next step, which is still due, so the first cycle runs it.
   if (stopped_cores_ != 0) {
     for (int i = 0; i < num_cores_; ++i) {
       if ((stopped_cores_ & (1 << i)) != 0) {
         cores_[i]->EndTrap({});
-        cores_[i]->Step({});
       }
     }
     stopped_cores_ = 0;
@@ -106,9 +104,7 @@ Cycles Processor::Execute(Cycles cycles) {
       CpuCore* const core = cores_[i].get();
       if (core->GetDueCycle() < cycle) {
         core->Step({});
-
-        // A core ends a step without a cycle only when it traps.
-        if (core->GetDueCycle() < cycle) [[unlikely]] {
+        if (core->GetState() == CpuCore::State::kTrap) [[unlikely]] {
           HandleTrap(i);
         }
       }
@@ -146,12 +142,9 @@ void Processor::SetTrapHandler(TrapHandler* handler) {
 
 void Processor::HandleTrap(int core_index) {
   CpuCore* const core = cores_[core_index].get();
-  CHECK(core->GetState() == CpuCore::State::kTrap)
-      << "Core " << core_index << " ended a step without a cycle, but not at "
-      << "a trap";
   if (trap_handler_ == nullptr ||
-      trap_handler_->ShouldStop(core_index, core->GetFetchBank(),
-                                core->GetFetchAddress())) {
+      trap_handler_->ShouldStop(core_index, core->GetTrapBank(),
+                                core->GetTrapAddress())) {
     stopped_cores_ |= static_cast<uint8_t>(1 << core_index);
     return;
   }

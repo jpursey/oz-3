@@ -254,8 +254,8 @@ class CpuCore final : public ExecutionComponent {
 
     // The core is starting execution of the interrupt.
     // Transitions to:
-    //   - kTrap if the core's trap is set (see SetTrap), or else
-    //     kFetchInstruction, after locking CODE memory.
+    //   - kPendingTrap if the core's trap is set (see SetTrap), or else
+    //     kFetchInstruction, after requesting the CODE memory lock.
     kStartInterrupt,
 
     // The core is returning from an interrupt (reversing PushInterruptState).
@@ -266,14 +266,20 @@ class CpuCore final : public ExecutionComponent {
     // The core is ready to start a new instruction.
     // Transitions to:
     //   - kHandleInterrupt if an interrupt is raised and interrupts are enabled
-    //   - kTrap if the core's trap is set (see SetTrap), or else
-    //     kFetchInstruction, after locking CODE memory.
+    //   - kPendingTrap if the core's trap is set (see SetTrap), or else
+    //     kFetchInstruction, after requesting the CODE memory lock.
     kStartInstruction,
 
     // The core's trap is set, so it is going to trap before it fetches the
-    // next instruction, when it is able (memory lock completes). The trap ends
-    // the step without a cycle, for the processor to decide whether to stop
-    // (see Processor::SetTrap). A core that stopped the processor is here.
+    // next instruction, when it is able (memory lock completes).
+    // Transitions to:
+    //   - kTrap once it holds the CODE memory lock, with no cycle spent.
+    kPendingTrap,
+
+    // The core has trapped before it fetches the next instruction (at
+    // GetTrapAddress in GetTrapBank). It ends its step here without a cycle,
+    // for the processor to decide whether to stop (see Processor::SetTrap). A
+    // core that stopped the processor is here.
     // Transitions to:
     //   - kFetchInstruction when the processor lets it run on, or resumes it
     //     after a stop (EndTrap).
@@ -543,12 +549,15 @@ class CpuCore final : public ExecutionComponent {
   // Sets or clears the core's trap, as Processor::SetTrap does for this core.
   void SetTrap(bool trap) { trap_ = trap; }
 
-  // Returns the physical memory bank and address the core fetches its next
-  // instruction from (BC + IP in its CODE bank). This is where a core in
-  // kTrap trapped. A core partway through an instruction has already moved IP
-  // past it.
-  int GetFetchBank() const { return Banks::FromWord(r_[MB]).code; }
-  uint16_t GetFetchAddress() const {
+  // Return the physical memory bank and address of the instruction a core in
+  // kTrap trapped before, which it fetches once the trap ends (BC + IP in its
+  // CODE bank). Only valid in kTrap.
+  int GetTrapBank() const {
+    DCHECK(state_ == State::kTrap);
+    return Banks::FromWord(r_[MB]).code;
+  }
+  uint16_t GetTrapAddress() const {
+    DCHECK(state_ == State::kTrap);
     return static_cast<uint16_t>(r_[BC] + r_[IP]);
   }
 

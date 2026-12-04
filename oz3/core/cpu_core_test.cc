@@ -5829,9 +5829,8 @@ TEST_F(CpuCoreTest, ReadOnlyRegisters) {
 // Traps and stops
 //==============================================================================
 
-// Executes `cycles` cycles of `processor`, resuming after each stop, and then
-// finishes the step of any core that stopped in the last cycle, so the machine
-// is as a run without stops leaves it. Returns the number of stops.
+// Executes `cycles` cycles of `processor`, resuming after each stop, and
+// returns the number of stops.
 int ExecuteThroughStops(Processor& processor, Cycles cycles) {
   int stops = 0;
   while (cycles > 0) {
@@ -5843,15 +5842,13 @@ int ExecuteThroughStops(Processor& processor, Cycles cycles) {
       ++stops;
     }
   }
-  EXPECT_EQ(processor.Execute(0), 0);
   return stops;
 }
 
 // Everything a program running on a processor can change: each core's
 // registers, cycles, and state, and the memory of bank 0. A core whose trap is
-// set waits for its CODE lock in kTrap rather than kFetchInstruction, so the
-// two are the same here for a core that is waiting, and not one that trapped
-// (whose step of the cycle ended early).
+// set waits for its CODE lock in kPendingTrap rather than kFetchInstruction, so
+// the two are the same here.
 struct MachineSnapshot {
   explicit MachineSnapshot(Processor& processor)
       : cycles(processor.GetCycles()) {
@@ -5860,10 +5857,9 @@ struct MachineSnapshot {
       CpuCore::Registers& core_registers = registers.emplace_back();
       core->GetRegisters(core_registers);
       core_cycles.push_back(core->GetCycles());
-      const bool waiting_to_trap = core->GetState() == CpuCore::State::kTrap &&
-                                   core->GetDueCycle() >= processor.GetCycles();
-      states.push_back(waiting_to_trap ? CpuCore::State::kFetchInstruction
-                                       : core->GetState());
+      states.push_back(core->GetState() == CpuCore::State::kPendingTrap
+                           ? CpuCore::State::kFetchInstruction
+                           : core->GetState());
     }
     const MemoryBank* const bank = processor.GetMemory(0);
     const absl::Span<const uint16_t> mem =
@@ -5939,6 +5935,13 @@ class CpuCoreTrapTest : public CpuCoreTest {
     stops += ExecuteThroughStops(processor, 500);
     processor.RaiseInterrupt(1);
     stops += ExecuteThroughStops(processor, 2000);
+
+    // A stopped core runs the rest of its step in the next cycle, so the runs
+    // match once each core has run on past its last stop. Cores that are
+    // already about to trap still do.
+    processor.SetTrap(kAllCores, false);
+    stops += ExecuteThroughStops(processor, 100);
+    EXPECT_EQ(processor.GetStoppedCores(), 0);
     return {MachineSnapshot(processor), stops};
   }
 
@@ -6091,6 +6094,22 @@ TEST_F(CpuCoreTrapTest, CoresStopInTheSameCycle) {
   }
 }
 
+TEST_F(CpuCoreTrapTest, WaitsForCodeLockBeforeTrapping) {
+  ASSERT_TRUE(InitAndReset({.num_cores = 2}));
+  Processor& processor = GetProcessor();
+  processor.SetTrap(0b10, true);
+
+  // Core 0 holds the bank's lock through its first instruction, so core 1
+  // waits for it, and traps once it has it.
+  EXPECT_EQ(processor.Execute(1), 1);
+  EXPECT_EQ(processor.GetStoppedCores(), 0);
+  EXPECT_EQ(GetState(1).core.GetState(), CpuCore::State::kPendingTrap);
+  EXPECT_EQ(processor.Execute(100), kCpuCoreFetchAndDecodeCycles);
+  EXPECT_EQ(processor.GetStoppedCores(), 0b10);
+  EXPECT_EQ(GetState(1).core.GetState(), CpuCore::State::kTrap);
+  EXPECT_EQ(GetState(1).core.GetTrapAddress(), 0);
+}
+
 TEST_F(CpuCoreTrapTest, SetTrapTakesEffectAtEachCoresNextInstruction) {
   ASSERT_TRUE(InitAndReset({.num_cores = 3, .num_memory_banks = 3}));
   for (int i = 0; i < 3; ++i) {
@@ -6162,7 +6181,7 @@ TEST_F(CpuCoreTrapTest, RunsCycleForCycleAsWithoutStops) {
 
   // The program ran: each core looped and handled its interrupts, and they
   // raced on the counter they share.
-  ASSERT_EQ(without.snapshot.cycles, 3000);
+  ASSERT_EQ(without.snapshot.cycles, 3100);
   for (int i = 0; i < 3; ++i) {
     const CpuCore::Registers& r = without.snapshot.registers[i];
     EXPECT_GT(r[CpuCore::R3], 10) << "Core " << i;
