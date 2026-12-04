@@ -621,8 +621,13 @@ struct DebugAddressInfo {
 };
 
 // An absolute address, or a location relative to a module (by name, or any
-// module): a source line, a label and offset, or a segment and offset.
-struct DebugLocation { ... };
+// module): a source line, a label and offset, or a segment and offset. Each
+// relative one has an optional module, none for every module.
+struct DebugLine { module; file; line; };
+struct DebugLabel { module; label; offset; };
+struct DebugSegmentOffset { module; segment; offset; };
+using DebugLocation =
+    std::variant<DebugAddress, DebugLine, DebugLabel, DebugSegmentOffset>;
 
 // A core's instruction set syntax, for disassembly, on the cores in `cores`.
 struct DebugSyntax {
@@ -757,8 +762,9 @@ class SourceFiles { ... };  // Reads and keeps a map's source files, at their
 - **`FindMap`** looks in each place in order: a map file whose name is the
   module's with the extension `.oz3m`, or a folder holding one, in any case.
   **`SourceFiles`** reads each source file once, when first asked for its
-  lines, and again once a module is given a new map, as a rebuild may have
-  changed it. Neither is used by `Debugger` itself.
+  lines (a span, empty for a file that doesn't read), and forgets every file
+  once a module is given a new map, as a rebuild may have changed them, so
+  each is read again. Neither is used by `Debugger` itself.
 
 **Brittleness:** while attached, the processor holds the debugger as its trap
 handler, a raw pointer, and the debugger holds the processor. Neither order of

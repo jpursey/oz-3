@@ -22,12 +22,12 @@ namespace {
 
 using ::testing::HasSubstr;
 
-// Returns the location `text` parses to, or a default location after a test
-// failure if it doesn't parse.
+// Returns the location `text` parses to, or an address after a test failure
+// if it doesn't parse.
 DebugLocation Parse(std::string_view text) {
   absl::StatusOr<DebugLocation> location = ParseLocation(text);
   EXPECT_TRUE(location.ok()) << text << ": " << location.status();
-  return location.value_or(DebugLocation{});
+  return location.value_or(DebugAddress{});
 }
 
 // Returns the message of the error parsing `text`, or "" after a test failure
@@ -38,23 +38,18 @@ std::string ParseError(std::string_view text) {
   return location.ok() ? "" : std::string(location.status().message());
 }
 
-DebugLocation Relative(DebugLocation::Kind kind,
-                       std::optional<std::string> module) {
-  return {.kind = kind, .module = std::move(module)};
-}
-
 //==============================================================================
 // ParseLocation and FormatLocation
 //==============================================================================
 
 TEST(DebugTextTest, Address) {
-  EXPECT_EQ(Parse("0:1200"), (DebugLocation{.address = {0, 0x1200}}));
-  EXPECT_EQ(Parse(" f:ffFF "), (DebugLocation{.address = {15, 0xFFFF}}));
-  EXPECT_EQ(Parse("00:0"), (DebugLocation{.address = {0, 0}}));
-  EXPECT_EQ(FormatLocation({.address = {0, 0x1200}}), "0:1200");
-  EXPECT_EQ(FormatLocation({.address = {10, 0xA0}}), "A:00A0");
-  EXPECT_EQ(Parse("A:00A0"), (DebugLocation{.address = {10, 0xA0}}));
-  EXPECT_EQ(Parse("a:beef"), (DebugLocation{.address = {10, 0xBEEF}}));
+  EXPECT_EQ(Parse("0:1200"), DebugLocation(DebugAddress{0, 0x1200}));
+  EXPECT_EQ(Parse(" f:ffFF "), DebugLocation(DebugAddress{15, 0xFFFF}));
+  EXPECT_EQ(Parse("00:0"), DebugLocation(DebugAddress{0, 0}));
+  EXPECT_EQ(FormatLocation(DebugAddress{0, 0x1200}), "0:1200");
+  EXPECT_EQ(FormatLocation(DebugAddress{10, 0xA0}), "A:00A0");
+  EXPECT_EQ(Parse("A:00A0"), DebugLocation(DebugAddress{10, 0xA0}));
+  EXPECT_EQ(Parse("a:beef"), DebugLocation(DebugAddress{10, 0xBEEF}));
 
   EXPECT_THAT(ParseError("10:0"), HasSubstr("A bank must be"));
   EXPECT_THAT(ParseError("0:10000"), HasSubstr("An address must be"));
@@ -66,16 +61,17 @@ TEST(DebugTextTest, Address) {
 }
 
 TEST(DebugTextTest, Line) {
-  DebugLocation line = Relative(DebugLocation::Kind::kLine, std::nullopt);
+  DebugLine line;
   line.file = "loader.oza";
   line.line = 42;
-  EXPECT_EQ(Parse("[\"loader.oza\":42]"), line);
+  EXPECT_EQ(Parse("[\"loader.oza\":42]"), DebugLocation(line));
   EXPECT_EQ(FormatLocation(line), "[\"loader.oza\":42]");
 
   line.module = "<LOADER>";
   line.file = "os/main file.oza";
   line.line = 1;
-  EXPECT_EQ(Parse("\"<LOADER>\" [ \"os/main file.oza\" : 1 ]"), line);
+  EXPECT_EQ(Parse("\"<LOADER>\" [ \"os/main file.oza\" : 1 ]"),
+            DebugLocation(line));
   EXPECT_EQ(FormatLocation(line), "\"<LOADER>\"[\"os/main file.oza\":1]");
 
   EXPECT_THAT(ParseError("[\"a.oza\":0]"), HasSubstr("A line must be"));
@@ -85,29 +81,29 @@ TEST(DebugTextTest, Line) {
 }
 
 TEST(DebugTextTest, Label) {
-  DebugLocation label = Relative(DebugLocation::Kind::kLabel, std::nullopt);
+  DebugLabel label;
   label.label = "MAIN@LOOP";
-  EXPECT_EQ(Parse("[MAIN@LOOP]"), label);
+  EXPECT_EQ(Parse("[MAIN@LOOP]"), DebugLocation(label));
   EXPECT_EQ(FormatLocation(label), "[MAIN@LOOP]");
 
   label.offset = 0x2A;
   label.module = "OZOS.SYS";
-  EXPECT_EQ(Parse("\"OZOS.SYS\"[MAIN@LOOP+2a]"), label);
+  EXPECT_EQ(Parse("\"OZOS.SYS\"[MAIN@LOOP+2a]"), DebugLocation(label));
   EXPECT_EQ(FormatLocation(label), "\"OZOS.SYS\"[MAIN@LOOP+2A]");
 
-  label = Relative(DebugLocation::Kind::kLabel, std::nullopt);
+  label = DebugLabel{};
   label.label = "@loop";
-  EXPECT_EQ(Parse("[@loop]"), label);
+  EXPECT_EQ(Parse("[@loop]"), DebugLocation(label));
   label.label = "WAITIN#2@WAIT";
   label.offset = 1;
-  EXPECT_EQ(Parse("[WAITIN#2@WAIT+1]"), label);
+  EXPECT_EQ(Parse("[WAITIN#2@WAIT+1]"), DebugLocation(label));
   label.offset = 0xBEEF;
-  EXPECT_EQ(Parse("[WAITIN#2@WAIT+BEEF]"), label);
+  EXPECT_EQ(Parse("[WAITIN#2@WAIT+BEEF]"), DebugLocation(label));
   label.offset = 1;
   EXPECT_EQ(FormatLocation(label), "[WAITIN#2@WAIT+1]");
   label.label = "_A1";
   label.offset = 0;
-  EXPECT_EQ(Parse("[_A1]"), label);
+  EXPECT_EQ(Parse("[_A1]"), DebugLocation(label));
 
   // A label never starts with a digit, so this is a segment missing its
   // offset.
@@ -122,31 +118,30 @@ TEST(DebugTextTest, Label) {
 
 TEST(DebugTextTest, LabelThatIsAModulesName) {
   // A module's name is a string, so a label is never read as one.
-  DebugLocation label = Relative(DebugLocation::Kind::kLabel, std::nullopt);
+  DebugLabel label;
   label.label = "MAIN";
-  EXPECT_EQ(Parse("[MAIN]"), label);
+  EXPECT_EQ(Parse("[MAIN]"), DebugLocation(label));
   label.module = "MAIN";
-  EXPECT_EQ(Parse("\"MAIN\"[MAIN]"), label);
+  EXPECT_EQ(Parse("\"MAIN\"[MAIN]"), DebugLocation(label));
   EXPECT_FALSE(ParseLocation("MAIN[MAIN]").ok());
 }
 
 TEST(DebugTextTest, SegmentOffset) {
-  DebugLocation segment =
-      Relative(DebugLocation::Kind::kSegment, std::string("OZOS.SYS"));
+  DebugSegmentOffset segment{.module = std::string("OZOS.SYS")};
   segment.offset = 0x1A0;
-  EXPECT_EQ(Parse("\"OZOS.SYS\"[0:1A0]"), segment);
+  EXPECT_EQ(Parse("\"OZOS.SYS\"[0:1A0]"), DebugLocation(segment));
   EXPECT_EQ(FormatLocation(segment), "\"OZOS.SYS\"[0:1A0]");
 
   segment.module = std::nullopt;
   segment.segment = 12;
   segment.offset = 0;
-  EXPECT_EQ(Parse("[12:0]"), segment);
+  EXPECT_EQ(Parse("[12:0]"), DebugLocation(segment));
   EXPECT_EQ(FormatLocation(segment), "[12:0]");
 
   // A file is a string, so a segment is never read as a line.
-  DebugLocation line = Relative(DebugLocation::Kind::kLine, std::nullopt);
+  DebugLine line;
   line.file = "12";
-  EXPECT_EQ(Parse("[\"12\":1]"), line);
+  EXPECT_EQ(Parse("[\"12\":1]"), DebugLocation(line));
 
   EXPECT_THAT(ParseError("[A:0]"), HasSubstr("Expected ']'"));
   EXPECT_THAT(ParseError("[1A:0]"), HasSubstr("A segment must be"));
@@ -159,22 +154,22 @@ TEST(DebugTextTest, ModuleNameWithAnyPrintableCharacter) {
   for (char c = ' '; c <= '~'; ++c) {
     name.push_back(c);
   }
-  DebugLocation location = Relative(DebugLocation::Kind::kSegment, name);
+  DebugSegmentOffset location{.module = name};
   const std::string text = FormatLocation(location);
-  EXPECT_EQ(Parse(text), location);
+  EXPECT_EQ(Parse(text), DebugLocation(location));
 }
 
 TEST(DebugTextTest, QuoteInString) {
   // A '"' in a string is written "", in a module's name or a file.
-  DebugLocation label = Relative(DebugLocation::Kind::kLabel, "A\"B");
+  DebugLabel label{.module = "A\"B"};
   label.label = "MAIN";
-  EXPECT_EQ(Parse(R"("A""B"[MAIN])"), label);
+  EXPECT_EQ(Parse(R"("A""B"[MAIN])"), DebugLocation(label));
   EXPECT_EQ(FormatLocation(label), R"("A""B"[MAIN])");
 
-  DebugLocation line = Relative(DebugLocation::Kind::kLine, "\"");
+  DebugLine line{.module = "\""};
   line.file = "say \"hi\".oza";
   line.line = 3;
-  EXPECT_EQ(Parse(R"(""""["say ""hi"".oza":3])"), line);
+  EXPECT_EQ(Parse(R"(""""["say ""hi"".oza":3])"), DebugLocation(line));
   EXPECT_EQ(FormatLocation(line), R"(""""["say ""hi"".oza":3])");
 
   EXPECT_FALSE(ParseLocation(R"("A"B"[MAIN])").ok());

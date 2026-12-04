@@ -8,6 +8,9 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
+#include <utility>
+#include <variant>
 
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
@@ -141,44 +144,44 @@ class NumberReader final {
   const gb::Lexer* const lexer_;
 };
 
-// Reads the place of a relative location from `place` into `location`.
-absl::Status ReadPlace(const NumberReader& reader, const gb::ParsedItem& place,
-                       DebugLocation& location) {
+// Returns the relative location of `place`, in `module`.
+absl::StatusOr<DebugLocation> ReadPlace(const NumberReader& reader,
+                                        const gb::ParsedItem& place,
+                                        std::optional<std::string> module) {
   if (const gb::ParsedItem* file = place.GetItem("file"); file != nullptr) {
-    location.kind = DebugLocation::Kind::kLine;
-    location.file = std::string(file->GetToken().GetString());
     absl::StatusOr<int> line =
         reader.ReadDecimal(place.GetToken("line"), 1, 999'999'999, "A line");
     if (!line.ok()) {
       return line.status();
     }
-    location.line = *line;
-    return absl::OkStatus();
+    return DebugLine{.module = std::move(module),
+                     .file = std::string(file->GetToken().GetString()),
+                     .line = *line};
   }
 
+  int offset = 0;
+  if (const gb::ParsedItem* offset_item = place.GetItem("offset");
+      offset_item != nullptr) {
+    absl::StatusOr<int> value = reader.ReadHex(
+        offset_item->GetToken(), kMemoryBankMaxSize - 1, "An offset");
+    if (!value.ok()) {
+      return value.status();
+    }
+    offset = *value;
+  }
   if (const gb::ParsedItem* segment = place.GetItem("segment");
       segment != nullptr) {
-    location.kind = DebugLocation::Kind::kSegment;
     absl::StatusOr<int> index = reader.ReadDecimal(
         segment->GetToken(), 0, kMemoryBankMaxSize - 1, "A segment");
     if (!index.ok()) {
       return index.status();
     }
-    location.segment = *index;
-  } else {
-    location.kind = DebugLocation::Kind::kLabel;
-    location.label = std::string(place.GetToken("label").GetString());
+    return DebugSegmentOffset{
+        .module = std::move(module), .segment = *index, .offset = offset};
   }
-  if (const gb::ParsedItem* offset = place.GetItem("offset");
-      offset != nullptr) {
-    absl::StatusOr<int> value =
-        reader.ReadHex(offset->GetToken(), kMemoryBankMaxSize - 1, "An offset");
-    if (!value.ok()) {
-      return value.status();
-    }
-    location.offset = *value;
-  }
-  return absl::OkStatus();
+  return DebugLabel{.module = std::move(module),
+                    .label = std::string(place.GetToken("label").GetString()),
+                    .offset = offset};
 }
 
 // Returns whether `text` is printable ASCII, which a string can hold.
@@ -190,6 +193,13 @@ bool IsPrintable(std::string_view text) {
 void AppendString(std::string_view value, std::string& text) {
   absl::StrAppend(&text, "\"", absl::StrReplaceAll(value, {{"\"", "\"\""}}),
                   "\"");
+}
+
+// Appends `module` to `text` as a string, if it names one.
+void AppendModule(const std::optional<std::string>& module, std::string& text) {
+  if (module.has_value()) {
+    AppendString(*module, text);
+  }
 }
 
 }  // namespace
@@ -211,18 +221,14 @@ absl::StatusOr<DebugLocation> ParseLocation(std::string_view text) {
   }
 
   const NumberReader reader(&lexer);
-  DebugLocation location;
   if (const gb::ParsedItem* place = result->GetItem("place");
       place != nullptr) {
-    if (const gb::ParsedItem* module = result->GetItem("module");
-        module != nullptr) {
-      location.module = std::string(module->GetToken().GetString());
+    std::optional<std::string> module;
+    if (const gb::ParsedItem* module_item = result->GetItem("module");
+        module_item != nullptr) {
+      module = std::string(module_item->GetToken().GetString());
     }
-    if (absl::Status status = ReadPlace(reader, *place, location);
-        !status.ok()) {
-      return status;
-    }
-    return location;
+    return ReadPlace(reader, *place, std::move(module));
   }
 
   absl::StatusOr<int> bank =
@@ -235,59 +241,50 @@ absl::StatusOr<DebugLocation> ParseLocation(std::string_view text) {
   if (!address.ok()) {
     return address.status();
   }
-  location.address = {*bank, static_cast<uint16_t>(*address)};
-  return location;
+  return DebugAddress{*bank, static_cast<uint16_t>(*address)};
 }
 
 std::string FormatLocation(const DebugLocation& location) {
-  if (location.kind == DebugLocation::Kind::kAddress) {
-    return absl::StrFormat("%X:%04X", location.address.bank,
-                           location.address.address);
+  if (const DebugAddress* address = std::get_if<DebugAddress>(&location)) {
+    return absl::StrFormat("%X:%04X", address->bank, address->address);
   }
   std::string text;
-  if (location.module.has_value()) {
-    AppendString(*location.module, text);
-  }
-  text.push_back('[');
-  switch (location.kind) {
-    case DebugLocation::Kind::kAddress:
-      break;
-    case DebugLocation::Kind::kLine:
-      AppendString(location.file, text);
-      absl::StrAppend(&text, ":", location.line);
-      break;
-    case DebugLocation::Kind::kLabel:
-      absl::StrAppend(&text, location.label);
-      if (location.offset != 0) {
-        absl::StrAppendFormat(&text, "+%X", location.offset);
-      }
-      break;
-    case DebugLocation::Kind::kSegment:
-      absl::StrAppendFormat(&text, "%d:%X", location.segment, location.offset);
-      break;
+  if (const DebugLine* line = std::get_if<DebugLine>(&location)) {
+    AppendModule(line->module, text);
+    text.push_back('[');
+    AppendString(line->file, text);
+    absl::StrAppend(&text, ":", line->line);
+  } else if (const DebugLabel* label = std::get_if<DebugLabel>(&location)) {
+    AppendModule(label->module, text);
+    absl::StrAppend(&text, "[", label->label);
+    if (label->offset != 0) {
+      absl::StrAppendFormat(&text, "+%X", label->offset);
+    }
+  } else if (const DebugSegmentOffset* offset =
+                 std::get_if<DebugSegmentOffset>(&location)) {
+    AppendModule(offset->module, text);
+    absl::StrAppendFormat(&text, "[%d:%X", offset->segment, offset->offset);
   }
   text.push_back(']');
   return text;
 }
 
 std::string FormatAddress(const Debugger& debugger, DebugAddress address) {
-  DebugLocation location = {.address = address};
   const std::optional<DebugAddressInfo> info = debugger.FindAddress(address);
   const DebugModule* module =
       info.has_value() ? debugger.GetModule(info->module) : nullptr;
-  if (module != nullptr && IsPrintable(module->name)) {
-    location.module = module->name;
-    if (info->label != nullptr) {
-      location.kind = DebugLocation::Kind::kLabel;
-      location.label = info->label->name;
-      location.offset = info->offset - info->label->offset;
-    } else {
-      location.kind = DebugLocation::Kind::kSegment;
-      location.segment = info->segment;
-      location.offset = info->offset;
-    }
+  if (module == nullptr || !IsPrintable(module->name)) {
+    return FormatLocation(address);
   }
-  return FormatLocation(location);
+  if (info->label != nullptr) {
+    return FormatLocation(
+        DebugLabel{.module = module->name,
+                   .label = info->label->name,
+                   .offset = info->offset - info->label->offset});
+  }
+  return FormatLocation(DebugSegmentOffset{.module = module->name,
+                                           .segment = info->segment,
+                                           .offset = info->offset});
 }
 
 }  // namespace oz3

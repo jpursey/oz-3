@@ -118,28 +118,23 @@ DebugAddress At(const DebugSegment& segment, int offset) {
   return {segment.bank, static_cast<uint16_t>(segment.address + offset)};
 }
 
-DebugLocation Label(std::string_view label, int offset = 0,
-                    std::optional<std::string> module = std::nullopt) {
-  return {.kind = DebugLocation::Kind::kLabel,
-          .module = std::move(module),
-          .label = std::string(label),
-          .offset = offset};
+DebugLabel Label(std::string_view label, int offset = 0,
+                 std::optional<std::string> module = std::nullopt) {
+  return DebugLabel{.module = std::move(module),
+                    .label = std::string(label),
+                    .offset = offset};
 }
 
-DebugLocation Line(std::string_view file, int line,
-                   std::optional<std::string> module = std::nullopt) {
-  return {.kind = DebugLocation::Kind::kLine,
-          .module = std::move(module),
-          .file = std::string(file),
-          .line = line};
+DebugLine Line(std::string_view file, int line,
+               std::optional<std::string> module = std::nullopt) {
+  return DebugLine{
+      .module = std::move(module), .file = std::string(file), .line = line};
 }
 
-DebugLocation Segment(int segment, int offset,
-                      std::optional<std::string> module = std::nullopt) {
-  return {.kind = DebugLocation::Kind::kSegment,
-          .module = std::move(module),
-          .segment = segment,
-          .offset = offset};
+DebugSegmentOffset Segment(int segment, int offset,
+                           std::optional<std::string> module = std::nullopt) {
+  return DebugSegmentOffset{
+      .module = std::move(module), .segment = segment, .offset = offset};
 }
 
 //==============================================================================
@@ -397,19 +392,16 @@ TEST_F(DebuggerTest, MakeDebugModule) {
 
 TEST_F(DebuggerTest, ResolveAbsolute) {
   Attach();
-  EXPECT_THAT(Resolve({.address = {3, 0x1234}}),
+  EXPECT_THAT(Resolve(DebugAddress{3, 0x1234}),
               ElementsAre(DebugAddress{3, 0x1234}));
-  EXPECT_FALSE(debugger_.Resolve({.address = {kMaxMemoryBanks, 0}}).ok());
-  EXPECT_FALSE(debugger_.Resolve({.address = {-1, 0}}).ok());
+  EXPECT_FALSE(debugger_.Resolve(DebugAddress{kMaxMemoryBanks, 0}).ok());
+  EXPECT_FALSE(debugger_.Resolve(DebugAddress{-1, 0}).ok());
 }
 
 TEST_F(DebuggerTest, ResolveInvalidRelative) {
   Attach();
   EXPECT_FALSE(debugger_.Resolve(Line("a.oza", 0)).ok());
   EXPECT_FALSE(debugger_.Resolve(Label("MAIN", -1)).ok());
-  DebugLocation label = Label("MAIN");
-  label.segment = -1;  // Unused by a label.
-  EXPECT_TRUE(debugger_.Resolve(label).ok());
   EXPECT_FALSE(debugger_.Resolve(Segment(-1, 0)).ok());
   EXPECT_FALSE(debugger_.Resolve(Segment(0, -1)).ok());
 }

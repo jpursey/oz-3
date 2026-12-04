@@ -6,7 +6,10 @@
 #include "oz3/debugger/debugger.h"
 
 #include <algorithm>
+#include <optional>
+#include <string>
 #include <utility>
+#include <variant>
 
 #include "absl/algorithm/container.h"
 #include "absl/log/check.h"
@@ -31,6 +34,39 @@ bool PathEndsWith(std::string_view path, std::string_view file) {
   }
   const char before = path[path.size() - file.size() - 1];
   return before == '/' || before == ':';
+}
+
+// Returns whether `module` is the one `name` names, in any case, or `name` is
+// none, for every module.
+bool IsNamed(const DebugModule& module,
+             const std::optional<std::string>& name) {
+  return !name.has_value() || absl::EqualsIgnoreCase(*name, module.name);
+}
+
+// Returns an error if `location` isn't valid, as Debugger::Resolve describes.
+absl::Status ValidateLocation(const DebugLocation& location) {
+  if (const DebugAddress* address = std::get_if<DebugAddress>(&location)) {
+    if (address->bank < 0 || address->bank >= kMaxMemoryBanks) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("Bank ", address->bank, " isn't a memory bank"));
+    }
+  } else if (const DebugLine* line = std::get_if<DebugLine>(&location)) {
+    if (line->line < 1) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("Line ", line->line, " isn't a line"));
+    }
+  } else if (const DebugLabel* label = std::get_if<DebugLabel>(&location)) {
+    if (label->offset < 0) {
+      return absl::InvalidArgumentError("An offset can't be negative");
+    }
+  } else if (const DebugSegmentOffset* offset =
+                 std::get_if<DebugSegmentOffset>(&location)) {
+    if (offset->segment < 0 || offset->offset < 0) {
+      return absl::InvalidArgumentError(
+          "A segment or offset can't be negative");
+    }
+  }
+  return absl::OkStatus();
 }
 
 }  // namespace
@@ -245,39 +281,15 @@ std::optional<DebugAddressInfo> Debugger::FindAddress(
 
 absl::StatusOr<std::vector<DebugAddress>> Debugger::Resolve(
     const DebugLocation& location) const {
-  std::vector<DebugAddress> addresses;
-  switch (location.kind) {
-    case DebugLocation::Kind::kAddress:
-      if (location.address.bank < 0 ||
-          location.address.bank >= kMaxMemoryBanks) {
-        return absl::InvalidArgumentError(absl::StrCat(
-            "Bank ", location.address.bank, " isn't a memory bank"));
-      }
-      addresses.push_back(location.address);
-      return addresses;
-    case DebugLocation::Kind::kLine:
-      if (location.line < 1) {
-        return absl::InvalidArgumentError(
-            absl::StrCat("Line ", location.line, " isn't a line"));
-      }
-      break;
-    case DebugLocation::Kind::kLabel:
-      if (location.offset < 0) {
-        return absl::InvalidArgumentError("An offset can't be negative");
-      }
-      break;
-    case DebugLocation::Kind::kSegment:
-      if (location.segment < 0 || location.offset < 0) {
-        return absl::InvalidArgumentError(
-            "A segment or offset can't be negative");
-      }
-      break;
+  if (absl::Status status = ValidateLocation(location); !status.ok()) {
+    return status;
   }
+  if (const DebugAddress* address = std::get_if<DebugAddress>(&location)) {
+    return std::vector<DebugAddress>{*address};
+  }
+  std::vector<DebugAddress> addresses;
   for (const auto& [id, module] : modules_) {
-    if (!location.module.has_value() ||
-        absl::EqualsIgnoreCase(*location.module, module.name)) {
-      ResolveInModule(location, module, addresses);
-    }
+    ResolveInModule(location, module, addresses);
   }
   absl::c_sort(addresses);
   addresses.erase(std::unique(addresses.begin(), addresses.end()),
@@ -287,35 +299,31 @@ absl::StatusOr<std::vector<DebugAddress>> Debugger::Resolve(
 
 void Debugger::ResolveInModule(const DebugLocation& location,
                                const DebugModule& module,
-                               std::vector<DebugAddress>& addresses) const {
+                               std::vector<DebugAddress>& addresses) {
   const ProgramMap* map = module.map.get();
-  switch (location.kind) {
-    case DebugLocation::Kind::kAddress:
-      break;
-    case DebugLocation::Kind::kSegment:
-      AddSegmentAddress(module, location.segment, location.offset, addresses);
-      break;
-    case DebugLocation::Kind::kLabel:
-      if (map == nullptr) {
-        break;
-      }
-      for (const ProgramMap::Label& label : map->GetLabels()) {
-        if (absl::EqualsIgnoreCase(label.name, location.label)) {
-          AddSegmentAddress(module, label.segment,
-                            label.offset + location.offset, addresses);
+  if (const DebugLine* line = std::get_if<DebugLine>(&location)) {
+    if (IsNamed(module, line->module) && map != nullptr) {
+      ResolveLine(*line, module, *map, addresses);
+    }
+  } else if (const DebugLabel* label = std::get_if<DebugLabel>(&location)) {
+    if (IsNamed(module, label->module) && map != nullptr) {
+      for (const ProgramMap::Label& map_label : map->GetLabels()) {
+        if (absl::EqualsIgnoreCase(map_label.name, label->label)) {
+          AddSegmentAddress(module, map_label.segment,
+                            map_label.offset + label->offset, addresses);
         }
       }
-      break;
-    case DebugLocation::Kind::kLine:
-      if (map != nullptr) {
-        ResolveLine(location, module, *map, addresses);
-      }
-      break;
+    }
+  } else if (const DebugSegmentOffset* offset =
+                 std::get_if<DebugSegmentOffset>(&location)) {
+    if (IsNamed(module, offset->module)) {
+      AddSegmentAddress(module, offset->segment, offset->offset, addresses);
+    }
   }
 }
 
-void Debugger::ResolveLine(const DebugLocation& location,
-                           const DebugModule& module, const ProgramMap& map,
+void Debugger::ResolveLine(const DebugLine& location, const DebugModule& module,
+                           const ProgramMap& map,
                            std::vector<DebugAddress>& addresses) {
   // A map's paths are normalized, as the assembler normalizes them.
   const std::string file = gb::NormalizePath(location.file);
