@@ -100,7 +100,7 @@ code in memory:
 
 | Kind | Record                                                                                       |
 | ---- | -------------------------------------------------------------------------------------------- |
-| 1    | **Loaded:** a module id (1 to FFFFh), a drive (0 to 3, or FFFFh for none), a name (8 words), the cores it runs on (bit `n` for core `n`, or 0 if it doesn't say), a segment count `n` (1 to 256), and then `n` segments, each its bank, address, and size in words (0 for 64 Kiw) |
+| 1    | **Loaded:** a module id (1 to FFFFh), a drive (FFFFh for none), a name (8 words), the cores it may run on (bit `n` for core `n`, at least one, FFh for any), a segment count `n` (1 to 256), and then `n` segments, each its bank, address, and size in words (0 for 64 Kiw), within its bank |
 | 2    | **Unloaded:** a module id                                                                    |
 | 3    | **Break:** the core to stop (0 to 7)                                                         |
 
@@ -110,12 +110,20 @@ printable ASCII (20h to 7Eh), not only what a disk's names allow. So a program
 loaded from a file is named by its file (`OZOS.SYS`), and code that isn't a
 file can have a name no file has (`<LOADER>`).
 
-A program writes a dword to the port with `OUTS`: the record's address, and its
-bank in the high word. The device reads the record from memory as any device
-does (through the bank's lock, taking cycles), then clears the port's status. A
-program waits for that before it changes the record or runs the code it
-announced, so the host knows of the code before it runs. A record of a kind it
-doesn't know, or that is out of range, is ignored.
+A program starts a record by writing its kind as a dword with the value 1 in
+port word 1 (`OUTS.ID`), then writes the rest a word at a time, every field a
+whole number of words: with `OUTR.IW` from where it laid the record out, or
+`OUTS.IW` field by field from registers. The device takes each write the cycle
+after it is written, and clears the port's status. It knows a record's length
+from its kind, and for a loaded record from its segment count, and adds the
+record as it takes the last word, before clearing the status. So a program waits
+with `TSTP` for the last word to be taken before it runs the code it announced,
+and the host knows of the code before it runs. The device clears the port's
+words after a start, so each word write comes with word 1 as 0. A start drops
+any record in progress, so a program that loses its place simply starts its next
+record; any other nonzero word 1 drops it and starts none. A record with a field
+out of range, or of a reserved kind, is ignored, as are the words after it until
+the next start.
 
 The device keeps a table of the modules loaded and not yet unloaded, by id. A
 loaded record for an id already in the table replaces its entry. It tells the
@@ -770,7 +778,7 @@ struct DebugPortModule {
   int drive = -1;
   std::string name;  // Unpacked, with its dot ("OZOS.SYS"), if it has an
                      // extension.
-  uint8_t cores = 0;  // 0 if it doesn't say.
+  uint8_t cores = kAllCores;  // The cores it may run on, at least one.
   std::vector<DebugPortSegment> segments;  // Bank, address, size in words.
 };
 
@@ -794,10 +802,17 @@ class DebugPort final : public Device {
                                DebugPortCallback);
 
   // The modules loaded and not unloaded, by id.
-  const absl::btree_map<int, DebugPortModule>& GetModules() const;
+  const absl::flat_hash_map<int, DebugPortModule>& GetModules() const;
 };
 ```
 
+- Records stream through the port, as every device's arguments do, rather
+  than the device reading them from memory: a device works through its ports,
+  interrupts, and memory maps, and only a coprocessor reaches further into
+  memory. Every field is a whole number of words, so a program can send a
+  record from memory or from registers. The device keeps the record so far,
+  knows where it ends from its kind and segment count, and checks its fields
+  once its last word comes.
 - The callback is optional, so a host that doesn't debug needs nothing in its
   context. It is called from inside `Processor::Execute`, so it must not run or
   destroy the processor.
@@ -809,8 +824,10 @@ class DebugPort final : public Device {
 - `Ozzy` creates a `DebugPort` on port 5, and its machine table entry.
 - `Ozzy::Run` returns the cycles run when the processor stops early, and drops
   the time left over.
-- `boot_rom.oza` and `loader.oza` write their records, each in a few words of
-  their own memory, and wait for the port's status before starting the code.
+- `boot_rom.oza` and `loader.oza` lay their records out in a few words of their
+  own memory, start each with `OUTS.ID` and write the rest with `OUTR.IW` in a
+  loop on `S`, and wait with `TSTP` for the last word to be taken before
+  starting the code.
 - `OzzySettings` reads the config's `debug` map, and keeps its `maps` as paths,
   resolved as an image's are. The machine doesn't use them.
 
@@ -950,11 +967,13 @@ class ViewSet {
 - **CL5:** that `out`'s test (`SP` above where it started, and `IP` the word
   just popped) holds for the default instruction set's `RET`, `RET.A`, `RETC`,
   and `IRT`, and isn't met by `FEND`, `POP`, or `MVQ` to `SP`.
-- **CL6:** how many cycles the device takes to read a record, and when it
-  clears the status.
+- **CL6:** how soon the device takes each word of a record, and when the host
+  has the record.
 - **CL7:** that the default loader has room for its record and the code that
-  writes it within its 224 words, and what changes in the boot ROM's and the
-  loader's tests that count cycles.
+  writes it (15 words of record after its kind, an `OUTS.ID` start, an
+  `OUTR.IW` loop, and a `TSTP` wait, a few words more than one `OUTS` of an
+  address) within its 224 words, and what changes in the boot
+  ROM's and the loader's tests that count cycles.
 - **CL8:** that a file can be read from a disk in a running drive, from the
   host, without disturbing the drive.
 - **CL11:** which box characters join a double frame to the single lines it
@@ -1066,7 +1085,7 @@ Depends on: CL1, CL4.
 - Performance: the handler's sorted lists against a bit table, with 1, 10, and
   100 breakpoints, keeping the table only if it is clearly faster.
 
-### CL6 [ ] devices/debug_port, manual: The debug port
+### CL6 [x] devices/debug_port, manual: The debug port
 
 Depends on: nothing.
 
@@ -1079,7 +1098,8 @@ Depends on: nothing.
 - Standard checks.
 - Unit tests, with `DeviceProgramTest`: each kind of record, a name with
   characters a disk doesn't allow, a record replaced, unloaded, and out of
-  range, the status cleared once the record is read, the table, and no
+  range, each word taken the cycle after, a record added with its last
+  word, a start dropping a record in progress, the table, and no
   callback in the context.
 
 ### CL7 [ ] ozzy/machine, manual: The debug port in the Ozzy

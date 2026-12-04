@@ -19,4 +19,5 @@ All documentation on the OZ-3 virtual CPU, associated tools, devices, and the Oz
   * **[Timer](3.4-Timer.md):** A periodic interrupt, and a port that answers with the cycle count, the time since power on, and the host's date and time.
   * **[Disk Drive](3.5-Disk-Drive.md):** A smart drive that owns the file system on a disk image, which a program opens, reads, writes, and lists files on by name, through three ports and an interrupt.
   * **[Power Control](3.6-Power-Control.md):** A port that a program writes to shut the machine down, with an exit code, or to restart it.
+  * **[Debug Port](3.7-Debug-Port.md):** A port that a program writes records to, telling the host about the code it puts in memory, for a debugger, and asking it to stop a core.
 * **[Ozzy Computer](4-Ozzy-Computer.md):** The Ozzy computer is a virtual machine you can run your OZ-3 programs in: its config file, its memory, the machine table that describes it to programs, and running it in the console with `ozzyterm`.

@@ -27,6 +27,7 @@ set(oz3_devices_testing_LIBS
 
 gb_add_library(oz3_devices_testing)
 
+add_subdirectory(debug_port)
 add_subdirectory(disk_drive)
 add_subdirectory(keyboard)
 add_subdirectory(power_control)

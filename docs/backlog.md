@@ -239,6 +239,23 @@ does, for an OS to report what it is doing before it can drive the console. In
 the Ozzy, it is added to the panel's log. It has nothing to do with the
 debugger, and a host that doesn't take it ignores it.
 
+## Running instances
+
+- **Layers:** devices/debug_port, debugger, ozzy, manual
+- **Size:** medium
+- **Feature workflow:** no, unless it grows
+- **Depends on:** *Debugger*
+- **Background:** [debugger.md](worklog/debugger.md) (The debug port), and the
+  user's review of its CL (#126)
+
+Debug port records for an instance of a module starting and ending on a core,
+as their own kinds beside loaded and unloaded, as loading a program and running
+an instance of it (giving it a core) are two things. A loaded record says the
+cores a module *may* run on; these say which it *is* running on, so the
+debugger can trap only the cores that matter for a breakpoint in it, rather
+than every core it may run on. The OS writes them as it starts and ends
+programs.
+
 ## Mouse
 
 - **Layers:** devices/mouse (new), ozzy, apps, manual
