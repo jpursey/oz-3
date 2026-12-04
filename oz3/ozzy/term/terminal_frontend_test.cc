@@ -259,11 +259,11 @@ class TerminalFrontendPanelTest : public TerminalFrontendTest {
       set_.Add(&error_, {.area = ViewArea::kFloating});
 };
 
-TEST_F(TerminalFrontendPanelTest, PanelTiledAroundTheScreen) {
-  // The log's 14 rows, with its border, are a third of the rows above the
-  // prompt, and the machine view has the rows between it and the status, for
-  // the screen and its frame.
-  const int columns = kDefaultScreenSize.columns + 2;
+TEST_F(TerminalFrontendPanelTest, PanelFramedAroundTheScreen) {
+  // The log's 11 rows are a quarter of the console's, below the machine view,
+  // whose frame it shares, and the machine view has the rows between it and
+  // the status, for the screen and its own frame.
+  const int columns = kDefaultScreenSize.columns + 4;
   console_->SetSize({.columns = columns, .rows = 45});
   BootOzzy();
   OpenPanel();
@@ -271,10 +271,11 @@ TEST_F(TerminalFrontendPanelTest, PanelTiledAroundTheScreen) {
   EXPECT_EQ(text, DrawMachineWhole());
   EXPECT_THAT(GetPictureRow(0), StartsWith("Ozzy: on, 1 MHz"));
   EXPECT_THAT(GetPictureRow(1), StartsWith(Utf8(U"\u250C\u2500")));
-  EXPECT_THAT(GetPictureRow(2), HasSubstr(kBootVersion));
-  EXPECT_THAT(GetPictureRow(kDefaultScreenSize.rows + 2),
-              StartsWith(Utf8(U"\u2514\u2500")));
-  EXPECT_THAT(GetPictureRow(28), StartsWith(Utf8(U"\u250C\u2500")));
+  EXPECT_THAT(GetPictureRow(3), StartsWith(Utf8(U"\u2502\u250C\u2500")));
+  EXPECT_THAT(GetPictureRow(4), HasSubstr(kBootVersion));
+  EXPECT_THAT(GetPictureRow(kDefaultScreenSize.rows + 4),
+              StartsWith(Utf8(U"\u2502\u2514\u2500")));
+  EXPECT_THAT(GetPictureRow(31), StartsWith(Utf8(U"\u251C Log \u2500")));
   EXPECT_THAT(GetPictureRow(42), StartsWith(Utf8(U"\u2502The Ozzy has no")));
   EXPECT_THAT(GetPictureRow(43), StartsWith(Utf8(U"\u2514\u2500")));
   EXPECT_THAT(GetPictureRow(44),
@@ -284,7 +285,7 @@ TEST_F(TerminalFrontendPanelTest, PanelTiledAroundTheScreen) {
   EXPECT_THAT(text, EndsWith("\x1B[?25h"));
 }
 
-TEST_F(TerminalFrontendPanelTest, PanelTiledAroundTheTeletype) {
+TEST_F(TerminalFrontendPanelTest, PanelFramedAroundTheTeletype) {
   console_->SetSize({.columns = 40, .rows = 20});
   BootOzzy(GetTeletypeSettings(9600));
   OpenPanel();
@@ -294,22 +295,23 @@ TEST_F(TerminalFrontendPanelTest, PanelTiledAroundTheTeletype) {
   // The teletype's lines end at the bottom of the rows the panel leaves it,
   // above the log.
   EXPECT_THAT(GetPictureRow(0), StartsWith("Ozzy: on, 1 MHz"));
-  EXPECT_THAT(GetPictureRow(11), StartsWith("Press Enter to Boot..."));
-  EXPECT_THAT(GetPictureRow(12), StartsWith(Utf8(U"\u250C\u2500")));
+  EXPECT_THAT(GetPictureRow(11),
+              StartsWith(Utf8(U"\u2502Press Enter to Boot...")));
+  EXPECT_THAT(GetPictureRow(12), StartsWith(Utf8(U"\u251C Log \u2500")));
   EXPECT_THAT(GetPictureRow(19), StartsWith("> "));
 }
 
-TEST_F(TerminalFrontendPanelTest, ScreenDoesntFitBesideTheStatusAndPrompt) {
-  // In a console the screen's size, the status and prompt leave the machine
-  // view two rows short.
+TEST_F(TerminalFrontendPanelTest, ScreenDoesntFitBesideThePanel) {
+  // In a console the screen's size, the status, the prompt, and the machine
+  // view's frame leave it two columns and four rows short.
   BootOzzy();
   OpenPanel();
   set_.SetShown(&log_, false);
   const std::string text = Update();
   EXPECT_EQ(text, DrawMachineWhole());
-  EXPECT_THAT(text, HasSubstr(absl::StrCat("There is room for ",
-                                           kDefaultScreenSize.columns, " by ",
-                                           kDefaultScreenSize.rows - 2, ",")));
+  EXPECT_THAT(text, HasSubstr(absl::StrCat(
+                        "There is room for ", kDefaultScreenSize.columns - 2,
+                        " by ", kDefaultScreenSize.rows - 4, ",")));
 }
 
 TEST_F(TerminalFrontendPanelTest, ErrorFloatsWithItsBorder) {

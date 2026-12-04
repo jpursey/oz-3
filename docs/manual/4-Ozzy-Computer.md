@@ -343,16 +343,33 @@ It runs at the Ozzy's clock rate, drawing the console 60 times a second. If the 
 
 #### The panel
 
-The panel is the host's controls for the Ozzy, as the switches and drive slots on the front of a machine were. Ctrl+Alt+P (Shift may be held too) opens and closes it, whether the Ozzy is on or off, and AltGr with P types its character where it has one, as with Q. While it is open, the Ozzy keeps running in the space it leaves, and keys go to the panel. It is views in areas around the Ozzy's, as an editor's are: the header, rows across the top; the footer, rows across the bottom; and the left, right, and bottom areas around the Ozzy. Each of the left, right, and bottom holds tabs, each a group of views, and shows one tab at a time; an area whose views are all hidden isn't drawn. Outside the debugger, the left and right hold nothing. `ozzyterm` stacks the left, right, and bottom below the Ozzy, each framed, so the bottom's layout doesn't change how it looks there yet.
+The panel is the host's controls for the Ozzy, as the switches and drive slots on the front of a machine were. Ctrl+Alt+P (Shift may be held too) opens and closes it, whether the Ozzy is on or off, and AltGr with P types its character where it has one, as with Q. While it is open, the Ozzy keeps running in the space it leaves, and keys go to the panel. It is views in areas around the Ozzy's, as an editor's are: the header, rows across the top; the footer, rows across the bottom; and the left, right, and bottom areas around the Ozzy. Each of the left, right, and bottom holds tabs, each a group of views, and shows one tab at a time; an area whose views are all hidden isn't drawn. Outside the debugger, the left and right hold nothing. While the panel is closed, the Ozzy has the whole console, unframed.
+
+While it is open, the Ozzy and each of the left, right, and bottom that has a view to show are framed, sharing the lines between them. The bottom is either across the whole width, below the others (`layout full`), or below the Ozzy only, with the left and right running from the header to the footer (`layout between`). The names of an area's tabs are in the top line of its frame, the selected one inverse, and an area of one tab has its name there as a title. The selected tab's views split its area, stacked in the left and right and side by side in the bottom, with a line between each. The area that has focus is framed in double lines.
+
+```
+ layout full                           layout between
+  header                                header
+ ┌ Left ─┬─────────────────┬ Right ┐   ┌ Left ─┬─────────────────┬ Right ┐
+ │ view  │                 │ view  │   │ view  │                 │ view  │
+ ├───────┤      Ozzy       │       │   ├───────┤      Ozzy       │       │
+ │ view  │                 │       │   │ view  │                 │       │
+ ├ Tab 1 ─ Tab 2 ──────────┴───────┤   │       ├ Tab 1 ─ Tab 2 ──┤       │
+ │ view    │ view                  │   │       │ view   │ view   │       │
+ └─────────┴───────────────────────┘   └───────┴────────┴────────┴───────┘
+  footer                                footer
+```
+
+Each of the left, right, and bottom is as big as its views want, up to a quarter of the console's width (the left and right) or height (the bottom), and bigger only with room the Ozzy's view doesn't need, the right growing before the left.
 
 | View    | Where                     | What                                                                                                      |
 | ------- | ------------------------- | --------------------------------------------------------------------------------------------------------- |
 | status  | The header, in inverse    | Whether the Ozzy is on, its clock rate, its speed over the last second (once one has run), and each drive's disk |
-| log     | The bottom, framed        | What commands said and what the Ozzy did, the last 1000 lines, newest at the bottom; hidden until `view log` or `help` shows it, or a program shuts the Ozzy down, each of which shows the bottom and selects the log's tab too |
+| log     | The bottom, in a Log tab  | What commands said and what the Ozzy did, the last 1000 lines, newest at the bottom; hidden until `view log` or `help` shows it, or a program shuts the Ozzy down, each of which shows the bottom and selects the log's tab too |
 | prompt  | The footer                | `> ` and the command being typed                                                                          |
 | error   | Over everything, framed   | A command's error, or why a power on failed, until Enter or Escape dismisses it, open panel or not        |
 
-In a console the screen's size, the status and the prompt take two of its rows, so the screen doesn't fit beside them, and the console says so until it is made larger or the panel closes.
+In a console the screen's size, the status, the prompt, and the Ozzy's frame take four of its rows and two of its columns, so the screen doesn't fit beside them, and the console says so until it is made larger or the panel closes.
 
 Each typed key goes to the first that takes it: Ctrl+Alt+Q, which quits; Ctrl+Alt+P; the error, which has focus while it is shown and takes every key; the panel's hot keys (those of its commands below, F6 and Shift+F6, which move focus to the next or previous view that takes keys, and Ctrl+PageUp and Ctrl+PageDown, which select the previous and next tab of the area that has focus, where it has tabs); and then the view that has focus. The panel's hot keys are only the panel's while it is open, so while it is closed, the Ozzy gets them, Ctrl+Alt with an arrow included. Where a desktop takes Ctrl+Alt with an arrow for itself (as some do to switch workspaces), `area` and `layout` still work. Opening the panel focuses the prompt, and closing it the Ozzy, and F6 can focus the Ozzy, or the log, with the panel still open. Dismissing the error gives focus back to the view that had it. The prompt adds a typed character to its line (at most 1000), Backspace takes the last one off, Escape clears it, and Enter runs it as a command, adding it to the log. The log scrolls with Up, Down, PageUp, PageDown, Home, and End. When the Ozzy loses focus, every key it holds is released, so a program never sees a key held that it can't see released. Keys pressed and released in a frame where focus moves to another view are dropped, so the keys that moved it (such as Ctrl+Alt+P) don't reach the view that has it now.
 

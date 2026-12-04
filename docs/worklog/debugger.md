@@ -1161,7 +1161,7 @@ Depends on: nothing.
   app's commands, their hot keys taken only while the panel is open, and the
   tab keys.
 
-### CL11 [ ] ozzy/term, manual: Areas in the terminal
+### CL11 [~] ozzy/term, manual: Areas in the terminal
 
 Depends on: CL10.
 

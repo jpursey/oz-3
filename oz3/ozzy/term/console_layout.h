@@ -6,6 +6,7 @@
 #ifndef OZ3_OZZY_TERM_CONSOLE_LAYOUT_H_
 #define OZ3_OZZY_TERM_CONSOLE_LAYOUT_H_
 
+#include <string_view>
 #include <vector>
 
 #include "oz3/ozzy/term/console.h"
@@ -15,8 +16,9 @@
 
 namespace oz3 {
 
-// Where a view is in a console: the area its text is laid out in, with its
-// border, if it has one, in the cells around the area.
+// Where a view is in a console: the cells its text is laid out in, and for a
+// floating view, its own border in the cells around them. The layout frames
+// the other areas (see ConsoleFrame).
 struct ConsoleViewPlace {
   bool operator==(const ConsoleViewPlace&) const = default;
 
@@ -26,22 +28,74 @@ struct ConsoleViewPlace {
   ViewBorder border = ViewBorder::kNone;
 };
 
-// Places the drawn views of `views` in a console of `size`, by their areas
-// (see ViewArea). Returns their places in the order they are drawn, the tiled
-// views first, leaving out a view with no room.
+// The frame of an area in a console: a line in the cells around its inside
+// (`position` and `size`), lines between the views of its split, and its tabs'
+// names in its top line. Areas side by side share the line between them.
+struct ConsoleFrame {
+  bool operator==(const ConsoleFrame&) const = default;
+
+  ViewArea area = ViewArea::kMain;
+  TextPosition position;
+  TextSize size;
+
+  // The lines between the views of the area's split, across its inside: the
+  // columns of those in the bottom, and the rows of those in the left and
+  // right.
+  std::vector<int> splits;
+
+  // The names of the area's tabs (see ViewSet::GetTabs), and the selected one,
+  // valid until the set changes. The main area has none.
+  std::vector<std::string_view> tabs;
+  std::string_view selected_tab;
+
+  // Whether the area has focus (see ViewSet::GetFocusArea), so its frame is
+  // drawn in double lines.
+  bool focused = false;
+};
+
+// A console's layout: the frames of its areas, and the places of its views in
+// the order they are drawn, the floating views last.
+struct ConsoleLayout {
+  bool operator==(const ConsoleLayout&) const = default;
+
+  std::vector<ConsoleFrame> frames;
+  std::vector<ConsoleViewPlace> places;
+};
+
+// Lays out the drawn views of `views` in a console of `size`, by their areas
+// (see ViewArea), leaving out a view with no room.
 //
-// The views are tiled above and below the main view, each as wide as the
-// console, less its border, and each area's views stacked in their order, the
-// first at the top. The footer's views take their preferred heights from the
-// bottom row up, then the views of the bottom, right, and left, each framed,
-// and then the header's views from the top row down, so the views furthest
-// from the main view are placed first. Each is offered the rows those placed
-// before it left, so in a console too short for them all, those placed last
-// get fewer rows, or none. The main view gets the rows left between them. A
-// floating view is centered at its preferred size, within the console less
+// The header's views are stacked from the top row down, and the footer's from
+// the bottom row up, each at its preferred height and as wide as the console,
+// the footer's first, so in a console too short for them all, the header's get
+// fewer rows, or none. While the tool views are hidden (see
+// ViewSet::AreToolViewsShown), the main view has the rest of the console,
+// unframed.
+//
+// Otherwise the main view and each of the left, right, and bottom that has
+// views to draw are framed in the rows between the header and footer, sharing
+// the lines between them. The bottom is across the whole width below the
+// others (ViewBottomLayout::kFull), or below the main view only, the left and
+// right running from the header to the footer (kBetween). An area wants the
+// size its views prefer: the left and right the widest view's width, and the
+// bottom the tallest view's height, offered the rows between the header and
+// footer, less a frame. Each first gets what it wants, up to a quarter of the
+// console's width or height. Whatever the main view doesn't then want of what
+// is left goes to the areas that want more, the right before the left. In a
+// console too small for the areas' quarters, they get what is left, the right
+// before the left, and an area with no room isn't framed. The main view has
+// the rest.
+//
+// The selected tab's views split their area along its length, stacked in the
+// left and right and side by side in the bottom, in order, with a line between
+// each. Each gets its preferred length, in order while there is room, and
+// those that prefer all they are offered share the rest, any odd rows or
+// columns going to the first of them. Each is as wide (or as tall, in the
+// bottom) as the area.
+//
+// A floating view is centered at its preferred size, within the console less
 // its border.
-std::vector<ConsoleViewPlace> LayOutConsole(const ViewSet& views,
-                                            ConsoleSize size);
+ConsoleLayout LayOutConsole(const ViewSet& views, ConsoleSize size);
 
 }  // namespace oz3
 
