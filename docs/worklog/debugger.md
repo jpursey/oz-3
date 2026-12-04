@@ -121,8 +121,9 @@ the last dword, before clearing the status. So a program waits with `TSTP` for
 the last dword to be taken before it runs the code it announced, and the host
 knows of the code before it runs. A record with a field out of range is
 ignored, but still ends where its length says; a reserved kind, or a segment
-count out of range, ends it at once. A program that loses its place in a record
-starts over by writing 384 dwords of `FFFFFFFFh`.
+count out of range, ends it at once. The dword `FFFFFFFFh`, which no record has,
+ends the record so far, so a program that loses its place starts over by
+writing it.
 
 The device keeps a table of the modules loaded and not yet unloaded, by id. A
 loaded record for an id already in the table replaces its entry. It tells the

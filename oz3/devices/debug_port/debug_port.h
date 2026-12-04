@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -142,17 +143,17 @@ class DebugPortFactory final : public DeviceFactory {
 // after each dword is written, the debug port takes it and clears the status.
 // It knows a record's length from its kind, and for a loaded record from its
 // segment count, and ignores the high word of a record's last dword if its
-// length is odd. As it takes a record's last dword, it updates its modules and
-// passes the record to the host's callback, if the processor's context has one
-// (see kConstraintDebugPortCallback), so once the status is clear, the host
-// has the record.
+// length is odd, which a program writes as 0. As it takes a record's last
+// dword, it updates its modules and passes the record to the host's callback,
+// if the processor's context has one (see kConstraintDebugPortCallback), so
+// once the status is clear, the host has the record.
 //
 // A record with a field out of range is ignored. It still ends where its
 // length says, so the words after it start the next record, unless its length
 // can't be known: a reserved kind, or a segment count out of range, ends the
-// record at once, with any word left in that dword. A program that loses its
-// place in a record starts over by writing 384 FFFFFFFFh dwords (see the
-// manual).
+// record at once, with any word left in that dword. The dword FFFFFFFFh, which
+// no record has, ends the record so far at once, and is ignored, so a program
+// that loses its place in a record starts over by writing it.
 class DebugPort final : public Device {
  public:
   //----------------------------------------------------------------------------
@@ -201,17 +202,17 @@ class DebugPort final : public Device {
 
   DebugPort(DeviceConfig config, Contract contract);
 
-  // Adds `word` to the record so far, and takes the record if it is complete.
-  // Returns whether the record ended, complete or out of range.
+  // Adds `word` to the record so far, and takes the record if it has ended
+  // and is in range. Returns whether the record ended.
   bool TakeWord(uint16_t word);
 
-  // Checks the field the last of words_ ends, if it ends one, clearing
-  // in_range_ if it is out of range. Returns whether the record has ended:
-  // it is whole, or its length can't be known.
-  bool CheckWord();
+  // Returns whether the record in words_ has ended: it is whole, or its length
+  // can't be known.
+  bool RecordEnded() const;
 
-  // Returns the record in words_, which is complete.
-  DebugPortRecord MakeRecord() const;
+  // Returns the record in words_, which has ended, or nothing if a field is
+  // out of range.
+  std::optional<DebugPortRecord> MakeRecord() const;
 
   // Updates the modules with `record`, and passes it to the callback.
   void Take(const DebugPortRecord& record);
@@ -220,7 +221,6 @@ class DebugPort final : public Device {
   DebugPortCallback* const callback_;  // In context_, or null.
   std::unique_ptr<Lock> port_lock_;    // The port's lock, while requested.
   std::vector<uint16_t> words_;        // The record so far.
-  bool in_range_ = true;  // Whether its fields are in range so far.
   absl::flat_hash_map<int, DebugPortModule> modules_;
 };
 
