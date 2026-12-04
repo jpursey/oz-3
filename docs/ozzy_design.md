@@ -651,6 +651,6 @@ alongside, independent of the OS, in its own items:
 3. *Headless ozzyterm* (ozzy, apps, manual): `--headless`.
 4. *Window app* (ozzy, apps, manual): `ozzy` in a window.
 
-Then *Debugger (oz3dbg)*, which Ozzy integrates once there is a machine worth
-debugging. Later, and waiting in the backlog: the DMA coprocessor for fast
+Then *Debugger* (see [debugger.md](worklog/debugger.md)), which Ozzy
+integrates once there is a machine worth debugging. Later, and waiting in the backlog: the DMA coprocessor for fast
 screen and disk transfers.
