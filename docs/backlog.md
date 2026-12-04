@@ -188,9 +188,23 @@ as a run without stops, so the manual says so.
 
 Stop the machine when a word in memory is written (or read), for finding what
 overwrites it. A `MemoryBank` asks an observer before a store to a watched
-page, as a core asks the `InstructionObserver` before a fetch, so an unwatched
-bank costs one branch. The stop comes after the instruction that wrote it, and
+page, as a core with `T` asks the `TrapHandler` before a fetch, so an
+unwatched bank costs one branch. The stop comes after the instruction that wrote it, and
 the panel gains `watch` commands beside `bp`.
+
+## Breakpoints view
+
+- **Layers:** debugger, ozzy, manual
+- **Size:** small
+- **Feature workflow:** no
+- **Depends on:** *Debugger*
+- **Background:** [debugger.md](worklog/debugger.md)
+
+A view of the breakpoints in break mode, a line each as `bp list` shows it,
+that takes focus: Enter shows the selected one in the code view, Delete clears
+it, and Space disables or enables it. Disabling is new to the debugger: a
+disabled breakpoint keeps its number and location but stops nothing, which
+`bp disable` and `bp enable` also do.
 
 ## Device state in the debugger
 
@@ -220,7 +234,8 @@ enough. It needs a design.
 
 While stopped, set a core's registers and write words to memory from the
 panel (`set R1 1234h`, `write 0:1200 1, 2, 3`), and move a core's `IP` to
-another instruction. The views show the change at once.
+another instruction, and edit words in place in the memory view. The views
+show the change at once.
 
 ## Debug print
 

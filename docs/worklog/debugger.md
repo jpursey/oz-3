@@ -199,20 +199,40 @@ set in the OS stops it on every boot. A relative breakpoint stops only the
 cores its module runs on, an absolute one any core, and either can be given a
 core of its own, or all.
 
-**Break mode.** A stop opens the panel in break mode. The machine stays where it
+**Break mode.** A stop opens the panel in break mode. The panel's views are
+all still there: the status, the log, the prompt, where commands are typed,
+and the error, which reports a command that fails. The machine stays where it
 stopped, and its view shows what it last drew. The status says why it stopped,
 for each core that did (`Stopped: core 0 at breakpoint 2, core 2 stepped`), and
-the first of them becomes the current core. Three views are added:
-- **Code:** the current core's code around its `IP`, as source where its module
-  has a map and the source file reads, and otherwise disassembled with the
-  core's instruction set, with the next instruction and breakpoints marked.
-- **Registers:** the current core's registers, flags, and state, and a line for
-  each other core: its state, where it is, and whether it is partway through an
-  instruction.
-- **Memory:** words from a location, in hexadecimal, with labels where a
-  module has one.
+the first of them becomes the current core. Three views are added to the
+panel's, shown while in break mode:
+- **Code** (above the machine, half the rows): the current core's code, a line
+  each, with a column of marks (`>` at the next instruction, `*` at a
+  breakpoint, and both). Where the module has a map and its source file reads,
+  the lines are the source file's, those that wrote nothing faint, and each
+  line that wrote code starting with its address; otherwise they are its
+  disassembly with the core's instruction set, an instruction a line, with its
+  address and any label. Its first line names the module and the file. It
+  takes focus: Up and Down move a selected line, Page Up and Page Down scroll,
+  and Home goes back to the next instruction, where it opens at each stop.
+  Disassembly scrolls back by the map's statements, or a word at a time
+  outside them.
+- **Registers** (above the code, a few rows): the current core's registers,
+  flags, banks, and state, and a line for each other core, with its state,
+  where it is, and whether it is partway through an instruction. It takes no
+  focus.
+- **Memory** (below the machine, 8 rows): words in hexadecimal, 8 a row, each
+  row starting with its address, and its label where a module has one. `mem`
+  moves it to a location. It takes focus, and scrolls a row with Up and Down,
+  and a page with Page Up and Page Down. Editing memory in it comes later
+  (*Changing state in the debugger* in the backlog).
 
-Continuing closes break mode, and the panel with it, if break mode opened it.
+At a stop, the code view has focus, and F6 moves it to the prompt and the
+other views, as it does now. The hot keys work whatever has focus, and keys
+never reach the machine while it is stopped. `view <name>` hides or shows one
+of the three, which stays as it was set through later stops. Continuing closes
+break mode, and the panel with it, if break mode opened it. A view of the
+breakpoints is in the backlog (*Breakpoints view*).
 
 Commands that do several things for one part of the debugger are one command,
 with the thing to do as its first argument (`bp set`, `bp list`), so the
@@ -228,13 +248,20 @@ debugger's commands stay grouped as more come.
 | `core <n>`                               |            | Makes core `n` the current core, which the views show and steps run        |
 | `bp set <location> [core <n> \| all]`    |            | Sets a breakpoint, on its module's cores, one core, or all                 |
 | `bp clear <n> \| all`                    |            | Clears a breakpoint, by its number, or all of them                         |
+| `bp toggle [<location>]`                 | F9         | Sets a breakpoint, or clears those there: at a location, or the code view's selected line |
 | `bp list`                                |            | Lists the breakpoints, and whether each is set or pending                  |
 | `mem <location>`                         |            | Shows memory from a location in the memory view                           |
+| `view code \| registers \| memory`       |            | Hides or shows one of the debugger's views                                 |
 | `module list`                            |            | Lists the modules: their ids, names, cores, segments, and maps             |
 | `module map <name> "<map>"`              |            | Gives the module of that name a map from the host, now and when it loads   |
 
 The hot keys other than Ctrl+Alt+B work only in break mode. Ctrl+Alt+B works
 whenever the Ozzy is on, as Ctrl+Alt+P does.
+
+`bp toggle` clears every breakpoint that resolves to the location's address,
+or sets one if none does. At the code view's selected line, it is written as
+relative as the view can: the source line where it shows source, the nearest
+label and an offset where the module has a map, and the address otherwise.
 
 A stop ends every step in progress, so a breakpoint on core 0 that stops the
 machine while core 2 is stepped over a call leaves core 2 where it got to, to
@@ -268,6 +295,10 @@ sets differ, so they go by what each instruction does to the stack:
 - **Module**: a program in memory, as debuggers name it. Not *image*, which is
   a disk image throughout the app, nor *program*, which is `Program` and
   `LoadedProgram`.
+- **The `Debug` prefix** on the debugger library's types (`DebugModule`,
+  `DebugLocation`, `DebugAddressInfo`, ...): *module*, *location*, and
+  *address* alone are too general, and `ProgramMap` already has a `Location`.
+  `Debugger` itself is the exception.
 - **Debug port** (`DebugPort`, device type `"debug_port"`): the device. Its
   name says it is a port and what it is for. *Monitor* is a ROM monitor
   program, and *probe* is jargon.
@@ -289,13 +320,26 @@ class TrapHandler {
   // instruction at `address` in physical memory bank `bank`. Returns true to
   // stop the processor there, or false to let the core run on.
   virtual bool ShouldStop(int core, int bank, uint16_t address) = 0;
+
+ protected:
+  friend class Processor;
+
+  // Called when the processor this is the handler of is destroyed, after
+  // which it is never called again.
+  virtual void OnProcessorDestroyed() {}
 };
 
 class Processor {
   // Sets the handler cores with T ask at each trap, or none with null, in which
-  // case a trap always stops. There is at most one, which must outlive its use
-  // here.
+  // case a trap always stops. A processor has at most one: setting one while
+  // another is set fails a CHECK. The processor's destructor tells it.
   void SetTrapHandler(TrapHandler* handler);
+
+  // Sets or clears the trap flag (T) on the cores in `cores`, as
+  // RaiseInterrupt raises an interrupt: with no lock, at any time. Each core
+  // takes it at the start of its next instruction, so T never changes partway
+  // through one. A program can read T, but not change it.
+  void SetTrap(uint8_t cores, bool trap);
 
   // Runs at most `cycles` cycles, as now, and returns the cycles it ran: fewer
   // if a core stopped the processor, in which case the cycle the stop came in is
@@ -308,14 +352,21 @@ class Processor {
 };
 
 class CpuCore {
-  // Sets or clears the trap flag (T), which a program can read but not change.
-  void SetTrap(const Lock& lock, bool trap);
+  // As Processor::SetTrap, for this core.
+  void SetTrap(bool trap);
 };
 ```
 
 - A core tests `T` before each fetch, and nothing else. With `T` set, it calls
   the handler, a virtual call per instruction on that core, or stops if there
   is none. The core has no notion of a breakpoint.
+- **Setting `T` takes no lock.** The core keeps the value it was given, and
+  copies it into `ST` as it starts each instruction, before the check, as it
+  takes a raised interrupt between instructions. So the debugger can set it on
+  many cores at once without tracking a lock for each, a running instruction
+  never sees it change, and an instruction that writes `ST` can't clear it. A
+  core stopped before an instruction takes a new `T` at the next one, which is
+  what a step needs.
 - The check is where it adds no cycle, and resuming fetches the instruction
   without asking again, so a stop is invisible to the program. Tests run the
   same program with and without stops, and compare every register, the cycle
@@ -323,7 +374,7 @@ class CpuCore {
 - Every core runs through the cycle a stop comes in, so each that stops in it
   is recorded, whatever its index.
 - Only the `Debugger` sets a handler, so there is only ever one. It sets it
-  when constructed and clears it when destroyed (see Brittleness in Debugger).
+  when attached and clears it when detached (see Brittleness in Debugger).
 
 ### Segment placements (program)
 
@@ -344,87 +395,123 @@ A new library, `debugger` (`oz3_debugger`), in tier 2: it uses `core`,
 
 The library has two parts, kept apart:
 - **Actions:** `Debugger`'s functions, which take and return structured values
-  (a `Location`, a breakpoint's number, a `Stop`) and have no syntax. A host
-  can drive them from anything: commands, menus, or a test.
+  (a `DebugLocation`, a breakpoint's number, `DebugStops`) and have no syntax.
+  A host can drive them from anything: commands, menus, or a test.
 - **Text:** functions any host's commands and views can share, which turn
   values to text and back: `ParseLocation` and `FormatLocation` (in the
   syntax above), `FormatAddress` (`OZOS.SYS/MAIN@LOOP+2`, or `0:1234` outside
-  every module), and `FormatStop`. Commands themselves, with their names,
+  every module), and `FormatStops`. Commands themselves, with their names,
   grammar, help, and hot keys, are the host's: in the Ozzy, `ozzy/app`'s.
 
 ```
-struct ModuleSegment {
+// A physical address: a memory bank's index, and an address in it.
+struct DebugAddress {
+  int bank = 0;
+  uint16_t address = 0;
+};
+
+// Where a module's segment is in memory.
+struct DebugSegment {
   int bank = 0;
   uint16_t address = 0;
   int size = 0;  // In words, up to 64 Kiw.
 };
 
-struct ModuleDef {
+// A module, as a host adds it.
+struct DebugModule {
   std::string name;
   uint8_t cores = kAllCores;               // The cores it runs on.
-  std::vector<ModuleSegment> segments;     // The map's segments, in order.
+  std::vector<DebugSegment> segments;      // The map's segments, in order.
   std::shared_ptr<const ProgramMap> map;  // Null without a map.
 };
 
-// What a location in memory is, in terms of the modules.
-struct AddressInfo {
-  int module = 0;  // Id.
-  int segment = 0;
-  int offset = 0;
+// What an address in memory is, in terms of the module that holds it.
+struct DebugAddressInfo {
+  int module = 0;   // The module's id.
+  int segment = 0;  // The segment's index, in the module and its map.
+  int offset = 0;   // In words, from the start of the segment.
+
+  // The statement that wrote the word, partway through it or not
+  // (ProgramMap::FindStatement), or null if no statement did or the module
+  // has no map.
   const ProgramMap::Statement* statement = nullptr;
-  const ProgramMap::Label* label = nullptr;  // Nearest at or before.
+
+  // The label in the segment nearest at or before the word
+  // (ProgramMap::FindLabel), or null if there is none or the module has no
+  // map.
+  const ProgramMap::Label* label = nullptr;
 };
 
 // An absolute address, or a location relative to a module (by name, or any
 // module): a label and offset, an offset in its first segment, or a source
 // line.
-struct Location { ... };
+struct DebugLocation { ... };
 
-struct CoreStop {
+// A core's instruction set syntax, for disassembly, on the cores in `cores`.
+struct DebugSyntax {
+  uint8_t cores = kAllCores;
+  const InstructionSetSyntax* syntax = nullptr;
+};
+
+// Why a core stopped.
+struct DebugStop {
   enum class Reason { kBreakpoint, kStep, kBreak };
   int core = 0;
   Reason reason;
   int breakpoint = 0;  // For kBreakpoint.
 };
 
-struct Stop {
-  std::vector<CoreStop> cores;  // Each core that stopped, by index.
-};
+// Each core that stopped, by index. Empty while not stopped.
+using DebugStops = std::vector<DebugStop>;
 
 class Debugger final : public TrapHandler {
  public:
-  // Attaches to `processor`, which must outlive this. `syntax` is the
-  // instruction set syntax for each core, for disassembly, or null.
-  Debugger(Processor* processor,
-           std::vector<const InstructionSetSyntax*> syntax);
+  Debugger();
   ~Debugger() override;  // Detaches.
+
+  // Attaching. A debugger outlives the processors it debugs, attached to one at
+  // a time, and keeps its breakpoints from one to the next. `syntax` gives the
+  // syntax of the cores it names, which must outlive the attachment; any other
+  // core's code is disassembled as words. Attaching to a processor that has a
+  // trap handler fails a CHECK. Detaching removes every module and the stop.
+  // The processor's destructor detaches it too, so either may go first.
+  void Attach(Processor* processor, absl::Span<const DebugSyntax> syntax);
+  void Detach();
+  bool IsAttached() const;
 
   // Modules. Adding a module with an id already used replaces it, and
   // removes any module whose segments it overlaps.
-  absl::Status AddModule(int id, ModuleDef def);
+  absl::Status AddModule(int id, DebugModule module);
   void RemoveModule(int id);
-  std::optional<AddressInfo> FindAddress(int bank, uint16_t address) const;
-  absl::StatusOr<std::vector<PhysicalAddress>> Resolve(const Location&) const;
+
+  // Returns what the address is, or nullopt if no module holds it.
+  std::optional<DebugAddressInfo> FindAddress(DebugAddress address) const;
+
+  // Returns every address `location` is in the current modules: none, if it
+  // is in none of them.
+  absl::StatusOr<std::vector<DebugAddress>> Resolve(
+      const DebugLocation& location) const;
 
   // Breakpoints, by number. One on a location no module has is pending.
   // Without `cores`, a relative one stops its module's cores, and an absolute
-  // one every core.
-  int AddBreakpoint(Location location, std::optional<uint8_t> cores = {});
+  // one every core. Numbers are kept through Detach and Attach.
+  int AddBreakpoint(DebugLocation location, std::optional<uint8_t> cores = {});
   void RemoveBreakpoint(int number);
-  std::vector<BreakpointInfo> GetBreakpoints() const;
+  std::vector<DebugBreakpoint> GetBreakpoints() const;
+  std::vector<int> FindBreakpoints(DebugAddress address) const;
 
   // Execution. These arm a stop, and the host runs the processor as it
   // always does; Execute returns early at the stop.
-  void Break();            // Before the next instruction any core runs.
+  void BreakAll();         // Before the next instruction any core runs.
   void Break(int core);    // Before `core`'s next instruction.
   void Step(int core);
   void StepOver(int core);
   void StepOut(int core);
   void Continue();         // Clears the stop, so the host runs on.
-  const std::optional<Stop>& GetStop() const;
+  const DebugStops& GetStops() const;
 
   // Disassembles `count` instructions from an address with a core's syntax.
-  std::vector<std::string> Disassemble(int core, int bank, uint16_t address,
+  std::vector<std::string> Disassemble(int core, DebugAddress address,
                                        int count) const;
 };
 
@@ -439,19 +526,35 @@ class SourceFiles { ... };  // Reads and keeps a map's source files, at their
 - **The host runs the processor**, not the debugger. The debugger only says
   when to stop, through `T` and its trap handler, so it fits any host's loop (a
   game's, or the Ozzy's pacing) without taking it over.
+- **The debugger outlives its processors.** A host keeps one, and attaches it
+  to each processor it makes, as the Ozzy app does at each power on, so
+  breakpoints carry over with nothing to copy. Modules don't, as they describe
+  one processor's memory. Most processors run one instruction set on every
+  core, which is one `DebugSyntax` for `kAllCores`.
 - **Modules** are kept in memory order for lookup. The newest wins where
   segments overlap, and adding one drops any it overlaps, so a program loaded
   where another was doesn't leave a stale module behind.
-- **Breakpoints** are kept as the `Location` they were set with, never as an
-  offset in a segment. A relative one matches modules by name, so it follows a
-  module reloaded with a new id or at a new address.
+- **`Resolve` can find several addresses**, as one location can be in several
+  places: a label or source line given without its module, in each module
+  that has it (two programs built from one library's source); one module
+  name loaded more than once (a program the OS runs on two cores, each its own
+  module); and a source line inside a macro's definition, which every use of
+  the macro writes. A breakpoint is set at each. A command that needs one
+  address, such as `mem`, fails if there are several, listing them, so the
+  user can name the module or give an address.
+- **Breakpoints** are kept as the `DebugLocation` they were set with, never as
+  an offset in a segment. A relative one matches modules by name, so it
+  follows a module reloaded with a new id or at a new address.
 - **What the handler checks** is only absolute: whenever a breakpoint or a
   module changes, every breakpoint is resolved again into physical addresses,
-  collapsed into a table for each core of the banks and addresses it stops at
-  (a bit for each word of a bank, 8 KiB, made only for banks the core has a
-  breakpoint in). So a trap costs one lookup, however the breakpoints were
-  written. The debugger keeps `T` set on each core whose table isn't empty,
-  and clears it on the others, so only the cores that can stop are asked.
+  collapsed into a sorted list for each core of the addresses it stops at,
+  which a trap searches. A session has a handful of breakpoints, so that is a
+  few comparisons in memory that stays in the cache, however the breakpoints
+  were written. A table of a bit for each word of a bank (8 KiB a bank) is one
+  load, but larger; CL5 measures both, with 1, 10, and 100 breakpoints, and
+  keeps the table only if it is clearly faster. The debugger keeps `T` set on
+  each core whose list isn't empty, and clears it on the others, so only the
+  cores that can stop are asked.
 - **Stops** are gathered through the cycle: the handler records why each core
   it stops stopped, and the processor's stopped cores say which did. A stop
   ends every step and break, and leaves `T` only on cores with breakpoints.
@@ -460,22 +563,25 @@ class SourceFiles { ... };  // Reads and keeps a map's source files, at their
   per instruction on that core. `out` keeps the core's `SP` and `IP` at each
   fetch, to tell at the next whether the instruction between returned.
 - **Breaks** from the debug port name a core, so `Break(core)` stops that
-  core's next instruction, as a step does.
+  core's next instruction, as a step does. `BreakAll` stops every core's.
 - Reading registers and memory while stopped uses the processor's own
   accessors, through locks the stopped machine grants at once.
 - A program `ProgramLoader` loaded is added with a function that turns its
-  `LoadedProgram` and map into a `ModuleDef`.
+  `LoadedProgram` and map into a `DebugModule`.
 - **`FindMap`** looks in each place in order: a map file whose name is the
   module's with the extension `.oz3m`, or a folder holding one, in any case.
   **`SourceFiles`** reads each source file once, when first asked for its
   lines, and again once a module is given a new map, as a rebuild may have
   changed it. Neither is used by `Debugger` itself.
 
-**Brittleness:** the debugger must not outlive its processor, as the handler
-is a raw pointer, and only one may be attached. Both are `CHECK`ed in the
-processor. Breakpoints belong to one debugger, so a host that keeps them
-through power cycles (as the Ozzy does) re-adds them to each new one, from
-`GetBreakpoints()`.
+**Brittleness:** while attached, the processor holds the debugger as its trap
+handler, a raw pointer, and the debugger holds the processor. Neither order of
+destruction leaves either dangling: the debugger's destructor detaches it, and
+the processor's tells it to (`OnProcessorDestroyed`). A processor has one
+handler and a debugger one processor, both `CHECK`ed. What remains for the
+host is that the instruction set syntax it attaches with outlives the
+attachment, as it does when it is the instruction set's own, kept for the
+program's life.
 
 ### The debug port (devices/debug_port)
 
@@ -492,12 +598,17 @@ struct DebugPortModule {
   std::vector<DebugPortSegment> segments;  // Bank, address, size in words.
 };
 
-struct DebugPortRecord {
-  enum class Kind { kLoaded, kUnloaded, kBreak };
-  Kind kind;
-  DebugPortModule module;  // For kLoaded; only its id for kUnloaded.
-  int core = 0;            // For kBreak.
+struct DebugPortUnloaded {
+  int id = 0;
 };
+
+struct DebugPortBreak {
+  int core = 0;
+};
+
+// A record: a module loaded, a module unloaded, or a break.
+using DebugPortRecord =
+    std::variant<DebugPortModule, DebugPortUnloaded, DebugPortBreak>;
 
 using DebugPortCallback = absl::AnyInvocable<void(const DebugPortRecord&)>;
 
@@ -529,10 +640,11 @@ class DebugPort final : public Device {
 
 ### The app's debugger (ozzy/app)
 
-- **`OzzyHost`** creates a `Debugger` with each Ozzy and destroys it with the
-  Ozzy, before the processor. It keeps the breakpoints, and the maps
-  `module map` gave, through power cycles, and puts the debug port's callback
-  in its context (`kScoped`, as its power callback). In the callback, it turns
+- **`OzzyHost`** keeps one `Debugger` for its life, and attaches it to each
+  Ozzy as it powers on, with the default instruction set's syntax for every
+  core, so the breakpoints carry through power cycles in the debugger. It
+  keeps the maps `module map` gave, and puts the debug port's callback in its
+  context (`kScoped`, as its power callback). In the callback, it turns
   a loaded record into a module, finding its map as above (reading the disk
   through the drive's disk while the Ozzy runs, and the config's `maps` with
   `FindMap`), and an unloaded record into removing it. A break record calls
@@ -555,7 +667,13 @@ class DebugPort final : public Device {
   than a lexer error, which says as much. Identifiers are still read in lower
   case, so labels and module names are matched in any case.
 - **The views** (`CodeView`, `RegistersView`, and `MemoryView`) only read the
-  debugger and the processor, and source lines through `SourceFiles`.
+  debugger and the processor, and source lines through `SourceFiles`. They are
+  tool views, so the panel's key closes them with the rest. Break mode adds
+  them to the view set at `OnEnter`, shown as `view` last left them, gives the
+  code view focus, and drops them at `OnExit`. While it is the state, the
+  machine view takes no keys, so F6 passes over it. `CodeView` keeps its
+  selected line's address, which `bp toggle` reads, and `MemoryView` the
+  address of its first row.
 - `break`, `bp`, `module`, and `mem` are registered while the Ozzy is on; the
   others only in break mode.
 
@@ -568,8 +686,8 @@ class DebugPort final : public Device {
 - **CL1:** what the other cores' registers show at a stop, as a core runs a
   whole instruction's microcode in one `Execute` and is ahead of the processor.
   Whether the views can say "partway through" from `CpuCore`'s state alone.
-- **CL1:** whether `SetTrap` can take a lock on a stopped core at once, or a
-  core that stopped while preventing its lock needs another way.
+- **CL1:** where a core copies the `T` it was given into `ST`, so it is at the
+  start of every instruction, interrupt handlers' first included.
 - **CL4:** what paths a map holds for its source files (as given to the
   assembler, or resolved), and so where `SourceFiles` looks first.
 - **CL5:** that `out`'s test (`SP` above where it started, and `IP` the word
@@ -583,8 +701,10 @@ class DebugPort final : public Device {
 - **CL8:** that a file can be read from a disk in a running drive, from the
   host, without disturbing the drive.
 - **CL10:** whether the terminal's placements (`kMain`, `kAbove`, `kBelow`,
-  `kFloating`) lay out three views beside the machine well enough, or
-  `ozzy/term` needs a change too.
+  `kFloating`) lay out three views with the machine well enough on an 80 by 25
+  terminal, or `ozzy/term` needs a change too, such as placements beside the
+  main view, or hiding the machine view in break mode until `view machine`
+  shows it.
 
 ## CLs
 
@@ -594,10 +714,10 @@ CL1, CL2, CL3, and CL6 can start at once.
 
 Depends on: nothing.
 
-- `TrapHandler`, `Processor::SetTrapHandler`, `Execute` returning the cycles
-  run, `GetStoppedCores`, and `CpuCore::SetTrap`. A core with `T` traps before
-  each instruction, and stops the processor unless the handler lets it run
-  on.
+- `TrapHandler`, `Processor::SetTrapHandler`, `Processor::SetTrap` and
+  `CpuCore::SetTrap`, `Execute` returning the cycles run, and
+  `GetStoppedCores`. A core with `T` traps before each instruction, and stops
+  the processor unless the handler lets it run on.
 - `ProgramLoader`'s comment no longer names `ProgramDebugger`.
 - Manual: the `T` flag, and stops, in Specifications.
 - Unused, so no visible change but the `T` flag, which nothing sets yet.
@@ -611,7 +731,9 @@ Depends on: nothing.
   stopping in the same cycle, and the stopped cores reported; resuming running
   cycle for cycle as a run with no stops (registers, memory, and each core's
   cycles compared, with several cores contending for a bank); an idle core
-  never stopping.
+  never stopping; `T` set and cleared on several cores at once, taking effect
+  at each one's next instruction, and kept through an instruction that writes
+  `ST`; the handler told when the processor is destroyed.
 - Performance: a long run of the default instruction set's tests, before and
   after, with no core's `T` set.
 
@@ -640,16 +762,18 @@ Depends on: nothing.
 
 Depends on: CL2.
 
-- The new library: `Debugger`'s construction, modules (add, replace, overlap,
-  remove), `FindAddress`, `Location`, `Resolve`, the text functions,
-  `Disassemble`, the function for a `LoadedProgram`, `FindMap`, and
-  `SourceFiles`.
+- The new library: `Debugger`'s construction, attaching and detaching, modules
+  (add, replace, overlap, remove), `FindAddress`, `DebugLocation`, `Resolve`,
+  the text functions, `Disassemble` with `DebugSyntax`, the function for a
+  `LoadedProgram`, `FindMap`, and `SourceFiles`.
 - CLAUDE.md: the library, its tier, and its dependencies.
 
 **Verify**
 - Standard checks.
 - Unit tests: lookup with and without maps, overlapping modules, absolute and
-  relative locations resolved in several modules, ambiguous labels, locations
+  relative locations resolved in several modules, a label in several modules,
+  a line in a macro's definition, modules dropped at detach, the processor
+  destroyed first and the debugger first, locations
   parsed and formatted, disassembly with the default instruction set, and
   maps and sources found in a memory file system by file and by folder.
 
@@ -658,8 +782,9 @@ Depends on: CL2.
 Depends on: CL1, CL4.
 
 - Breakpoints (set, pending, recomputed as modules change, on a module's cores
-  or given ones), `Break`, `Step`, `StepOver`, `StepOut`, `Continue`, and
-  `GetStop`.
+  or given ones, found by address, and kept through detaching and attaching
+  again), `BreakAll`, `Break`, `Step`, `StepOver`, `StepOut`, `Continue`, and
+  `GetStops`.
 
 **Verify**
 - Standard checks.
@@ -673,7 +798,10 @@ Depends on: CL1, CL4.
   `PUSH`; `out` from a call with and without `FBGN` and `FEND`, and from one
   that returns with `RET.A`; a step ended by another core's breakpoint; a break
   for one core while every core waits; a run with breakpoints matching one
-  without, cycle for cycle.
+  without, cycle for cycle; breakpoints stopping a processor attached after
+  the one they were set on.
+- Performance: the handler's sorted lists against a bit table, with 1, 10, and
+  100 breakpoints, keeping the table only if it is clearly faster.
 
 ### CL6 [ ] devices/debug_port, manual: The debug port
 
@@ -711,8 +839,8 @@ Depends on: CL1, CL6.
 
 Depends on: CL5, CL7.
 
-- `OzzyHost`'s debugger, its modules from the debug port with their maps,
-  breakpoints and `module map`'s maps kept through power cycles, and
+- `OzzyHost`'s debugger, attached at each power on, its modules from the debug
+  port with their maps, `module map`'s maps kept through power cycles, and
   `RunResult`'s stop.
 - CLAUDE.md: `ozzy/app`'s new dependencies.
 
@@ -729,7 +857,9 @@ Depends on: CL5, CL7.
 Depends on: CL8.
 
 - Break mode as a `GameState`, the commands and hot keys, and the status's
-  stop. Without the views yet, a stop shows where it is in the log.
+  stop. Without the views yet, a stop shows where it is in the log, and
+  `bp toggle` needs its location. A location in several places fails a command
+  that needs one, listing them.
 - The `CommandRegistry`'s lexer gains the symbols locations use.
 - Manual: a Debugging section in Ozzy Computer.
 
@@ -737,7 +867,7 @@ Depends on: CL8.
 - Standard checks.
 - Unit tests, with the fake frontend: each command, sub-command, and hot key,
   break mode entered and left, the panel opened and closed with it, keys not
-  reaching the Ozzy while stopped.
+  reaching the Ozzy while stopped, `bp toggle` setting and clearing.
 - By hand: debugging the boot ROM and the default loader in `ozzyterm` (left
   for the user, and said so in the PR).
 
@@ -745,13 +875,19 @@ Depends on: CL8.
 
 Depends on: CL9.
 
-- `CodeView`, `RegistersView`, and `MemoryView`, shown in break mode.
+- `CodeView`, `RegistersView`, and `MemoryView`, shown in break mode, with
+  their keys, focus, and `view`, and `bp toggle` and F9 at the code view's
+  selected line.
 - `ozzy/term`, if its placements need it (see To confirm).
 - Manual: the views, in the Debugging section.
 
 **Verify**
 - Standard checks.
 - Unit tests, with `view_testing.h`: each view's text at a stop, with source,
-  without a map, with several cores, and with memory across a module's end.
+  without a map, with several cores, and with memory across a module's end;
+  scrolling the code view through source and disassembly, and the memory
+  view; F9 setting and clearing a breakpoint at a source line, a label, and an
+  address; F6 passing over the machine view; `view` hiding a view through
+  later stops.
 - By hand: stepping through the boot ROM and the loader in `ozzyterm` (left for
   the user).
