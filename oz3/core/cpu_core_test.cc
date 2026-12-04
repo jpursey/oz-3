@@ -5884,9 +5884,9 @@ class CpuCoreTrapTest : public CpuCoreTest {
   void TearDown() override { DestroyProcessor(); }
 
   enum class StopMode {
-    kNone,              // T is never set.
-    kEveryInstruction,  // T is set on every core, with no handler.
-    kAtLoop,            // T is set on every core, and core 1 stops at a loop.
+    kNone,              // No core's trap is set.
+    kEveryInstruction,  // Every core's trap is set, with no handler.
+    kAtLoop,            // Every core's trap is set; core 1 stops at a loop.
   };
 
   struct ContentionResult {
@@ -5956,7 +5956,7 @@ TEST_F(CpuCoreTrapTest, StopsBeforeEachInstructionWithoutHandler) {
   processor.SetTrap(0b1, true);
 
   // Each stop finishes the cycle the core fetches in, which is where a run
-  // without T fetches it too.
+  // without a trap fetches it too.
   std::vector<uint16_t> stop_ips;
   std::vector<Cycles> stop_cycles;
   while (true) {
@@ -6018,7 +6018,7 @@ TEST_F(CpuCoreTrapTest, TrapsInPhysicalBankAfterReset) {
   EXPECT_EQ(processor.GetStoppedCores(), 0);
   EXPECT_THAT(handler_.GetTraps(), IsEmpty());
 
-  // A reset keeps T, so the core traps before its first instruction.
+  // A reset keeps the trap, so the core traps before its first instruction.
   state.ResetCore({.mb = CpuCore::Banks().SetCode(1).ToWord(), .bc = 100});
   EXPECT_EQ(processor.Execute(100), 1);
   EXPECT_EQ(processor.GetStoppedCores(), 0b1);
@@ -6067,7 +6067,7 @@ TEST_F(CpuCoreTrapTest, CoresStopInTheSameCycle) {
   processor.SetTrap(0b101, true);
 
   // Every core runs through the cycle, so both stops are reported, and the
-  // core without T runs on.
+  // core without a trap runs on.
   EXPECT_EQ(processor.Execute(100), 1);
   EXPECT_EQ(processor.GetStoppedCores(), 0b101);
   EXPECT_EQ(GetState(0).core.GetState(), CpuCore::State::kTrap);
@@ -6112,8 +6112,8 @@ TEST_F(CpuCoreTrapTest, SetTrapTakesEffectAtEachCoresNextInstruction) {
   EXPECT_THAT(handler_.GetTrapAddresses(1), IsEmpty());
   EXPECT_EQ(handler_.GetTrapAddresses(2).front(), next_ips[2]);
 
-  // Clearing T takes effect at each core's next instruction too, so no core
-  // traps again.
+  // Clearing the trap takes effect at each core's next instruction too, so no
+  // core traps again.
   processor.SetTrap(0b101, false);
   const int trap_count = static_cast<int>(handler_.GetTraps().size());
   EXPECT_EQ(processor.Execute(20), 20);

@@ -232,7 +232,7 @@ TEST(ProcessorTest, SetTrapIgnoresMissingCores) {
     processor.GetCore(i)->Reset(*lock, {});
   }
 
-  // Only core 1 has T, so only it stops, once core 0 lets it fetch.
+  // Only core 1 has a trap, so only it stops, once core 0 lets it fetch.
   EXPECT_LT(processor.Execute(10), 10);
   EXPECT_EQ(processor.GetStoppedCores(), 0b10);
 }
