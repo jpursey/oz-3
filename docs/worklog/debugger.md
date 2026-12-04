@@ -689,9 +689,10 @@ class Debugger final : public TrapHandler {
   void Continue();         // Clears the stop, so the host runs on.
   const DebugStops& GetStops() const;
 
-  // Disassembles `count` instructions from an address with a core's syntax.
-  std::vector<std::string> Disassemble(int core, DebugAddress address,
-                                       int count) const;
+  // Disassembles `count` instructions from an address with a core's syntax,
+  // each with its address, size, and text.
+  std::vector<DebugInstruction> Disassemble(int core, DebugAddress address,
+                                            int count) const;
 };
 
 // Finding a module's files, for a host that wants to.
@@ -717,10 +718,12 @@ class SourceFiles { ... };  // Reads and keeps a map's source files, at their
   places: a label or source line given without its module, in each module
   that has it (two programs built from one library's source); one module
   name loaded more than once (a program the OS runs on two cores, each its own
-  module); and a source line inside a macro's definition, which every use of
-  the macro writes. A breakpoint is set at each. A command that needs one
-  address, such as `mem`, fails if there are several, listing them, so the
-  user can name the module or give an address.
+  module); and a line of a file included more than once, which each include
+  writes. (A line in a macro's definition is not one: a map puts everything a
+  macro's use writes at the line that uses it, so a line that writes several
+  statements in a row is one place, at the first.) A breakpoint is set at
+  each. A command that needs one address, such as `mem`, fails if there are
+  several, listing them, so the user can name the module or give an address.
 - **Breakpoints** are kept as the `DebugLocation` they were set with, never as
   an offset in a segment. A relative one matches modules by name, so it
   follows a module reloaded with a new id or at a new address.
@@ -1037,7 +1040,7 @@ Depends on: nothing.
 - Standard checks.
 - Unit tests: `oz3asm`'s tests with the new extensions.
 
-### CL4 [ ] debugger: Modules, locations, and files
+### CL4 [~] debugger: Modules, locations, and files
 
 Depends on: CL2.
 
@@ -1051,12 +1054,13 @@ Depends on: CL2.
 - Standard checks.
 - Unit tests: lookup with and without maps, overlapping modules, absolute and
   relative locations resolved in several modules, a label in several modules,
-  a line in a macro's definition, modules dropped at detach, the processor
-  destroyed first and the debugger first, locations parsed and formatted (each
-  place with and without a module, a module name with any printable
-  character, a label that is also a module's name, and a segment's offset
-  beside a file's line), disassembly with the default instruction set, and
-  maps and sources found in a memory file system by file and by folder.
+  a line in a macro's definition and a file included twice, modules dropped
+  at detach, the processor destroyed first and the debugger first, locations
+  parsed and formatted (each place with and without a module, a module name
+  with any printable character, a label that is also a module's name, and a
+  segment's offset beside a file's line), disassembly with the default
+  instruction set, and maps and sources found in a memory file system by file
+  and by folder.
 
 ### CL5 [ ] debugger: Breakpoints and steps
 
