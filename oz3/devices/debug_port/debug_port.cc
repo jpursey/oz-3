@@ -5,7 +5,6 @@
 
 #include "oz3/devices/debug_port/debug_port.h"
 
-#include <array>
 #include <optional>
 #include <string>
 #include <utility>
@@ -13,20 +12,29 @@
 #include "absl/memory/memory.h"
 #include "absl/strings/str_cat.h"
 #include "absl/types/span.h"
-#include "oz3/core/core_types.h"
 #include "oz3/core/port.h"
 
 namespace oz3 {
 
 namespace {
 
-// The words of a loaded record after its kind: the id, the drive, the name,
-// the cores, and the segment count.
-constexpr int kModuleHeaderWords = 12;
+// Where each field is in a record, by word: the kind, and for an unloaded or
+// break record, its id or core.
+constexpr int kKindWord = 0;
+constexpr int kValueWord = 1;
+
+// Where each field is in a loaded record, by word.
+constexpr int kIdWord = 1;
+constexpr int kDriveWord = 2;
+constexpr int kNameWord = 3;
 constexpr int kNameWords = 8;
 constexpr int kNameFieldWords = 6;  // The name, before the extension.
-constexpr int kSegmentWords = 3;    // Bank, address, and size.
+constexpr int kCoresWord = kNameWord + kNameWords;
+constexpr int kSegmentCountWord = kCoresWord + 1;
+constexpr int kSegmentsWord = kSegmentCountWord + 1;
+constexpr int kSegmentWords = 3;  // Bank, address, and size.
 constexpr int kMaxSegments = 256;
+
 constexpr uint16_t kNoDrive = 0xFFFF;
 
 // Returns the packed text in `words` (two characters a word, the first in the
@@ -70,77 +78,11 @@ std::optional<std::string> UnpackName(absl::Span<const uint16_t> words) {
   return name;
 }
 
-// Reads a loaded record's words after its kind, from `bank`'s current
-// address, which `lock` holds, adding the cycles it takes to `cycles`. Returns
-// the module, or nothing if a field is out of range.
-std::optional<DebugPortRecord> ReadModule(MemoryBank* bank, const Lock& lock,
-                                          Cycles& cycles) {
-  std::array<uint16_t, kModuleHeaderWords> header;
-  cycles += bank->ReadWords(lock, absl::MakeSpan(header));
-  const uint16_t id = header[0];
-  const uint16_t drive = header[1];
-  const absl::Span<const uint16_t> name_words =
-      absl::MakeConstSpan(header).subspan(2, kNameWords);
-  const uint16_t cores = header[2 + kNameWords];
-  const int segment_count = header[3 + kNameWords];
-  std::optional<std::string> name = UnpackName(name_words);
-  if (id == 0 || !name.has_value() || cores > kAllCores || segment_count == 0 ||
-      segment_count > kMaxSegments) {
-    return std::nullopt;
-  }
-
-  DebugPortModule module = {
-      .id = id,
-      .drive = drive == kNoDrive ? -1 : drive,
-      .name = *std::move(name),
-      .cores = static_cast<uint8_t>(cores),
-  };
-  module.segments.reserve(segment_count);
-  bool valid = true;
-  for (int i = 0; i < segment_count; ++i) {
-    std::array<uint16_t, kSegmentWords> segment;
-    cycles += bank->ReadWords(lock, absl::MakeSpan(segment));
-    const int size = segment[2] == 0 ? kMemoryBankMaxSize : segment[2];
-    valid = valid && segment[0] < kMaxMemoryBanks &&
-            segment[1] + size <= kMemoryBankMaxSize;
-    module.segments.push_back(
-        {.bank = segment[0], .address = segment[1], .size = size});
-  }
-  if (!valid) {
-    return std::nullopt;
-  }
-  return module;
-}
-
-// Reads the record at `address` in `bank`, which `lock` holds, adding the
-// cycles it takes to `cycles`. Returns the record, or nothing if it is not
-// valid.
-std::optional<DebugPortRecord> ReadRecordAt(MemoryBank* bank, const Lock& lock,
-                                            uint16_t address, Cycles& cycles) {
-  cycles += bank->SetAddress(lock, address);
-  uint16_t kind = 0;
-  cycles += bank->LoadWord(lock, kind);
-  switch (static_cast<DebugPortKind>(kind)) {
-    case DebugPortKind::kLoaded:
-      return ReadModule(bank, lock, cycles);
-    case DebugPortKind::kUnloaded: {
-      uint16_t id = 0;
-      cycles += bank->LoadWord(lock, id);
-      if (id == 0) {
-        return std::nullopt;
-      }
-      return DebugPortUnloaded{.id = id};
-    }
-    case DebugPortKind::kBreak: {
-      uint16_t core = 0;
-      cycles += bank->LoadWord(lock, core);
-      if (core >= kMaxCores) {
-        return std::nullopt;
-      }
-      return DebugPortBreak{.core = core};
-    }
-  }
-  return std::nullopt;
+// Returns the segment in the 3 words of `words`.
+DebugPortSegment MakeSegment(absl::Span<const uint16_t> words) {
+  return {.bank = words[0],
+          .address = words[1],
+          .size = words[2] == 0 ? kMemoryBankMaxSize : words[2]};
 }
 
 }  // namespace
@@ -172,94 +114,118 @@ DebugPort::DebugPort(DeviceConfig config, Contract contract)
       callback_(context_.GetPtr<DebugPortCallback>()) {}
 
 void DebugPort::Execute() {
-  switch (state_) {
-    case State::kIdle:
-      TakeAddress();
-      return;
-    case State::kReading:
-      ReadRecord();
-      return;
-    case State::kDone:
-      FinishRecord();
-      return;
+  // The port wakes the debug port whenever it is used, so it locks the port
+  // only once a dword is there.
+  if (port_lock_ == nullptr && GetPort(0).GetStatus() == 0) {
+    Sleep();
+    return;
   }
-}
-
-bool DebugPort::LockPortOrWait() {
   if (port_lock_ == nullptr) {
     port_lock_ = LockPort(0);
   }
   if (!port_lock_->IsLocked()) {
     AdvanceCycles(1);
-    return false;
+    return;
   }
-  return true;
-}
-
-void DebugPort::ClearStatus() {
-  PortWords().Load(GetPort(0), *port_lock_, Port::S);
+  PortWords words;
+  const bool written =
+      words.Load(GetPort(0), *port_lock_, Port::T | Port::S) != 0;
   port_lock_.reset();
-  state_ = State::kIdle;
+
+  // Each record starts at a dword, so one that ends at a dword's low word
+  // takes the high word with it.
+  if (written && !TakeWord(words.GetWord(0))) {
+    TakeWord(words.GetWord(1));
+  }
   Sleep();
 }
 
-void DebugPort::TakeAddress() {
-  // The port wakes the debug port whenever it is used, so it locks the port
-  // only once a record's address is there.
-  if (port_lock_ == nullptr && GetPort(0).GetStatus() == 0) {
-    Sleep();
-    return;
+bool DebugPort::TakeWord(uint16_t word) {
+  words_.push_back(word);
+  if (!CheckWord()) {
+    return false;
   }
-  if (!LockPortOrWait()) {
-    return;
+  if (in_range_) {
+    Take(MakeRecord());
   }
-
-  // The status stays set until the record is read, so a program knows when it
-  // may change it.
-  PortWords words;
-  if (words.Load(GetPort(0), *port_lock_, Port::T) == 0) {
-    port_lock_.reset();
-    Sleep();
-    return;
-  }
-  const int bank = words.GetWord(1);
-  if (bank >= kMaxMemoryBanks) {
-    ClearStatus();
-    return;
-  }
-  port_lock_.reset();
-  bank_ = GetMemory(bank);
-  address_ = words.GetWord(0);
-  bank_lock_ = bank_->RequestLock();
-  state_ = State::kReading;
-  ReadRecord();
+  words_.clear();
+  in_range_ = true;
+  return true;
 }
 
-void DebugPort::ReadRecord() {
-  if (!bank_lock_->IsLocked()) {
-    AdvanceCycles(1);
-    return;
+bool DebugPort::CheckWord() {
+  const int last = static_cast<int>(words_.size()) - 1;
+  const uint16_t word = words_[last];
+  switch (static_cast<DebugPortKind>(words_[kKindWord])) {
+    case DebugPortKind::kUnloaded:
+      if (last < kValueWord) {
+        return false;
+      }
+      in_range_ = word != 0;
+      return true;
+    case DebugPortKind::kBreak:
+      if (last < kValueWord) {
+        return false;
+      }
+      in_range_ = word < kMaxCores;
+      return true;
+    case DebugPortKind::kLoaded:
+      break;
+    default:
+      in_range_ = false;
+      return true;
   }
 
-  // The bank stays locked until the cycles of the read have passed, when
-  // FinishRecord releases it.
-  Cycles cycles = 0;
-  record_ = ReadRecordAt(bank_, *bank_lock_, address_, cycles);
-  state_ = State::kDone;
-  AdvanceCycles(cycles);
+  // A loaded record's fields are each checked as their last word comes.
+  if (last == kIdWord) {
+    in_range_ = in_range_ && word != 0;
+  } else if (last == kNameWord + kNameWords - 1) {
+    in_range_ = in_range_ && UnpackName(absl::MakeConstSpan(words_).subspan(
+                                            kNameWord, kNameWords))
+                                 .has_value();
+  } else if (last == kCoresWord) {
+    in_range_ = in_range_ && word != 0 && word <= kAllCores;
+  } else if (last == kSegmentCountWord) {
+    if (word == 0 || word > kMaxSegments) {
+      in_range_ = false;
+      return true;
+    }
+  } else if (last >= kSegmentsWord &&
+             (last - kSegmentsWord) % kSegmentWords == kSegmentWords - 1) {
+    const DebugPortSegment segment = MakeSegment(
+        absl::MakeConstSpan(words_).subspan(last - kSegmentWords + 1));
+    in_range_ = in_range_ && segment.bank < kMaxMemoryBanks &&
+                segment.address + segment.size <= kMemoryBankMaxSize;
+    return (last - kSegmentsWord + 1) / kSegmentWords ==
+           words_[kSegmentCountWord];
+  }
+  return false;
 }
 
-void DebugPort::FinishRecord() {
-  bank_lock_.reset();
-  bank_ = nullptr;
-  if (!LockPortOrWait()) {
-    return;
+DebugPortRecord DebugPort::MakeRecord() const {
+  const absl::Span<const uint16_t> words = words_;
+  switch (static_cast<DebugPortKind>(words[kKindWord])) {
+    case DebugPortKind::kUnloaded:
+      return DebugPortUnloaded{.id = words[kValueWord]};
+    case DebugPortKind::kBreak:
+      return DebugPortBreak{.core = words[kValueWord]};
+    case DebugPortKind::kLoaded:
+      break;
   }
-  ClearStatus();
-  if (record_.has_value()) {
-    Take(*record_);
-    record_.reset();
+  const uint16_t drive = words[kDriveWord];
+  DebugPortModule module = {
+      .id = words[kIdWord],
+      .drive = drive == kNoDrive ? -1 : drive,
+      .name = UnpackName(words.subspan(kNameWord, kNameWords)).value_or(""),
+      .cores = static_cast<uint8_t>(words[kCoresWord]),
+  };
+  const int segment_count = words[kSegmentCountWord];
+  module.segments.reserve(segment_count);
+  for (int i = 0; i < segment_count; ++i) {
+    module.segments.push_back(
+        MakeSegment(words.subspan(kSegmentsWord + i * kSegmentWords)));
   }
+  return module;
 }
 
 void DebugPort::Take(const DebugPortRecord& record) {

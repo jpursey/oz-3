@@ -8,7 +8,6 @@
 
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -17,11 +16,11 @@
 #include "absl/container/flat_hash_map.h"
 #include "absl/functional/any_invocable.h"
 #include "gb/base/validated_context.h"
+#include "oz3/core/core_types.h"
 #include "oz3/core/device.h"
 #include "oz3/core/device_config.h"
 #include "oz3/core/device_factory.h"
 #include "oz3/core/lockable.h"
-#include "oz3/core/memory_bank.h"
 
 namespace oz3 {
 
@@ -59,9 +58,9 @@ struct DebugPortModule {
   // if it has one ("OZOS.SYS"), of any printable ASCII.
   std::string name;
 
-  // The cores the module runs on, with bit n for core n, or 0 if the program
-  // doesn't say.
-  uint8_t cores = 0;
+  // The cores the module may run on, with bit n for core n. There is at least
+  // one.
+  uint8_t cores = kAllCores;
 
   // Where each of its segments is, in the order the record gives them. There
   // is at least one.
@@ -86,7 +85,7 @@ struct DebugPortBreak {
 using DebugPortRecord =
     std::variant<DebugPortModule, DebugPortUnloaded, DebugPortBreak>;
 
-// Called with each record the debug port reads, once it has updated its
+// Called with each record the debug port takes, once it has updated its
 // modules (see DebugPort::GetModules), from inside Processor::Execute, so it
 // must not destroy the Processor or call into it to run it.
 using DebugPortCallback = absl::AnyInvocable<void(const DebugPortRecord&)>;
@@ -138,19 +137,22 @@ class DebugPortFactory final : public DeviceFactory {
 // A debug port lets a program tell the host about the code it puts in memory,
 // and ask it to stop a core, by writing records to its port.
 //
-// A program writes a record's address to the port as a dword, with its bank in
-// the high word, together with OUTS, which sets the status. The cycle after,
-// the debug port takes the address, and reads the record from memory through
-// the bank's lock: a cycle to set the address, and a cycle for each word. Once
-// it has read it, it updates its modules, passes the record to the host's
-// callback, if the processor's context has one (see
-// kConstraintDebugPortCallback), and clears the port's status. A program waits
-// for the status to clear (with TSTP) before it changes the record, or runs
-// the code it tells of.
+// A program writes a record to the port a dword at a time, with OUTR.ID (or
+// OUTS.ID), each dword its next two words, the first in word 0. The cycle
+// after each dword is written, the debug port takes it and clears the status.
+// It knows a record's length from its kind, and for a loaded record from its
+// segment count, and ignores the high word of a record's last dword if its
+// length is odd. As it takes a record's last dword, it updates its modules and
+// passes the record to the host's callback, if the processor's context has one
+// (see kConstraintDebugPortCallback), so once the status is clear, the host
+// has the record.
 //
-// A record of a kind the debug port doesn't know, or with a field out of
-// range, or in a bank the processor can't have, is ignored, and the status is
-// cleared all the same.
+// A record with a field out of range is ignored. It still ends where its
+// length says, so the words after it start the next record, unless its length
+// can't be known: a reserved kind, or a segment count out of range, ends the
+// record at once, with any word left in that dword. A program that loses its
+// place in a record starts over by writing 384 FFFFFFFFh dwords (see the
+// manual).
 class DebugPort final : public Device {
  public:
   //----------------------------------------------------------------------------
@@ -197,44 +199,28 @@ class DebugPort final : public Device {
   // The factory constructs the debug port with its validated context.
   friend class DebugPortFactory;
 
-  // What the debug port is doing.
-  enum class State {
-    kIdle,     // Waiting for a record's address on the port.
-    kReading,  // Waiting for the record's bank, to read it.
-    kDone,     // Waiting for the record's read to end, to clear the status.
-  };
-
   DebugPort(DeviceConfig config, Contract contract);
 
-  // Requests the port's lock, if it hasn't, and returns whether it holds it,
-  // waiting a cycle if not.
-  bool LockPortOrWait();
+  // Adds `word` to the record so far, and takes the record if it is complete.
+  // Returns whether the record ended, complete or out of range.
+  bool TakeWord(uint16_t word);
 
-  // Clears the port's status, with its lock held, and goes back to waiting for
-  // a record.
-  void ClearStatus();
+  // Checks the field the last of words_ ends, if it ends one, clearing
+  // in_range_ if it is out of range. Returns whether the record has ended:
+  // it is whole, or its length can't be known.
+  bool CheckWord();
 
-  // Takes the record's address from the port, if a program wrote one, and
-  // requests the lock of its bank.
-  void TakeAddress();
-
-  // Reads the record from memory, once the bank is locked.
-  void ReadRecord();
-
-  // Clears the port's status, and passes on the record, if it was valid.
-  void FinishRecord();
+  // Returns the record in words_, which is complete.
+  DebugPortRecord MakeRecord() const;
 
   // Updates the modules with `record`, and passes it to the callback.
   void Take(const DebugPortRecord& record);
 
   gb::ValidatedContext context_;
   DebugPortCallback* const callback_;  // In context_, or null.
-  State state_ = State::kIdle;
-  std::unique_ptr<Lock> port_lock_;  // The port's lock, while requested.
-  MemoryBank* bank_ = nullptr;       // The record's bank, while reading it.
-  uint16_t address_ = 0;             // The record's address in bank_.
-  std::unique_ptr<Lock> bank_lock_;  // bank_'s lock, while requested.
-  std::optional<DebugPortRecord> record_;  // The record read, if valid.
+  std::unique_ptr<Lock> port_lock_;    // The port's lock, while requested.
+  std::vector<uint16_t> words_;        // The record so far.
+  bool in_range_ = true;  // Whether its fields are in range so far.
   absl::flat_hash_map<int, DebugPortModule> modules_;
 };
 
