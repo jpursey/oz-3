@@ -33,8 +33,10 @@ In the Ozzy, the boot ROM is a module from power on, the boot ROM tells the
 debug port about the loader, and the default loader tells it about the OS. The
 app finds each module's map beside its program on the disk (`OZOS.OZ3M` beside
 `OZOS.SYS`), in folders the config names, or where the user says. A stop puts
-the app in **break mode**, with views of the code, the registers, and memory,
-and commands in the panel to step, continue, and set breakpoints.
+the app in **break mode**, with views of the modules, the code, the
+registers, and memory, and commands in the panel to step, continue, and set
+breakpoints. The panel lays its views out in areas around the machine, as an
+editor does, with tabs and splits, to make room for them.
 
 Map and listing files on the host take the extensions `.oz3m` and `.oz3l`, in
 place of `.oz3map` and `.oz3lst`, so a map keeps its name on a disk, whose
@@ -150,6 +152,65 @@ The device has its own page in the manual, `3.7-Debug-Port.md`.
 debug: { maps: ["build", "tools/ozos.oz3m"] }
 ```
 
+### The panel's layout (ozzy/app, ozzy/term)
+
+The panel's views tile only above and below the machine now, which leaves no
+room for the debugger's views beside it. They are laid out in areas instead, as
+an editor's are (VS Code's side bars and panel):
+- **Header** and **footer:** rows across the whole console, at its top and
+  bottom, their views stacked: the status in the header (and a menu bar,
+  later), and the prompt in the footer.
+- **Main:** the machine, in the space the others leave.
+- **Left**, **right**, and **bottom:** areas around the main view. The bottom
+  is either **full**, across the whole width below the left, main, and right
+  (layout 1), or **between**, below the main view only, so the left and right
+  run from the header to the footer (layout 2).
+- **Tabs and splits:** an area holds tabs, each a group of views. With more
+  than one, a row of their names heads the area, the selected one inverse.
+  The selected tab's views split the area along its length: stacked in the
+  left and right, and side by side in the bottom.
+- **Floating:** over the rest, centered, as the error is now.
+
+```
+ Layout 1 (full)                        Layout 2 (between)
+ ┌─────────────────────────────────┐    ┌─────────────────────────────────┐
+ │ header                          │    │ header                          │
+ ├───────┬─────────────────┬───────┤    ├───────┬─────────────────┬───────┤
+ │ left  │                 │ right │    │ left  │                 │ right │
+ │ tabs  │      main       │ tabs  │    │ tabs  │      main       │ tabs  │
+ │ left 1│                 │right 1│    │ left 1│                 │right 1│
+ │ ...   │                 │ ...   │    │ ...   ├─────────────────┤ ...   │
+ ├───────┴─────────────────┴───────┤    │       │ bottom tabs     │       │
+ │ bottom tabs                     │    │       │ bot 1  │ bot 2  │       │
+ │ bottom 1 │ ... │ bottom N       │    │ left N│        │        │right N│
+ ├─────────────────────────────────┤    ├───────┴─────────────────┴───────┤
+ │ footer                          │    │ footer                          │
+ └─────────────────────────────────┘    └─────────────────────────────────┘
+```
+
+- **Showing:** the panel key shows and hides everything but the main view, as
+  it shows the panel now: closed, the machine has the whole console (full
+  screen), and open, it has the header, the footer, and the areas. While open,
+  each of the left, right, and bottom is hidden or shown on its own, with
+  `area`, and stays as it was set while the panel is closed and opened. An
+  area with no views to draw isn't drawn, and neither is a tab whose views are
+  all hidden.
+- **Views:** the app decides which area, tab, and place each view has; there
+  is no way to move one. `view <name>` hides or shows a view, wherever it is,
+  and stays as it was set. It takes over from the `status` and `log`
+  commands, which become `view status` and `view log`.
+- **Tabs:** Ctrl+Page Up and Ctrl+Page Down select the previous and next tab of
+  the area that has focus. F6 moves focus through the drawn views, as now.
+- **Sizes:** the left and right are as wide as their selected tab's widest view
+  prefers, and the bottom as tall as its tallest, each at most a share of the
+  console. In a split, each view gets its preferred size, and those that
+  prefer all they can get share the rest. There is no resizing by hand yet
+  (*Area sizes* in the backlog).
+- `layout full | between` picks the bottom's layout, which the app may also
+  place its views by.
+- Outside the debugger, the header holds the status, the footer the prompt,
+  and the bottom the log; the left and right are empty.
+
 ### Debugging in the Ozzy app (ozzy/app, manual)
 
 The debugger is always attached while the Ozzy is on, so there is nothing to
@@ -204,24 +265,44 @@ all still there: the status, the log, the prompt, where commands are typed,
 and the error, which reports a command that fails. The machine stays where it
 stopped, and its view shows what it last drew. The status says why it stopped,
 for each core that did (`Stopped: core 0 at breakpoint 2, core 2 stepped`), and
-the first of them becomes the current core. Three views are added to the
-panel's, shown while in break mode, laid out with the machine as below (the
-status and the prompt keep the console's whole width):
+the first of them becomes the current core. Four views are added, in the
+panel's areas (see The panel's layout above):
+- **Left:** the modules, to find code by.
+- **Right:** a `Debug` tab of the code, above the registers.
+- **Bottom:** the memory. In the full layout, it and the log are tabs of their
+  own (`Log` and `Memory`), as the bottom is short. In the between layout,
+  they are side by side in one tab, as the bottom is narrow but taller.
 
 ```
- status ─────────────────────────────────────────────────────────────────
- machine                              │ code
-                                      │
-                                      │
- ─────────────────────────────────────│
- memory                               │
-                                      │─────────────────────────────────
- ─────────────────────────────────────│ registers
- log                                  │
- prompt ─────────────────────────────────────────────────────────────────
+ Layout 1 (full)
+ status ────────────────────────────────────────────────────────────────────
+ Modules           │ machine                       │ → 0042 LOOP: LD R0, .. 
+ ▾ <BOOTROM> 0     │                               │   0043       ADD R0,.. 
+ ▾ OZOS.SYS 2      │                               │ ● 0044       JP NZ, .. 
+     kernel.oza    │                               │────────────────────────
+     memory.oza    │                               │ R0 0000  R1 1200  ...  
+ ───────────────────────────────────────────────────────────────────────────
+  Log   Memory                                                              
+ 0:1200  0048 0065 006C 006C 006F 0000 0000 0000  H.e.l.l.o.......          
+ > _ ───────────────────────────────────────────────────────────────────────
+
+ Layout 2 (between)
+ status ────────────────────────────────────────────────────────────────────
+ Modules           │ machine                       │ → 0042 LOOP: LD R0, .. 
+ ▾ <BOOTROM> 0     │                               │   0043       ADD R0,.. 
+ ▾ OZOS.SYS 2      │                               │ ● 0044       JP NZ, .. 
+     kernel.oza    │───────────────────────────────│                        
+     memory.oza    │ 0:1200  0048 0065 ...│ log    │────────────────────────
+                   │                      │        │ R0 0000  R1 1200  ...  
+ > _ ───────────────────────────────────────────────────────────────────────
 ```
 
-- **Code** (on the right, above the registers): the current core's code, a
+- **Modules** (left): each module, in memory order, with its name and id, and
+  under it, the source files its map names, in the map's order; a module
+  without a map has none. It takes focus: Up and Down move a selected line,
+  Right and Left open and close a module, and Enter shows the selected file in
+  the code view, or a module's start, its first segment's first word.
+- **Code** (right, above the registers): the current core's code, a
   line each, with a column of marks: `→` at the next instruction, and `●` at
   a breakpoint, or `○` at one that is disabled. Where the module has a map and
   its source file reads, the lines are the source file's, those that wrote
@@ -235,18 +316,17 @@ status and the prompt keep the console's whole width):
   file, in the map's order, and Tab between the source and the disassembly at
   the selected line. `code <location>` shows any location, in any module's
   files (`code "kernel.oza"`, `code "kernel.oza":120`, or `code MAIN@LOOP`),
-  and `module files` lists a module's files. Disassembly scrolls back by the
-  map's statements, or a word at a time outside them.
-- **Registers** (on the right, below the code, to the right of the log): the
-  current core's registers, flags, banks, and state, and a line for each other
-  core, with its state, where it is, and whether it is partway through an
-  instruction. It takes no focus.
-- **Memory** (below the machine, above the log): 8 words a row, each row its
-  address, the words in hexadecimal, and the words' bytes as characters, low
-  byte first, as packed strings are, with a faint `.` for a byte that isn't
-  printable ASCII. So a string of a character a word reads `H.e.l.l.o.`, and a
-  packed one `Hello.`. A label in a module's map gets a faint line of its own,
-  above the row it is in. `mem <location>` moves it to a location. It takes
+  as the modules view does a file. Disassembly scrolls back by the map's
+  statements, or a word at a time outside them.
+- **Registers** (right, below the code): the current core's registers, flags,
+  banks, and state, and a line for each other core, with its state, where it
+  is, and whether it is partway through an instruction. It takes no focus.
+- **Memory** (bottom): 8 words a row, each row its address, the words in
+  hexadecimal, and the words' bytes as characters, low byte first, as packed
+  strings are, with a faint `.` for a byte that isn't printable ASCII. So a
+  string of a character a word reads `H.e.l.l.o.`, and a packed one `Hello.`.
+  A label in a module's map gets a faint line of its own, above the row it is
+  in. `mem <location>` moves it to a location, and selects its tab. It takes
   focus: Up and Down scroll a row, Page Up and Page Down a page of the view,
   Ctrl+Up and Ctrl+Down a memory page (1000h words), Ctrl+Left and Ctrl+Right
   go to the same address in the previous and next bank, and Home goes back to
@@ -255,10 +335,11 @@ status and the prompt keep the console's whole width):
 
 At a stop, the code view has focus, and F6 moves it to the prompt and the
 other views, as it does now. The hot keys work whatever has focus, and keys
-never reach the machine while it is stopped. `view <name>` hides or shows one
-of the three, which stays as it was set through later stops. Continuing closes
-break mode, and the panel with it, if break mode opened it. A view of the
-breakpoints is in the backlog (*Breakpoints view*).
+never reach the machine while it is stopped. The left and right are empty
+outside break mode, so they appear with it, unless `area` hid them. Continuing
+closes break mode, and the panel with it, if break mode opened it. A view of
+the breakpoints is in the backlog (*Breakpoints view*), as another tab on the
+left.
 
 Commands that do several things for one part of the debugger are one command,
 with the thing to do as its first argument (`bp set`, `bp list`), so the
@@ -281,13 +362,18 @@ debugger's commands stay grouped as more come.
 | `bp list`                                |            | Lists the breakpoints, and whether each is set, pending, or disabled       |
 | `code <location>`                        |            | Shows a location in the code view: a file, a line, a label, or an address  |
 | `mem <location>`                         |            | Shows memory from a location in the memory view                           |
-| `view code \| registers \| memory`       |            | Hides or shows one of the debugger's views                                 |
+| `view <name>`                            |            | Hides or shows a view: `status`, `log`, `modules`, `code`, `registers`, or `memory` |
+| `area left \| right \| bottom`           | (see below) | Hides or shows an area of the panel, in or out of break mode              |
+| `layout full \| between`                 |            | Lays the bottom out across the whole width, or between the left and right  |
 | `module list`                            |            | Lists the modules: their ids, names, cores, segments, and maps             |
-| `module files <name>`                    |            | Lists the source files of the module of that name                          |
 | `module map <name> "<map>"`              |            | Gives the module of that name a map from the host, now and when it loads   |
 
-The hot keys other than Ctrl+Alt+B work only in break mode. Ctrl+Alt+B works
-whenever the Ozzy is on, as Ctrl+Alt+P does.
+The hot keys other than Ctrl+Alt+B and `area`'s work only in break mode.
+Ctrl+Alt+B works whenever the Ozzy is on, as Ctrl+Alt+P does, and `area`'s
+whenever the panel is open. `area`'s are chosen in CL10 (see To confirm), from
+keys terminals deliver and the Ozzy doesn't need (VS Code's Ctrl+B and Ctrl+J
+are keys a program reads). `view`, `area`, and `layout` are the panel's, not
+only the debugger's.
 
 `bp toggle` clears every breakpoint that resolves to the location's address,
 or sets one if none does. `bp switch` keeps them, but disables or enables
@@ -340,6 +426,11 @@ sets differ, so they go by what each instruction does to the stack:
 - **Absolute** and **relative** locations, and **breakpoint**, **pending**,
   **step**, **over**, **out**, and **continue**, as debuggers name them.
 - **`.oz3m`** and **`.oz3l`**: the map and listing extensions.
+- **Area** (`ViewArea`): a part of the panel's layout: the **header**,
+  **footer**, **main**, **left**, **right**, and **bottom**, as editors name
+  them. Not *region* or *pane*, which say less of where it is, nor *dock*,
+  which is jargon. **Tab** and **split**, as editors name them. The bottom's
+  layouts are **full** and **between**, for where it goes.
 
 ### Stops (core)
 
@@ -672,6 +763,61 @@ class DebugPort final : public Device {
 - `OzzySettings` reads the config's `debug` map, and keeps its `maps` as paths,
   resolved as an image's are. The machine doesn't use them.
 
+### The panel's layout (ozzy/app, ozzy/term)
+
+```
+// oz3/ozzy/app/view.h
+enum class ViewArea {
+  kHeader, kFooter,        // Rows across the console, stacked.
+  kMain,                   // The space the others leave.
+  kLeft, kRight, kBottom,  // Around the main view, in tabs, split.
+  kFloating,               // Over the rest, centered.
+};
+
+// Where a view is: its area, the tab it is in (none in the header, footer,
+// main, and floating), and its order in the tab or stack, lowest first (top,
+// or left).
+struct ViewPlacement {
+  ViewArea area = ViewArea::kMain;
+  std::string tab;
+  int order = 0;
+};
+
+enum class ViewBottomLayout { kFull, kBetween };
+
+class ViewSet {
+  // As now, and a view's placement given with it, which the set keeps.
+  ViewRegistration Add(View* view, ViewPlacement placement);
+  void SetPlacement(View* view, ViewPlacement placement);
+
+  void SetAreaShown(ViewArea area, bool shown);  // Left, right, or bottom.
+  void SetBottomLayout(ViewBottomLayout layout);
+  void SelectTab(ViewArea area, std::string_view tab);
+  void SelectNextTab(ViewArea area, bool backward);
+  ...
+};
+```
+
+- **Placement moves from `View` to the set**, which keeps each view's, so the
+  app can place a view again, as it does the memory and log views when the
+  bottom's layout changes. A view still says what size it prefers
+  (`GetPreferredTextSize`), now in both directions.
+- **The tool views are the panel**, as now: everything but the main view, which
+  the panel key shows and hides as a group. The areas' shown state, the
+  bottom's layout, and each area's selected tab are the set's, and change its
+  stamp, so a frontend redraws.
+- **`LayOutConsole`** (ozzy/term) places the header's views from the top row
+  down and the footer's from the bottom row up, then the bottom, across the
+  rows left (full) or after the left and right (between), then the left and
+  right columns, and gives the main view the rest. In each area, it writes the
+  tab row if there is more than one tab, and splits the selected tab's views,
+  with a line between each. `ComposeConsoleText` draws the tab rows.
+- **`OzzyApp`** places the status in the header, the prompt in the footer, and
+  the log in the bottom; registers `view`, `area`, and `layout`; and has the
+  tab keys among the panel's hot keys. `status` and `log` become `view status`
+  and `view log`, and the manual's panel section says so.
+- The fake frontend lays nothing out, so the app's tests only see the set.
+
 ### The app's debugger (ozzy/app)
 
 - **`OzzyHost`** keeps one `Debugger` for its life, and attaches it to each
@@ -700,24 +846,19 @@ class DebugPort final : public Device {
   symbol used where a command doesn't expect it is then a parse error rather
   than a lexer error, which says as much. Identifiers are still read in lower
   case, so labels and module names are matched in any case.
-- **The views** (`CodeView`, `RegistersView`, and `MemoryView`) only read the
-  debugger and the processor, and source lines through `SourceFiles`. They are
-  tool views, so the panel's key closes them with the rest. Break mode adds
-  them to the view set at `OnEnter`, shown as `view` last left them, gives the
-  code view focus, and drops them at `OnExit`. While it is the state, the
+- **The views** (`ModulesView`, `CodeView`, `RegistersView`, and
+  `MemoryView`) only read the debugger and the processor, and source lines
+  through `SourceFiles`. They are tool views, so the panel's key closes them
+  with the rest. Break mode adds them to the view set at `OnEnter`, shown as
+  `view` last left them, gives the code view focus, and drops them at
+  `OnExit`. While it is the state, the
   machine view takes no keys, so F6 passes over it. `CodeView` keeps its
   selected line's address, which `bp toggle` and `bp switch` read, and
   `MemoryView` the address of its first row.
-- **Placing them** needs more than the placements views have now, which tile
-  only above and below the main view. `ViewPlacement` gains `kRight`, a column
-  on the right at its views' preferred width, beside the main view and the
-  views above and below it, its views stacked from the top at their preferred
-  heights, the first given the rows the others leave; and `kTop` and
-  `kBottom`, rows across the whole console at its edges, which the status and
-  the prompt move to. The code and registers views are `kRight`, and the
-  memory view `kBelow`, nearest the machine. `LayOutConsole` in `ozzy/term`
-  places them, and any frontend that doesn't know `kRight` may place it as
-  `kBelow`.
+- **Placing them:** the modules view is on the left; the code and registers
+  views in a `Debug` tab on the right; and the memory view on the bottom, in a
+  `Memory` tab of its own in the full layout, or in the log's tab beside it in
+  the between layout, which the app sets again whenever the layout changes.
 - `break`, `bp`, `module`, and `mem` are registered while the Ozzy is on; the
   others only in break mode.
 
@@ -744,10 +885,12 @@ class DebugPort final : public Device {
   loader's tests that count cycles.
 - **CL8:** that a file can be read from a disk in a running drive, from the
   host, without disturbing the drive.
-- **CL10:** how the right column shares a console too narrow for it and the
-  machine's screen side by side: whether it takes its width and leaves the
-  machine view its "doesn't fit" message, narrows to what the screen leaves,
-  or, below some width, is placed below as on a frontend without `kRight`.
+- **CL10:** which keys hide and show the areas, from those a terminal delivers
+  and a program on the Ozzy doesn't need.
+- **CL11:** what gives way on a console too small for every area and the
+  machine's screen: the areas narrowed to a minimum, then hidden, left first,
+  then right, then bottom, while the machine view shows its "doesn't fit"
+  message; and what share of the console an area may take.
 
 ## CLs
 
@@ -912,32 +1055,55 @@ Depends on: CL8.
 - Unit tests, with the fake frontend: each command, sub-command, and hot key,
   break mode entered and left, the panel opened and closed with it, keys not
   reaching the Ozzy while stopped, `bp toggle` setting and clearing, `bp switch`
-  disabling and enabling, `code` and `module files`.
+  disabling and enabling.
 - By hand: debugging the boot ROM and the default loader in `ozzyterm` (left
   for the user, and said so in the PR).
 
-### CL10 [ ] ozzy/app, ozzy/term: Placements on the right and at the edges
+### CL10 [ ] ozzy/app, manual: Areas and tabs
 
 Depends on: nothing.
 
-- `ViewPlacement::kRight`, `kTop`, and `kBottom`, laid out by
-  `LayOutConsole`, and the status and prompt moved to `kTop` and `kBottom`.
-  Nothing is placed `kRight` yet, so the panel looks as it did.
+- `ViewArea`, `ViewPlacement` as a struct kept by the `ViewSet`, the areas'
+  shown state, the bottom's layout, and tabs, with the tab keys. The status in
+  the header, the prompt in the footer, and the log in the bottom. `view`,
+  `area`, and `layout`, with `area`'s hot keys, and `status` and `log` becoming
+  `view status` and `view log`.
+- `ozzy/term` only maps the new areas onto what it lays out now (the header
+  above the main view, and the rest below it), so the panel looks as it did.
+- Manual: the panel's commands and keys in Ozzy Computer.
 
 **Verify**
 - Standard checks.
-- Unit tests: `LayOutConsole` with a right column of one and two views, beside
-  views above and below the main view, under and over the edge rows, on a
-  console too narrow for it (see To confirm), and with no right column, as
-  now.
+- Unit tests: placing and placing again, tabs selected by name and in turn,
+  a tab whose views are all hidden passed over, the areas shown and hidden
+  through the panel closing and opening, the stamp changed by each, and the
+  app's commands and tab keys.
 
-### CL11 [ ] ozzy/app, manual: The debugger's views
+### CL11 [ ] ozzy/term, manual: Areas in the terminal
 
-Depends on: CL9, CL10.
+Depends on: CL10.
 
-- `CodeView`, `RegistersView`, and `MemoryView`, shown in break mode, with
-  their keys, focus, and `view`, and `bp toggle` (F9) and `bp switch`
-  (Ctrl+F9) at the code view's selected line.
+- `LayOutConsole` and `ComposeConsoleText` lay out the header, footer, left,
+  right, and bottom, in both layouts, with tab rows and splits.
+- Manual: the panel's layout in Ozzy Computer.
+
+**Verify**
+- Standard checks.
+- Unit tests: each area alone and together, both layouts, one and several
+  tabs, splits of one to three views with preferred and filling sizes, hidden
+  areas, a console too small for them (see To confirm), and the panel as it
+  is now laid out as before.
+- By hand: `ozzyterm`'s panel, switching layouts and areas (left for the
+  user).
+
+### CL12 [ ] ozzy/app, manual: The debugger's views
+
+Depends on: CL9, CL11.
+
+- `CodeView`, `RegistersView`, and `MemoryView`, placed in break mode, with
+  their keys and focus, `code`, the memory and log views placed again with the
+  layout, and `bp toggle` (F9) and `bp switch` (Ctrl+F9) at the code view's
+  selected line.
 - Manual: the views, in the Debugging section.
 
 **Verify**
@@ -949,7 +1115,23 @@ Depends on: CL9, CL10.
   between a module's files, and switching to disassembly; the memory view
   scrolling by rows, pages, memory pages, and banks; F9 and Ctrl+F9 at a
   source line, a label, and an address; F6 passing over the machine view;
-  `view` hiding a view through later stops; the layout of the debugger's
-  views beside the machine.
+  `view` hiding a view through later stops; the memory view in its own tab in
+  the full layout and beside the log in the between layout.
 - By hand: stepping through the boot ROM and the loader in `ozzyterm` (left for
+  the user).
+
+### CL13 [ ] ozzy/app, manual: The modules view
+
+Depends on: CL12.
+
+- `ModulesView` on the left, opening and closing modules, and showing a file
+  or a module's start in the code view.
+- Manual: the view, in the Debugging section.
+
+**Verify**
+- Standard checks.
+- Unit tests, with `view_testing.h`: modules with and without maps, opened and
+  closed, the list following modules added and removed while stopped, and
+  Enter on a file and on a module.
+- By hand: finding and stepping through the OS's files in `ozzyterm` (left for
   the user).

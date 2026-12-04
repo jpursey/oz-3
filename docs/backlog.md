@@ -205,6 +205,19 @@ with `●` or `○` as the code view marks it, that takes focus: Enter shows the
 selected one in the code view, Delete clears it, and Space disables or
 enables it.
 
+## Area sizes
+
+- **Layers:** ozzy/app, ozzy/term, manual
+- **Size:** small
+- **Feature workflow:** no
+- **Depends on:** *Debugger*
+- **Background:** [debugger.md](worklog/debugger.md) (The panel's layout)
+
+Resize the panel's left, right, and bottom areas, and the views split in
+them, by hand: with keys while one has focus, and later by dragging the line
+between them (*Mouse*). The app keeps the sizes given, in place of the views'
+preferred sizes, through the panel closing and opening.
+
 ## Device state in the debugger
 
 - **Layers:** core, devices, debugger, ozzy, manual
