@@ -272,9 +272,8 @@ never be read as an address, and a label can't be read as a module's name:
 
   Without a module, a place is in every module that has it
   (`[MAIN@LOOP]`); with one, only in that module
-  (`"OZOS.SYS"[MAIN@LOOP+2]`). A module whose name holds a `"` can't be named,
-  as strings have no escapes, so its places are given without a module or as
-  addresses. The Ozzy's names never do.
+  (`"OZOS.SYS"[MAIN@LOOP+2]`). In a module's name or a file, `""` is a `"`,
+  as in program source, so any name can be written.
 
 **Breakpoints** are kept as they were written, never as where they resolved
 to. Each is resolved again, against the module's current map, whenever a

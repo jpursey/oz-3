@@ -14,10 +14,10 @@
 #include "absl/log/check.h"
 #include "absl/status/status.h"
 #include "absl/strings/ascii.h"
-#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_replace.h"
 #include "gb/parse/lexer.h"
 #include "gb/parse/lexer_config.h"
 #include "gb/parse/parse_error.h"
@@ -46,9 +46,10 @@ constexpr gb::LexerConfig::UserToken kUserTokens[] = {
     {.name = "word", .type = kTokenWord, .regex = R"-(([0-9A-Za-z_@#]+))-"},
 };
 
-// Strings have no escapes, so a string can hold any character but '"'.
+// A string can hold any character, with "" for a '"', as program source does.
 constexpr gb::LexerConfig kLexerConfig = {
-    .flags = {gb::LexerFlag::kDoubleQuoteString},
+    .flags = {gb::LexerFlag::kDoubleQuoteString,
+              gb::LexerFlag::kQuoteQuoteEscape, gb::LexerFlag::kDecodeEscape},
     .symbols = kSymbols,
     .user_tokens = kUserTokens,
 };
@@ -187,6 +188,12 @@ absl::Status ReadPlace(const WordReader& reader, const gb::ParsedItem& place,
   return absl::OkStatus();
 }
 
+// Appends `value` to `text` as a string, with each '"' in it doubled.
+void AppendString(std::string_view value, std::string& text) {
+  absl::StrAppend(&text, "\"", absl::StrReplaceAll(value, {{"\"", "\"\""}}),
+                  "\"");
+}
+
 }  // namespace
 
 //==============================================================================
@@ -241,14 +248,15 @@ std::string FormatLocation(const DebugLocation& location) {
   }
   std::string text;
   if (location.module.has_value()) {
-    absl::StrAppend(&text, "\"", *location.module, "\"");
+    AppendString(*location.module, text);
   }
   text.push_back('[');
   switch (location.kind) {
     case DebugLocation::Kind::kAddress:
       break;
     case DebugLocation::Kind::kLine:
-      absl::StrAppend(&text, "\"", location.file, "\":", location.line);
+      AppendString(location.file, text);
+      absl::StrAppend(&text, ":", location.line);
       break;
     case DebugLocation::Kind::kLabel:
       absl::StrAppend(&text, location.label);
@@ -269,7 +277,7 @@ std::string FormatAddress(const Debugger& debugger, DebugAddress address) {
   const std::optional<DebugAddressInfo> info = debugger.FindAddress(address);
   const DebugModule* module =
       info.has_value() ? debugger.GetModule(info->module) : nullptr;
-  if (module != nullptr && !absl::StrContains(module->name, '"')) {
+  if (module != nullptr) {
     location.module = module->name;
     if (info->label != nullptr) {
       location.kind = DebugLocation::Kind::kLabel;

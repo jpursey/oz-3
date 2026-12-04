@@ -45,7 +45,7 @@ struct DebugSegment {
 // A module: a program in memory, as a host adds it to a debugger.
 struct DebugModule {
   // The module's name, which relative locations name it by. It may hold any
-  // characters, though a name with a '"' can't be written in a location.
+  // characters.
   std::string name;
 
   // The cores it runs on, a bit for each core index.
@@ -160,9 +160,10 @@ class Debugger final : public TrapHandler {
   //
   // Returns an error, adding nothing, if the debugger isn't attached, or the
   // module isn't valid: it has no segments, a segment's bank isn't a memory
-  // bank's index, its size is out of range, it passes the end of its bank, or
-  // it overlaps another of the module's segments, or its map has a different
-  // number of segments.
+  // bank's index (every processor has kMaxMemoryBanks banks, and a bank without
+  // memory is still one), its size is out of range, it passes the end of its
+  // bank, or it overlaps another of the module's segments, or its map has a
+  // different number of segments.
   absl::Status AddModule(int id, DebugModule module);
 
   // Removes the module with the id `id`, if there is one.

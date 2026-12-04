@@ -150,14 +150,29 @@ TEST(DebugTextTest, SegmentOffset) {
 TEST(DebugTextTest, ModuleNameWithAnyPrintableCharacter) {
   std::string name;
   for (char c = ' '; c <= '~'; ++c) {
-    if (c != '"') {
-      name.push_back(c);
-    }
+    name.push_back(c);
   }
   DebugLocation location = Relative(DebugLocation::Kind::kSegment, name);
   const std::string text = FormatLocation(location);
-  EXPECT_EQ(text, absl::StrCat("\"", name, "\"[0:0]"));
+  EXPECT_EQ(text, absl::StrCat("\" !\"\"", name.substr(3), "\"[0:0]"));
   EXPECT_EQ(Parse(text), location);
+}
+
+TEST(DebugTextTest, QuoteInString) {
+  // A '"' in a string is written "", in a module's name or a file.
+  DebugLocation label = Relative(DebugLocation::Kind::kLabel, "A\"B");
+  label.label = "MAIN";
+  EXPECT_EQ(Parse(R"("A""B"[MAIN])"), label);
+  EXPECT_EQ(FormatLocation(label), R"("A""B"[MAIN])");
+
+  DebugLocation line = Relative(DebugLocation::Kind::kLine, "\"");
+  line.file = "say \"hi\".oza";
+  line.line = 3;
+  EXPECT_EQ(Parse(R"(""""["say ""hi"".oza":3])"), line);
+  EXPECT_EQ(FormatLocation(line), R"(""""["say ""hi"".oza":3])");
+  EXPECT_EQ(Parse(FormatLocation(line)), line);
+
+  EXPECT_FALSE(ParseLocation(R"("A"B"[MAIN])").ok());
 }
 
 //==============================================================================
@@ -201,7 +216,10 @@ TEST(DebugTextTest, FormatAddress) {
   EXPECT_EQ(FormatAddress(debugger, {0, 0x10FF}), "\"OZOS.SYS\"[MAIN@LOOP+EB]");
   EXPECT_EQ(FormatAddress(debugger, {1, 0x1A}), "\"OZOS.SYS\"[1:1A]");
   EXPECT_EQ(FormatAddress(debugger, {0, 0x3002}), "\"<LOADER>\"[0:2]");
-  EXPECT_EQ(FormatAddress(debugger, {0, 0x2000}), "0:2000");
+  EXPECT_EQ(FormatAddress(debugger, {0, 0x2000}), R"("A""B"[0:0])");
+  EXPECT_EQ(
+      Parse(FormatAddress(debugger, {0, 0x2000})),
+      (DebugLocation{.kind = DebugLocation::Kind::kSegment, .module = "A\"B"}));
   EXPECT_EQ(FormatAddress(debugger, {0, 0x1100}), "0:1100");
   EXPECT_EQ(FormatAddress(debugger, {1, 0xFFFF}), "1:FFFF");
 }
