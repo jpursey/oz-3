@@ -12,6 +12,7 @@
 #include "absl/log/check.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "gb/file/path.h"
 #include "oz3/core/memory_bank.h"
 #include "oz3/syntax/program_lexer.h"
 
@@ -29,7 +30,7 @@ bool PathEndsWith(std::string_view path, std::string_view file) {
     return true;
   }
   const char before = path[path.size() - file.size() - 1];
-  return before == '/' || before == '\\' || before == ':';
+  return before == '/' || before == ':';
 }
 
 }  // namespace
@@ -300,48 +301,53 @@ void Debugger::ResolveInModule(const DebugLocation& location,
         }
       }
       break;
-    case DebugLocation::Kind::kLine: {
-      if (map == nullptr) {
-        break;
+    case DebugLocation::Kind::kLine:
+      if (map != nullptr) {
+        ResolveLine(location, module, *map, addresses);
       }
+      break;
+  }
+}
 
-      std::vector<bool> in_file;
-      for (const std::string& path : map->GetFiles()) {
-        in_file.push_back(PathEndsWith(path, location.file));
-      }
+void Debugger::ResolveLine(const DebugLocation& location,
+                           const DebugModule& module, const ProgramMap& map,
+                           std::vector<DebugAddress>& addresses) {
+  // A map's paths are normalized, as the assembler normalizes them.
+  const std::string file = gb::NormalizePath(location.file);
+  std::vector<bool> in_file;
+  for (const std::string& path : map.GetFiles()) {
+    in_file.push_back(PathEndsWith(path, file));
+  }
 
-      // The statements are in memory order, not by line, so the first line
-      // at or after the one asked for is found before its statements are.
-      absl::Span<const ProgramMap::Statement> statements = map->GetStatements();
-      const int wanted = location.line - 1;
-      std::optional<int> found;
-      for (const ProgramMap::Statement& statement : statements) {
-        const int line = statement.location.line;
-        if (line >= wanted && (!found.has_value() || line < *found) &&
-            in_file[statement.location.file]) {
-          found = line;
-        }
-      }
-      if (!found.has_value()) {
-        break;
-      }
+  // The statements are in memory order, not by line, so the first line
+  // at or after the one asked for is found before its statements are.
+  absl::Span<const ProgramMap::Statement> statements = map.GetStatements();
+  const int wanted = location.line - 1;
+  std::optional<int> found;
+  for (const ProgramMap::Statement& statement : statements) {
+    const int line = statement.location.line;
+    if (line >= wanted && (!found.has_value() || line < *found) &&
+        in_file[statement.location.file]) {
+      found = line;
+    }
+  }
+  if (!found.has_value()) {
+    return;
+  }
 
-      // A line can write several statements in a row (a macro's use, or a
-      // repeated block), which are one place, at the first of them.
-      const ProgramMap::Statement* last = nullptr;
-      for (const ProgramMap::Statement& statement : statements) {
-        const bool follows_last = last != nullptr &&
-                                  last->location == statement.location &&
-                                  last->segment == statement.segment &&
-                                  last->offset + last->size == statement.offset;
-        if (statement.location.line == *found &&
-            in_file[statement.location.file] && !follows_last) {
-          AddSegmentAddress(module, statement.segment, statement.offset,
-                            addresses);
-        }
-        last = &statement;
-      }
-    } break;
+  // A line can write several statements in a row (a macro's use, or a
+  // repeated block), which are one place, at the first of them.
+  const ProgramMap::Statement* last = nullptr;
+  for (const ProgramMap::Statement& statement : statements) {
+    const bool follows_last = last != nullptr &&
+                              last->location == statement.location &&
+                              last->segment == statement.segment &&
+                              last->offset + last->size == statement.offset;
+    if (statement.location.line == *found && in_file[statement.location.file] &&
+        !follows_last) {
+      AddSegmentAddress(module, statement.segment, statement.offset, addresses);
+    }
+    last = &statement;
   }
 }
 

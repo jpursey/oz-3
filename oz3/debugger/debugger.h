@@ -249,6 +249,12 @@ class Debugger final : public TrapHandler {
   void ResolveInModule(const DebugLocation& location, const DebugModule& module,
                        std::vector<DebugAddress>& addresses) const;
 
+  // Appends to `addresses` each place `location`, a source line, is in
+  // `module`, whose map is `map`.
+  static void ResolveLine(const DebugLocation& location,
+                          const DebugModule& module, const ProgramMap& map,
+                          std::vector<DebugAddress>& addresses);
+
   // Appends to `addresses` the address `offset` words into `module`'s segment
   // `segment`, if the segment has it.
   static void AddSegmentAddress(const DebugModule& module, int segment,

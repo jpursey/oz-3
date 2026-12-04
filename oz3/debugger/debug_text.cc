@@ -59,9 +59,8 @@ constexpr std::string_view kProgram = R"---(
   %word = 0;
 
   Location {
-    $module=%string "[" $place=Place "]"
+    [$module=%string] "[" $place=Place "]"
         %end:"Unexpected text after the location";
-    "[" $place=Place "]" %end:"Unexpected text after the location";
     $bank=%word ":" $address=%word:"Expected an address"
         %end:"Unexpected text after the address";
   }

@@ -79,12 +79,13 @@ const std::vector<std::string>* SourceFiles::GetLines(std::string_view path) {
   auto it = files_.find(path);
   if (it == files_.end()) {
     std::unique_ptr<std::vector<std::string>> lines = ReadLines(path);
-    const std::string normalized = gb::NormalizePath(path);
-    const std::string name = gb::RemoveFolder(normalized);
-    for (int i = 0; lines == nullptr && i < static_cast<int>(folders_.size());
-         ++i) {
+    const std::string name = gb::RemoveFolder(gb::NormalizePath(path));
+    for (const std::string& folder : folders_) {
+      if (lines != nullptr) {
+        break;
+      }
       if (std::optional<std::string> found =
-              FindFile(*file_system_, folders_[i], name);
+              FindFile(*file_system_, folder, name);
           found.has_value()) {
         lines = ReadLines(*found);
       }

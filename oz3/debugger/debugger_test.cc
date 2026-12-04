@@ -497,6 +497,9 @@ TEST_F(DebuggerTest, ResolveLine) {
   EXPECT_THAT(Resolve(Line("main.oza", 8)), IsEmpty());
   EXPECT_THAT(Resolve(Line("lib.oza", 2)), ElementsAre(At(segment, 3)));
   EXPECT_THAT(Resolve(Line("lib/lib.oza", 1)), ElementsAre(At(segment, 2)));
+  EXPECT_THAT(Resolve(Line("lib\\lib.oza", 1)), ElementsAre(At(segment, 2)));
+  EXPECT_THAT(Resolve(Line("src/./lib/lib.oza", 1)),
+              ElementsAre(At(segment, 2)));
 
   // A file is matched only at a folder's boundary.
   EXPECT_THAT(Resolve(Line("ain.oza", 2)), IsEmpty());
