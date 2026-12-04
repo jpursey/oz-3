@@ -192,7 +192,9 @@ an editor's are (VS Code's side bars and panel):
   it shows the panel now: closed, the machine has the whole console (full
   screen), and open, it has the header, the footer, and the areas. While open,
   each of the left, right, and bottom is hidden or shown on its own, with
-  `area`, and stays as it was set while the panel is closed and opened. An
+  `area` or Ctrl+Alt+Left, Ctrl+Alt+Right, and Ctrl+Alt+Down, and stays as it
+  was set while the panel is closed and opened. Ctrl+Alt+Up switches the
+  bottom's layout. While the panel is closed, those keys go to the machine. An
   area with no views to draw isn't drawn, and neither is a tab whose views are
   all hidden.
 - **Views:** the app decides which area, tab, and place each view has; there
@@ -201,11 +203,18 @@ an editor's are (VS Code's side bars and panel):
   commands, which become `view status` and `view log`.
 - **Tabs:** Ctrl+Page Up and Ctrl+Page Down select the previous and next tab of
   the area that has focus. F6 moves focus through the drawn views, as now.
-- **Sizes:** the left and right are as wide as their selected tab's widest view
-  prefers, and the bottom as tall as its tallest, each at most a share of the
-  console. In a split, each view gets its preferred size, and those that
-  prefer all they can get share the rest. There is no resizing by hand yet
-  (*Area sizes* in the backlog).
+- **Sizes:** an area wants the size its selected tab's views prefer: the left
+  and right the widest view's width, and the bottom the tallest view's
+  height. Each shown area first gets what it wants, up to a quarter of the
+  console's width (left and right) or height (bottom). Whatever is left past
+  the main view's preferred size then goes to the areas that want more, the
+  right before the left, so the right reaches its full width before the left
+  is wider than a quarter. So the areas never squeeze the main view below its
+  preferred size to grow past a quarter, and when the main view doesn't fit
+  anyway, each area keeps its quarter, and the machine view says it doesn't
+  fit. In a split, each view gets its preferred size, and those that prefer
+  all they can get share the rest. There is no resizing by hand yet (*Area
+  sizes* in the backlog).
 - `layout full | between` picks the bottom's layout, which the app may also
   place its views by.
 - Outside the debugger, the header holds the status, the footer the prompt,
@@ -363,17 +372,18 @@ debugger's commands stay grouped as more come.
 | `code <location>`                        |            | Shows a location in the code view: a file, a line, a label, or an address  |
 | `mem <location>`                         |            | Shows memory from a location in the memory view                           |
 | `view <name>`                            |            | Hides or shows a view: `status`, `log`, `modules`, `code`, `registers`, or `memory` |
-| `area left \| right \| bottom`           | (see below) | Hides or shows an area of the panel, in or out of break mode              |
-| `layout full \| between`                 |            | Lays the bottom out across the whole width, or between the left and right  |
+| `area left \| right \| bottom`           | Ctrl+Alt+Left, Right, Down | Hides or shows an area of the panel, in or out of break mode |
+| `layout full \| between`                 | Ctrl+Alt+Up | Lays the bottom out across the whole width, or between the left and right (the key switches) |
 | `module list`                            |            | Lists the modules: their ids, names, cores, segments, and maps             |
 | `module map <name> "<map>"`              |            | Gives the module of that name a map from the host, now and when it loads   |
 
-The hot keys other than Ctrl+Alt+B and `area`'s work only in break mode.
-Ctrl+Alt+B works whenever the Ozzy is on, as Ctrl+Alt+P does, and `area`'s
-whenever the panel is open. `area`'s are chosen in CL10 (see To confirm), from
-keys terminals deliver and the Ozzy doesn't need (VS Code's Ctrl+B and Ctrl+J
-are keys a program reads). `view`, `area`, and `layout` are the panel's, not
-only the debugger's.
+The hot keys other than Ctrl+Alt+B and the arrows' work only in break mode.
+Ctrl+Alt+B works whenever the Ozzy is on, as Ctrl+Alt+P does. Ctrl+Alt with
+an arrow works whenever the panel is open, in or out of break mode, but not
+while the machine has the whole console, so a program still gets those keys
+then. `view`, `area`, and `layout` are the panel's, not only the debugger's.
+Where a desktop takes Ctrl+Alt with an arrow for itself (to switch
+workspaces), the commands still work.
 
 `bp toggle` clears every breakpoint that resolves to the location's address,
 or sets one if none does. `bp switch` keeps them, but disables or enables
@@ -813,8 +823,9 @@ class ViewSet {
   tab row if there is more than one tab, and splits the selected tab's views,
   with a line between each. `ComposeConsoleText` draws the tab rows.
 - **`OzzyApp`** places the status in the header, the prompt in the footer, and
-  the log in the bottom; registers `view`, `area`, and `layout`; and has the
-  tab keys among the panel's hot keys. `status` and `log` become `view status`
+  the log in the bottom; registers `view`, `area`, and `layout`, with `area`'s
+  and `layout`'s hot keys; and has the tab keys among the panel's hot keys,
+  which it already takes only while the panel is open. `status` and `log` become `view status`
   and `view log`, and the manual's panel section says so.
 - The fake frontend lays nothing out, so the app's tests only see the set.
 
@@ -885,12 +896,9 @@ class ViewSet {
   loader's tests that count cycles.
 - **CL8:** that a file can be read from a disk in a running drive, from the
   host, without disturbing the drive.
-- **CL10:** which keys hide and show the areas, from those a terminal delivers
-  and a program on the Ozzy doesn't need.
-- **CL11:** what gives way on a console too small for every area and the
-  machine's screen: the areas narrowed to a minimum, then hidden, left first,
-  then right, then bottom, while the machine view shows its "doesn't fit"
-  message; and what share of the console an area may take.
+- **CL10:** that Ctrl+Alt with an arrow reaches the app from Windows' console
+  and the common terminals (the terminal key reader decodes xterm's modified
+  arrows), and isn't AltGr typing a character on some layout.
 
 ## CLs
 
@@ -1066,8 +1074,9 @@ Depends on: nothing.
 - `ViewArea`, `ViewPlacement` as a struct kept by the `ViewSet`, the areas'
   shown state, the bottom's layout, and tabs, with the tab keys. The status in
   the header, the prompt in the footer, and the log in the bottom. `view`,
-  `area`, and `layout`, with `area`'s hot keys, and `status` and `log` becoming
-  `view status` and `view log`.
+  `area`, and `layout`, with their hot keys (Ctrl+Alt with an arrow, only
+  while the panel is open), and `status` and `log` becoming `view status` and
+  `view log`.
 - `ozzy/term` only maps the new areas onto what it lays out now (the header
   above the main view, and the rest below it), so the panel looks as it did.
 - Manual: the panel's commands and keys in Ozzy Computer.
@@ -1077,7 +1086,8 @@ Depends on: nothing.
 - Unit tests: placing and placing again, tabs selected by name and in turn,
   a tab whose views are all hidden passed over, the areas shown and hidden
   through the panel closing and opening, the stamp changed by each, and the
-  app's commands and tab keys.
+  app's commands, their hot keys taken only while the panel is open, and the
+  tab keys.
 
 ### CL11 [ ] ozzy/term, manual: Areas in the terminal
 
@@ -1091,8 +1101,10 @@ Depends on: CL10.
 - Standard checks.
 - Unit tests: each area alone and together, both layouts, one and several
   tabs, splits of one to three views with preferred and filling sizes, hidden
-  areas, a console too small for them (see To confirm), and the panel as it
-  is now laid out as before.
+  areas, and the panel as it is now laid out as before. Sizes: every area at
+  its preferred size with room to spare; areas held to what lets the main view
+  fit, the right growing to its full width before the left past a quarter; and
+  a console too small for the main view, every area at most a quarter.
 - By hand: `ozzyterm`'s panel, switching layouts and areas (left for the
   user).
 
