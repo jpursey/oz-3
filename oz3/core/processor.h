@@ -126,8 +126,8 @@ class Processor final {
   // cycle runs the cores in index order, and then the devices in the order
   // they were added, skipping any that are asleep.
   //
-  // A core whose trap flag is set can stop the processor before it fetches an
-  // instruction (see SetTrapHandler). Execute then finishes the cycle the stop
+  // A core whose trap is set can stop the processor before it fetches an
+  // instruction (see SetTrap). Execute then finishes the cycle the stop
   // came in, and returns early, with the cores that stopped in it in
   // GetStoppedCores(). Executing again carries on from there exactly as if it
   // had never stopped: a stop takes no cycles.
@@ -154,33 +154,25 @@ class Processor final {
   // already pending as a shared interrupt on each of them.
   uint8_t RaiseSharedInterrupt(int interrupt, uint8_t cores = kAllCores);
 
-  // Sets or clears the trap flag (T) on the cores in `cores`, a mask as for
-  // RaiseInterrupt.
+  // Sets or clears the trap on the cores in `cores`, a mask as for
+  // RaiseInterrupt. A core whose trap is set traps before it fetches each
+  // instruction, including an interrupt handler's first: it stops the
+  // processor, unless the trap handler lets it run on (see SetTrapHandler).
+  // An idle or waiting core fetches nothing, so it traps only once it runs.
   //
   // Like raising an interrupt, this takes no lock and may be done at any time.
-  // Each core takes the new value at the start of its next instruction, so T
+  // Each core takes the new value as it starts its next instruction, so a trap
   // never changes partway through one. A core stopped before an instruction
-  // takes it at the instruction after. A program can read T, but not change
-  // it.
+  // takes it at the instruction after. A program can't see a core's trap.
   void SetTrap(uint8_t cores, bool trap);
 
-  // Sets the handler that a core with T set asks at each trap, before it
-  // fetches an instruction, whether to stop the processor. With no handler
-  // (null), every trap stops it.
+  // Sets the handler that a core asks at each trap whether to stop the
+  // processor. With no handler (null), every trap stops it.
   //
   // A processor has at most one handler: setting one while another is set fails
   // a CHECK, so clear it first. The handler must stay valid while it is set,
   // and is told when the processor is destroyed.
   void SetTrapHandler(TrapHandler* handler);
-
-  //----------------------------------------------------------------------------
-  // Internal
-  //----------------------------------------------------------------------------
-
-  // Called by core `core`, whose T flag is set, before it fetches the
-  // instruction at `address` in physical memory bank `bank`. Returns true if
-  // the core stops the processor there.
-  bool Trap(CoreInternal, int core, int bank, uint16_t address);
 
  private:
   //----------------------------------------------------------------------------
@@ -188,6 +180,11 @@ class Processor final {
   //----------------------------------------------------------------------------
 
   uint8_t DoRaiseInterrupt(int interrupt, uint8_t cores, bool shared);
+
+  // Called when core `core_index` traps, partway through its step of the
+  // current cycle: stops the processor, or lets the core run on in the same
+  // cycle, as the trap handler says.
+  void HandleTrap(int core_index);
 
   // Returns the index in mailboxes_ of the mailbox from `from_core` to
   // `to_core`.
@@ -211,9 +208,8 @@ class Processor final {
 
   TrapHandler* trap_handler_ = nullptr;
 
-  // The cores that stopped the last Execute. Each is stopped partway through
-  // its step of the last cycle, which the next Execute resumes first, clearing
-  // its bit once it has.
+  // The cores that stopped the last Execute. Each is in its trap, partway
+  // through its step of the last cycle, which the next Execute finishes first.
   uint8_t stopped_cores_ = 0;
 };
 static_assert(sizeof(Processor) <= 1024, "Processor is too large");

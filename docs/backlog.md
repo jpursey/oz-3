@@ -165,7 +165,7 @@ as a run without stops, so the manual says so.
 
 Stop the machine when a word in memory is written (or read), for finding what
 overwrites it. A `MemoryBank` asks an observer before a store to a watched
-page, as a core with `T` asks the `TrapHandler` before a fetch, so an
+page, as a core whose trap is set asks the `TrapHandler` before a fetch, so an
 unwatched bank costs one branch. The stop comes after the instruction that wrote it, and
 the panel gains `watch` commands beside `bp`.
 

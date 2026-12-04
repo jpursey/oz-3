@@ -14,19 +14,19 @@ namespace oz3 {
 // TrapHandler
 //==============================================================================
 
-// Decides whether a core whose trap flag (T) is set stops the processor before
-// it fetches an instruction (see Processor::SetTrapHandler).
+// Decides whether a core whose trap is set stops the processor before it
+// fetches an instruction (see Processor::SetTrap).
 class TrapHandler {
  public:
   virtual ~TrapHandler() = default;
 
-  // Called when `core`, whose T flag is set, traps before it fetches the
-  // instruction at `address` in physical memory bank `bank`. Returns true to
-  // stop the processor there, or false to let the core run on.
+  // Called when `core` traps before it fetches the instruction at `address` in
+  // physical memory bank `bank`. Returns true to stop the processor there, or
+  // false to let the core run on.
   //
   // This is called from within Processor::Execute, so it must not execute the
-  // processor. It may set or clear T on any core (Processor::SetTrap), which
-  // each core takes at its next instruction.
+  // processor. It may set or clear the trap on any core (Processor::SetTrap),
+  // which each core takes at its next instruction.
   virtual bool ShouldStop(int core, int bank, uint16_t address) = 0;
 
  protected:

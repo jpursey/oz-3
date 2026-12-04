@@ -122,7 +122,6 @@ TEST_F(CoreTest, RST_Code) {
                        {CpuCore::R7, 400}});
   state1.SetRegisters(
       {{CpuCore::ST, ZC}, {CpuCore::SP, 50}, {CpuCore::FP, 60}});
-  GetProcessor().SetTrap(0b10, true);
 
   // Interrupts are disabled on core 1, so its interrupt stays pending.
   state1.core.RaiseInterrupt(3);
@@ -136,11 +135,11 @@ TEST_F(CoreTest, RST_Code) {
   state0.code.AddValue(Encode("RST", {"$#3", 1}, 0x1));
   const uint16_t ip1 = state0.code.AddNopGetAddress();
 
-  // Only the code bank and registers, and the status flags, change. The trap
-  // flag and the pending interrupt are kept.
+  // Only the code bank and registers, and the status flags, change. The
+  // pending interrupt is kept.
   EXPECT_EQ(CyclesUntilIp(ip1), 84);  // RST 1, CODE
   EXPECT_EQ(state0.st, ZC);
-  EXPECT_EQ(state1.st, CpuCore::T);
+  EXPECT_EQ(state1.st, 0);
   EXPECT_EQ(state1.core.GetInterrupts(), 1 << 3);
   EXPECT_EQ(state1.mb, CpuCore::Banks().SetCode(1).ToWord());
   EXPECT_EQ(state1.bc, 100);

@@ -10,8 +10,7 @@ The debugger stops the whole machine (all-stop): a breakpoint, a step, or a
 break the host asks for stops every core and device at once, and nothing runs
 until the host runs the processor again. A stop costs no cycles, so a program
 runs the same, cycle for cycle, whether or not a debugger is attached and
-however often it stops (unless it reads the trap flag, which is how the
-debugger watches a core).
+however often it stops, and can't tell that it is being debugged.
 
 The library knows nothing of how code got into memory. It holds **modules**: a
 name, where each of a program's segments is (a bank and an address), the cores
@@ -46,28 +45,28 @@ extensions are at most four characters.
 
 ### Stops (core, manual)
 
-The core knows only its trap flag (`T`). A core with `T` set **traps** just
-before it fetches each instruction: it asks the processor's **trap handler**,
+The core knows only its **trap**, which the host sets, and which isn't a flag
+in `ST`. A core whose trap is set **traps** just before it fetches each
+instruction: it asks the processor's **trap handler**,
 if the host gave it one, whether to stop, and **stops** the machine if the
 handler says so, or if there is no handler. The handler is told the core and
 the physical bank and address it is about to fetch from (`BC + IP` in its
 `CODE` bank).
 
-Breakpoints, steps, and breaks are the debugger's alone. It sets `T` on each
-core it needs to watch: one that a breakpoint applies to, one being stepped,
-or every core for a break. Its handler decides, at each trap, whether this is
-somewhere to stop, and lets the core run on if not. A core without `T` costs
-nothing more than the test of the flag, so a breakpoint costs a call per
+Breakpoints, steps, and breaks are the debugger's alone. It sets the trap on
+each core it needs to watch: one that a breakpoint applies to, one being
+stepped, or every core for a break. Its handler decides, at each trap, whether
+this is somewhere to stop, and lets the core run on if not. A core without a
+trap costs nothing more than the test of it, so a breakpoint costs a call per
 instruction only on the cores it applies to.
 
 The first instruction of an interrupt handler counts, so a step can stop in a
 handler. An idle or waiting core fetches nothing, so it traps only once it runs
 again.
 
-A program can read `T`, so it can see that its core is being watched, as the
-specification already intends (the debugger sets `T` "to step through code and
-handle breakpoints"). That is the one way a debugger is visible to a program:
-one that doesn't read `T` runs the same with or without it.
+A program can't see a trap, so a debugger is invisible to it. (The plan first
+kept the trap as `ST`'s `T` flag, which a program could read; no instruction
+read it, so CL1 removed the flag, and bit 8 of `ST` is reserved.)
 
 `Processor::Execute(cycles)` finishes the cycle a stop came in and returns the
 cycles it ran, which are fewer than asked for. Running it again carries on from
@@ -82,11 +81,10 @@ cores stopped in that cycle:
   as many cycles at a time as nothing else can see or change, so each may be
   at a different cycle of its own (see To confirm), and the views say where.
 
-The manual's `T` flag changes from "the core automatically halts after each
-instruction" to "the core traps before each instruction it runs: it stops the
-processor, unless the host's trap handler lets it run on", with a short section
-in [Specifications](../manual/2-Specifications.md) on what a stop is. A program
-can still read `T`, and still can't change it.
+The manual's `T` flag, which said "the core automatically halts after each
+instruction", is removed, and a short section in
+[Specifications](../manual/2-Specifications.md) says what a trap and a stop
+are.
 
 ### Map and listing files (cli/asm, manual)
 
@@ -447,8 +445,8 @@ sets differ, so they go by what each instruction does to the stack:
 - **Stop**: the machine stopping for the debugger. It is not `HALT`, which a
   core runs to go idle, nor a power off. **Break** is a stop the host or a
   program asks for, and **break mode** the app's state while stopped.
-- **Trap** and **`TrapHandler`** (core): what a core with `T` does before each
-  fetch, and what it asks, after the flag they belong to. Not *interrupt*,
+- **Trap** and **`TrapHandler`** (core): what a core whose trap is set does
+  before each fetch, and what it asks. Not *interrupt*,
   which a trap isn't, nor *break*, which is the debugger's.
 - **Module**: a program in memory, as debuggers name it. Not *image*, which is
   a disk image throughout the app, nor *program*, which is `Program` and
@@ -479,9 +477,9 @@ class TrapHandler {
  public:
   virtual ~TrapHandler() = default;
 
-  // Called when `core`, whose T flag is set, traps before it fetches the
-  // instruction at `address` in physical memory bank `bank`. Returns true to
-  // stop the processor there, or false to let the core run on.
+  // Called when `core` traps before it fetches the instruction at `address`
+  // in physical memory bank `bank`. Returns true to stop the processor there,
+  // or false to let the core run on. It may call SetTrap, but not Execute.
   virtual bool ShouldStop(int core, int bank, uint16_t address) = 0;
 
  protected:
@@ -493,15 +491,15 @@ class TrapHandler {
 };
 
 class Processor {
-  // Sets the handler cores with T ask at each trap, or none with null, in which
+  // Sets the handler cores ask at each trap, or none with null, in which
   // case a trap always stops. A processor has at most one: setting one while
   // another is set fails a CHECK. The processor's destructor tells it.
   void SetTrapHandler(TrapHandler* handler);
 
-  // Sets or clears the trap flag (T) on the cores in `cores`, as
-  // RaiseInterrupt raises an interrupt: with no lock, at any time. Each core
-  // takes it at the start of its next instruction, so T never changes partway
-  // through one. A program can read T, but not change it.
+  // Sets or clears the trap on the cores in `cores`, as RaiseInterrupt raises
+  // an interrupt: with no lock, at any time. Each core takes it at the start
+  // of its next instruction, so it never changes partway through one. A
+  // program can't see it.
   void SetTrap(uint8_t cores, bool trap);
 
   // Runs at most `cycles` cycles, as now, and returns the cycles it ran: fewer
@@ -517,19 +515,29 @@ class Processor {
 class CpuCore {
   // As Processor::SetTrap, for this core.
   void SetTrap(bool trap);
+
+  // Where the next fetch is: the physical bank, and BC + IP.
+  int GetFetchBank() const;
+  uint16_t GetFetchAddress() const;
 };
 ```
 
-- A core tests `T` before each fetch, and nothing else. With `T` set, it calls
-  the handler, a virtual call per instruction on that core, or stops if there
-  is none. The core has no notion of a breakpoint.
-- **Setting `T` takes no lock.** The core keeps the value it was given, and
-  copies it into `ST` as it starts each instruction, before the check, as it
-  takes a raised interrupt between instructions. So the debugger can set it on
-  many cores at once without tracking a lock for each, a running instruction
-  never sees it change, and an instruction that writes `ST` can't clear it. A
-  core stopped before an instruction takes a new `T` at the next one, which is
-  what a step needs.
+- **The core's state machine holds the trap** (`State::kTrap`). A core whose
+  trap is set goes from `kStartInstruction` or `kStartInterrupt` to `kTrap`
+  rather than `kFetchInstruction`, and once it holds its `CODE` lock, `kTrap`
+  ends its step without a cycle. The core has no notion of a breakpoint, and
+  never calls the processor.
+- **The processor decides.** A core step that ends without a cycle has
+  trapped. The processor asks the handler (a virtual call per instruction on
+  that core), and either ends the trap and steps the core again in the same
+  cycle, or records the stop. The next `Execute` ends each stopped core's trap
+  and steps it, in the cycle it stopped in, before its first cycle.
+- **Setting a trap takes no lock.** The core keeps the value it was given, and
+  reads it only as it starts an instruction, as it takes a raised interrupt
+  between instructions. So the debugger can set it on many cores at once
+  without tracking a lock for each, and a running instruction never sees it
+  change. A core stopped before an instruction takes a new value at the next
+  one, which is what a step needs.
 - The check is where it adds no cycle, and resuming fetches the instruction
   without asking again, so a stop is invisible to the program. Tests run the
   same program with and without stops, and compare every register, the cycle
@@ -687,7 +695,7 @@ class SourceFiles { ... };  // Reads and keeps a map's source files, at their
 ```
 
 - **The host runs the processor**, not the debugger. The debugger only says
-  when to stop, through `T` and its trap handler, so it fits any host's loop (a
+  when to stop, through the cores' traps and its trap handler, so it fits any host's loop (a
   game's, or the Ozzy's pacing) without taking it over.
 - **The debugger outlives its processors.** A host keeps one, and attaches it
   to each processor it makes, as the Ozzy app does at each power on, so
@@ -715,13 +723,14 @@ class SourceFiles { ... };  // Reads and keeps a map's source files, at their
   few comparisons in memory that stays in the cache, however the breakpoints
   were written. A table of a bit for each word of a bank (8 KiB a bank) is one
   load, but larger; CL5 measures both, with 1, 10, and 100 breakpoints, and
-  keeps the table only if it is clearly faster. The debugger keeps `T` set on
-  each core whose list isn't empty, and clears it on the others, so only the
+  keeps the table only if it is clearly faster. The debugger keeps the trap set
+  on each core whose list isn't empty, and clears it on the others, so only the
   cores that can stop are asked.
 - **Stops** are gathered through the cycle: the handler records why each core
   it stops stopped, and the processor's stopped cores say which did. A stop
-  ends every step and break, and leaves `T` only on cores with breakpoints.
-- **Steps** set `T` on the core until the stop. `over` and `out` let the core
+  ends every step and break, and leaves the trap set only on cores with
+  breakpoints.
+- **Steps** set the trap on the core until the stop. `over` and `out` let the core
   run on at each trap until they reach where they stop, so they cost a call
   per instruction on that core. `out` keeps the core's `SP` and `IP` at each
   fetch, to tell at the next whether the instruction between returned.
@@ -922,8 +931,8 @@ class ViewSet {
 - **CL1:** what the other cores' registers show at a stop, as a core runs a
   whole instruction's microcode in one `Execute` and is ahead of the processor.
   Whether the views can say "partway through" from `CpuCore`'s state alone.
-- **CL1:** where a core copies the `T` it was given into `ST`, so it is at the
-  start of every instruction, interrupt handlers' first included.
+- **CL1:** where a core takes the trap it was given, so it is at the start of
+  every instruction, interrupt handlers' first included.
 - **CL4:** what paths a map holds for its source files (as given to the
   assembler, or resolved), and so where `SourceFiles` looks first.
 - **CL5:** that `out`'s test (`SP` above where it started, and `IP` the word
@@ -953,26 +962,28 @@ Depends on: nothing.
 
 - `TrapHandler`, `Processor::SetTrapHandler`, `Processor::SetTrap` and
   `CpuCore::SetTrap`, `Execute` returning the cycles run, and
-  `GetStoppedCores`. A core with `T` traps before each instruction, and stops
-  the processor unless the handler lets it run on.
+  `GetStoppedCores`. A core whose trap is set traps before each instruction
+  (`State::kTrap`), and stops the processor unless the handler lets it run
+  on.
 - `ProgramLoader`'s comment no longer names `ProgramDebugger`.
-- Manual: the `T` flag, and stops, in Specifications.
-- Unused, so no visible change but the `T` flag, which nothing sets yet.
+- Manual: the `T` flag is removed, and stops are added to Specifications.
+- Unused, so no visible change but the `T` flag's removal: bit 8 of `ST` is
+  reserved.
 
 **Verify**
 - Standard checks (see CLAUDE.md).
 - Unit tests: a trap before an ordinary instruction, an interrupt handler's
-  first, and after a reset; `T` stopping before every instruction without a
-  handler; a handler stopping at one address and letting the core run on at
-  the others, cycle for cycle as a run without `T`; two cores
+  first, and after a reset; a trap stopping before every instruction without
+  a handler; a handler stopping at one address and letting the core run on at
+  the others, cycle for cycle as a run without traps; two cores
   stopping in the same cycle, and the stopped cores reported; resuming running
   cycle for cycle as a run with no stops (registers, memory, and each core's
   cycles compared, with several cores contending for a bank); an idle core
-  never stopping; `T` set and cleared on several cores at once, taking effect
-  at each one's next instruction, and kept through an instruction that writes
-  `ST`; the handler told when the processor is destroyed.
+  never stopping; the trap set and cleared on several cores at once, taking
+  effect at each one's next instruction, and not in `ST`; the handler told
+  when the processor is destroyed.
 - Performance: a long run of the default instruction set's tests, before and
-  after, with no core's `T` set.
+  after, with no core's trap set.
 
 ### CL2 [ ] program: Segment placements
 

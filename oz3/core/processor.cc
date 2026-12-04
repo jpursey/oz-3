@@ -87,27 +87,34 @@ Device* Processor::GetDevice(std::string_view name) {
 Cycles Processor::Execute(Cycles cycles) {
   // Cores that stopped the last Execute finish their step of the cycle they
   // stopped in, which the other components have already run, before the next
-  // cycle starts. Each is still stopped as it resumes, so it doesn't trap
-  // again.
-  for (int i = 0; i < num_cores_; ++i) {
-    const uint8_t core_bit = static_cast<uint8_t>(1 << i);
-    if ((stopped_cores_ & core_bit) != 0) {
-      cores_[i]->Step({});
-      stopped_cores_ &= ~core_bit;
+  // cycle starts.
+  if (stopped_cores_ != 0) {
+    for (int i = 0; i < num_cores_; ++i) {
+      if ((stopped_cores_ & (1 << i)) != 0) {
+        cores_[i]->EndTrap({});
+        cores_[i]->Step({});
+      }
     }
+    stopped_cores_ = 0;
   }
 
   Cycles executed = 0;
   while (executed < cycles && stopped_cores_ == 0) {
     ++executed;
-    ++cycles_;
+    const Cycles cycle = ++cycles_;
     for (int i = 0; i < num_cores_; ++i) {
-      if (cores_[i]->GetDueCycle() < cycles_) {
-        cores_[i]->Step({});
+      CpuCore* const core = cores_[i].get();
+      if (core->GetDueCycle() < cycle) {
+        core->Step({});
+
+        // A core ends a step without a cycle only when it traps.
+        if (core->GetDueCycle() < cycle) [[unlikely]] {
+          HandleTrap(i);
+        }
       }
     }
     for (const std::unique_ptr<Device>& device : devices_) {
-      if (device->GetDueCycle() < cycles_) {
+      if (device->GetDueCycle() < cycle) {
         device->Step({});
       }
     }
@@ -137,13 +144,17 @@ void Processor::SetTrapHandler(TrapHandler* handler) {
   trap_handler_ = handler;
 }
 
-bool Processor::Trap(CoreInternal, int core, int bank, uint16_t address) {
-  if (trap_handler_ != nullptr &&
-      !trap_handler_->ShouldStop(core, bank, address)) {
-    return false;
+void Processor::HandleTrap(int core_index) {
+  CpuCore* const core = cores_[core_index].get();
+  DCHECK(core->GetState() == CpuCore::State::kTrap);
+  if (trap_handler_ == nullptr ||
+      trap_handler_->ShouldStop(core_index, core->GetFetchBank(),
+                                core->GetFetchAddress())) {
+    stopped_cores_ |= static_cast<uint8_t>(1 << core_index);
+    return;
   }
-  stopped_cores_ |= static_cast<uint8_t>(1 << core);
-  return true;
+  core->EndTrap({});
+  core->Step({});
 }
 
 uint8_t Processor::DoRaiseInterrupt(int interrupt, uint8_t cores, bool shared) {

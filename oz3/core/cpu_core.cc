@@ -305,10 +305,6 @@ void CpuCore::Reset(const Lock& lock, const ResetParams& params) {
 void CpuCore::SetWordRegister(const Lock& lock, int reg, uint16_t value) {
   DCHECK(lock.IsLocked(*this));
   DCHECK(reg >= 0 && reg < kRegisterCount);
-  if (reg == ST) {
-    // T comes only from SetTrap.
-    value = (value & ~T) | (r_[ST] & T);
-  }
   r_[reg] = value;
 }
 
@@ -325,10 +321,6 @@ bool CpuCore::RaiseInterrupt(int interrupt) {
 
 bool CpuCore::RaiseSharedInterrupt(CoreInternal, int interrupt) {
   return RaisePending(shared_it_, interrupt);
-}
-
-bool CpuCore::IsStopped() const {
-  return (processor_->GetStoppedCores() & (1 << core_index_)) != 0;
 }
 
 void CpuCore::InitBanks() {
@@ -372,11 +364,13 @@ void CpuCore::Execute() {
       case State::kStartInstruction:
         StartInstruction();
         break;
+      case State::kTrap:
+        // A trap ends the step without a cycle, so a stop costs none. The
+        // processor decides whether to stop, and ends the trap.
+        DCHECK(exec_cycles_ == 0);
+        return;
       case State::kFetchInstruction:
-        if (!FetchInstruction()) {
-          // The core stopped the processor, which ends the step with no cycle.
-          return;
-        }
+        FetchInstruction();
         break;
       case State::kRunInstruction:
         RunInstruction();
@@ -479,7 +473,7 @@ void CpuCore::StartInterrupt() {
   if (!lock_->IsLocked()) {
     exec_cycles_ += 1;
   }
-  state_ = State::kFetchInstruction;
+  state_ = trap_ ? State::kTrap : State::kFetchInstruction;
 }
 
 void CpuCore::ReturnFromInterrupt() {
@@ -521,28 +515,11 @@ void CpuCore::StartInstruction() {
   if (!lock_->IsLocked()) {
     exec_cycles_ += 1;
   }
-  state_ = State::kFetchInstruction;
+  state_ = trap_ ? State::kTrap : State::kFetchInstruction;
 }
 
-bool CpuCore::FetchInstruction() {
+void CpuCore::FetchInstruction() {
   DCHECK(lock_ != nullptr && locked_bank_ == CODE);
-
-  // The trap comes before the fetch has done anything, and no cycle of this
-  // step has passed, so a stop ends the step with no cycle. The processor
-  // resumes the step before its next cycle, still stopped, and the core
-  // carries on from here, without trapping again, with the T it stopped with.
-  //
-  // A stopped core has T in ST, so with T neither in ST nor given, there is
-  // nothing to copy, and no stop to resume from.
-  DCHECK(exec_cycles_ == 0);
-  if (((r_[ST] & T) | trap_) != 0 && !IsStopped()) {
-    r_[ST] = (r_[ST] & ~T) | trap_;
-    if (trap_ != 0 &&
-        processor_->Trap({}, core_index_, Banks::FromWord(r_[MB]).code,
-                         static_cast<uint16_t>(r_[BC] + r_[IP]))) {
-      return false;
-    }
-  }
   banks_[CODE]->SetAddress(*lock_, r_[BC] + r_[IP]);
   uint16_t code;
   banks_[CODE]->LoadWord(*lock_, code);
@@ -557,7 +534,6 @@ bool CpuCore::FetchInstruction() {
   mbm_ = r_[MB];
   state_ = State::kRunInstruction;
   RunInstruction();
-  return true;
 }
 
 void CpuCore::RunInstruction() {
