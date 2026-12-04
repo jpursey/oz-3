@@ -5,6 +5,7 @@
 
 #include "oz3/devices/debug_port/debug_port.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -34,8 +35,8 @@ using ::testing::UnorderedElementsAre;
 // The processor port the debug port is on.
 constexpr int kPort = 1;
 
-// The dword a program writes to start over: 1 in port word 1.
-constexpr uint32_t kStartOver = 0x00010000;
+// Port word 1 as a program writes it with a record's kind, to start the record.
+constexpr uint16_t kStartTag = 0xDB00;
 
 // Packs `text` as two characters a word, the first in the low byte,
 // zero-padded to `words` words.
@@ -89,12 +90,17 @@ class DebugPortTest : public DeviceProgramTest {
     return static_cast<DebugPort*>(GetProcessor().GetDevice("Debug"));
   }
 
-  // Runs a program that writes `words` to the debug port as a record, a word
-  // at a time with OUTR.IW, and waits for the status to clear. Returns whether
-  // it ran to its end, with each word taken before OUTR.IW wrote the next.
+  // Runs a program that writes `words` to the debug port as a record: its
+  // kind with the start tag, with OUTS.ID, and the rest a word at a time with
+  // OUTR.IW, then waits for the status to clear. Returns whether it ran to its
+  // end, with each word taken before OUTR.IW wrote the next.
   bool RunRecord(absl::Span<const uint16_t> words) {
+    const absl::Span<const uint16_t> rest = words.subspan(1);
     if (!Load(absl::StrFormat(R"---(
           .SEGMENT main CODE
+          start:
+              OUTS.ID 1, 0%04X%04Xh
+              JC NS, start
               MOV R1, record
               MOV R7, %d
           send:
@@ -110,36 +116,46 @@ class DebugPortTest : public DeviceProgramTest {
           record:
               .DS %d
         )---",
-                              words.size(), words.size()))) {
+                              kStartTag, words[0], rest.size(),
+                              std::max<int>(rest.size(), 1)))) {
       return false;
     }
-    SetData("RECORD", words);
+    SetData("RECORD", rest);
     return ExecuteUntilHalt() && GetState().r0 == 0;
   }
 
-  // Writes `dword` to the debug port as OUTS.ID does, and runs the cycle after,
-  // when the debug port takes it. No core may be using the port, so its lock
-  // is granted at once.
-  void WriteDword(uint32_t dword) {
+  // Writes `words` to the debug port as OUTS.ID and OUTS.IW do, each the cycle
+  // after the last is taken. No core may be using the port, so its lock is
+  // granted at once.
+  void WritePort(PortWords words) {
     std::unique_ptr<Lock> lock = LockPort(kPort);
     ASSERT_TRUE(lock->IsLocked());
-    ASSERT_EQ(PortWords::FromDword(dword).Store(GetPort(kPort), *lock,
-                                                Port::T | Port::S),
-              0);
+    ASSERT_EQ(words.Store(GetPort(kPort), *lock, Port::T | Port::S), 0);
     lock.reset();
     Execute(1);
   }
-
-  // Writes `words` to the debug port as OUTS.IW does, each the cycle after the
-  // last is taken.
+  void WriteWord(uint16_t word) {
+    std::unique_ptr<Lock> lock = LockPort(kPort);
+    ASSERT_TRUE(lock->IsLocked());
+    ASSERT_EQ(GetPort(kPort).StoreWord(*lock, Port::T | Port::S, word), 0);
+    lock.reset();
+    Execute(1);
+  }
   void WriteWords(absl::Span<const uint16_t> words) {
     for (const uint16_t word : words) {
-      std::unique_ptr<Lock> lock = LockPort(kPort);
-      ASSERT_TRUE(lock->IsLocked());
-      ASSERT_EQ(GetPort(kPort).StoreWord(*lock, Port::T | Port::S, word), 0);
-      lock.reset();
-      Execute(1);
+      WriteWord(word);
     }
+  }
+
+  // Writes the start of a record of `kind`, as OUTS.ID does.
+  void WriteStart(uint16_t kind) {
+    WritePort(PortWords::FromWords(kind, kStartTag));
+  }
+
+  // Writes `words` as a record: the kind as a start, and the rest as words.
+  void WriteRecord(absl::Span<const uint16_t> words) {
+    WriteStart(words[0]);
+    WriteWords(words.subspan(1));
   }
 
   // The records the debug port passed to the callback, in order.
@@ -215,11 +231,11 @@ TEST_F(DebugPortTest, UnloadedRecordRemovesTheModule) {
   ASSERT_TRUE(InitDebugPort());
   ASSERT_TRUE(
       RunRecord(LoadedRecord(5, 0, "PROG", "", 1, {{{0, 0x1000, 0x10}}})));
-  ASSERT_TRUE(RunRecord(std::vector<uint16_t>{2, 5}));
+  ASSERT_TRUE(RunRecord({2, 5}));
   EXPECT_THAT(GetDebugPort()->GetModules(), IsEmpty());
 
   // An id not in the table changes nothing, but is still passed on.
-  ASSERT_TRUE(RunRecord(std::vector<uint16_t>{2, 6}));
+  ASSERT_TRUE(RunRecord({2, 6}));
   ASSERT_EQ(records_.size(), 3);
   EXPECT_EQ(records_[1], DebugPortRecord(DebugPortUnloaded{.id = 5}));
   EXPECT_EQ(records_[2], DebugPortRecord(DebugPortUnloaded{.id = 6}));
@@ -227,7 +243,7 @@ TEST_F(DebugPortTest, UnloadedRecordRemovesTheModule) {
 
 TEST_F(DebugPortTest, BreakRecordIsPassedOn) {
   ASSERT_TRUE(InitDebugPort());
-  ASSERT_TRUE(RunRecord(std::vector<uint16_t>{3, 7}));
+  ASSERT_TRUE(RunRecord({3, 7}));
   EXPECT_THAT(records_,
               ElementsAre(DebugPortRecord(DebugPortBreak{.core = 7})));
   EXPECT_THAT(GetDebugPort()->GetModules(), IsEmpty());
@@ -256,10 +272,11 @@ TEST_F(DebugPortTest, OutOfRangeRecordsAreIgnored) {
     SCOPED_TRACE(absl::StrFormat("Record %d", i));
     records_.clear();
 
-    // The record ends where its length says, so a break after it is taken.
+    // The words left after the record ends are ignored.
     std::vector<uint16_t> words = records[i];
     words.insert(words.end(), {3, 1});
-    WriteWords(words);
+    WriteRecord(words);
+    WriteRecord({3, 1});
     EXPECT_THAT(records_,
                 ElementsAre(DebugPortRecord(DebugPortBreak{.core = 1})));
     EXPECT_THAT(GetDebugPort()->GetModules(), IsEmpty());
@@ -274,16 +291,17 @@ TEST_F(DebugPortTest, SegmentCountOutOfRangeEndsTheRecordAtOnce) {
     records_.clear();
     std::vector<uint16_t> words = LoadedRecord(1, 0, "A", "", 1, {});
     words.back() = count;
-    words.insert(words.end(), {3, 2});
-    WriteWords(words);
-    EXPECT_THAT(records_,
-                ElementsAre(DebugPortRecord(DebugPortBreak{.core = 2})));
+    words.insert(words.end(), {0, 0, 1});  // A segment, ignored.
+    WriteRecord(words);
+    EXPECT_THAT(records_, IsEmpty());
   }
 }
 
-TEST_F(DebugPortTest, ReservedKindEndsAtOnce) {
+TEST_F(DebugPortTest, WordsWithNoRecordAreIgnored) {
   ASSERT_TRUE(InitDebugPort());
-  ASSERT_TRUE(RunRecord(std::vector<uint16_t>{0, 3, 4}));
+  WriteWords({3, 4});
+  EXPECT_THAT(records_, IsEmpty());
+  WriteRecord({3, 4});
   EXPECT_THAT(records_,
               ElementsAre(DebugPortRecord(DebugPortBreak{.core = 4})));
 }
@@ -318,16 +336,17 @@ TEST_F(DebugPortTest, SegmentMayEndAtTheEndOfItsBank) {
               })));
 }
 
-TEST_F(DebugPortTest, TakesEachWordTheCycleAfter) {
+TEST_F(DebugPortTest, TakesEachWriteTheCycleAfter) {
   ASSERT_TRUE(InitDebugPort());
 
   // A loaded record with 2 segments is 19 words. It is taken with its last.
   const std::vector<uint16_t> words =
       LoadedRecord(1, 0, "A", "", 1, {{{0, 0, 1}, {0, 1, 1}}});
-  WriteWords(absl::MakeConstSpan(words).subspan(0, 18));
+  WriteRecord(absl::MakeConstSpan(words).subspan(0, 18));
   EXPECT_EQ(GetPort(kPort).GetStatus(), 0);
+  EXPECT_EQ(GetPort(kPort).GetValue(1), 0);
   EXPECT_THAT(records_, IsEmpty());
-  WriteWords(absl::MakeConstSpan(words).subspan(18));
+  WriteWord(words[18]);
   EXPECT_EQ(GetPort(kPort).GetStatus(), 0);
   EXPECT_EQ(records_.size(), 1);
 }
@@ -336,11 +355,10 @@ TEST_F(DebugPortTest, AProgramWritesFieldsFromRegisters) {
   ASSERT_TRUE(InitDebugPort());
   ASSERT_TRUE(Load(R"---(
     .STACK 16
-        MVQ R0, 3              ; A break
-        MVQ R1, 2              ; Of core 2
-    kind:
-        OUTS.IW 1, R0
-        JC NS, kind
+        MVQ R1, 2              ; Core 2
+    start:
+        OUTS.ID 1, 0DB000003h  ; A break
+        JC NS, start
     core:
         OUTS.IW 1, R1
         JC NS, core
@@ -354,44 +372,49 @@ TEST_F(DebugPortTest, AProgramWritesFieldsFromRegisters) {
               ElementsAre(DebugPortRecord(DebugPortBreak{.core = 2})));
 }
 
-TEST_F(DebugPortTest, OtherHighWordsAreIgnored) {
+TEST_F(DebugPortTest, MalformedStartDropsTheRecord) {
   ASSERT_TRUE(InitDebugPort());
-  WriteWords(std::vector<uint16_t>{3});
-  WriteDword(0x00020005);  // Reserved, so not the break's core.
-  WriteWords(std::vector<uint16_t>{4});
+  for (const uint16_t tag : {0x0001, 0xDB01, 0xFFFF}) {
+    SCOPED_TRACE(absl::StrFormat("Tag %04X", tag));
+    WriteStart(3);
+    WritePort(PortWords::FromWords(3, tag));
+    EXPECT_EQ(GetPort(kPort).GetValue(1), 0);
+    WriteWord(4);  // With no record in progress, ignored.
+    EXPECT_THAT(records_, IsEmpty());
+  }
+  WriteRecord({3, 4});
   EXPECT_THAT(records_,
               ElementsAre(DebugPortRecord(DebugPortBreak{.core = 4})));
-  EXPECT_EQ(GetPort(kPort).GetValue(1), 0);
 }
 
 TEST_F(DebugPortTest, WaitsForThePort) {
   ASSERT_TRUE(InitDebugPort());
   std::unique_ptr<Lock> lock = LockPort(kPort);
   ASSERT_TRUE(lock->IsLocked());
-  GetPort(kPort).StoreWord(*lock, Port::T | Port::S, 3);
+  PortWords::FromWords(3, kStartTag)
+      .Store(GetPort(kPort), *lock, Port::T | Port::S);
   Execute(3);
   EXPECT_EQ(GetPort(kPort).GetStatus(), 1);
   EXPECT_THAT(records_, IsEmpty());
   lock.reset();
   Execute(1);
   EXPECT_EQ(GetPort(kPort).GetStatus(), 0);
-  WriteWords(std::vector<uint16_t>{5});
+  WriteWord(5);
   EXPECT_THAT(records_,
               ElementsAre(DebugPortRecord(DebugPortBreak{.core = 5})));
 }
 
-TEST_F(DebugPortTest, HighWordOfOneStartsOver) {
+TEST_F(DebugPortTest, StartDropsTheRecordInProgress) {
   std::vector<std::array<uint16_t, 3>> segments(256, {0, 0, 1});
   const std::vector<uint16_t> words = LoadedRecord(1, 0, "A", "", 1, segments);
   ASSERT_TRUE(InitDebugPort());
 
-  // However much of a record a program wrote, the record ends.
-  for (const int count : {0, 1, 2, 12, 13, 14, 500, 780}) {
+  // However much of a record a program wrote, the next start drops it.
+  for (const int count : {1, 2, 12, 13, 14, 780}) {
     SCOPED_TRACE(absl::StrFormat("After %d words", count));
     records_.clear();
-    WriteWords(absl::MakeConstSpan(words).subspan(0, count));
-    WriteDword(kStartOver);
-    WriteWords(std::vector<uint16_t>{3, 6});
+    WriteRecord(absl::MakeConstSpan(words).subspan(0, count));
+    WriteRecord({3, 6});
     EXPECT_THAT(records_,
                 ElementsAre(DebugPortRecord(DebugPortBreak{.core = 6})));
   }

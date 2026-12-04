@@ -138,25 +138,25 @@ class DebugPortFactory final : public DeviceFactory {
 // A debug port lets a program tell the host about the code it puts in memory,
 // and ask it to stop a core, by writing records to its port.
 //
-// A program writes a record to port word 0 a word at a time, with OUTR.IW,
-// OUTS.IW, or OUT.IW. The cycle after each word is written, the debug port
-// takes it, clears both port words, and clears the status. It knows a record's
-// length from its kind, and for a loaded record from its segment count. As it
-// takes a record's last word, it updates its modules and passes the record to
-// the host's callback, if the processor's context has one (see
-// kConstraintDebugPortCallback), so once the status is clear, the host has the
-// record.
+// A program starts a record by writing its kind and a tag as a dword, the kind
+// in port word 0 and DB00h in word 1 (OUTS.ID of DB00xxxxh), and writes the
+// rest a word at a time, with OUTR.IW, OUTS.IW, or OUT.IW. The cycle after each
+// write, the debug port takes it and clears the status, and after a start, it
+// clears the port's words, so word 1 is 0 for each word after the kind. It
+// knows a record's length from its kind, and for a loaded record from its
+// segment count. As it takes a record's last word, it updates its modules and
+// passes the record to the host's callback, if the processor's context has one
+// (see kConstraintDebugPortCallback), so once the status is clear, the host has
+// the record.
 //
-// A record with a field out of range is ignored. It still ends where its
-// length says, so the words after it start the next record, unless its length
-// can't be known: a reserved kind, or a segment count out of range, ends the
-// record at once.
+// A start drops any record in progress, so a program that loses its place in a
+// record starts over with its next. A write with any other value in word 1 is
+// a malformed start: it drops the record in progress and starts none. A word
+// with no record in progress is ignored.
 //
-// A write with port word 1 set is not a word of a record: as the debug port
-// clears word 1, a word write leaves it 0. With word 1 as 1 (OUTS.ID of
-// 00010000h), it ends the record so far, so a program that loses its place in
-// a record starts over by writing it. Any other value of word 1 is reserved,
-// and the write is ignored.
+// A record with a field out of range is ignored. It ends where its length says,
+// unless its length can't be known: a reserved kind, or a segment count out of
+// range, ends the record at once.
 class DebugPort final : public Device {
  public:
   //----------------------------------------------------------------------------
