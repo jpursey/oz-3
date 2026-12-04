@@ -162,8 +162,10 @@ class Processor final {
   //
   // Like raising an interrupt, this takes no lock and may be done at any time.
   // Each core takes the new value as it starts its next instruction, so a trap
-  // never changes partway through one. A core stopped before an instruction
-  // takes it at the instruction after. A program can't see a core's trap.
+  // never changes partway through one. So a core stopped before an instruction
+  // takes it at the instruction after, and a core that took a trap and is
+  // waiting for its CODE lock still traps once it has it. A program can't see
+  // a core's trap.
   void SetTrap(uint8_t cores, bool trap);
 
   // Sets the handler that a core asks at each trap whether to stop the

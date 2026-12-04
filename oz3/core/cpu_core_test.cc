@@ -5,6 +5,7 @@
 
 #include "oz3/core/cpu_core.h"
 
+#include <optional>
 #include <vector>
 
 #include "gmock/gmock.h"
@@ -5887,14 +5888,19 @@ class CpuCoreTrapTest : public CpuCoreTest {
     kAtLoop,            // Every core's trap is set; core 1 stops at a loop.
   };
 
+  // The cycles between the snapshots RunContention takes.
+  static constexpr Cycles kCheckpointCycles = 100;
+
   struct ContentionResult {
-    MachineSnapshot snapshot;
-    int stops;
+    // The machine every kCheckpointCycles, or nullopt where a core had just
+    // stopped (its step of the cycle isn't finished until it runs on).
+    std::vector<std::optional<MachineSnapshot>> checkpoints;
+    int stops = 0;
   };
 
   // Runs three cores contending for one memory bank, each adding to a counter
   // in memory they share and handling interrupts the host raises, and returns
-  // the machine as it ends, and the number of stops.
+  // the machine at each checkpoint, and the number of stops.
   ContentionResult RunContention(StopMode mode) {
     // The handler outlives the processor, which tells it when it is destroyed.
     FakeTrapHandler handler;
@@ -5930,19 +5936,27 @@ class CpuCoreTrapTest : public CpuCoreTest {
       processor.SetTrapHandler(&handler);
     }
 
-    int stops = ExecuteThroughStops(processor, 500);
-    processor.RaiseInterrupt(1, 0b010);
-    stops += ExecuteThroughStops(processor, 500);
-    processor.RaiseInterrupt(1);
-    stops += ExecuteThroughStops(processor, 2000);
-
-    // A stopped core runs the rest of its step in the next cycle, so the runs
-    // match once each core has run on past its last stop. Cores that are
-    // already about to trap still do.
-    processor.SetTrap(kAllCores, false);
-    stops += ExecuteThroughStops(processor, 100);
-    EXPECT_EQ(processor.GetStoppedCores(), 0);
-    return {MachineSnapshot(processor), stops};
+    // The host raises interrupts between checkpoints 5 and 6, and 10 and 11,
+    // which may be while a core is stopped. The last checkpoint is after the
+    // traps are cleared, so no core is stopped there. Cores already about to
+    // trap still do.
+    ContentionResult result;
+    for (int checkpoint = 1; checkpoint <= 31; ++checkpoint) {
+      if (checkpoint == 6) {
+        processor.RaiseInterrupt(1, 0b010);
+      } else if (checkpoint == 11) {
+        processor.RaiseInterrupt(1);
+      } else if (checkpoint == 31) {
+        processor.SetTrap(kAllCores, false);
+      }
+      result.stops += ExecuteThroughStops(processor, kCheckpointCycles);
+      if (processor.GetStoppedCores() == 0) {
+        result.checkpoints.emplace_back(MachineSnapshot(processor));
+      } else {
+        result.checkpoints.emplace_back(std::nullopt);
+      }
+    }
+    return result;
   }
 
   // A trap handler for the fixture's processor.
@@ -6178,25 +6192,59 @@ TEST_F(CpuCoreTrapTest, RunsCycleForCycleAsWithoutStops) {
   ASSERT_TRUE(Init());  // For Encode.
   const ContentionResult without = RunContention(StopMode::kNone);
   EXPECT_EQ(without.stops, 0);
+  ASSERT_EQ(without.checkpoints.size(), 31);
+  ASSERT_TRUE(without.checkpoints.back().has_value());
 
   // The program ran: each core looped and handled its interrupts, and they
   // raced on the counter they share.
-  ASSERT_EQ(without.snapshot.cycles, 3100);
+  const MachineSnapshot& end = *without.checkpoints.back();
+  ASSERT_EQ(end.cycles, 31 * kCheckpointCycles);
   for (int i = 0; i < 3; ++i) {
-    const CpuCore::Registers& r = without.snapshot.registers[i];
+    const CpuCore::Registers& r = end.registers[i];
     EXPECT_GT(r[CpuCore::R3], 10) << "Core " << i;
     EXPECT_EQ(r[CpuCore::R4], i == 1 ? 2 : 1) << "Core " << i;
   }
-  EXPECT_GT(without.snapshot.memory[1000], 10);
+  EXPECT_GT(end.memory[1000], 10);
 
-  const ContentionResult every_instruction =
-      RunContention(StopMode::kEveryInstruction);
-  EXPECT_GT(every_instruction.stops, 100);
-  EXPECT_TRUE(every_instruction.snapshot == without.snapshot);
+  // Each run with stops matches at every checkpoint where no core had just
+  // stopped, the last always among them.
+  for (StopMode mode : {StopMode::kEveryInstruction, StopMode::kAtLoop}) {
+    const ContentionResult with = RunContention(mode);
+    EXPECT_GT(with.stops, mode == StopMode::kAtLoop ? 10 : 100);
+    ASSERT_EQ(with.checkpoints.size(), without.checkpoints.size());
+    int compared = 0;
+    for (int i = 0; i < static_cast<int>(with.checkpoints.size()); ++i) {
+      if (with.checkpoints[i].has_value()) {
+        EXPECT_TRUE(*with.checkpoints[i] == *without.checkpoints[i])
+            << "Checkpoint " << i + 1 << ", mode " << static_cast<int>(mode);
+        ++compared;
+      }
+    }
+    EXPECT_TRUE(with.checkpoints.back().has_value());
+    EXPECT_GE(compared, 20) << "Mode " << static_cast<int>(mode);
+  }
+}
 
-  const ContentionResult at_loop = RunContention(StopMode::kAtLoop);
-  EXPECT_GT(at_loop.stops, 10);
-  EXPECT_TRUE(at_loop.snapshot == without.snapshot);
+TEST_F(CpuCoreTrapTest, ResumingWithNoCyclesEndsTheTrap) {
+  ASSERT_TRUE(InitAndReset());
+  CoreState& state = GetState();
+  Processor& processor = GetProcessor();
+  processor.SetTrap(0b1, true);
+  EXPECT_EQ(processor.Execute(10), 1);
+  EXPECT_EQ(processor.GetStoppedCores(), 0b1);
+
+  // Executing no cycles ends the trap, and the core fetches in the next cycle,
+  // without trapping again.
+  EXPECT_EQ(processor.Execute(0), 0);
+  EXPECT_EQ(processor.GetStoppedCores(), 0);
+  EXPECT_EQ(GetCycles(), 1);
+  EXPECT_EQ(state.core.GetState(), CpuCore::State::kFetchInstruction);
+  EXPECT_EQ(state.core.GetCycles(), 0);
+  EXPECT_EQ(processor.Execute(1), 1);
+  EXPECT_EQ(processor.GetStoppedCores(), 0);
+  state.Update();
+  EXPECT_EQ(state.ip, 1);
+  EXPECT_EQ(state.core.GetCycles(), kCpuCoreFetchAndDecodeCycles);
 }
 
 }  // namespace

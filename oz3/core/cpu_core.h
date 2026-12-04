@@ -477,7 +477,7 @@ class CpuCore final : public ExecutionComponent {
   // Attributes
   //----------------------------------------------------------------------------
 
-  State GetState() { return state_; }
+  State GetState() const { return state_; }
 
   // Returns the registers of the CPU core.
   //
@@ -549,7 +549,7 @@ class CpuCore final : public ExecutionComponent {
   // Sets or clears the core's trap, as Processor::SetTrap does for this core.
   void SetTrap(bool trap) { trap_ = trap; }
 
-  // Return the physical memory bank and address of the instruction a core in
+  // Returns the physical memory bank and address of the instruction a core in
   // kTrap trapped before, which it fetches once the trap ends (BC + IP in its
   // CODE bank). Only valid in kTrap.
   int GetTrapBank() const {

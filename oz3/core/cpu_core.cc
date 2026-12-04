@@ -365,13 +365,14 @@ void CpuCore::Execute() {
         StartInstruction();
         break;
       case State::kPendingTrap:
-        // The CODE lock is held, as the lock check above passed.
-        state_ = State::kTrap;
-        break;
-      case State::kTrap:
-        // A trap ends the step without a cycle, so a stop costs none. The
-        // processor decides whether to stop, and ends the trap.
+        // The CODE lock is held, as the lock check above passed, so the core
+        // traps. A trap ends the step without a cycle, so a stop costs none.
+        // The processor decides whether to stop, and ends the trap.
         DCHECK(exec_cycles_ == 0);
+        state_ = State::kTrap;
+        return;
+      case State::kTrap:
+        LOG(DFATAL) << "Core " << core_index_ << " stepped at its trap";
         return;
       case State::kFetchInstruction:
         FetchInstruction();

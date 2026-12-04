@@ -107,6 +107,8 @@ Cycles Processor::Execute(Cycles cycles) {
         if (core->GetState() == CpuCore::State::kTrap) [[unlikely]] {
           HandleTrap(i);
         }
+        DCHECK(core->GetDueCycle() >= cycle || stopped_cores_ != 0)
+            << "Core " << i << " ended a step without a cycle, not at a trap";
       }
     }
     for (const std::unique_ptr<Device>& device : devices_) {
