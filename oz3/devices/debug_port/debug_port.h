@@ -154,9 +154,9 @@ class DebugPortFactory final : public DeviceFactory {
 // a malformed start: it drops the record in progress and starts none. A word
 // with no record in progress is ignored.
 //
-// A record with a field out of range is ignored. It ends where its length says,
-// unless its length can't be known: a reserved kind, or a segment count out of
-// range, ends the record at once.
+// A record with a field out of range, or of a reserved kind, is ignored, as are
+// the words after it until the next start. A core that reads the port loses
+// the write there, and if it was a start, the words after it are ignored too.
 class DebugPort final : public Device {
  public:
   //----------------------------------------------------------------------------

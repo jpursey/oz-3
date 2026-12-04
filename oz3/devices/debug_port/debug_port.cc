@@ -115,8 +115,9 @@ DebugPort::DebugPort(DeviceConfig config, Contract contract)
 void DebugPort::Execute() {
   if (port_lock_ == nullptr) {
     // The port wakes the debug port whenever it is used, so it locks the port
-    // only once a word is there.
-    if (GetPort(0).GetStatus() == 0) {
+    // only once a write is there, or a start was read from it.
+    const Port& port = GetPort(0);
+    if (port.GetStatus() == 0 && port.GetValue(1) == 0) {
       Sleep();
       return;
     }
@@ -128,21 +129,26 @@ void DebugPort::Execute() {
   }
   Port& port = GetPort(0);
   PortWords words;
-  if (words.Load(port, *port_lock_, Port::T | Port::S) != 0) {
-    if (words.GetWord(1) == 0) {
-      // A word of the record in progress, if there is one.
-      if (!words_.empty()) {
-        TakeWord(words.GetWord(0));
-      }
-    } else {
-      // A start, which drops the record in progress, and starts the next if it
-      // is tagged as one. Word 1 is cleared, so it is 0 for the next word a
-      // program writes as a word.
+  if (words.Load(port, *port_lock_, Port::T | Port::S) == 0) {
+    // A core read a start before the debug port took it, so the words after
+    // it are ignored until the next start, as for a malformed one.
+    if (port.GetValue(1) != 0) {
       PortWords().Store(port, *port_lock_, 0);
       words_.clear();
-      if (words.GetWord(1) == kStartTag) {
-        TakeWord(words.GetWord(0));
-      }
+    }
+  } else if (words.GetWord(1) == 0) {
+    // A word of the record in progress, if there is one.
+    if (!words_.empty()) {
+      TakeWord(words.GetWord(0));
+    }
+  } else {
+    // A start, which drops the record in progress, and starts the next if it is
+    // tagged as one. Word 1 is cleared, so it is 0 for the next word a program
+    // writes as a word.
+    PortWords().Store(port, *port_lock_, 0);
+    words_.clear();
+    if (words.GetWord(1) == kStartTag) {
+      TakeWord(words.GetWord(0));
     }
   }
   port_lock_.reset();

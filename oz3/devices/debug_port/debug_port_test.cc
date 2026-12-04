@@ -5,7 +5,6 @@
 
 #include "oz3/devices/debug_port/debug_port.h"
 
-#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -95,6 +94,10 @@ class DebugPortTest : public DeviceProgramTest {
   // OUTR.IW, then waits for the status to clear. Returns whether it ran to its
   // end, with each word taken before OUTR.IW wrote the next.
   bool RunRecord(absl::Span<const uint16_t> words) {
+    if (words.size() < 2) {
+      ADD_FAILURE() << "A record to run has words after its kind";
+      return false;
+    }
     const absl::Span<const uint16_t> rest = words.subspan(1);
     if (!Load(absl::StrFormat(R"---(
           .SEGMENT main CODE
@@ -116,8 +119,7 @@ class DebugPortTest : public DeviceProgramTest {
           record:
               .DS %d
         )---",
-                              kStartTag, words[0], rest.size(),
-                              std::max<int>(rest.size(), 1)))) {
+                              kStartTag, words[0], rest.size(), rest.size()))) {
       return false;
     }
     SetData("RECORD", rest);
@@ -263,6 +265,9 @@ TEST_F(DebugPortTest, OutOfRangeRecordsAreIgnored) {
                    {{{0, 0, 1}}}),                        // After padding.
       LoadedRecord(1, 0, "A", "", 0, {{{0, 0, 1}}}),      // No cores.
       LoadedRecord(1, 0, "A", "", 0x100, {{{0, 0, 1}}}),  // Core 8.
+      LoadedRecord(1, 0, "A", "", 1, {}),                 // No segments.
+      LoadedRecord(1, 0, "A", "", 1,
+                   std::vector<std::array<uint16_t, 3>>(257, {0, 0, 1})),
       LoadedRecord(1, 0, "A", "", 1, {{{0, 0, 1}, {16, 0, 1}}}),  // Bank 16.
       LoadedRecord(1, 0, "A", "", 1, {{{0, 0xFF00, 0x200}}}),  // Past the end.
       LoadedRecord(1, 0, "A", "", 1, {{{0, 1, 0}}}),           // Past the end.
@@ -281,19 +286,6 @@ TEST_F(DebugPortTest, OutOfRangeRecordsAreIgnored) {
                 ElementsAre(DebugPortRecord(DebugPortBreak{.core = 1})));
     EXPECT_THAT(GetDebugPort()->GetModules(), IsEmpty());
     EXPECT_EQ(GetPort(kPort).GetStatus(), 0);
-  }
-}
-
-TEST_F(DebugPortTest, SegmentCountOutOfRangeEndsTheRecordAtOnce) {
-  ASSERT_TRUE(InitDebugPort());
-  for (const uint16_t count : {0, 257}) {
-    SCOPED_TRACE(absl::StrFormat("Count %d", count));
-    records_.clear();
-    std::vector<uint16_t> words = LoadedRecord(1, 0, "A", "", 1, {});
-    words.back() = count;
-    words.insert(words.end(), {0, 0, 1});  // A segment, ignored.
-    WriteRecord(words);
-    EXPECT_THAT(records_, IsEmpty());
   }
 }
 
@@ -385,6 +377,24 @@ TEST_F(DebugPortTest, MalformedStartDropsTheRecord) {
   WriteRecord({3, 4});
   EXPECT_THAT(records_,
               ElementsAre(DebugPortRecord(DebugPortBreak{.core = 4})));
+}
+
+TEST_F(DebugPortTest, LostStartStartsNoRecord) {
+  ASSERT_TRUE(InitDebugPort());
+
+  // A core reads the start before the debug port takes it.
+  std::unique_ptr<Lock> lock = LockPort(kPort);
+  ASSERT_TRUE(lock->IsLocked());
+  PortWords::FromWords(2, kStartTag)
+      .Store(GetPort(kPort), *lock, Port::T | Port::S);
+  PortWords().Load(GetPort(kPort), *lock, Port::T | Port::S);
+  lock.reset();
+  Execute(1);
+  EXPECT_EQ(GetPort(kPort).GetValue(1), 0);
+
+  // So the words after it, an unloaded record's id, are ignored.
+  WriteWords({3, 4});
+  EXPECT_THAT(records_, IsEmpty());
 }
 
 TEST_F(DebugPortTest, WaitsForThePort) {

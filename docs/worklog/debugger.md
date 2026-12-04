@@ -112,21 +112,20 @@ printable ASCII (20h to 7Eh), not only what a disk's names allow. So a program
 loaded from a file is named by its file (`OZOS.SYS`), and code that isn't a
 file can have a name no file has (`<LOADER>`).
 
-A program starts a record by writing its kind as a dword with the tag `DB00h`
-in port word 1 (`OUTS.ID`), then writes the rest a word at a time, every field a
+A program starts a record by writing its kind as a dword with the tag `DB00h` in
+port word 1 (`OUTS.ID`), then writes the rest a word at a time, every field a
 whole number of words: with `OUTR.IW` from where it laid the record out, or
 `OUTS.IW` field by field from registers. The device takes each write the cycle
-after it is written, and clears the port's status. It knows a record's length from its kind, and for a loaded record from
-its segment count, and takes the record whole as it takes the last word, before
-clearing the status. So a program waits with `TSTP` for the last word to be
-taken before it runs the code it announced, and the host knows of the code
-before it runs. A record with a field out of range is
-ignored, but still ends where its length says; a reserved kind, or a segment
-count out of range, ends it at once. The device clears the port's words after
-a start, so each word write comes with word 1 as 0. A start drops any record in
-progress, so a program that loses its place simply starts its next record; any
-other nonzero word 1 drops it and starts none, and a word with no record in
-progress is ignored.
+after it is written, and clears the port's status. It knows a record's length
+from its kind, and for a loaded record from its segment count, and takes the
+record whole as it takes the last word, before clearing the status. So a program
+waits with `TSTP` for the last word to be taken before it runs the code it
+announced, and the host knows of the code before it runs. The device clears the
+port's words after a start, so each word write comes with word 1 as 0. A start
+drops any record in progress, so a program that loses its place simply starts
+its next record; any other nonzero word 1 drops it and starts none. A record
+with a field out of range, or of a reserved kind, is ignored, as are the words
+after it until the next start.
 
 The device keeps a table of the modules loaded and not yet unloaded, by id. A
 loaded record for an id already in the table replaces its entry. It tells the
