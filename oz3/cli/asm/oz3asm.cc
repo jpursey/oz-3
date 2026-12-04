@@ -60,12 +60,12 @@ const gb::CliFlag<bool> kBare = {
 const gb::CliFlag<bool> kMap = {
     .name = "map",
     .short_name = 'm',
-    .help = "Writes the program's map beside the program file (.oz3map).",
+    .help = "Writes the program's map beside the program file (.oz3m).",
 };
 const gb::CliFlag<bool> kListing = {
     .name = "listing",
     .short_name = 'l',
-    .help = "Writes the program's listing beside the program file (.oz3lst).",
+    .help = "Writes the program's listing beside the program file (.oz3l).",
 };
 
 absl::Status ValidateConstant(const gb::ValidatedContext& context,
@@ -158,11 +158,11 @@ Options ReadOptions(const gb::CliCommandLine& command_line) {
   }
   if (command_line.Get(kMap)) {
     options.map_path =
-        absl::StrCat(gb::RemoveExtension(options.program_path), ".oz3map");
+        absl::StrCat(gb::RemoveExtension(options.program_path), ".oz3m");
   }
   if (command_line.Get(kListing)) {
     options.listing_path =
-        absl::StrCat(gb::RemoveExtension(options.program_path), ".oz3lst");
+        absl::StrCat(gb::RemoveExtension(options.program_path), ".oz3l");
   }
   return options;
 }

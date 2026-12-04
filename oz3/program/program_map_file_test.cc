@@ -33,7 +33,7 @@ using ::testing::ElementsAre;
 using ::testing::ElementsAreArray;
 using ::testing::HasSubstr;
 
-constexpr std::string_view kPath = "mem:/program.oz3map";
+constexpr std::string_view kPath = "mem:/program.oz3m";
 
 // The index of each of a map's chunks in MakeEmptyChunks().
 enum ChunkIndex { kFiles, kSegments, kStatements, kLabels, kConstants };
@@ -151,7 +151,7 @@ TEST_F(ProgramMapFileTest, RoundTripDefaultProgramSegment) {
 
 TEST_F(ProgramMapFileTest, WriteFailsForPathThatCantBeOpened) {
   absl::Status status =
-      WriteProgramMapFile(file_system_, "none:/program.oz3map", MakeMap());
+      WriteProgramMapFile(file_system_, "none:/program.oz3m", MakeMap());
   EXPECT_EQ(status.code(), absl::StatusCode::kUnavailable);
   EXPECT_THAT(status.message(), HasSubstr("Could not write file"));
 }

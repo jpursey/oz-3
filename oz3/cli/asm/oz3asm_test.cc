@@ -167,8 +167,8 @@ TEST_F(Oz3asmTest, DefaultInstructionSet) {
   WriteHost("mem:/nop.oza", ".STACK 4\nNOP\n");
   RunOk({"mem:/nop.oza"});
   EXPECT_TRUE(ReadProgramFile(file_system_, "mem:/nop.oz3").ok());
-  EXPECT_FALSE(HostExists("mem:/nop.oz3map"));
-  EXPECT_FALSE(HostExists("mem:/nop.oz3lst"));
+  EXPECT_FALSE(HostExists("mem:/nop.oz3m"));
+  EXPECT_FALSE(HostExists("mem:/nop.oz3l"));
 }
 
 TEST_F(Oz3asmTest, ProgramFileBesideSource) {
@@ -211,11 +211,11 @@ TEST_F(Oz3asmTest, MapAndListing) {
   RunOk({"-i", "mem:/set.izm", "-m", "-l", "mem:/prog.oza", "mem:/p.oz3"});
   EXPECT_THAT(ReadCode("mem:/p.oz3"), ElementsAreArray(kSourceWords));
   absl::StatusOr<ProgramMap> map =
-      ReadProgramMapFile(file_system_, "mem:/p.oz3map");
+      ReadProgramMapFile(file_system_, "mem:/p.oz3m");
   ASSERT_TRUE(map.ok()) << map.status();
   ASSERT_EQ(map->GetLabels().size(), 1);
   EXPECT_EQ(map->GetLabels()[0].name, "START");
-  EXPECT_EQ(ReadHost("mem:/p.oz3lst"),
+  EXPECT_EQ(ReadHost("mem:/p.oz3l"),
             "mem:/prog.oza\n"
             "                           .STACK 4\n"
             "0000                       start:\n"
@@ -276,17 +276,17 @@ TEST_F(Oz3asmTest, ProgramFileIsSourceFile) {
 TEST_F(Oz3asmTest, MapIsProgramFile) {
   EXPECT_THAT(
       RunError(kExitInvalidCommandLine,
-               {"-i", "mem:/set.izm", "-m", "mem:/prog.oza", "mem:/p.oz3map"}),
-      HasSubstr("\"mem:/p.oz3map\" is both the program file and the map"));
-  EXPECT_FALSE(HostExists("mem:/p.oz3map"));
+               {"-i", "mem:/set.izm", "-m", "mem:/prog.oza", "mem:/p.oz3m"}),
+      HasSubstr("\"mem:/p.oz3m\" is both the program file and the map"));
+  EXPECT_FALSE(HostExists("mem:/p.oz3m"));
 }
 
 TEST_F(Oz3asmTest, ListingIsSourceFile) {
-  WriteHost("mem:/p.oz3lst", kSource);
+  WriteHost("mem:/p.oz3l", kSource);
   EXPECT_THAT(
       RunError(kExitInvalidCommandLine,
-               {"-i", "mem:/set.izm", "-l", "mem:/p.oz3lst", "mem:/p.oz3"}),
-      HasSubstr("\"mem:/p.oz3lst\" is both the source file and the listing"));
+               {"-i", "mem:/set.izm", "-l", "mem:/p.oz3l", "mem:/p.oz3"}),
+      HasSubstr("\"mem:/p.oz3l\" is both the source file and the listing"));
   EXPECT_FALSE(HostExists("mem:/p.oz3"));
 }
 
@@ -299,13 +299,13 @@ TEST_F(Oz3asmTest, ProgramFileIsInstructionSet) {
 }
 
 TEST_F(Oz3asmTest, ListingIsInstructionSet) {
-  WriteHost("mem:/p.oz3lst", kInstructionSet);
+  WriteHost("mem:/p.oz3l", kInstructionSet);
   EXPECT_THAT(
       RunError(kExitInvalidCommandLine,
-               {"-i", "mem:/p.oz3lst", "-l", "mem:/prog.oza", "mem:/p.oz3"}),
-      HasSubstr("\"mem:/p.oz3lst\" is both the instruction set and the "
+               {"-i", "mem:/p.oz3l", "-l", "mem:/prog.oza", "mem:/p.oz3"}),
+      HasSubstr("\"mem:/p.oz3l\" is both the instruction set and the "
                 "listing"));
-  EXPECT_EQ(ReadHost("mem:/p.oz3lst"), kInstructionSet);
+  EXPECT_EQ(ReadHost("mem:/p.oz3l"), kInstructionSet);
   EXPECT_FALSE(HostExists("mem:/p.oz3"));
 }
 
@@ -333,12 +333,12 @@ TEST_F(Oz3asmTest, InstructionSetPathNormalized) {
 TEST_F(Oz3asmTest, ListingWriteFails) {
   // The listing's path is a folder, so only writing it fails, after the
   // program file and map are written.
-  ASSERT_TRUE(file_system_.CreateFolder("mem:/p.oz3lst"));
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/p.oz3l"));
   EXPECT_THAT(RunError(kExitFailure, {"-i", "mem:/set.izm", "-m", "-l",
                                       "mem:/prog.oza", "mem:/p.oz3"}),
               StartsWith("Failed to write listing: "));
   EXPECT_THAT(ReadCode("mem:/p.oz3"), ElementsAreArray(kSourceWords));
-  EXPECT_TRUE(HostExists("mem:/p.oz3map"));
+  EXPECT_TRUE(HostExists("mem:/p.oz3m"));
 }
 
 //==============================================================================

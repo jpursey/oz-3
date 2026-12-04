@@ -19,7 +19,7 @@ namespace oz3 {
 // Program map files
 //
 // A map file holds one ProgramMap, written beside its program file (as
-// `.oz3map`), for a debugger. Only host tools read it, so unlike a program
+// `.oz3m`), for a debugger. Only host tools read it, so unlike a program
 // file, it is a Game Bits chunk file, and not part of the specification. Its
 // chunks are in program_map_chunks.h.
 //==============================================================================
