@@ -15,9 +15,9 @@
 
 namespace oz3 {
 
-// The error ("error"), floating with a bold border, and modal: a message,
-// wrapped at most at kMaxColumns, with each line centered. While shown, it
-// takes every key, and Enter or Escape closes it (see View::Close).
+// The error ("error"), with a bold border while it floats, and modal: a
+// message, wrapped at most at kMaxColumns, with each line centered. While
+// shown, it takes every key, and Enter or Escape closes it (see View::Close).
 class ErrorView final : public View {
  public:
   // The widest the error is.

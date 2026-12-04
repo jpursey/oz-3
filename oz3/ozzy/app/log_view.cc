@@ -27,7 +27,7 @@ int GetWrappedRows(std::string_view line, int columns) {
 
 }  // namespace
 
-LogView::LogView() : View("log", ViewPlacement::kBelow, ViewBorder::kNormal) {}
+LogView::LogView() : View("log") {}
 
 void LogView::AddLines(std::string_view text) {
   // A newline at the end ends the last line, rather than starting another.

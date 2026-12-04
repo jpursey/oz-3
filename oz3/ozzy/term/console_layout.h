@@ -8,10 +8,10 @@
 
 #include <vector>
 
-#include "absl/types/span.h"
 #include "oz3/ozzy/term/console.h"
 #include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
+#include "oz3/ozzy/ui/view_set.h"
 
 namespace oz3 {
 
@@ -23,21 +23,24 @@ struct ConsoleViewPlace {
   const View* view = nullptr;
   TextPosition position;
   TextSize size;
+  ViewBorder border = ViewBorder::kNone;
 };
 
-// Places `views`, the shown views bottom up (see ViewSet::GetDrawn), in a
-// console of `size`, as a tiling window manager does (see ViewPlacement).
-// Returns their places in the same order, leaving out a view with no room.
+// Places the drawn views of `views` in a console of `size`, by their areas
+// (see ViewArea). Returns their places in the order they are drawn, the tiled
+// views first, leaving out a view with no room.
 //
-// Each view is as wide as the console, less its border. The views below the
-// main view take their preferred heights from the bottom row up, and then
-// those above it from the top row down, each starting with the last in
-// `views`, which is the furthest from the main view. Each is offered the rows
-// those placed before it left, so in a console too short for them all, those
-// placed last get fewer rows, or none. The main view gets the rows left
-// between them. A floating view is centered at its preferred size, within the
-// console less its border.
-std::vector<ConsoleViewPlace> LayOutConsole(absl::Span<const View* const> views,
+// The views are tiled above and below the main view, each as wide as the
+// console, less its border, and each area's views stacked in their order, the
+// first at the top. The footer's views take their preferred heights from the
+// bottom row up, then the views of the bottom, right, and left, each framed,
+// and then the header's views from the top row down, so the views furthest
+// from the main view are placed first. Each is offered the rows those placed
+// before it left, so in a console too short for them all, those placed last
+// get fewer rows, or none. The main view gets the rows left between them. A
+// floating view is centered at its preferred size, within the console less
+// its border.
+std::vector<ConsoleViewPlace> LayOutConsole(const ViewSet& views,
                                             ConsoleSize size);
 
 }  // namespace oz3

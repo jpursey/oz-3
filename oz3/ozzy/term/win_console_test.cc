@@ -149,6 +149,21 @@ TEST(WinConsoleTest, CtrlAltQIsTheQuitKey) {
       IsQuitKey(GetKeyEvent('Q', '@', LEFT_CTRL_PRESSED | RIGHT_ALT_PRESSED)));
 }
 
+TEST(WinConsoleTest, CtrlAltArrows) {
+  // The panel's area and layout keys. AltGr is Ctrl+Alt, and types no
+  // character with an arrow, so it is the same key.
+  EXPECT_EQ(GetKeyEvent(VK_LEFT, 0, ENHANCED_KEY | kCtrl | kAlt),
+            kKeyLeft | kKeyCtrl | kKeyAlt);
+  EXPECT_EQ(GetKeyEvent(VK_DOWN, 0, ENHANCED_KEY | kCtrl | kAlt),
+            kKeyDown | kKeyCtrl | kKeyAlt);
+  EXPECT_EQ(GetKeyEvent(VK_UP, 0,
+                        ENHANCED_KEY | LEFT_CTRL_PRESSED | RIGHT_ALT_PRESSED),
+            kKeyUp | kKeyCtrl | kKeyAlt);
+  EXPECT_EQ(GetKeyEvent(VK_RIGHT, 0,
+                        ENHANCED_KEY | LEFT_CTRL_PRESSED | RIGHT_ALT_PRESSED),
+            kKeyRight | kKeyCtrl | kKeyAlt);
+}
+
 TEST(WinConsoleTest, KeysThatAreNone) {
   EXPECT_EQ(GetKeyEvent(VK_SHIFT, 0, SHIFT_PRESSED), 0);
   EXPECT_EQ(GetKeyEvent(VK_CONTROL, 0, kCtrl), 0);

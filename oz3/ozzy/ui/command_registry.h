@@ -23,6 +23,18 @@ namespace oz3 {
 class CommandRegistry;
 
 //==============================================================================
+// CommandHotKey
+//==============================================================================
+
+// A key that runs a command: a typed key event (see keyboard.h), and the
+// arguments it runs the command with, as they are typed after its name, or
+// none if empty.
+struct CommandHotKey {
+  uint16_t key = 0;
+  std::string args;
+};
+
+//==============================================================================
 // CommandDef
 //==============================================================================
 
@@ -47,15 +59,15 @@ class CommandRegistry;
 // item is only valid during the call. It returns what the command says, which
 // may be empty, or an error.
 //
-// The hot keys are typed key events (see keyboard.h), which run the command
-// with an empty item, as if no arguments were given.
+// The hot keys each run the command with their arguments, which must parse,
+// or with an empty item if they have none, as if no arguments were given.
 struct CommandDef {
   std::string name;
   std::string args;         // Program text; empty for none.
   std::string usage;        // As written: "insert <drive> \"<image>\"".
   std::string summary;      // One line, for help.
   std::string description;  // More, for help on the command; may be empty.
-  std::vector<uint16_t> hot_keys;
+  std::vector<CommandHotKey> hot_keys;
   absl::AnyInvocable<absl::StatusOr<std::string>(const gb::ParsedItem& args)>
       run;
 };
@@ -134,8 +146,9 @@ class CommandRegistry final {
   // or the rest of the line doesn't parse, with where.
   absl::StatusOr<std::string> Run(std::string_view line);
 
-  // Runs the command with `hot_key` (see keyboard.h), with no arguments, and
-  // returns what it said or its error. Returns nullopt if no command has it.
+  // Runs the command with `hot_key` (see keyboard.h), with the hot key's
+  // arguments, and returns what it said or its error. Returns nullopt if no
+  // command has it.
   std::optional<absl::StatusOr<std::string>> RunHotKey(uint16_t hot_key);
 
   //----------------------------------------------------------------------------
@@ -143,7 +156,8 @@ class CommandRegistry final {
   //----------------------------------------------------------------------------
 
   // Returns a line for each command, in the order registered: its usage, its
-  // summary, and its hot keys, with the summaries aligned.
+  // summary, and its hot keys, with the summaries aligned. A hot key with
+  // arguments is named with the line it runs ("Ctrl+L: view log").
   std::string GetHelp() const;
 
   // Returns the command named `name` (in any case): its usage, summary,
@@ -161,7 +175,9 @@ class CommandRegistry final {
   };
 
   Command* FindCommand(std::string_view name) const;
-  Command* FindHotKey(uint16_t hot_key) const;
+  // Returns the command with `hot_key`, and sets `args` to the hot key's
+  // arguments, or returns null if no command has it.
+  Command* FindHotKey(uint16_t hot_key, std::string_view* args = nullptr) const;
   void Unregister(const CommandDef* def);
   std::shared_ptr<const gb::ParserProgram> GetProgram();
 

@@ -29,7 +29,6 @@ using ::testing::Optional;
 TEST(PromptViewTest, Properties) {
   PromptView prompt;
   EXPECT_EQ(prompt.GetName(), "prompt");
-  EXPECT_EQ(prompt.GetPlacement(), ViewPlacement::kBelow);
   EXPECT_EQ(prompt.GetBorder(), ViewBorder::kNone);
   EXPECT_FALSE(prompt.IsModal());
   EXPECT_TRUE(prompt.TakesKeys());

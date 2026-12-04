@@ -58,6 +58,12 @@ using ::testing::Optional;
 constexpr uint16_t kPanelKey = CtrlKey('P') | kKeyAlt;
 constexpr uint16_t kLogKey = CtrlKey('L');
 constexpr uint16_t kHelpKey = CtrlKey('H');
+constexpr uint16_t kLeftAreaKey = kKeyLeft | kKeyCtrl | kKeyAlt;
+constexpr uint16_t kRightAreaKey = kKeyRight | kKeyCtrl | kKeyAlt;
+constexpr uint16_t kBottomAreaKey = kKeyDown | kKeyCtrl | kKeyAlt;
+constexpr uint16_t kLayoutKey = kKeyUp | kKeyCtrl | kKeyAlt;
+constexpr uint16_t kPreviousTabKey = kKeyPageUp | kKeyCtrl;
+constexpr uint16_t kNextTabKey = kKeyPageDown | kKeyCtrl;
 
 // The text of a view that wasn't shown (see OzzyAppTest::GetViewText).
 constexpr std::string_view kNotShown = "<not shown>";
@@ -1080,20 +1086,20 @@ TEST_F(OzzyAppTest, Stats) {
                   "The clock rate is 1 MHz."));
 }
 
-TEST_F(OzzyAppTest, StatusShowsAndHides) {
+TEST_F(OzzyAppTest, ViewShowsAndHidesTheStatus) {
   AddFrame({kPanelKey});
-  AddLine("status");
-  AddLine("Status");
+  AddLine("view status");
+  AddLine("View Status");
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(GetShownNames(0), ElementsAre("machine", "status", "prompt"));
   EXPECT_THAT(GetShownNames(1), ElementsAre("machine", "prompt"));
   EXPECT_THAT(GetShownNames(2), ElementsAre("machine", "status", "prompt"));
 }
 
-TEST_F(OzzyAppTest, LogShowsAndHides) {
+TEST_F(OzzyAppTest, ViewShowsAndHidesTheLog) {
   AddFrame({kPanelKey});
-  AddLine("log");
-  AddLine("log");
+  AddLine("view log");
+  AddLine("view log");
   AddFrame({kLogKey});
   AddFrame({kLogKey});
   EXPECT_EQ(RunAppForFrames({}), 0);
@@ -1106,12 +1112,149 @@ TEST_F(OzzyAppTest, LogShowsAndHides) {
   EXPECT_THAT(GetLogLines(), IsEmpty());
 }
 
+TEST_F(OzzyAppTest, ViewThatIsNone) {
+  AddFrame({kPanelKey, kLogKey});
+  AddLine("view machine");
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_THAT(GetLogLines(), Contains("\"machine\" isn't a view. The views "
+                                      "are status and log."));
+}
+
+TEST_F(OzzyAppTest, AreaShowsAndHidesAnArea) {
+  // The bottom holds the log, which shows once help shows it.
+  AddFrame({kPanelKey, kHelpKey});
+  AddLine("area bottom");
+  AddLine("Area BOTTOM");
+  AddLine("area left");
+  AddLine("area right");
+  AddLine("area top");
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_THAT(
+      GetFrame(0).shown_areas,
+      ElementsAre(ViewArea::kLeft, ViewArea::kRight, ViewArea::kBottom));
+  EXPECT_THAT(GetShownNames(0),
+              ElementsAre("machine", "status", "log", "prompt"));
+  EXPECT_THAT(GetFrame(1).shown_areas,
+              ElementsAre(ViewArea::kLeft, ViewArea::kRight));
+  EXPECT_THAT(GetShownNames(1), ElementsAre("machine", "status", "prompt"));
+  EXPECT_THAT(GetShownNames(2),
+              ElementsAre("machine", "status", "log", "prompt"));
+  EXPECT_THAT(GetFrame(3).shown_areas,
+              ElementsAre(ViewArea::kRight, ViewArea::kBottom));
+  EXPECT_THAT(GetFrame(4).shown_areas, ElementsAre(ViewArea::kBottom));
+  EXPECT_THAT(GetLogLines(), Contains("\"top\" isn't an area. The areas are "
+                                      "left, right, and bottom."));
+}
+
+TEST_F(OzzyAppTest, AreaKeysWhileThePanelIsOpen) {
+  // Each area keeps its state while the panel is closed.
+  AddFrame({kPanelKey, kHelpKey, kBottomAreaKey});
+  AddFrame({kLeftAreaKey, kRightAreaKey});
+  AddFrame({kPanelKey});
+  AddFrame({kPanelKey});
+  AddFrame({kLeftAreaKey, kBottomAreaKey});
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_THAT(GetFrame(0).shown_areas,
+              ElementsAre(ViewArea::kLeft, ViewArea::kRight));
+  EXPECT_THAT(GetShownNames(0), ElementsAre("machine", "status", "prompt"));
+  EXPECT_THAT(GetFrame(1).shown_areas, IsEmpty());
+  EXPECT_THAT(GetShownNames(2), ElementsAre("machine"));
+  EXPECT_THAT(GetFrame(3).shown_areas, IsEmpty());
+  EXPECT_THAT(GetShownNames(3), ElementsAre("machine", "status", "prompt"));
+  EXPECT_THAT(GetFrame(4).shown_areas,
+              ElementsAre(ViewArea::kLeft, ViewArea::kBottom));
+  EXPECT_THAT(GetShownNames(4),
+              ElementsAre("machine", "status", "log", "prompt"));
+}
+
+TEST_F(OzzyAppTest, AreaKeysReachTheMachineWhileThePanelIsClosed) {
+  LoadAtFirstPowerOn(kShutDownWithTypedKey);
+  AddFrame({kLeftAreaKey});
+  AddFrame();
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_THAT(
+      GetFrame(0).shown_areas,
+      ElementsAre(ViewArea::kLeft, ViewArea::kRight, ViewArea::kBottom));
+  EXPECT_THAT(GetLogLines(),
+              Contains(absl::StrCat("The Ozzy shut down, exit code ",
+                                    kLeftAreaKey, ".")));
+}
+
+TEST_F(OzzyAppTest, LayoutPicksOrSwitches) {
+  AddFrame({kPanelKey, kLogKey});
+  AddLine("layout between");
+  AddLine("layout BETWEEN");
+  AddLine("layout full");
+  AddFrame({kLayoutKey});
+  AddFrame({kLayoutKey});
+  AddLine("layout");
+  AddLine("layout sideways");
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  std::vector<ViewBottomLayout> layouts;
+  for (int frame = 0; frame < 8; ++frame) {
+    layouts.push_back(GetFrame(frame).bottom_layout);
+  }
+  EXPECT_THAT(
+      layouts,
+      ElementsAre(ViewBottomLayout::kFull, ViewBottomLayout::kBetween,
+                  ViewBottomLayout::kBetween, ViewBottomLayout::kFull,
+                  ViewBottomLayout::kBetween, ViewBottomLayout::kFull,
+                  ViewBottomLayout::kBetween, ViewBottomLayout::kBetween));
+  EXPECT_THAT(GetLogLines(), Contains("\"sideways\" isn't a layout. The "
+                                      "layouts are full and between."));
+}
+
+TEST_F(OzzyAppTest, LayoutKeyReachesTheMachineWhileThePanelIsClosed) {
+  LoadAtFirstPowerOn(kShutDownWithTypedKey);
+  AddFrame({kLayoutKey});
+  AddFrame();
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_EQ(GetFrame(0).bottom_layout, ViewBottomLayout::kFull);
+  EXPECT_THAT(GetLogLines(),
+              Contains(absl::StrCat("The Ozzy shut down, exit code ",
+                                    kLayoutKey, ".")));
+}
+
+TEST_F(OzzyAppTest, AreaWithFocus) {
+  // The prompt is in the footer, the machine the main area, and the log the
+  // bottom.
+  AddFrame({kPanelKey, kHelpKey});
+  AddFrame({kKeyF6});
+  AddFrame({kKeyF6});
+  AddFrame({kPanelKey});
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_EQ(GetFrame(0).focus_area, ViewArea::kFooter);
+  EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kMain);
+  EXPECT_EQ(GetFrame(2).focus_area, ViewArea::kBottom);
+  EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kMain);
+}
+
+TEST_F(OzzyAppTest, TabKeysTakenWhileThePanelIsOpen) {
+  // With the machine focused and the panel open, the tab keys don't reach it,
+  // as they select tabs, and with the panel closed, they do. The log's area
+  // has one tab, which they keep selected.
+  LoadAtFirstPowerOn(kShutDownWithTypedKey);
+  AddFrame({kPanelKey, kHelpKey, kKeyF6, kKeyF6, kNextTabKey, kPreviousTabKey});
+  AddFrame({kKeyF6 | kKeyShift, kNextTabKey, kPreviousTabKey});
+  AddFrame({kPanelKey, kNextTabKey});
+  AddFrame();
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_EQ(GetFrame(0).focus_area, ViewArea::kBottom);
+  EXPECT_THAT(GetShownNames(0),
+              ElementsAre("machine", "status", "log", "prompt"));
+  EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kMain);
+  EXPECT_THAT(GetLogLines(),
+              Contains(absl::StrCat("The Ozzy shut down, exit code ",
+                                    kNextTabKey, ".")));
+}
+
 TEST_F(OzzyAppTest, HelpShowsTheLog) {
   for (const std::vector<uint16_t>& keys :
        {std::vector<uint16_t>{'h', 'e', 'l', 'p', kKeyEnter},
         std::vector<uint16_t>{kHelpKey}, std::vector<uint16_t>{kKeyF1}}) {
     SCOPED_TRACE(GetKeyName(keys[0]));
     state() = FakeFrontendState();
+    state().text_size = {.columns = 200, .rows = 25};
     AddFrame({kPanelKey});
     AddFrame(keys);
     EXPECT_EQ(RunAppForFrames({}), 0);
@@ -1121,7 +1264,10 @@ TEST_F(OzzyAppTest, HelpShowsTheLog) {
     EXPECT_THAT(log,
                 AllOf(HasSubstr("on "), HasSubstr("insert <drive>"),
                       HasSubstr("help [<command>]"), HasSubstr("(Ctrl+H, F1)"),
-                      HasSubstr("(Ctrl+L)"), HasSubstr("quit ")));
+                      HasSubstr("(Ctrl+L: view log)"),
+                      HasSubstr("(Ctrl+Alt+Left: area left, Ctrl+Alt+Right: "
+                                "area right, Ctrl+Alt+Down: area bottom)"),
+                      HasSubstr("(Ctrl+Alt+Up)"), HasSubstr("quit ")));
   }
 }
 

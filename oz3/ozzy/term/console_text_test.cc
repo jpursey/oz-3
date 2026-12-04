@@ -282,21 +282,22 @@ class ComposeConsoleTextTest : public ::testing::Test {
 
   // Returns the console's picture of `size` with the shown views.
   TextContent Compose(ConsoleSize size) {
-    const std::vector<const View*> shown = set_.GetDrawn();
     TextContent picture;
-    ComposeConsoleText(LayOutConsole(shown, size), set_.GetKeyFocus(), size,
+    ComposeConsoleText(LayOutConsole(set_, size), set_.GetKeyFocus(), size,
                        picture);
     return picture;
   }
 
-  FakeView machine_{"machine", ViewPlacement::kMain};
-  FakeView log_{"log", ViewPlacement::kBelow, ViewBorder::kNormal};
-  FakeView error_{"error", ViewPlacement::kFloating, ViewBorder::kBold,
-                  ViewInput::kModal};
+  FakeView machine_{"machine"};
+  FakeView log_{"log"};
+  FakeView error_{"error", ViewBorder::kBold, ViewInput::kModal};
   ViewSet set_;
-  ViewRegistration machine_registration_ = set_.Add(&machine_);
-  ViewRegistration log_registration_ = set_.Add(&log_);
-  ViewRegistration error_registration_ = set_.Add(&error_);
+  ViewRegistration machine_registration_ =
+      set_.Add(&machine_, {.area = ViewArea::kMain});
+  ViewRegistration log_registration_ =
+      set_.Add(&log_, {.area = ViewArea::kBottom, .tab = "Log"});
+  ViewRegistration error_registration_ =
+      set_.Add(&error_, {.area = ViewArea::kFloating});
 };
 
 TEST_F(ComposeConsoleTextTest, ViewsBottomUpWithBorders) {
@@ -340,9 +341,10 @@ TEST_F(ComposeConsoleTextTest, CursorIsTheInputViews) {
 TEST_F(ComposeConsoleTextTest, CursorCoveredByALaterViewIsHidden) {
   // The machine's cursor is in the middle, where a floating view that isn't
   // modal covers it.
-  FakeView watch("watch", ViewPlacement::kFloating, ViewBorder::kNormal);
+  FakeView watch("watch", ViewBorder::kNormal);
   watch.SetPreferredSize(TextSize{.columns = 2, .rows = 1});
-  const ViewRegistration watch_registration = set_.Add(&watch);
+  const ViewRegistration watch_registration =
+      set_.Add(&watch, {.area = ViewArea::kFloating});
   machine_.SetCursor(TextPosition{.column = 2, .row = 2});
   set_.SetShown(&machine_, true);
   set_.SetFocus(&machine_);
@@ -425,11 +427,11 @@ TEST_F(ComposeConsoleTextTest, CursorOutsideItsViewIsNotShown) {
 TEST_F(ComposeConsoleTextTest, StorageIsReused) {
   set_.SetShown(&machine_, true);
   TextContent picture;
-  ComposeConsoleText(LayOutConsole(set_.GetDrawn(), {.columns = 8, .rows = 7}),
-                     nullptr, {.columns = 8, .rows = 7}, picture);
+  ComposeConsoleText(LayOutConsole(set_, {.columns = 8, .rows = 7}), nullptr,
+                     {.columns = 8, .rows = 7}, picture);
   const TextCell* const cells = picture.cells.data();
-  ComposeConsoleText(LayOutConsole(set_.GetDrawn(), {.columns = 7, .rows = 8}),
-                     nullptr, {.columns = 7, .rows = 8}, picture);
+  ComposeConsoleText(LayOutConsole(set_, {.columns = 7, .rows = 8}), nullptr,
+                     {.columns = 7, .rows = 8}, picture);
   EXPECT_EQ(picture.cells.data(), cells);
   EXPECT_THAT(GetRows(picture), Each(std::string(7, '.')));
 }

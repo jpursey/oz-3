@@ -22,16 +22,45 @@ class ViewSet;
 // View
 //==============================================================================
 
-// How a frontend places a view it doesn't know by name, as a tiling window
-// manager does. The tiled views (main, above, and below) share the area
-// without overlapping, and a floating view is drawn over them. Several views
-// with one placement stack outward from the main view in their set's order.
-enum class ViewPlacement {
-  kMain,      // Tiled: the area the other tiled views leave.
-  kAbove,     // Tiled: above the main view, at its preferred height.
-  kBelow,     // Tiled: below the main view, at its preferred height.
-  kFloating,  // Over the tiled views, centered at its preferred size.
+// The parts of an app's layout, as an editor's are, which a frontend lays out.
+// The header and footer are rows across the top and bottom, each stacking its
+// views. The main view has the space the others leave. The left, right, and
+// bottom are around it, each holding tabs (see ViewPlacement), which show one
+// at a time, the selected tab's views splitting the area. A floating view is
+// over the rest, centered.
+enum class ViewArea {
+  kHeader,
+  kFooter,
+  kMain,
+  kLeft,
+  kRight,
+  kBottom,
+  kFloating,
 };
+
+// Returns whether `area` holds tabs: the left, right, or bottom.
+constexpr bool IsTabbedArea(ViewArea area) {
+  return area == ViewArea::kLeft || area == ViewArea::kRight ||
+         area == ViewArea::kBottom;
+}
+
+// Where a view is in its set's layout: its area, the tab it is in, and its
+// order there, lowest first (the top, or the left), with views of the same
+// order in the order they were added. Only the left, right, and bottom have
+// tabs, so a view in another area has none (an empty tab). The tabs are in
+// the order of their lowest views, as views are.
+struct ViewPlacement {
+  bool operator==(const ViewPlacement&) const = default;
+
+  ViewArea area = ViewArea::kMain;
+  std::string tab;
+  int order = 0;
+};
+
+// How the bottom area is laid out: across the whole width, below the left,
+// main, and right (full), or below the main view only, between the left and
+// right (between).
+enum class ViewBottomLayout { kFull, kBetween };
 
 // Whether a view is modal: it takes focus while it is shown, and gives it back
 // once hidden (see ViewSet).
@@ -57,9 +86,10 @@ class View {
   //----------------------------------------------------------------------------
 
   // What the view is, which never changes: its name, unique in its set (such
-  // as "log"), its placement, its border, and whether it is modal.
+  // as "log"), its border, which a frontend draws only while the view floats
+  // (as the layout frames the other areas), and whether it is modal. Where it
+  // is placed is its set's (see ViewSet::Add).
   std::string_view GetName() const { return name_; }
-  ViewPlacement GetPlacement() const { return placement_; }
   ViewBorder GetBorder() const { return border_; }
   bool IsModal() const { return input_ == ViewInput::kModal; }
 
@@ -84,9 +114,8 @@ class View {
   virtual bool HandleKey(uint16_t key);
   virtual bool HandleKeyChange(const KeyChange& change);
 
-  // Returns the text size the view wants within `max`: its height for a view
-  // above or below the main view, and its size for a floating view. The
-  // default is `max`.
+  // Returns the text size the view wants within `max`, which a frontend gives
+  // it as much of as its area allows. The default is `max`.
   virtual TextSize GetPreferredTextSize(TextSize max) const;
 
   // Returns the view's image, such as the screen's pixels, or null if it has
@@ -112,8 +141,8 @@ class View {
   const TextContent& GetText(TextSize size) const;
 
  protected:
-  View(std::string_view name, ViewPlacement placement, ViewBorder border,
-       ViewInput input = ViewInput::kFocused);
+  explicit View(std::string_view name, ViewBorder border = ViewBorder::kNone,
+                ViewInput input = ViewInput::kFocused);
 
   // Stamps a change of the view's text or image, which every change calls.
   // The text is laid out again at the next GetText.
@@ -139,7 +168,6 @@ class View {
   friend class ViewSet;
 
   const std::string name_;
-  const ViewPlacement placement_;
   const ViewBorder border_;
   const ViewInput input_;
   ViewSet* set_ = nullptr;

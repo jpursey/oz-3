@@ -28,9 +28,8 @@ using ::testing::ElementsAre;
 class TestView final : public View {
  public:
   explicit TestView(std::string_view name,
-                    ViewPlacement placement = ViewPlacement::kMain,
                     ViewInput input = ViewInput::kFocused)
-      : View(name, placement, ViewBorder::kNone, input) {}
+      : View(name, ViewBorder::kNone, input) {}
 
   void Change() { Changed(); }
 
@@ -62,7 +61,7 @@ class TestView final : public View {
 // The default behavior of every View override.
 class DefaultView final : public View {
  public:
-  DefaultView() : View("default", ViewPlacement::kAbove, ViewBorder::kBold) {}
+  DefaultView() : View("default") {}
 
  protected:
   void LayOutText(TextContent& content) const override {}
@@ -75,18 +74,16 @@ class DefaultView final : public View {
 TEST(ViewTest, Properties) {
   TestView main("main");
   EXPECT_EQ(main.GetName(), "main");
-  EXPECT_EQ(main.GetPlacement(), ViewPlacement::kMain);
   EXPECT_EQ(main.GetBorder(), ViewBorder::kNone);
   EXPECT_FALSE(main.IsModal());
 
-  TestView error("error", ViewPlacement::kFloating, ViewInput::kModal);
-  EXPECT_EQ(error.GetPlacement(), ViewPlacement::kFloating);
+  TestView error("error", ViewInput::kModal);
   EXPECT_TRUE(error.IsModal());
 }
 
 TEST(ViewTest, Defaults) {
   DefaultView view;
-  EXPECT_EQ(view.GetBorder(), ViewBorder::kBold);
+  EXPECT_EQ(view.GetBorder(), ViewBorder::kNone);
   EXPECT_FALSE(view.IsModal());
   EXPECT_FALSE(view.TakesKeys());
   EXPECT_FALSE(view.HandleKey('a'));

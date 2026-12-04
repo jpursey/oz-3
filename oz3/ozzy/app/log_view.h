@@ -16,8 +16,8 @@
 
 namespace oz3 {
 
-// The log ("log"), below the main view with a normal border: what commands say
-// and what the app does, the newest lines at the bottom, wrapped at its width.
+// The log ("log"): what commands say and what the app does, the newest lines
+// at the bottom, wrapped at its width.
 // While it has focus, Up, Down, PageUp, PageDown, Home, and End scroll it a
 // line or a page at a time, or to its oldest or newest line.
 class LogView final : public View {

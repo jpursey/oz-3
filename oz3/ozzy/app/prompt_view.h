@@ -16,9 +16,9 @@
 
 namespace oz3 {
 
-// The prompt ("prompt"), below the main view in one row: `> ` and the line
-// being typed, with the cursor after it, or a faint hint while it
-// is empty. A line wider than the view shows its end.
+// The prompt ("prompt"), in one row: `> ` and the line being typed, with the
+// cursor after it, or a faint hint while it is empty. A line wider than the
+// view shows its end.
 //
 // While it has focus, a printable character (20h to 7Eh) is added to the end,
 // Backspace takes the last one off, Escape clears the line, and Enter enters

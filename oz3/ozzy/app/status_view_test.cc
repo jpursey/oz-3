@@ -20,7 +20,6 @@ using ::testing::ElementsAre;
 TEST(StatusViewTest, Properties) {
   StatusView status;
   EXPECT_EQ(status.GetName(), "status");
-  EXPECT_EQ(status.GetPlacement(), ViewPlacement::kAbove);
   EXPECT_EQ(status.GetBorder(), ViewBorder::kNone);
   EXPECT_FALSE(status.IsModal());
   EXPECT_FALSE(status.TakesKeys());

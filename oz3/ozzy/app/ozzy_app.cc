@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <string>
@@ -162,9 +163,34 @@ std::string FormatClockRate(int64_t hz) {
 constexpr uint16_t kFocusNextKey = kKeyF6;
 constexpr uint16_t kFocusPreviousKey = kKeyF6 | kKeyShift;
 
-// The hot keys of the log and help commands.
+// The panel's hot keys of its own, which select the previous or next tab of
+// the area that has focus.
+constexpr uint16_t kPreviousTabKey = kKeyPageUp | kKeyCtrl;
+constexpr uint16_t kNextTabKey = kKeyPageDown | kKeyCtrl;
+
+// The hot keys of the commands.
 constexpr uint16_t kLogKey = CtrlKey('L');
 constexpr uint16_t kHelpKey = CtrlKey('H');
+constexpr uint16_t kLeftAreaKey = kKeyLeft | kKeyCtrl | kKeyAlt;
+constexpr uint16_t kRightAreaKey = kKeyRight | kKeyCtrl | kKeyAlt;
+constexpr uint16_t kBottomAreaKey = kKeyDown | kKeyCtrl | kKeyAlt;
+constexpr uint16_t kLayoutKey = kKeyUp | kKeyCtrl | kKeyAlt;
+
+// Where the panel's views are.
+const ViewPlacement kStatusPlacement = {.area = ViewArea::kHeader};
+const ViewPlacement kPromptPlacement = {.area = ViewArea::kFooter};
+const ViewPlacement kLogPlacement = {.area = ViewArea::kBottom, .tab = "Log"};
+
+// The areas `area` names, by their names.
+struct AreaName {
+  std::string_view name;
+  ViewArea area;
+};
+constexpr AreaName kAreaNames[] = {
+    {"left", ViewArea::kLeft},
+    {"right", ViewArea::kRight},
+    {"bottom", ViewArea::kBottom},
+};
 
 // The error a command returns for the user.
 absl::Status CommandError(std::string_view message) {
@@ -178,11 +204,13 @@ absl::Status CommandError(std::string_view message) {
 //==============================================================================
 
 OzzyApp::OzzyApp() {
-  view_registrations_.push_back(views_.Add(&machine_view_));
-  view_registrations_.push_back(views_.Add(&status_view_));
-  view_registrations_.push_back(views_.Add(&log_view_));
-  view_registrations_.push_back(views_.Add(&prompt_view_));
-  view_registrations_.push_back(views_.Add(&error_view_));
+  view_registrations_.push_back(
+      views_.Add(&machine_view_, {.area = ViewArea::kMain}));
+  view_registrations_.push_back(views_.Add(&status_view_, kStatusPlacement));
+  view_registrations_.push_back(views_.Add(&log_view_, kLogPlacement));
+  view_registrations_.push_back(views_.Add(&prompt_view_, kPromptPlacement));
+  view_registrations_.push_back(
+      views_.Add(&error_view_, {.area = ViewArea::kFloating}));
 
   // The panel's views are the tool views, so they are drawn while it is open.
   // The log is shown once something asks for it, and the error while it has a
@@ -467,6 +495,13 @@ bool OzzyApp::RunHotKey(uint16_t key) {
     views_.FocusNext(/*backward=*/key == kFocusPreviousKey);
     return true;
   }
+  if (key == kNextTabKey || key == kPreviousTabKey) {
+    const std::optional<ViewArea> area = views_.GetFocusArea();
+    if (area.has_value() && IsTabbedArea(*area)) {
+      views_.SelectNextTab(*area, /*backward=*/key == kPreviousTabKey);
+    }
+    return true;
+  }
   std::optional<absl::StatusOr<std::string>> result = commands_.RunHotKey(key);
   if (!result.has_value()) {
     return false;
@@ -588,24 +623,42 @@ void OzzyApp::RegisterCommands() {
        .usage = "stats",
        .summary = "Says how the Ozzy has run so far, as --stats does.",
        .run = std::bind_front(&OzzyApp::RunStats, this)});
-  add({.name = "status",
-       .usage = "status",
-       .summary = "Shows or hides the status.",
-       .run = std::bind_front(&OzzyApp::RunStatus, this)});
-  add({.name = "log",
-       .usage = "log",
-       .summary = "Shows or hides the log.",
+  add({.name = "view",
+       .args = "$view=%ident",
+       .usage = "view <name>",
+       .summary = "Shows or hides a view: status or log.",
        .description = "While the log has focus (F6), Up, Down, PageUp, "
                       "PageDown, Home, and End scroll it.",
-       .hot_keys = {kLogKey},
-       .run = std::bind_front(&OzzyApp::RunLog, this)});
+       .hot_keys = {{kLogKey, "log"}},
+       .run = std::bind_front(&OzzyApp::RunView, this)});
+  add({.name = "area",
+       .args = "$area=%ident",
+       .usage = "area left | right | bottom",
+       .summary = "Shows or hides an area of the panel.",
+       .description = "Each area keeps what it was set to while the panel "
+                      "is closed.",
+       .hot_keys = {{kLeftAreaKey, "left"},
+                    {kRightAreaKey, "right"},
+                    {kBottomAreaKey, "bottom"}},
+       .run = std::bind_front(&OzzyApp::RunArea, this)});
+  add({.name = "layout",
+       .args = "[$layout=%ident]",
+       .usage = "layout [full | between]",
+       .summary = "Lays out the bottom area, or switches its layout.",
+       .description = "The bottom area is full across the whole width, or "
+                      "between the left and right areas.",
+       .hot_keys = {{kLayoutKey}},
+       .run = std::bind_front(&OzzyApp::RunLayout, this)});
   add({.name = "help",
        .args = "[$command=%ident]",
        .usage = "help [<command>]",
        .summary = "Lists the commands, or describes one.",
-       .description = "Ctrl+Alt+P closes the panel, and F6 and Shift+F6 move "
-                      "focus between the machine, the log, and the prompt.",
-       .hot_keys = {kHelpKey, kKeyF1},
+       .description =
+           "Ctrl+Alt+P closes the panel, F6 and Shift+F6 move focus between "
+           "the machine, the log, and the prompt, and Ctrl+PageUp and "
+           "Ctrl+PageDown select the previous and next tab of the area that "
+           "has focus.",
+       .hot_keys = {{kHelpKey}, {kKeyF1}},
        .run = std::bind_front(&OzzyApp::RunHelp, this)});
   add({.name = "quit",
        .usage = "quit",
@@ -707,13 +760,45 @@ absl::StatusOr<std::string> OzzyApp::RunStats(const gb::ParsedItem&) const {
   return text;
 }
 
-absl::StatusOr<std::string> OzzyApp::RunStatus(const gb::ParsedItem&) {
-  views_.SetShown(&status_view_, !views_.IsShown(&status_view_));
-  return std::string();
+absl::StatusOr<std::string> OzzyApp::RunView(const gb::ParsedItem& args) {
+  const std::string_view name = args.GetString("view");
+  for (View* const view :
+       std::initializer_list<View*>{&status_view_, &log_view_}) {
+    if (view->GetName() == name) {
+      views_.SetShown(view, !views_.IsShown(view));
+      return std::string();
+    }
+  }
+  return CommandError(absl::StrFormat(
+      "\"%s\" isn't a view. The views are status and log.", name));
 }
 
-absl::StatusOr<std::string> OzzyApp::RunLog(const gb::ParsedItem&) {
-  views_.SetShown(&log_view_, !views_.IsShown(&log_view_));
+absl::StatusOr<std::string> OzzyApp::RunArea(const gb::ParsedItem& args) {
+  const std::string_view name = args.GetString("area");
+  for (const AreaName& area : kAreaNames) {
+    if (area.name == name) {
+      views_.SetAreaShown(area.area, !views_.IsAreaShown(area.area));
+      return std::string();
+    }
+  }
+  return CommandError(absl::StrFormat(
+      "\"%s\" isn't an area. The areas are left, right, and bottom.", name));
+}
+
+absl::StatusOr<std::string> OzzyApp::RunLayout(const gb::ParsedItem& args) {
+  const std::string_view name = args.GetString("layout");
+  ViewBottomLayout layout = ViewBottomLayout::kFull;
+  if (name.empty()) {
+    if (views_.GetBottomLayout() == ViewBottomLayout::kFull) {
+      layout = ViewBottomLayout::kBetween;
+    }
+  } else if (name == "between") {
+    layout = ViewBottomLayout::kBetween;
+  } else if (name != "full") {
+    return CommandError(absl::StrFormat(
+        "\"%s\" isn't a layout. The layouts are full and between.", name));
+  }
+  views_.SetBottomLayout(layout);
   return std::string();
 }
 

@@ -14,8 +14,8 @@
 
 namespace oz3 {
 
-// The status ("status"), above the main view in one row: its text on the
-// left, cut at its width, and the whole row in inverse.
+// The status ("status"), in one row: its text on the left, cut at its width,
+// and the whole row in inverse.
 class StatusView final : public View {
  public:
   StatusView();

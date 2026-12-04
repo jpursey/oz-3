@@ -37,8 +37,7 @@ bool TypesCharacter(uint16_t key) {
 
 }  // namespace
 
-PromptView::PromptView()
-    : View("prompt", ViewPlacement::kBelow, ViewBorder::kNone) {}
+PromptView::PromptView() : View("prompt") {}
 
 std::optional<std::string> PromptView::TakeLine() {
   return std::exchange(entered_, std::nullopt);

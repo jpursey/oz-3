@@ -43,11 +43,15 @@ struct FakeShownView {
   std::vector<std::string> rows;
 };
 
-// What a fake frontend was given at an Update: the set's stamp, and the shown
-// views, bottom up.
+// What a fake frontend was given at an Update: the set's stamp, the shown
+// views, bottom up, which of the left, right, and bottom areas were shown, the
+// bottom's layout, and the area that had focus.
 struct FakeFrame {
   int64_t stamp = 0;
   std::vector<FakeShownView> shown;
+  std::vector<ViewArea> shown_areas;
+  ViewBottomLayout bottom_layout = ViewBottomLayout::kFull;
+  std::optional<ViewArea> focus_area;
 };
 
 //==============================================================================
@@ -139,6 +143,14 @@ class FakeFrontend final : public Frontend {
           {.name = std::string(view->GetName()),
            .rows = GetRows(view->GetText(state_->text_size))});
     }
+    for (const ViewArea area :
+         {ViewArea::kLeft, ViewArea::kRight, ViewArea::kBottom}) {
+      if (views.IsAreaShown(area)) {
+        frame.shown_areas.push_back(area);
+      }
+    }
+    frame.bottom_layout = views.GetBottomLayout();
+    frame.focus_area = views.GetFocusArea();
   }
 
   void RingBell() override { state_->calls.push_back("RingBell"); }

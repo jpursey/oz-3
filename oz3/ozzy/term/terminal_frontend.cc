@@ -8,7 +8,6 @@
 #include <memory>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include "absl/log/check.h"
 #include "absl/status/status.h"
@@ -23,7 +22,6 @@
 #include "oz3/ozzy/term/console_layout.h"
 #include "oz3/ozzy/term/console_text.h"
 #include "oz3/ozzy/ui/text_content.h"
-#include "oz3/ozzy/ui/view.h"
 #include "oz3/ozzy/ui/view_set.h"
 
 namespace oz3 {
@@ -52,8 +50,7 @@ void TerminalFrontend::Update(const ViewSet& views) {
   if (!resized && drawn_stamp_ == views.GetStamp()) {
     return;
   }
-  const std::vector<const View*> shown = views.GetDrawn();
-  ComposeConsoleText(LayOutConsole(shown, size), views.GetKeyFocus(), size,
+  ComposeConsoleText(LayOutConsole(views, size), views.GetKeyFocus(), size,
                      picture_);
   console_->Write(DrawConsoleText(
       picture_, drawn_stamp_.has_value() ? &last_picture_ : nullptr));

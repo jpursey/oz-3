@@ -88,9 +88,8 @@ class TerminalFrontendTest : public ::testing::Test {
   // composes it.
   TextContent ComposePicture() {
     const ConsoleSize size = console_->GetSize();
-    const std::vector<const View*> shown = set_.GetDrawn();
     TextContent picture;
-    ComposeConsoleText(LayOutConsole(shown, size), set_.GetKeyFocus(), size,
+    ComposeConsoleText(LayOutConsole(set_, size), set_.GetKeyFocus(), size,
                        picture);
     return picture;
   }
@@ -105,7 +104,8 @@ class TerminalFrontendTest : public ::testing::Test {
   std::unique_ptr<Ozzy> ozzy_;
   MachineView machine_;
   ViewSet set_;
-  ViewRegistration machine_registration_ = set_.Add(&machine_);
+  ViewRegistration machine_registration_ =
+      set_.Add(&machine_, {.area = ViewArea::kMain});
 };
 
 TEST_F(TerminalFrontendTest, OffMessageDrawnFirst) {
@@ -249,10 +249,14 @@ class TerminalFrontendPanelTest : public TerminalFrontendTest {
   LogView log_;
   PromptView prompt_;
   ErrorView error_;
-  ViewRegistration status_registration_ = set_.Add(&status_);
-  ViewRegistration log_registration_ = set_.Add(&log_);
-  ViewRegistration prompt_registration_ = set_.Add(&prompt_);
-  ViewRegistration error_registration_ = set_.Add(&error_);
+  ViewRegistration status_registration_ =
+      set_.Add(&status_, {.area = ViewArea::kHeader});
+  ViewRegistration log_registration_ =
+      set_.Add(&log_, {.area = ViewArea::kBottom, .tab = "Log"});
+  ViewRegistration prompt_registration_ =
+      set_.Add(&prompt_, {.area = ViewArea::kFooter});
+  ViewRegistration error_registration_ =
+      set_.Add(&error_, {.area = ViewArea::kFloating});
 };
 
 TEST_F(TerminalFrontendPanelTest, PanelTiledAroundTheScreen) {

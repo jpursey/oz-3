@@ -22,10 +22,10 @@ namespace oz3 {
 // every key, and drops it.
 class FakeView final : public View {
  public:
-  FakeView(std::string_view name, ViewPlacement placement,
-           ViewBorder border = ViewBorder::kNone,
-           ViewInput input = ViewInput::kFocused)
-      : View(name, placement, border, input) {}
+  explicit FakeView(std::string_view name,
+                    ViewBorder border = ViewBorder::kNone,
+                    ViewInput input = ViewInput::kFocused)
+      : View(name, border, input) {}
 
   // Sets the character every cell holds, and its attributes.
   void SetFill(char32_t code_point, uint8_t attributes = 0) {
