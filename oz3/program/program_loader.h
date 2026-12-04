@@ -96,9 +96,6 @@ class ProgramLoader final {
     }
   };
 
-  static_assert(kMemoryBankPageCount * kMemoryBankPageSize <= 0x10000,
-                "SegmentPlacement::address must hold any address in a bank");
-
   // Defines a loaded program.
   struct LoadedProgram {
     // This contains where each of the program's segments was loaded, in the
@@ -194,8 +191,6 @@ class ProgramLoader final {
     std::vector<const Program::Segment*> any_read_write;
   };
   using BankReqs = std::vector<BankReq>;
-  using PlacedSegments =
-      absl::flat_hash_map<const Program::Segment*, SegmentPlacement>;
 
   // Sorted containers indexed by bank. This results in well-defined allocation
   // behavior when loading programs.
@@ -210,8 +205,8 @@ class ProgramLoader final {
   bool GetRequirements(const Program& program, BankReqs& bank_reqs);
 
   // Attempts to allocate pages for a program bank into the speciied bank pages.
-  bool AllocateBankPages(LoadedProgram& program, SegmentAssign segments[4],
-                         PlacedSegments& placed, BankPages& pages,
+  bool AllocateBankPages(const Program& source, LoadedProgram& program,
+                         SegmentAssign segments[4], BankPages& pages,
                          const BankReq& bank_req);
 
   // Removes the page requiest from the ordered set of page spans, returning the
@@ -224,10 +219,11 @@ class ProgramLoader final {
 
   // Updates assignments for the program banks (CODE, STACK, DATA, and EXTRA)
   // tied to specific program segments, and records the segment's placement in
-  // `placed`.
-  void UpdateSegmentAssignments(const Program::Segment* segment, int bank,
+  // the loaded program.
+  void UpdateSegmentAssignments(const Program& source,
+                                const Program::Segment* segment, int bank,
                                 PageSpan span, SegmentAssign segments[4],
-                                PlacedSegments& placed);
+                                LoadedProgram& program);
 
   // Writes any specified segment data to the allocated page span.
   void WriteSegmentData(int bank, PageSpan span,
