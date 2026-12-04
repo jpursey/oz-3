@@ -45,7 +45,7 @@ struct DebugSegment {
 // A module: a program in memory, as a host adds it to a debugger.
 struct DebugModule {
   // The module's name, which relative locations name it by. It may hold any
-  // characters.
+  // characters, though a location can name it only if it is printable ASCII.
   std::string name;
 
   // The cores it runs on, a bit for each core index.

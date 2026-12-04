@@ -39,14 +39,16 @@ namespace oz3 {
 // one.
 absl::StatusOr<DebugLocation> ParseLocation(std::string_view text);
 
-// Returns `location` as text, which ParseLocation reads back.
+// Returns `location` as text, which ParseLocation reads back if its module's
+// name and file are printable ASCII (20h to 7Eh), and the text is a line the
+// lexer can hold (under 4 Ki characters).
 std::string FormatLocation(const DebugLocation& location);
 
 // Returns `address` as a location relative to the module `debugger` has there,
 // with the nearest label at or before it if the module's map has one
 // ("OZOS.SYS"[MAIN@LOOP+2]), or as its segment and offset if not
-// ("OZOS.SYS"[0:1A0]). An address in no module is written as an absolute
-// address (0:1200).
+// ("OZOS.SYS"[0:1A0]). An address in no module, or in one whose name isn't
+// printable ASCII, is written as an absolute address (0:1200).
 std::string FormatAddress(const Debugger& debugger, DebugAddress address);
 
 }  // namespace oz3

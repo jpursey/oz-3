@@ -188,6 +188,11 @@ absl::Status ReadPlace(const WordReader& reader, const gb::ParsedItem& place,
   return absl::OkStatus();
 }
 
+// Returns whether `text` is printable ASCII, which a string can hold.
+bool IsPrintable(std::string_view text) {
+  return absl::c_all_of(text, [](char c) { return c >= ' ' && c <= '~'; });
+}
+
 // Appends `value` to `text` as a string, with each '"' in it doubled.
 void AppendString(std::string_view value, std::string& text) {
   absl::StrAppend(&text, "\"", absl::StrReplaceAll(value, {{"\"", "\"\""}}),
@@ -277,7 +282,7 @@ std::string FormatAddress(const Debugger& debugger, DebugAddress address) {
   const std::optional<DebugAddressInfo> info = debugger.FindAddress(address);
   const DebugModule* module =
       info.has_value() ? debugger.GetModule(info->module) : nullptr;
-  if (module != nullptr) {
+  if (module != nullptr && IsPrintable(module->name)) {
     location.module = module->name;
     if (info->label != nullptr) {
       location.kind = DebugLocation::Kind::kLabel;

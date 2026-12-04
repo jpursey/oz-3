@@ -215,6 +215,13 @@ TEST(DebugTextTest, FormatAddress) {
   EXPECT_EQ(FormatAddress(debugger, {1, 0x1A}), "\"OZOS.SYS\"[1:1A]");
   EXPECT_EQ(FormatAddress(debugger, {0, 0x3002}), "\"<LOADER>\"[0:2]");
   EXPECT_EQ(FormatAddress(debugger, {0, 0x2000}), R"("A""B"[0:0])");
+  ASSERT_TRUE(
+      debugger
+          .AddModule(4,
+                     {.name = "A\nB",
+                      .segments = {{.bank = 0, .address = 0x4000, .size = 1}}})
+          .ok());
+  EXPECT_EQ(FormatAddress(debugger, {0, 0x4000}), "0:4000");
   EXPECT_EQ(FormatAddress(debugger, {0, 0x1100}), "0:1100");
   EXPECT_EQ(FormatAddress(debugger, {1, 0xFFFF}), "1:FFFF");
 }
