@@ -268,9 +268,12 @@ class BaseCoreTest : public testing::Test {
   // Returns the number of cycles executed so far by the processor.
   Cycles GetCycles() const { return processor_->GetCycles(); }
 
-  // Executes the specified number of cycles, then updates every core's state.
+  // Executes the specified number of cycles, resuming after any stop (see
+  // Processor::Execute), then updates every core's state.
   void Execute(Cycles cycles) {
-    processor_->Execute(cycles);
+    while (cycles > 0) {
+      cycles -= processor_->Execute(cycles);
+    }
     for (CoreState& state : states_) {
       state.Update();
     }

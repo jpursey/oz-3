@@ -505,7 +505,8 @@ class CpuCore final : public ExecutionComponent {
 
   // Sets the specified 16-bit register value.
   //
-  // It must be a valid register index: [0, kRegisterCount).
+  // It must be a valid register index: [0, kRegisterCount). Setting ST keeps
+  // its trap flag (T), which only SetTrap changes.
   void SetWordRegister(const Lock& lock, int reg, uint16_t value);
 
   // Sets the specified 32-bit register value.
@@ -571,7 +572,8 @@ class CpuCore final : public ExecutionComponent {
   void StartInterrupt();
   void ReturnFromInterrupt();
   void StartInstruction();
-  void FetchInstruction();
+  // Returns false if the core stopped the processor before the fetch.
+  bool FetchInstruction();
   void RunInstruction();
   void RunInstructionLoop();
 

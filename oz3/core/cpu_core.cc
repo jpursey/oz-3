@@ -305,6 +305,10 @@ void CpuCore::Reset(const Lock& lock, const ResetParams& params) {
 void CpuCore::SetWordRegister(const Lock& lock, int reg, uint16_t value) {
   DCHECK(lock.IsLocked(*this));
   DCHECK(reg >= 0 && reg < kRegisterCount);
+  if (reg == ST) {
+    // T comes only from SetTrap.
+    value = (value & ~T) | (r_[ST] & T);
+  }
   r_[reg] = value;
 }
 
@@ -369,13 +373,16 @@ void CpuCore::Execute() {
         StartInstruction();
         break;
       case State::kFetchInstruction:
-        FetchInstruction();
+        if (!FetchInstruction()) {
+          // The core stopped the processor, which ends the step with no cycle.
+          return;
+        }
         break;
       case State::kRunInstruction:
         RunInstruction();
         break;
     }
-  } while (exec_cycles_ == 0 && !IsStopped());
+  } while (exec_cycles_ == 0);
   AdvanceCycles(exec_cycles_);
 }
 
@@ -517,20 +524,23 @@ void CpuCore::StartInstruction() {
   state_ = State::kFetchInstruction;
 }
 
-void CpuCore::FetchInstruction() {
+bool CpuCore::FetchInstruction() {
   DCHECK(lock_ != nullptr && locked_bank_ == CODE);
 
   // The trap comes before the fetch has done anything, and no cycle of this
   // step has passed, so a stop ends the step with no cycle. The processor
   // resumes the step before its next cycle, still stopped, and the core
   // carries on from here, without trapping again, with the T it stopped with.
+  //
+  // A stopped core has T in ST, so with T neither in ST nor given, there is
+  // nothing to copy, and no stop to resume from.
   DCHECK(exec_cycles_ == 0);
-  if (!IsStopped()) {
+  if (((r_[ST] & T) | trap_) != 0 && !IsStopped()) {
     r_[ST] = (r_[ST] & ~T) | trap_;
     if (trap_ != 0 &&
         processor_->Trap({}, core_index_, Banks::FromWord(r_[MB]).code,
                          static_cast<uint16_t>(r_[BC] + r_[IP]))) {
-      return;
+      return false;
     }
   }
   banks_[CODE]->SetAddress(*lock_, r_[BC] + r_[IP]);
@@ -547,6 +557,7 @@ void CpuCore::FetchInstruction() {
   mbm_ = r_[MB];
   state_ = State::kRunInstruction;
   RunInstruction();
+  return true;
 }
 
 void CpuCore::RunInstruction() {
