@@ -554,6 +554,10 @@ class CpuCore final : public ExecutionComponent {
 
   void InitBanks();
 
+  // Returns true if this core stopped the processor, and hasn't been resumed
+  // past the fetch it stopped before.
+  bool IsStopped() const;
+
   // Requests a lock on the port that `port_number` names for this core,
   // setting lock_ and locked_port_, or leaves them null if the number names no
   // port the processor has.
@@ -577,10 +581,6 @@ class CpuCore final : public ExecutionComponent {
 
   // The trap flag (T, or 0) the core copies into ST at its next instruction.
   uint16_t trap_ = 0;
-
-  // True while the core is stopped before a fetch, so it fetches without
-  // trapping again when the processor resumes it.
-  bool stopped_ = false;
 
   // Current execution state.
   State state_ = State::kIdle;

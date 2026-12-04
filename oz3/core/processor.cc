@@ -87,12 +87,13 @@ Device* Processor::GetDevice(std::string_view name) {
 Cycles Processor::Execute(Cycles cycles) {
   // Cores that stopped the last Execute finish their step of the cycle they
   // stopped in, which the other components have already run, before the next
-  // cycle starts.
-  const uint8_t resumed_cores = stopped_cores_;
-  stopped_cores_ = 0;
-  for (int i = 0; resumed_cores != 0 && i < num_cores_; ++i) {
-    if ((resumed_cores & (1 << i)) != 0) {
+  // cycle starts. Each is still stopped as it resumes, so it doesn't trap
+  // again.
+  for (int i = 0; i < num_cores_; ++i) {
+    const uint8_t core_bit = static_cast<uint8_t>(1 << i);
+    if ((stopped_cores_ & core_bit) != 0) {
       cores_[i]->Step({});
+      stopped_cores_ &= ~core_bit;
     }
   }
 

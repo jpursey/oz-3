@@ -89,9 +89,9 @@ class ExecutionComponent : public Component {
   //
   // This is called by Step(), once the Processor has reached the cycle time
   // returned by GetDueCycle(), with GetCycles() caught up to it. The component
-  // must execute at least one cycle, or sleep. The one exception is a core that
-  // stops the processor at a trap, which the Processor steps again in the same
-  // cycle when it resumes (see Processor::Execute).
+  // must execute at least one cycle, or sleep, unless it stopped the processor
+  // (see Processor::Execute), which steps it again in the same cycle when it
+  // resumes.
   //
   // There are several factors that may affect how many cycles are executed:
   // - If the component is waiting on a component lock, it should generally

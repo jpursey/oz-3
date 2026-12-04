@@ -323,6 +323,10 @@ bool CpuCore::RaiseSharedInterrupt(CoreInternal, int interrupt) {
   return RaisePending(shared_it_, interrupt);
 }
 
+bool CpuCore::IsStopped() const {
+  return (processor_->GetStoppedCores() & (1 << core_index_)) != 0;
+}
+
 void CpuCore::InitBanks() {
   const Banks banks = Banks::FromWord(r_[MB]);
   banks_[CODE] = processor_->GetMemory(banks.code);
@@ -371,7 +375,7 @@ void CpuCore::Execute() {
         RunInstruction();
         break;
     }
-  } while (exec_cycles_ == 0 && !stopped_);
+  } while (exec_cycles_ == 0 && !IsStopped());
   AdvanceCycles(exec_cycles_);
 }
 
@@ -518,17 +522,14 @@ void CpuCore::FetchInstruction() {
 
   // The trap comes before the fetch has done anything, and no cycle of this
   // step has passed, so a stop ends the step with no cycle. The processor
-  // finishes the step once it is resumed, before its next cycle, and the core
-  // carries on from here with the T it stopped with.
+  // resumes the step before its next cycle, still stopped, and the core
+  // carries on from here, without trapping again, with the T it stopped with.
   DCHECK(exec_cycles_ == 0);
-  if (stopped_) {
-    stopped_ = false;
-  } else {
+  if (!IsStopped()) {
     r_[ST] = (r_[ST] & ~T) | trap_;
     if (trap_ != 0 &&
         processor_->Trap({}, core_index_, Banks::FromWord(r_[MB]).code,
                          static_cast<uint16_t>(r_[BC] + r_[IP]))) {
-      stopped_ = true;
       return;
     }
   }

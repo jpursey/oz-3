@@ -11,32 +11,15 @@
 #include "absl/types/span.h"
 #include "gtest/gtest.h"
 #include "oz3/core/cpu_core.h"
+#include "oz3/core/fake_trap_handler.h"
 #include "oz3/core/instruction_compiler.h"
 #include "oz3/core/memory_bank.h"
-#include "oz3/core/trap_handler.h"
 
 namespace oz3 {
 namespace {
 
 constexpr InstructionDef kNopInstructions[] = {
     {.op = 0, .op_name = "NOP", .code = "UL;"},
-};
-
-// A trap handler that stops at every trap, and records when its processor is
-// destroyed.
-class StopTrapHandler : public TrapHandler {
- public:
-  bool ShouldStop(int core, int bank, uint16_t address) override {
-    return true;
-  }
-
-  bool IsProcessorDestroyed() const { return processor_destroyed_; }
-
- protected:
-  void OnProcessorDestroyed() override { processor_destroyed_ = true; }
-
- private:
-  bool processor_destroyed_ = false;
 };
 
 std::shared_ptr<const InstructionSet> GetNopInstructionSet() {
@@ -212,7 +195,7 @@ TEST(ProcessorTest, ExecuteReturnsCyclesRun) {
 }
 
 TEST(ProcessorTest, TrapHandlerToldWhenProcessorDestroyed) {
-  StopTrapHandler handler;
+  FakeTrapHandler handler;
   {
     Processor processor(ProcessorConfig::OneCore(GetNopInstructionSet()));
     processor.SetTrapHandler(&handler);
@@ -220,7 +203,7 @@ TEST(ProcessorTest, TrapHandlerToldWhenProcessorDestroyed) {
   EXPECT_TRUE(handler.IsProcessorDestroyed());
 
   // A handler cleared before the processor is destroyed isn't told.
-  StopTrapHandler cleared_handler;
+  FakeTrapHandler cleared_handler;
   {
     Processor processor(ProcessorConfig::OneCore(GetNopInstructionSet()));
     processor.SetTrapHandler(&cleared_handler);
@@ -231,8 +214,8 @@ TEST(ProcessorTest, TrapHandlerToldWhenProcessorDestroyed) {
 
 TEST(ProcessorTest, TrapHandlerReplacedOnlyOnceCleared) {
   Processor processor(ProcessorConfig::OneCore(GetNopInstructionSet()));
-  StopTrapHandler handler1;
-  StopTrapHandler handler2;
+  FakeTrapHandler handler1;
+  FakeTrapHandler handler2;
   processor.SetTrapHandler(&handler1);
   EXPECT_DEATH_IF_SUPPORTED(processor.SetTrapHandler(&handler2),
                             "already has a trap handler");

@@ -212,7 +212,8 @@ class Processor final {
   TrapHandler* trap_handler_ = nullptr;
 
   // The cores that stopped the last Execute. Each is stopped partway through
-  // its step of the last cycle, which the next Execute finishes first.
+  // its step of the last cycle, which the next Execute resumes first, clearing
+  // its bit once it has.
   uint8_t stopped_cores_ = 0;
 };
 static_assert(sizeof(Processor) <= 1024, "Processor is too large");
