@@ -24,6 +24,7 @@ set(oz3_core_SOURCE
   port.cc port.h
   processor.cc processor.h
   processor_config.cc processor_config.h
+  trap_handler.h
 )
 set(oz3_core_DEPS
   absl::civil_time
@@ -61,11 +62,12 @@ set(oz3_core_TEST_DEPS
 gb_add_library(oz3_core)
 
 # Test support for libraries that run cores, such as instruction set tests, and
-# a fake device and memory map for tests that need them.
+# a fake device, memory map, and trap handler for tests that need them.
 set(oz3_core_testing_SOURCE
   base_core_test.cc base_core_test.h
   fake_device.cc fake_device.h
   fake_memory_map.cc fake_memory_map.h
+  fake_trap_handler.cc fake_trap_handler.h
 )
 set(oz3_core_testing_DEPS
   absl::flat_hash_map

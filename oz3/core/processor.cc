@@ -69,7 +69,11 @@ Processor::Processor(const ProcessorConfig& config, Contract contract)
   }
 }
 
-Processor::~Processor() = default;
+Processor::~Processor() {
+  if (trap_handler_ != nullptr) {
+    trap_handler_->OnProcessorDestroyed();
+  }
+}
 
 Device* Processor::GetDevice(std::string_view name) {
   for (const std::unique_ptr<Device>& device : devices_) {
@@ -80,21 +84,40 @@ Device* Processor::GetDevice(std::string_view name) {
   return nullptr;
 }
 
-void Processor::Execute(Cycles cycles) {
-  while (cycles > 0) {
-    --cycles;
-    ++cycles_;
+Cycles Processor::Execute(Cycles cycles) {
+  // Cores that stopped the last Execute fetch the instruction they stopped
+  // before in their next step, which is still due, so the first cycle runs it.
+  if (stopped_cores_ != 0) {
     for (int i = 0; i < num_cores_; ++i) {
-      if (cores_[i]->GetDueCycle() < cycles_) {
-        cores_[i]->Step({});
+      if ((stopped_cores_ & (1 << i)) != 0) {
+        cores_[i]->EndTrap({});
+      }
+    }
+    stopped_cores_ = 0;
+  }
+
+  Cycles executed = 0;
+  while (executed < cycles && stopped_cores_ == 0) {
+    ++executed;
+    const Cycles cycle = ++cycles_;
+    for (int i = 0; i < num_cores_; ++i) {
+      CpuCore* const core = cores_[i].get();
+      if (core->GetDueCycle() < cycle) {
+        core->Step({});
+        if (core->GetState() == CpuCore::State::kTrap) [[unlikely]] {
+          HandleTrap(i);
+        }
+        DCHECK(core->GetDueCycle() >= cycle || stopped_cores_ != 0)
+            << "Core " << i << " ended a step without a cycle, not at a trap";
       }
     }
     for (const std::unique_ptr<Device>& device : devices_) {
-      if (device->GetDueCycle() < cycles_) {
+      if (device->GetDueCycle() < cycle) {
         device->Step({});
       }
     }
   }
+  return executed;
 }
 
 uint8_t Processor::RaiseInterrupt(int interrupt, uint8_t cores) {
@@ -103,6 +126,32 @@ uint8_t Processor::RaiseInterrupt(int interrupt, uint8_t cores) {
 
 uint8_t Processor::RaiseSharedInterrupt(int interrupt, uint8_t cores) {
   return DoRaiseInterrupt(interrupt, cores, /*shared=*/true);
+}
+
+void Processor::SetTrap(uint8_t cores, bool trap) {
+  for (int i = 0; i < num_cores_; ++i) {
+    if ((cores & (1 << i)) != 0) {
+      cores_[i]->SetTrap(trap);
+    }
+  }
+}
+
+void Processor::SetTrapHandler(TrapHandler* handler) {
+  CHECK(handler == nullptr || trap_handler_ == nullptr)
+      << "The processor already has a trap handler";
+  trap_handler_ = handler;
+}
+
+void Processor::HandleTrap(int core_index) {
+  CpuCore* const core = cores_[core_index].get();
+  if (trap_handler_ == nullptr ||
+      trap_handler_->ShouldStop(core_index, core->GetTrapBank(),
+                                core->GetTrapAddress())) {
+    stopped_cores_ |= static_cast<uint8_t>(1 << core_index);
+    return;
+  }
+  core->EndTrap({});
+  core->Step({});
 }
 
 uint8_t Processor::DoRaiseInterrupt(int interrupt, uint8_t cores, bool shared) {

@@ -64,7 +64,7 @@ Registers define the working set memory and status for each OZ-3 core. They are 
 * **Status/Control register:** The `ST` register is a 16-bit register that contains all status flags for the core. It cannot be accessed directly at all, except internally by instructions via microcode, but individual flags can be set, cleared, or tested. See [Flags](#flags) for details.
 * **Interrupts:**
   * *Interrupt trigger:* The `IT` register is a 32-bit register that contains one bit per interrupt, indicating whether that interrupt was raised. It is set by the triggering code (usually an external device or coprocessor), and then it is cleared when the core handles the interrupt (whether it is mapped to a handler or not). Beside it, each core has 32 *shared* trigger bits, one per interrupt, set when the interrupt is raised on it as a shared interrupt. A core clears its own shared bit when it handles the interrupt without a handler, and the core that handles it with a handler clears the shared bit on every core (see [Interrupts](#interrupts)).
-  * *Interrupt vector:* Each core has its own vector of 32 16-bit addresses which specify where the interrupt handler is located. If the address is zero, then no handler will be called (address zero is never called). Otherwise the address is called within the `CODE` bank (relative to `BC`) when the interrupt fires. The current `IP` and `ST` registers are pushed onto the stack (pointed to by `SP`), so they can be restored later (by the `IRT` instruction in the default instruction set, which uses the `IRT` microcode). The status flags in `ST` are also cleared, including `I` (so interrupts are disabled while the handler runs). Starting a new program on a core, by resetting its `BC` (from the host application, or with `RST` of `CODE` in the default instruction set), clears its whole vector and its status flags, including `I`, so the program starts with no handlers and interrupts disabled. Its pending interrupts and its trap flag (`T`) are kept.
+  * *Interrupt vector:* Each core has its own vector of 32 16-bit addresses which specify where the interrupt handler is located. If the address is zero, then no handler will be called (address zero is never called). Otherwise the address is called within the `CODE` bank (relative to `BC`) when the interrupt fires. The current `IP` and `ST` registers are pushed onto the stack (pointed to by `SP`), so they can be restored later (by the `IRT` instruction in the default instruction set, which uses the `IRT` microcode). The status flags in `ST` are also cleared, including `I` (so interrupts are disabled while the handler runs). Starting a new program on a core, by resetting its `BC` (from the host application, or with `RST` of `CODE` in the default instruction set), clears its whole vector and its status flags, including `I`, so the program starts with no handlers and interrupts disabled. Its pending interrupts are kept, and so is its trap, if the host set one (see [Stops](#stops)).
 
 All 16-bit registers have a well defined association with a memory bank. This is used by the default instruction set for operations that support memory addressing by register (with or without an offset).
 
@@ -93,7 +93,7 @@ All 16-bit registers have a well defined association with a memory bank. This is
 Each OZ-3 core has several flags stored in the `ST` status and control register. There are two types of flags:
 
 * **Status:** Status flags can be modified by instructions (or by user programs if the configured instruction set exposes that). These have standard meanings, and the underlying OZ-3 microcode and default instruction set operates against these.
-* **Control:** Control flags cannot be changed by instructions, or by user programs (no matter what the instruction set). However, they can be read by microcode (and thus user programs, if exposed). Control flags may represent internal control state of the CPU (the `W` flag, for instance), or may be set by external code (the `T` flag is set by the OZ-3 debugger for instance, to step through code and handle breakpoints).
+* **Control:** Control flags cannot be changed by instructions, or by user programs (no matter what the instruction set). However, they can be read by microcode (and thus user programs, if exposed). Control flags represent internal control state of the CPU (the `W` flag, for instance).
 
 | Bit | Flag | Name      | Type    | Description                                                   |
 | --- | ---- | --------- | ------- | ------------------------------------------------------------- |
@@ -102,7 +102,6 @@ Each OZ-3 core has several flags stored in the `ST` status and control register.
 |  2  |  C   | Carry     | Status  | Set when an operation causes an unsigned overflow             |
 |  3  |  O   | Overflow  | Status  | Set when an operation causes a signed overflow or an error    |
 |  4  |  I   | Interrupt | Status  | When set, interrupts are enabled                              |
-|  8  |  T   | Trap      | Control | When set, the core automatically halts after each instruction |
 |  9  |  W   | Wait      | Control | When set, the core has a WAIT instruction active              |
 | 10  |  N   | Notify    | Control | When set, the core's next WAIT ends at once                   |
 
@@ -131,6 +130,14 @@ There are 64 mailboxes, one from each core to each core, and each core names the
 * **Signals:** A mailbox raises no interrupt. A core that wants the other core to know about a message, rather than having it check, raises an interrupt on it or wakes it (`INTC` and `WAKE` in the default instruction set).
 
 The mailboxes don't depend on the processor's configured ports: a processor has them however many ports it has, and they aren't counted among them. No device can be wired to one.
+
+### Stops
+
+A **stop** is the whole machine stopping for the host, such as for a debugger at a breakpoint: every core and device stops at once, and nothing runs until the host runs the processor again. It isn't `HALT`, which a core runs to go idle, and it costs no cycles: a program runs the same, cycle for cycle, however often the machine stops, and can't tell that it stopped.
+
+* **Traps:** A core whose trap the host has set **traps** just before it fetches each instruction, including an interrupt handler's first. It asks the host's trap handler, if the host gave the processor one, whether to stop, and stops the machine if the handler says so, or if there is no handler. The handler is told the core and where it is about to fetch from (`BC + IP`, in the physical memory bank that is the core's `CODE` bank). A core that is idle or waiting fetches nothing, so it traps only once it runs again.
+* **Setting a trap:** The host sets and clears the trap on any of the cores, at any time, as it raises an interrupt. A core takes the new value as it starts its next instruction, so a trap never changes partway through one: a core stopped before an instruction takes it at the instruction after, and a core that took a trap and is waiting for its `CODE` bank still traps once it gets it. A reset keeps it. A trap isn't a flag in `ST`, so a program can't see it or change it.
+* **The cycle a stop comes in:** The processor finishes the cycle a stop comes in, so several cores can stop in the same cycle, and reports which cores stopped. A **stopped core** is at the fetch it trapped before. Every other core is wherever it was, as at the end of any run of the processor: idle, waiting, between instructions, or partway through one. Running the processor again carries on from there exactly as if it had never stopped: a stopped core fetches the instruction it stopped before without trapping again.
 
 ## Instruction Set
 

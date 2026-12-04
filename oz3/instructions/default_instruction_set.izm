@@ -5349,7 +5349,7 @@ instruction(exclude_a:R7) OUTR.ID "$v, [$r]" {
 ##     The core's interrupt handlers are all cleared (set to 0).
 ##     The core's status flags (ZSCOI) are cleared, so interrupts are disabled.
 ##     For SELF, these are the flags the instruction ends with.
-##     The core's trap flag (T) and pending interrupts are kept.
+##     The core's trap (if the host set one) and pending interrupts are kept.
 ##     The core starts running from its new IP, if it was halted or waiting.
 ##     Otherwise, as for WAKE, its notify flag (N) is set, so the new program's
 ##     first WAIT ends at once.

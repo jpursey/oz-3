@@ -175,11 +175,9 @@ class CpuCore final : public ExecutionComponent {
   static constexpr uint16_t I = 1 << IShift;       // Interrupt enable flag
   static constexpr uint16_t ZSCOI = ZSCO | I;      // All core-settable flags
 
-  // Control flags
-  static constexpr uint16_t TShift = 8;       // Trap flag shift
+  // Control flags (bit 8 is reserved)
   static constexpr uint16_t WShift = 9;       // Wait flag shift
   static constexpr uint16_t NShift = 10;      // Notify flag shift
-  static constexpr uint16_t T = 1 << TShift;  // Trap flag
   static constexpr uint16_t W = 1 << WShift;  // Wait flag
   static constexpr uint16_t N = 1 << NShift;  // Notify flag
 
@@ -256,7 +254,8 @@ class CpuCore final : public ExecutionComponent {
 
     // The core is starting execution of the interrupt.
     // Transitions to:
-    //   - kFetchInstruction after locking CODE memory.
+    //   - kPendingTrap if the core's trap is set (see SetTrap), or else
+    //     kFetchInstruction, after requesting the CODE memory lock.
     kStartInterrupt,
 
     // The core is returning from an interrupt (reversing PushInterruptState).
@@ -267,8 +266,24 @@ class CpuCore final : public ExecutionComponent {
     // The core is ready to start a new instruction.
     // Transitions to:
     //   - kHandleInterrupt if an interrupt is raised and interrupts are enabled
-    //   - kFetchInstruction after locking CODE memory.
+    //   - kPendingTrap if the core's trap is set (see SetTrap), or else
+    //     kFetchInstruction, after requesting the CODE memory lock.
     kStartInstruction,
+
+    // The core's trap is set, so it is going to trap before it fetches the
+    // next instruction, when it is able (memory lock completes).
+    // Transitions to:
+    //   - kTrap once it holds the CODE memory lock, with no cycle spent.
+    kPendingTrap,
+
+    // The core has trapped before it fetches the next instruction (at
+    // GetTrapAddress in GetTrapBank). It ends its step here without a cycle,
+    // for the processor to decide whether to stop (see Processor::SetTrap). A
+    // core that stopped the processor is here.
+    // Transitions to:
+    //   - kFetchInstruction when the processor lets it run on, or resumes it
+    //     after a stop (EndTrap).
+    kTrap,
 
     // The core is going to fetchand decode the next instruction, when it is
     // able (memory lock completes).
@@ -340,14 +355,14 @@ class CpuCore final : public ExecutionComponent {
   // Reset() parameters for the CPU core.
   //
   // A reset always clears the general purpose registers (R0 to R7), the wait
-  // flag (W), and the notify flag (N), and starts the core running. Beyond
-  // that, only what `mask` selects is reset, and the rest is left unchanged:
+  // flag (W), and the notify flag (N), and starts the core running. It never
+  // changes the core's trap (see SetTrap). Beyond that, only what `mask`
+  // selects is reset, and the rest is left unchanged:
   // - MC, MS, MD, ME: The CODE, STACK, DATA, and EXTRA bank assignments in MB
   //   are set from `mb`.
   // - RBC: BC is set to `bc`, and IP to zero. This starts a new program, as the
   //   RST instruction does when it resets CODE, so the interrupt handlers and
-  //   the status flags (ZSCOI) are also cleared. The trap flag (T) and pending
-  //   interrupts are kept.
+  //   the status flags (ZSCOI) are also cleared. Pending interrupts are kept.
   // - RBS: BS is set to `bs`, and SP and FP to zero.
   // - RBD: BD is set to `bd`.
   // - RBE: BE is set to `be`.
@@ -462,7 +477,7 @@ class CpuCore final : public ExecutionComponent {
   // Attributes
   //----------------------------------------------------------------------------
 
-  State GetState() { return state_; }
+  State GetState() const { return state_; }
 
   // Returns the registers of the CPU core.
   //
@@ -531,6 +546,28 @@ class CpuCore final : public ExecutionComponent {
   // Returns true if an interrupt is pending (will be handled next).
   bool IsInterruptPending() const;
 
+  // Sets or clears the core's trap, as Processor::SetTrap does for this core.
+  void SetTrap(bool trap) { trap_ = trap; }
+
+  // Returns the physical memory bank and address of the instruction a core in
+  // kTrap trapped before, which it fetches once the trap ends (BC + IP in its
+  // CODE bank). Only valid in kTrap.
+  int GetTrapBank() const {
+    DCHECK(state_ == State::kTrap);
+    return Banks::FromWord(r_[MB]).code;
+  }
+  uint16_t GetTrapAddress() const {
+    DCHECK(state_ == State::kTrap);
+    return static_cast<uint16_t>(r_[BC] + r_[IP]);
+  }
+
+  // Ends the trap of a core in kTrap, so its next step fetches the instruction
+  // it trapped before. Only the Processor ends a trap.
+  void EndTrap(CoreInternal) {
+    DCHECK(state_ == State::kTrap);
+    state_ = State::kFetchInstruction;
+  }
+
   //----------------------------------------------------------------------------
   // ExecutionComponent implementation
   //----------------------------------------------------------------------------
@@ -571,6 +608,10 @@ class CpuCore final : public ExecutionComponent {
   // Owning processor, and this core's index in it.
   Processor* processor_ = nullptr;
   const int core_index_;
+
+  // Whether the core traps before each instruction, which it reads as it
+  // starts one.
+  bool trap_ = false;
 
   // Current execution state.
   State state_ = State::kIdle;
