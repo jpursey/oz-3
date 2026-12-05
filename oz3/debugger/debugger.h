@@ -111,8 +111,8 @@ struct DebugBreakpoint {
   // A disabled breakpoint stops nothing, but is kept and resolved.
   bool enabled = true;
 
-  // Where it resolved in the current modules (see Debugger::Resolve), in
-  // memory order. It is pending while this is empty.
+  // Where it resolved in the current modules (see Debugger::Resolve), in memory
+  // order. It is pending while this is empty.
   std::vector<DebugAddress> addresses;
 
   bool operator==(const DebugBreakpoint&) const = default;
@@ -159,9 +159,9 @@ DebugModule MakeDebugModule(std::string_view name, const Program& program,
 //
 // The host runs the processor as it always does. The debugger only reads it,
 // and sets its cores' traps to stop it (see Breakpoints and Execution below).
-// While the processor is stopped, it reads registers and memory without
-// locks (CpuCore::GetRegisters and MemoryBank::GetMem), as a stopped core may
-// hold a lock that nothing runs to release.
+// While the processor is stopped, it reads registers and memory without locks
+// (CpuCore::GetRegisters and MemoryBank::GetMem), as a stopped core may hold a
+// lock that nothing runs to release.
 //
 // Each function that takes a core index requires the debugger to be attached,
 // and the index to be one of the processor's cores.
@@ -254,12 +254,12 @@ class Debugger final : public TrapHandler {
   // from 1, and are kept through detaching and attaching again, as the
   // breakpoints themselves are, whether or not the debugger is attached.
   //
-  // A breakpoint is set at each address the location resolves to (see
-  // Resolve), and is pending where it resolves to none, until a module that
-  // has it is added. It stops each of its cores before it fetches the
-  // instruction at one of its addresses: those in `cores`, if given, or else
-  // the cores of the module each address is in for a relative location, and
-  // every core for an absolute one.
+  // A breakpoint is set at each address the location resolves to (see Resolve),
+  // and is pending where it resolves to none, until a module that has it is
+  // added. It stops each of its cores before it fetches the instruction at one
+  // of its addresses: those in `cores`, if given, or else the cores of the
+  // module each address is in for a relative location, and every core for an
+  // absolute one.
   //
   // Returns an error, adding nothing, if the location isn't valid (see
   // Resolve), or `cores` names no core.
@@ -310,26 +310,26 @@ class Debugger final : public TrapHandler {
   // Steps `core`, running through any call or interrupt: it stops before the
   // first instruction the core fetches after the next whose address follows
   // that instruction, or whose SP is at or above where it was (as SP wraps,
-  // within 32 Kiw above it). So it stops at a jump's target, and after a
-  // return in the caller, but runs a call or an interrupt handler through
-  // until it returns. A recursive call that reaches the following address
-  // deeper in the stack stops there too. Each instruction of a core without a
-  // syntax is taken to be one word.
+  // within 32 Kiw above it). So it stops at a jump's target, and after a return
+  // in the caller, but runs a call or an interrupt handler through until it
+  // returns. A recursive call that reaches the following address deeper in the
+  // stack stops there too. Each instruction of a core without a syntax is taken
+  // to be one word.
   void StepOver(int core);
 
-  // Runs `core` until the function its next instruction is in returns: it
-  // stops after the first instruction that leaves SP above where it was before
-  // the next instruction (as SP wraps, within 32 Kiw above it), and IP equal
-  // to the word just below SP, which the instruction popped. So it stops after
-  // a return, however the function used its stack, and not after an FEND or
-  // POP, unless the word one pops happens to equal the next IP.
+  // Runs `core` until the function its next instruction is in returns: it stops
+  // after the first instruction that leaves SP above where it was before the
+  // next instruction (as SP wraps, within 32 Kiw above it), and IP equal to the
+  // word just below SP, which the instruction popped. So it stops after a
+  // return, however the function used its stack, and not after an FEND or POP,
+  // unless the word one pops happens to equal the next IP.
   void StepOut(int core);
 
   // Clears GetStops, before the host runs on, which clears them anyway.
   void Continue();
 
-  // Returns why each core stopped the processor in the last Execute, or none
-  // if it didn't stop or has run again since.
+  // Returns why each core stopped the processor in the last Execute, or none if
+  // it didn't stop or has run again since.
   const DebugStops& GetStops() const { return stops_; }
 
   //----------------------------------------------------------------------------
@@ -382,8 +382,8 @@ class Debugger final : public TrapHandler {
     enum class Kind { kNone, kStep, kOver, kOut };
     Kind kind = Kind::kNone;
 
-    // Whether the core has reached the instruction the step starts at, where
-    // it recorded the rest.
+    // Whether the core has reached the instruction the step starts at, where it
+    // recorded the rest.
     bool started = false;
     DebugAddress next;  // The address after the instruction, for kOver.
     uint16_t sp = 0;    // SP before the instruction.

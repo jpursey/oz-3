@@ -496,9 +496,9 @@ class TrapHandler {
   // which it is never called again.
   virtual void OnProcessorDestroyed() {}
 
-  // Called as Execute returns from a stop, after every core that trapped in
-  // its cycle was asked, with the cores that stopped; and when the next
-  // Execute resumes from it. Either may call SetTrap, but not Execute.
+  // Called as Execute returns from a stop, after every core that trapped in its
+  // cycle was asked, with the cores that stopped; and when the next Execute
+  // resumes from it. Either may call SetTrap, but not Execute.
   virtual void OnStopped(uint8_t cores) {}
   virtual void OnResumed() {}
 };
@@ -545,9 +545,8 @@ class CpuCore {
   that core), and either ends the trap and steps the core again in the same
   cycle, or records the stop. It tells the handler of the stop as `Execute`
   returns (`OnStopped`), once every core has run through the cycle. The next
-  `Execute` ends each stopped core's trap and tells the handler
-  (`OnResumed`), and the core's step is still due, so the first cycle runs
-  it.
+  `Execute` ends each stopped core's trap and tells the handler (`OnResumed`),
+  and the core's step is still due, so the first cycle runs it.
 - **Setting a trap takes no lock.** The core keeps the value it was given, and
   reads it only as it starts an instruction, as it takes a raised interrupt
   between instructions. So the debugger can set it on many cores at once

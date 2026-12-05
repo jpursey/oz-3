@@ -115,8 +115,8 @@ class DebuggerStopTest : public DebuggerTestBase {
     cpu_core->Reset(*lock, loader_->GetResetParams(handle, instance));
   }
 
-  // Runs the processor until it stops, for at most `cycles`, and returns why
-  // it stopped.
+  // Runs the processor until it stops, for at most `cycles`, and returns why it
+  // stopped.
   DebugStops Run(Cycles cycles = kMaxCycles) {
     processor_->Execute(cycles);
     return debugger_.GetStops();
