@@ -164,8 +164,9 @@ It doesn't check the map against a `Program`, which a map file doesn't hold.
   corrupt, or is another type of chunk file; if a chunk is given twice, is a
   version this doesn't read, or is too small for its count of entries; if a
   string isn't in its chunk or doesn't end there; if a word value or
-  continues flag isn't 0 or 1; or if `Create` rejects the map. Other chunk types are skipped, so a
-  later version can add chunks that older readers ignore.
+  continues flag isn't 0 or 1; or if `Create` rejects the map. Other chunk
+  types are skipped, so a later version can add chunks that older readers
+  ignore.
 - `ChunkReader` validates entries and strings against the chunk's size (Game
   Bits *Validate chunk contents*), so a corrupt map file fails to read rather
   than reading out of bounds.
