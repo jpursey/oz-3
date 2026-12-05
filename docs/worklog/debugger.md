@@ -581,8 +581,8 @@ A new library, `debugger` (`oz3_debugger`), in tier 2: it uses `core`,
 
 The library has two parts, kept apart:
 - **Actions:** `Debugger`'s functions, which take and return structured values
-  (a `DebugLocation`, a breakpoint's number, `DebugStops`) and have no syntax.
-  A host can drive them from anything: commands, menus, or a test.
+  (a `DebugLocation`, a breakpoint's id, `DebugStops`) and have no syntax. A
+  host can drive them from anything: commands, menus, or a test.
 - **Text:** functions any host's commands and views can share, which turn
   values to text and back: `ParseLocation` and `FormatLocation` (in the
   syntax above), `FormatAddress` (`"OZOS.SYS"[MAIN@LOOP+2]`, or `0:1234` outside
@@ -682,12 +682,12 @@ class Debugger final : public TrapHandler {
   absl::StatusOr<std::vector<DebugAddress>> Resolve(
       const DebugLocation& location) const;
 
-  // Breakpoints, by number. One on a location no module has is pending.
-  // Without `cores`, a relative one stops its module's cores, and an absolute
-  // one every core. Numbers are kept through Detach and Attach.
+  // Breakpoints, by id. One on a location no module has is pending. Without
+  // `cores`, a relative one stops its module's cores, and an absolute one
+  // every core. Ids are kept through Detach and Attach.
   int AddBreakpoint(DebugLocation location, std::optional<uint8_t> cores = {});
-  void RemoveBreakpoint(int number);
-  void EnableBreakpoint(int number, bool enabled);  // Enabled when added.
+  void RemoveBreakpoint(int id);
+  void EnableBreakpoint(int id, bool enabled);  // Enabled when added.
   std::vector<DebugBreakpoint> GetBreakpoints() const;
   std::vector<int> FindBreakpoints(DebugAddress address) const;
 

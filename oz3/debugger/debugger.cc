@@ -161,17 +161,6 @@ void ResolveLocation(const DebugSegmentOffset& location,
   }
 }
 
-// Returns how far `sp` is above `start`, as SP wraps: negative when it is
-// below, within 32 Kiw.
-int16_t StackOffset(uint16_t sp, uint16_t start) {
-  return static_cast<int16_t>(sp - start);
-}
-
-// Returns whether `breakpoint` is numbered `number`.
-bool HasNumber(const DebugBreakpoint& breakpoint, int number) {
-  return breakpoint.number == number;
-}
-
 // Appends to `addresses` each place `location`, which is relative, is in
 // `module`.
 void ResolveInModule(const DebugLocation& location, const DebugModule& module,
@@ -442,62 +431,62 @@ absl::StatusOr<int> Debugger::AddBreakpoint(DebugLocation location,
   if (cores == 0) {
     return absl::InvalidArgumentError("A breakpoint must have a core");
   }
-  const int number = next_breakpoint_++;
-  breakpoints_.push_back(
-      {.number = number, .location = std::move(location), .cores = cores});
+  const int id = next_breakpoint_id_++;
+  breakpoints_[id] = {
+      .id = id, .location = std::move(location), .cores = cores};
   UpdateBreakpoints();
-  return number;
+  return id;
 }
 
-bool Debugger::RemoveBreakpoint(int number) {
-  DebugBreakpoint* breakpoint = FindBreakpoint(number);
-  if (breakpoint == nullptr) {
+bool Debugger::RemoveBreakpoint(int id) {
+  if (breakpoints_.erase(id) == 0) {
     return false;
   }
-  breakpoints_.erase(breakpoints_.begin() + (breakpoint - breakpoints_.data()));
   UpdateBreakpoints();
   return true;
 }
 
-bool Debugger::EnableBreakpoint(int number, bool enabled) {
-  DebugBreakpoint* breakpoint = FindBreakpoint(number);
-  if (breakpoint == nullptr) {
+bool Debugger::EnableBreakpoint(int id, bool enabled) {
+  auto it = breakpoints_.find(id);
+  if (it == breakpoints_.end()) {
     return false;
   }
-  if (breakpoint->enabled != enabled) {
-    breakpoint->enabled = enabled;
+  if (it->second.enabled != enabled) {
+    it->second.enabled = enabled;
     UpdateBreakpoints();
   }
   return true;
 }
 
 std::vector<DebugBreakpoint> Debugger::GetBreakpoints() const {
-  return breakpoints_;
+  std::vector<DebugBreakpoint> breakpoints;
+  breakpoints.reserve(breakpoints_.size());
+  for (const auto& [id, breakpoint] : breakpoints_) {
+    breakpoints.push_back(breakpoint);
+  }
+  absl::c_sort(breakpoints,
+               [](const DebugBreakpoint& a, const DebugBreakpoint& b) {
+                 return a.id < b.id;
+               });
+  return breakpoints;
 }
 
 std::vector<int> Debugger::FindBreakpoints(DebugAddress address) const {
-  std::vector<int> numbers;
-  for (const DebugBreakpoint& breakpoint : breakpoints_) {
+  std::vector<int> ids;
+  for (const auto& [id, breakpoint] : breakpoints_) {
     if (absl::c_binary_search(breakpoint.addresses, address)) {
-      numbers.push_back(breakpoint.number);
+      ids.push_back(id);
     }
   }
-  return numbers;
-}
-
-DebugBreakpoint* Debugger::FindBreakpoint(int number) {
-  auto it = absl::c_find_if(breakpoints_,
-                            [number](const DebugBreakpoint& breakpoint) {
-                              return HasNumber(breakpoint, number);
-                            });
-  return it != breakpoints_.end() ? &*it : nullptr;
+  absl::c_sort(ids);
+  return ids;
 }
 
 void Debugger::UpdateBreakpoints() {
   for (std::vector<CoreBreakpoint>& list : core_breakpoints_) {
     list.clear();
   }
-  for (DebugBreakpoint& breakpoint : breakpoints_) {
+  for (auto& [id, breakpoint] : breakpoints_) {
     // Each breakpoint's location was valid when it was added, so it resolves.
     breakpoint.addresses = *Resolve(breakpoint.location);
     if (!breakpoint.enabled) {
@@ -515,17 +504,16 @@ void Debugger::UpdateBreakpoints() {
       }
       for (int core = 0; core < kMaxCores; ++core) {
         if ((cores & (1 << core)) != 0) {
-          core_breakpoints_[core].push_back({address, breakpoint.number});
+          core_breakpoints_[core].push_back({address, id});
         }
       }
     }
   }
 
-  // The lowest number at each address sorts first, which is the one unique
-  // keeps.
+  // The lowest id at each address sorts first, which is the one unique keeps.
   for (std::vector<CoreBreakpoint>& list : core_breakpoints_) {
     absl::c_sort(list, [](const CoreBreakpoint& a, const CoreBreakpoint& b) {
-      return std::tie(a.address, a.number) < std::tie(b.address, b.number);
+      return std::tie(a.address, a.id) < std::tie(b.address, b.id);
     });
     list.erase(
         std::unique(list.begin(), list.end(),
@@ -639,7 +627,7 @@ std::optional<DebugStop> Debugger::FindStop(int core, DebugAddress address) {
       });
   if (it != breakpoints.end() && it->address == address) {
     return DebugStop{.reason = DebugStop::Reason::kBreakpoint,
-                     .breakpoint = it->number};
+                     .breakpoint = it->id};
   }
   if (IsStepDone(core, address)) {
     return DebugStop{.reason = DebugStop::Reason::kStep};
@@ -662,10 +650,14 @@ bool Debugger::IsStepDone(int core, DebugAddress address) {
   CpuCore::Registers registers;
   processor_->GetCore(core)->GetRegisters(registers);
   const uint16_t sp = registers[CpuCore::SP];
+
+  // How far SP is above where it started, as SP wraps: negative when it is
+  // below, within 32 Kiw.
+  const int16_t above = static_cast<int16_t>(sp - step.sp);
   if (step.kind == CoreStep::Kind::kOver) {
-    return address == step.next || StackOffset(sp, step.sp) >= 0;
+    return address == step.next || above >= 0;
   }
-  if (StackOffset(sp, step.sp) <= 0) {
+  if (above <= 0) {
     return false;
   }
   const int stack_bank = CpuCore::Banks::FromWord(registers[CpuCore::MB]).stack;

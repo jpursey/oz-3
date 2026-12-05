@@ -24,6 +24,7 @@ namespace oz3 {
 namespace {
 
 using ::testing::ElementsAre;
+using ::testing::Field;
 using ::testing::IsEmpty;
 using ::testing::Not;
 
@@ -147,13 +148,13 @@ class DebuggerStopTest : public DebuggerTestBase {
     return registers[reg];
   }
 
-  // Adds a breakpoint, which must be added, and returns its number.
+  // Adds a breakpoint, which must be added, and returns its id.
   int AddBreakpoint(DebugLocation location,
                     std::optional<uint8_t> cores = std::nullopt) {
-    absl::StatusOr<int> number =
+    absl::StatusOr<int> id =
         debugger_.AddBreakpoint(std::move(location), cores);
-    CHECK(number.ok()) << number.status();
-    return *number;
+    CHECK(id.ok()) << id.status();
+    return *id;
   }
 
   // Runs the program `text` on core 0 as the module "A", and stops it at
@@ -199,18 +200,18 @@ TEST_F(DebuggerStopTest, BreakpointsByEachKindOfLocation) {
   const int label = AddBreakpoint(Label("LABEL"));
   EXPECT_THAT(
       debugger_.GetBreakpoints(),
-      ElementsAre(DebugBreakpoint{.number = line,
-                                  .location = Line("a.oza", 5),
-                                  .addresses = {Address("LABEL", 1)}},
-                  DebugBreakpoint{
-                      .number = offset,
-                      .location = DebugSegmentOffset{.segment = 0, .offset = 1},
-                      .addresses = {at_main_1}},
-                  DebugBreakpoint{
-                      .number = address, .location = main, .addresses = {main}},
-                  DebugBreakpoint{.number = label,
-                                  .location = Label("LABEL"),
-                                  .addresses = {Address("LABEL")}}));
+      ElementsAre(
+          DebugBreakpoint{.id = line,
+                          .location = Line("a.oza", 5),
+                          .addresses = {Address("LABEL", 1)}},
+          DebugBreakpoint{
+              .id = offset,
+              .location = DebugSegmentOffset{.segment = 0, .offset = 1},
+              .addresses = {at_main_1}},
+          DebugBreakpoint{.id = address, .location = main, .addresses = {main}},
+          DebugBreakpoint{.id = label,
+                          .location = Label("LABEL"),
+                          .addresses = {Address("LABEL")}}));
   EXPECT_THAT(debugger_.FindBreakpoints(main), ElementsAre(address));
   EXPECT_THAT(debugger_.FindBreakpoints(Address("END")), IsEmpty());
 
@@ -231,7 +232,7 @@ TEST_F(DebuggerStopTest, BreakpointsByEachKindOfLocation) {
   EXPECT_EQ(Register(0, CpuCore::R1), 2);
 }
 
-TEST_F(DebuggerStopTest, LowestNumberedBreakpointAtAnAddressStops) {
+TEST_F(DebuggerStopTest, LowestIdBreakpointAtAnAddressStops) {
   Attach();
   RunTo(kLoopProgram, "MAIN");
   const int first = AddBreakpoint(Label("LOOP"));
@@ -254,10 +255,11 @@ TEST_F(DebuggerStopTest, AddInvalidBreakpointFails) {
   EXPECT_FALSE(debugger_.RemoveBreakpoint(1));
   EXPECT_FALSE(debugger_.EnableBreakpoint(1, false));
 
-  // Numbers aren't reused.
-  EXPECT_EQ(AddBreakpoint(DebugAddress{}), 1);
-  EXPECT_TRUE(debugger_.RemoveBreakpoint(1));
-  EXPECT_EQ(AddBreakpoint(DebugAddress{}), 2);
+  // Ids aren't reused.
+  const int first = AddBreakpoint(DebugAddress{});
+  EXPECT_TRUE(debugger_.RemoveBreakpoint(first));
+  EXPECT_FALSE(debugger_.RemoveBreakpoint(first));
+  EXPECT_NE(AddBreakpoint(DebugAddress{}), first);
 }
 
 TEST_F(DebuggerStopTest, PendingBreakpointSetByModuleAddedLater) {
@@ -407,7 +409,7 @@ TEST_F(DebuggerStopTest, DisabledBreakpointStopsNothing) {
   const int breakpoint = AddBreakpoint(Label("LOOP"));
   ASSERT_TRUE(debugger_.EnableBreakpoint(breakpoint, false));
   EXPECT_THAT(debugger_.GetBreakpoints(),
-              ElementsAre(DebugBreakpoint{.number = breakpoint,
+              ElementsAre(DebugBreakpoint{.id = breakpoint,
                                           .location = Label("LOOP"),
                                           .enabled = false,
                                           .addresses = {Address("LOOP")}}));
@@ -435,7 +437,7 @@ TEST_F(DebuggerStopTest, BreakpointsStopProcessorAttachedLater) {
   RunTo(kLoopProgram, "MAIN");
   debugger_.Continue();
   EXPECT_THAT(Run(), ElementsAre(DebugStop{0, kBreakpoint, label}));
-  EXPECT_THAT(debugger_.GetBreakpoints()[1].number, address);
+  EXPECT_THAT(debugger_.GetBreakpoints()[1].id, address);
 }
 
 TEST_F(DebuggerStopTest, DetachClearsTraps) {
@@ -546,7 +548,8 @@ TEST_F(DebuggerStopTest, BreakWhileStoppedStopsAfterTheStop) {
   Attach();
   RunTo(kLoopProgram, "MAIN");
   debugger_.Break(0);
-  EXPECT_THAT(debugger_.GetStops(), ElementsAre(DebugStop{0, kBreakpoint, 1}));
+  EXPECT_THAT(debugger_.GetStops(),
+              ElementsAre(Field(&DebugStop::reason, kBreakpoint)));
   debugger_.Continue();
   EXPECT_THAT(Run(), ElementsAre(DebugStop{0, kBreak}));
   EXPECT_EQ(StoppedAt(0), Address("LOOP"));

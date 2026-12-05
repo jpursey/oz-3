@@ -14,6 +14,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/container/flat_hash_map.h"
 #include "absl/container/node_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -96,8 +97,8 @@ struct DebugInstruction {
 
 // A breakpoint, as Debugger::GetBreakpoints returns it.
 struct DebugBreakpoint {
-  // Its number, which Debugger::AddBreakpoint returned.
-  int number = 0;
+  // Its id, which Debugger::AddBreakpoint returned.
+  int id = 0;
 
   // Where it was set, as it was written. It is resolved again whenever the
   // modules change, so a relative one follows its module.
@@ -129,7 +130,7 @@ struct DebugStop {
 
   int core = 0;
   Reason reason = Reason::kBreak;
-  int breakpoint = 0;  // The breakpoint's number, for kBreakpoint.
+  int breakpoint = 0;  // The breakpoint's id, for kBreakpoint.
 
   bool operator==(const DebugStop&) const = default;
 };
@@ -250,9 +251,9 @@ class Debugger final : public TrapHandler {
   // Breakpoints
   //----------------------------------------------------------------------------
 
-  // Adds a breakpoint at `location`, and returns its number. Numbers count up
-  // from 1, and are kept through detaching and attaching again, as the
-  // breakpoints themselves are, whether or not the debugger is attached.
+  // Adds a breakpoint at `location`, and returns its id. Ids are never reused,
+  // and are kept through detaching and attaching again, as the breakpoints
+  // themselves are, whether or not the debugger is attached.
   //
   // A breakpoint is set at each address the location resolves to (see Resolve),
   // and is pending where it resolves to none, until a module that has it is
@@ -266,18 +267,18 @@ class Debugger final : public TrapHandler {
   absl::StatusOr<int> AddBreakpoint(DebugLocation location,
                                     std::optional<uint8_t> cores = {});
 
-  // Removes the breakpoint numbered `number`. Returns false if there is none.
-  bool RemoveBreakpoint(int number);
+  // Removes the breakpoint with the id `id`. Returns false if there is none.
+  bool RemoveBreakpoint(int id);
 
-  // Enables or disables the breakpoint numbered `number`, which is enabled when
+  // Enables or disables the breakpoint with the id `id`, which is enabled when
   // added. Returns false if there is none.
-  bool EnableBreakpoint(int number, bool enabled);
+  bool EnableBreakpoint(int id, bool enabled);
 
-  // Returns the breakpoints, by number.
+  // Returns the breakpoints, sorted by id.
   std::vector<DebugBreakpoint> GetBreakpoints() const;
 
-  // Returns the numbers of the breakpoints that resolved to `address`, enabled
-  // or not, in order.
+  // Returns the ids of the breakpoints that resolved to `address`, enabled or
+  // not, sorted.
   std::vector<int> FindBreakpoints(DebugAddress address) const;
 
   //----------------------------------------------------------------------------
@@ -374,7 +375,7 @@ class Debugger final : public TrapHandler {
   // A breakpoint's address, for one core.
   struct CoreBreakpoint {
     DebugAddress address;
-    int number = 0;
+    int id = 0;
   };
 
   // A step in progress on a core.
@@ -412,9 +413,6 @@ class Debugger final : public TrapHandler {
   // clears it on the others.
   void UpdateTraps();
 
-  // Returns the breakpoint numbered `number`, or null if there is none.
-  DebugBreakpoint* FindBreakpoint(int number);
-
   // Arms a step of `kind` on `core`.
   void StartStep(int core, CoreStep::Kind kind);
 
@@ -438,12 +436,12 @@ class Debugger final : public TrapHandler {
   absl::node_hash_map<int, DebugModule> modules_;
   std::vector<SegmentEntry> segments_;  // Sorted by bank, then begin.
 
-  // By number. Kept through detaching and attaching again.
-  std::vector<DebugBreakpoint> breakpoints_;
-  int next_breakpoint_ = 1;
+  // By id. Kept through detaching and attaching again.
+  absl::flat_hash_map<int, DebugBreakpoint> breakpoints_;
+  int next_breakpoint_id_ = 1;
 
-  // Each core's enabled breakpoints, sorted by address, with the lowest number
-  // at each address, which a trap searches.
+  // Each core's enabled breakpoints, sorted by address, with the lowest id at
+  // each address, which a trap searches.
   std::array<std::vector<CoreBreakpoint>, kMaxCores> core_breakpoints_;
 
   std::array<CoreStep, kMaxCores> steps_;
