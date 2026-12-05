@@ -134,7 +134,10 @@ OzzyHost::RunResult OzzyHost::Run(absl::Duration time) {
   RunResult result;
   result.cycles = ozzy_->Run(time);
   result.power_request = power_request_;
-  result.stopped = ozzy_->GetProcessor()->GetStoppedCores() != 0;
+  // The processor's stopped cores are from its last Execute, which a Run of
+  // no cycles doesn't call.
+  result.stopped =
+      result.cycles > 0 && ozzy_->GetProcessor()->GetStoppedCores() != 0;
   return result;
 }
 
@@ -292,8 +295,11 @@ void OzzyHost::AddDebugPortModule(const DebugPortModule& record) {
   module.map = FindModuleMap(module, record.drive);
 
   // The debug port checks each field's range, so what the debugger rejects is
-  // a module whose segments overlap each other, which can't be debugged.
-  debugger_.AddModule(record.id, std::move(module)).IgnoreError();
+  // a module whose segments overlap each other, which can't be debugged. The
+  // id's module before it is gone all the same, as its memory has been reused.
+  if (!debugger_.AddModule(record.id, std::move(module)).ok()) {
+    debugger_.RemoveModule(record.id);
+  }
 }
 
 std::shared_ptr<const ProgramMap> OzzyHost::FindGivenMap(
@@ -322,7 +328,7 @@ std::shared_ptr<const ProgramMap> OzzyHost::FindModuleMap(
     }
   }
   if (absl::EqualsIgnoreCase(module.name, "<LOADER>") &&
-      IsDefaultLoader(module)) {
+      MapFits(GetDefaultLoader().GetMap(), module) && IsDefaultLoader(module)) {
     return GetUnownedMap(GetDefaultLoader().GetMap());
   }
   return nullptr;

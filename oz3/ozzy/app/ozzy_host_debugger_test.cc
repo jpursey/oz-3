@@ -117,6 +117,42 @@ constexpr std::string_view kBreakProgram = R"---(
         HALT
 )---";
 
+// A program that announces module 5, "AB", at 2000h, and then announces it
+// again with segments that overlap each other.
+constexpr std::string_view kReannounceProgram = R"---(
+    .SEGMENT main CODE
+    start_first:
+        OUTS.ID 5, 00010001h    ; Start a loaded record
+        JC NS, start_first
+        MOV R1, first
+        MVQ R7, 15
+    send_first:
+        OUTR.IW 5, (R1)
+        JC NS, send_first
+    wait_first:
+        TSTP.I 5
+        JC S, wait_first
+    start_second:
+        OUTS.ID 5, 00010001h
+        JC NS, start_second
+        MOV R1, second
+        MVQ R7, 18
+    send_second:
+        OUTR.IW 5, (R1)
+        JC NS, send_second
+    wait_second:
+        TSTP.I 5
+        JC S, wait_second
+        HALT
+    .SEGMENT vars DATA
+    first:
+        .DW 5, 0FFFFh, 4241h, 0, 0, 0, 0, 0, 0, 0, 1, 1
+        .DW 0, 2000h, 10h
+    second:
+        .DW 5, 0FFFFh, 4241h, 0, 0, 0, 0, 0, 0, 0, 1, 2
+        .DW 0, 2000h, 10h, 0, 2008h, 10h
+)---";
+
 // What a run until the Ozzy halts or stops ended with.
 struct RunEnd {
   bool halted = false;
@@ -416,6 +452,18 @@ TEST_F(OzzyHostDebuggerTest, UnloadedRemovesTheModule) {
   EXPECT_THAT(GetModuleNames(*host), ElementsAre("<BOOTROM>", "OZOS.SYS"));
 }
 
+TEST_F(OzzyHostDebuggerTest, ModuleAnnouncedAgainBadlyIsRemoved) {
+  MakeTestImage(&file_system_, kImagePath);
+  std::unique_ptr<OzzyHost> host = CreateHost();
+  ASSERT_NE(host, nullptr);
+  ASSERT_TRUE(host->PowerOn().ok());
+  ASSERT_TRUE(LoadOnCore0(*host->GetOzzy(), kReannounceProgram));
+
+  EXPECT_TRUE(RunUntil(*host).halted);
+  EXPECT_EQ(host->GetOzzy()->GetDebugPort()->GetModules().size(), 1);
+  EXPECT_EQ(host->GetDebugger()->GetModule(5), nullptr);
+}
+
 TEST_F(OzzyHostDebuggerTest, BreakpointInTheOsStopsItAgainAfterARestart) {
   ASSERT_NE(
       MakeSystemDisk(GetDefaultLoaderBootArea(), kOsSource, /*os_map=*/true),
@@ -528,6 +576,11 @@ TEST_F(OzzyHostDebuggerTest, BreakRecordStopsTheCore) {
       host->GetDebugger()->GetStops(),
       ElementsAre(DebugStop{.core = 0, .reason = DebugStop::Reason::kBreak}));
   EXPECT_EQ(GetRegisters(*host->GetOzzy())[CpuCore::R0], 0);
+
+  // A run of no time runs nothing, so nothing stops it.
+  const OzzyHost::RunResult result = host->Run(absl::ZeroDuration());
+  EXPECT_EQ(result.cycles, 0);
+  EXPECT_FALSE(result.stopped);
 }
 
 TEST_F(OzzyHostDebuggerTest, BreakRecordForACoreTheOzzyDoesntHaveIsIgnored) {

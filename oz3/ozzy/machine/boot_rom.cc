@@ -51,6 +51,9 @@ DiskSuperblock::BootArea MakeDefaultLoaderBootArea() {
       << "The default loader doesn't fill the boot area";
   DiskSuperblock::BootArea boot_area(DiskSuperblock::kBootAreaWords, 0);
   for (const Program::Segment::Data& data : bare->data) {
+    CHECK_LE(data.offset + static_cast<int>(data.data.size()),
+             DiskSuperblock::kBootAreaWords)
+        << "The default loader has a block past the boot area";
     absl::c_copy(data.data, boot_area.begin() + data.offset);
   }
   return boot_area;
