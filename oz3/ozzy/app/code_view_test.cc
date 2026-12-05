@@ -141,6 +141,15 @@ class CodeViewTest : public ::testing::Test {
     return addresses->front().address;
   }
 
+  // Returns the view's selected location, or nullopt if it has none.
+  std::optional<DebugLocation> GetSelected() {
+    absl::StatusOr<DebugLocation> location = view_.GetSelectedLocation();
+    if (!location.ok()) {
+      return std::nullopt;
+    }
+    return *std::move(location);
+  }
+
   // Returns the view's rows, laid out at kSize, without trailing spaces.
   std::vector<std::string> GetText() {
     view_.Update();
@@ -184,7 +193,7 @@ class CodeViewTest : public ::testing::Test {
 TEST_F(CodeViewTest, ShowsNothingUntilShown) {
   EXPECT_FALSE(view_.TakesKeys());
   EXPECT_FALSE(view_.HandleKey(kKeyDown));
-  EXPECT_EQ(view_.GetSelectedLocation(), std::nullopt);
+  EXPECT_EQ(GetSelected(), std::nullopt);
   view_.ShowAddress({.bank = 0, .address = 0});
   EXPECT_THAT(GetText(), ElementsAre("", "", "", "", "", "", ""));
 }
@@ -211,7 +220,7 @@ TEST_F(CodeViewTest, SourceAtAStop) {
   EXPECT_THAT(GetAttributes(),
               ElementsAre(0, kTextFaint, kTextFaint, kTextInverse, 0,
                           kTextFaint, kTextFaint));
-  EXPECT_THAT(view_.GetSelectedLocation(),
+  EXPECT_THAT(GetSelected(),
               Optional(VariantWith<DebugLine>(
                   DebugLine{.module = "TEST", .file = "main.oza", .line = 3})));
 }
@@ -256,9 +265,8 @@ TEST_F(CodeViewTest, DisassemblyWithoutAMap) {
       ElementsAre("\"TEST\" disassembly", "   0FFF NOP", "   1000 MVQ.LW R0, 1",
                   Utf8(U" \u2192 1001 CALL 0005h"), "   1003 JP 0003h",
                   "   1005 MOV.LW R1, 1234h", "   1007 RET"));
-  EXPECT_THAT(view_.GetSelectedLocation(),
-              Optional(VariantWith<DebugAddress>(
-                  DebugAddress{.bank = 0, .address = 0x1001})));
+  EXPECT_THAT(GetSelected(), Optional(VariantWith<DebugAddress>(
+                                 DebugAddress{.bank = 0, .address = 0x1001})));
 }
 
 TEST_F(CodeViewTest, DisassemblyWithAMapAndNoSource) {
@@ -271,7 +279,7 @@ TEST_F(CodeViewTest, DisassemblyWithAMapAndNoSource) {
                   "   1001       CALL 0005h", "   1003 STOP: JP 0003h",
                   "   1005 FUNC: MOV.LW R1, 1234h"));
   view_.HandleKey(kKeyDown);
-  EXPECT_THAT(view_.GetSelectedLocation(),
+  EXPECT_THAT(GetSelected(),
               Optional(VariantWith<DebugLabel>(
                   DebugLabel{.module = "TEST", .label = "MAIN", .offset = 1})));
 }
@@ -280,7 +288,7 @@ TEST_F(CodeViewTest, KeysMoveThroughSource) {
   Start();
   RunTo("[MAIN]");
   const auto selected_line = [this] {
-    const std::optional<DebugLocation> location = view_.GetSelectedLocation();
+    const std::optional<DebugLocation> location = GetSelected();
     EXPECT_TRUE(location.has_value() &&
                 std::holds_alternative<DebugLine>(*location));
     if (!location.has_value() ||
@@ -298,14 +306,20 @@ TEST_F(CodeViewTest, KeysMoveThroughSource) {
   Type({kKeyUp});
   EXPECT_EQ(selected_line(), 6);
 
-  // The end and the start of the file.
+  // The end and the start of the file. The last line, which is selected, has
+  // no code at or after it, so it is no location.
   Type({kKeyEnd | kKeyCtrl});
-  EXPECT_EQ(selected_line(), 8);
+  const auto selected_error = [this] {
+    return std::string(view_.GetSelectedLocation().status().message());
+  };
+  EXPECT_EQ(selected_error(),
+            "There is no code at or after the code view's selected line.");
   EXPECT_THAT(GetText(),
               ElementsAre(_, Utf8(U" \u2192 1000     MVQ R0, 1"), _, _, _, _,
                           "            .INCLUDE \"lib.oza\""));
+  EXPECT_EQ(GetAttributes()[6], kTextFaint | kTextInverse);
   Type({kKeyDown});
-  EXPECT_EQ(selected_line(), 8);
+  EXPECT_EQ(GetAttributes()[6], kTextFaint | kTextInverse);
   Type({kKeyHome | kKeyCtrl, kKeyUp});
   EXPECT_EQ(selected_line(), 1);
 
@@ -325,7 +339,7 @@ TEST_F(CodeViewTest, TabSwitchesBetweenSourceAndDisassembly) {
   Start();
   RunTo("[MAIN]");
   Type({kKeyDown, kKeyTab});
-  EXPECT_THAT(view_.GetSelectedLocation(),
+  EXPECT_THAT(GetSelected(),
               Optional(VariantWith<DebugLabel>(
                   DebugLabel{.module = "TEST", .label = "MAIN", .offset = 1})));
   EXPECT_THAT(GetText(),
@@ -333,7 +347,7 @@ TEST_F(CodeViewTest, TabSwitchesBetweenSourceAndDisassembly) {
                           Utf8(U" \u2192 1000 MAIN: MVQ.LW R0, 1"),
                           "   1001       CALL 0005h", _, _, _));
   Type({kKeyTab});
-  EXPECT_THAT(view_.GetSelectedLocation(),
+  EXPECT_THAT(GetSelected(),
               Optional(VariantWith<DebugLine>(
                   DebugLine{.module = "TEST", .file = "main.oza", .line = 4})));
 
@@ -342,7 +356,7 @@ TEST_F(CodeViewTest, TabSwitchesBetweenSourceAndDisassembly) {
   Type({kKeyDown});
   EXPECT_EQ(GetAttributes()[5], kTextFaint | kTextInverse);
   Type({kKeyTab});
-  EXPECT_THAT(view_.GetSelectedLocation(),
+  EXPECT_THAT(GetSelected(),
               Optional(VariantWith<DebugLabel>(
                   DebugLabel{.module = "TEST", .label = "STOP", .offset = 0})));
 }
@@ -354,7 +368,7 @@ TEST_F(CodeViewTest, ModulesFilesInTurn) {
   EXPECT_THAT(GetText(), ElementsAre("\"TEST\" lib.oza", "        FUNC:",
                                      "   1005         MOV R1, 1234h",
                                      "   1007     RET", "", "", ""));
-  EXPECT_THAT(view_.GetSelectedLocation(),
+  EXPECT_THAT(GetSelected(),
               Optional(VariantWith<DebugLine>(
                   DebugLine{.module = "TEST", .file = "lib.oza", .line = 1})));
 
@@ -374,7 +388,7 @@ TEST_F(CodeViewTest, KeysMoveThroughDisassembly) {
   RunTo("[FUNC]", /*with_source=*/false);
   const auto selected_address = [this] {
     view_.Update();
-    const std::optional<DebugLocation> location = view_.GetSelectedLocation();
+    const std::optional<DebugLocation> location = GetSelected();
     EXPECT_TRUE(location.has_value());
     if (!location.has_value()) {
       return std::string();
@@ -423,13 +437,13 @@ TEST_F(CodeViewTest, ShowFileAndAddress) {
   Start();
   RunTo("[MAIN]");
   EXPECT_TRUE(view_.ShowFile(1, 1, 2));
-  EXPECT_THAT(view_.GetSelectedLocation(),
+  EXPECT_THAT(GetSelected(),
               Optional(VariantWith<DebugLine>(
                   DebugLine{.module = "TEST", .file = "lib.oza", .line = 3})));
   EXPECT_FALSE(view_.ShowFile(1, 2, 0));
   EXPECT_FALSE(view_.ShowFile(2, 0, 0));
   view_.ShowAddress({.bank = 0, .address = GetAddress("[STOP]")});
-  EXPECT_THAT(view_.GetSelectedLocation(),
+  EXPECT_THAT(GetSelected(),
               Optional(VariantWith<DebugLine>(
                   DebugLine{.module = "TEST", .file = "main.oza", .line = 7})));
   view_.ShowAddress({.bank = 0, .address = 0x2000});
@@ -445,7 +459,7 @@ TEST_F(CodeViewTest, ModuleWithANewMapOrGoneShowsTheNextInstruction) {
   module.map = std::make_shared<ProgramMap>(*module.map);
   ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
   EXPECT_THAT(GetText(), Contains("\"TEST\" main.oza"));
-  EXPECT_THAT(view_.GetSelectedLocation(),
+  EXPECT_THAT(GetSelected(),
               Optional(VariantWith<DebugLine>(
                   DebugLine{.module = "TEST", .file = "main.oza", .line = 3})));
 
@@ -492,12 +506,61 @@ TEST_F(CodeViewTest, KeyAfterTheFileNoLongerReadsShowsTheDisassembly) {
   EXPECT_TRUE(view_.HandleKey(kKeyUp));
 
   // The disassembly is at the next instruction, and Up moved up from it.
-  EXPECT_THAT(view_.GetSelectedLocation(),
-              Optional(VariantWith<DebugAddress>(
-                  DebugAddress{.bank = 0, .address = 0x0FFF})));
+  EXPECT_THAT(GetSelected(), Optional(VariantWith<DebugAddress>(
+                                 DebugAddress{.bank = 0, .address = 0x0FFF})));
   EXPECT_THAT(GetText(),
               ElementsAre("Disassembly", _, "   0FFF       NOP",
                           Utf8(U" \u2192 1000 MAIN: MVQ.LW R0, 1"), _, _, _));
+}
+
+TEST_F(CodeViewTest, SelectedLocationInSeveralPlacesIsItsAddress) {
+  Start();
+  RunTo("[MAIN]");
+
+  // The same program in another module of the same name.
+  ASSERT_TRUE(
+      debugger_
+          .AddModule(2,
+                     {.name = "TEST",
+                      .segments = {{.address = 0x8000, .size = 0x10}},
+                      .map = std::make_shared<ProgramMap>(program_->GetMap())})
+          .ok());
+  EXPECT_THAT(GetSelected(), Optional(VariantWith<DebugAddress>(
+                                 DebugAddress{.bank = 0, .address = 0x1000})));
+  Type({kKeyTab});
+  EXPECT_THAT(GetSelected(), Optional(VariantWith<DebugAddress>(
+                                 DebugAddress{.bank = 0, .address = 0x1000})));
+}
+
+TEST_F(CodeViewTest, SelectedFileIsNamedByAsMuchOfItsPathAsTakes) {
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/a"));
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/b"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/a/util.oza", "UTIL:\n    NOP\n"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/b/util.oza", "    HALT\n"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/main.oza",
+                                     ".STACK 16\nMAIN:\n"
+                                     "    .INCLUDE \"a/util.oza\"\n"
+                                     "    .INCLUDE \"b/util.oza\"\n"));
+  program_ =
+      AssembleProgramFile(GetDefaultSyntax(), file_system_, "mem:/main.oza");
+  ASSERT_NE(program_, nullptr);
+  ozzy_ = CreateTestOzzy();
+  ASSERT_NE(ozzy_, nullptr);
+  processor_ = ozzy_->GetProcessor();
+  debugger_.Attach(processor_,
+                   {{.cores = kAllCores, .syntax = &GetDefaultSyntax()}});
+  ASSERT_TRUE(
+      debugger_
+          .AddModule(1,
+                     {.name = "TEST",
+                      .segments = {{.address = 0x1000, .size = 0x10}},
+                      .map = std::make_shared<ProgramMap>(program_->GetMap())})
+          .ok());
+  view_.Show(&debugger_, processor_, &source_files_, 0);
+  ASSERT_TRUE(view_.ShowFile(1, 2, 0));
+  EXPECT_THAT(GetSelected(),
+              Optional(VariantWith<DebugLine>(DebugLine{
+                  .module = "TEST", .file = "b/util.oza", .line = 1})));
 }
 
 TEST_F(CodeViewTest, ClearShowsNothing) {
@@ -505,7 +568,7 @@ TEST_F(CodeViewTest, ClearShowsNothing) {
   RunTo("[MAIN]");
   view_.Clear();
   EXPECT_FALSE(view_.TakesKeys());
-  EXPECT_EQ(view_.GetSelectedLocation(), std::nullopt);
+  EXPECT_EQ(GetSelected(), std::nullopt);
   EXPECT_THAT(GetText(), ElementsAre("", "", "", "", "", "", ""));
 }
 

@@ -5,6 +5,7 @@
 
 #include "oz3/ozzy/app/debug_commands.h"
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -13,6 +14,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
 #include "gb/base/context_builder.h"
 #include "gb/file/file_system.h"
@@ -20,7 +22,10 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/asm/program_assembler.h"
+#include "oz3/debugger/debug_location.h"
+#include "oz3/debugger/debug_text.h"
 #include "oz3/debugger/debugger.h"
+#include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/ozzy_host.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
@@ -33,6 +38,7 @@ namespace {
 
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Not;
 using ::testing::StartsWith;
 
 // The program of the test's modules, whose LOOP is the word after MAIN.
@@ -78,10 +84,12 @@ class DebugCommandsTest : public ::testing::Test {
     AddModule(2, "B", 0x2000);
   }
 
-  // Returns the commands, which add to logs_shown_ when they show the log.
+  // Returns the commands, which add to logs_shown_ when they show the log,
+  // and have selected_ as the code view's selected line.
   std::unique_ptr<DebugCommands> CreateCommands() {
-    return std::make_unique<DebugCommands>(host_.get(), &registry_,
-                                           [this] { ++logs_shown_; });
+    return std::make_unique<DebugCommands>(
+        host_.get(), &registry_, [this] { ++logs_shown_; },
+        [this] { return selected_; });
   }
 
   // Adds a module of kModuleSource named `name`, with its map, at `address`
@@ -131,6 +139,8 @@ class DebugCommandsTest : public ::testing::Test {
   std::unique_ptr<DebugCommands> commands_;
   std::unique_ptr<AsmProgram> program_;
   int logs_shown_ = 0;
+  absl::StatusOr<DebugLocation> selected_ =
+      absl::FailedPreconditionError("Nothing is selected.");
 };
 
 //==============================================================================
@@ -140,7 +150,12 @@ class DebugCommandsTest : public ::testing::Test {
 TEST_F(DebugCommandsTest, HelpListsWhatEachDoes) {
   absl::StatusOr<std::string> help = registry_.GetHelp("bp");
   ASSERT_TRUE(help.ok()) << help.status();
-  EXPECT_THAT(*help, HasSubstr("\nbp toggle <location>: "));
+  EXPECT_THAT(*help, HasSubstr("\nbp toggle [<location>]: "));
+  EXPECT_THAT(*help, Not(HasSubstr("F9")));
+  commands_->SetBreakMode(true);
+  help = registry_.GetHelp("bp");
+  ASSERT_TRUE(help.ok()) << help.status();
+  EXPECT_THAT(*help, HasSubstr("F9: bp toggle, Ctrl+F9: bp switch"));
   help = registry_.GetHelp("module");
   ASSERT_TRUE(help.ok()) << help.status();
   EXPECT_THAT(*help, HasSubstr("\nmodule map \"<name>\" \"<map>\": "));
@@ -287,6 +302,62 @@ TEST_F(DebugCommandsTest, BpSwitchWithoutBreakpointsFails) {
   EXPECT_EQ(RunError("bp switch \"C\"[LOOP]"),
             "There are no breakpoints at \"C\"[LOOP].");
   EXPECT_THAT(RunError("bp switch [MAIN]"), HasSubstr("several places"));
+}
+
+TEST_F(DebugCommandsTest, BpToggleAndSwitchAtTheSelectedLineByHotKey) {
+  const auto run_hot_key = [this](uint16_t key) {
+    std::optional<absl::StatusOr<std::string>> result =
+        registry_.RunHotKey(key);
+    EXPECT_TRUE(result.has_value() && result->ok());
+    if (!result.has_value() || !result->ok()) {
+      return std::string();
+    }
+    return **std::move(result);
+  };
+
+  commands_->SetBreakMode(true);
+
+  // A source line, a label, and an address, each at the same word.
+  const DebugLocation locations[] = {
+      DebugLine{.module = "A", .file = "program", .line = 5},
+      DebugLabel{.module = "A", .label = "LOOP"},
+      DebugAddress{.bank = 1, .address = 0x1001},
+  };
+  int id = 0;
+  for (const DebugLocation& location : locations) {
+    SCOPED_TRACE(FormatLocation(location));
+    ++id;
+    selected_ = location;
+    EXPECT_EQ(run_hot_key(kKeyF9),
+              absl::StrCat("Breakpoint ", id, ": ", FormatLocation(location),
+                           ", set at 1:1001."));
+    EXPECT_EQ(run_hot_key(kKeyF9 | kKeyCtrl),
+              absl::StrCat("Disabled breakpoint ", id, "."));
+    EXPECT_EQ(run_hot_key(kKeyF9 | kKeyCtrl),
+              absl::StrCat("Enabled breakpoint ", id, "."));
+    EXPECT_EQ(run_hot_key(kKeyF9),
+              absl::StrCat("Cleared breakpoint ", id, "."));
+  }
+
+  // A location given is used over the selected line.
+  EXPECT_EQ(Run("bp toggle \"B\"[LOOP]"),
+            "Breakpoint 4: \"B\"[LOOP], set at 1:2001.");
+}
+
+TEST_F(DebugCommandsTest, BpToggleAndSwitchWithoutASelectedLineFail) {
+  EXPECT_EQ(RunError("bp toggle"), "Nothing is selected.");
+  EXPECT_EQ(RunError("bp switch"), "Nothing is selected.");
+}
+
+TEST_F(DebugCommandsTest, HotKeysOnlyInBreakMode) {
+  selected_ = DebugAddress{.bank = 1, .address = 0x1001};
+  EXPECT_FALSE(registry_.RunHotKey(kKeyF9).has_value());
+  commands_->SetBreakMode(true);
+  EXPECT_TRUE(registry_.RunHotKey(kKeyF9).has_value());
+  EXPECT_TRUE(registry_.RunHotKey(kKeyF9 | kKeyCtrl).has_value());
+  commands_->SetBreakMode(false);
+  EXPECT_FALSE(registry_.RunHotKey(kKeyF9 | kKeyCtrl).has_value());
+  EXPECT_EQ(Run("bp list"), "1: 1:1001, disabled at 1:1001");
 }
 
 TEST_F(DebugCommandsTest, BpListShowsTheLog) {

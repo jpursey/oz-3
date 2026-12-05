@@ -17,10 +17,12 @@
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "absl/time/time.h"
+#include "absl/types/span.h"
 #include "gb/base/context.h"
 #include "gb/base/context_builder.h"
 #include "gb/base/fake_clock.h"
@@ -38,10 +40,12 @@
 #include "oz3/ozzy/app/fake_frontend.h"
 #include "oz3/ozzy/app/machine_view.h"
 #include "oz3/ozzy/app/prompt_view.h"
+#include "oz3/ozzy/machine/boot_rom.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
 #include "oz3/ozzy/ui/keys.h"
 #include "oz3/ozzy/ui/view_testing.h"
+#include "oz3/program/program_map.h"
 
 namespace oz3 {
 namespace {
@@ -54,6 +58,7 @@ using ::testing::ElementsAre;
 using ::testing::EndsWith;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::IsSupersetOf;
 using ::testing::Not;
 using ::testing::Optional;
 using ::testing::StartsWith;
@@ -1694,6 +1699,74 @@ TEST_F(OzzyAppTest, CodeViewHiddenLeavesThePromptFocused) {
   EXPECT_THAT(GetShownNames(0), Contains("code"));
   EXPECT_THAT(GetShownNames(), Not(Contains("code")));
   EXPECT_EQ(GetFrame(-1).focus_area, ViewArea::kFooter);
+}
+
+TEST_F(OzzyAppTest, CodeCommandAndBreakpointKeys) {
+  // The boot ROM's map names its source "program", which this stands in for,
+  // a line of text for each of its lines, found by name in the config's maps.
+  std::string source;
+  for (int line = 1; line <= 1000; ++line) {
+    absl::StrAppend(&source, "L", line, "\n");
+  }
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/src"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/src/program", source));
+  WriteConfig("debug: { maps: [\"mem:/src\"] }");
+
+  // The line of the statement at WAIT_FOR_ENTER.
+  const ProgramMap& map = GetBootRom().GetMap();
+  const absl::Span<const ProgramMap::Label> labels = map.GetLabels();
+  const auto label =
+      absl::c_find_if(labels, [](const ProgramMap::Label& label) {
+        return label.name == "WAIT_FOR_ENTER";
+      });
+  ASSERT_NE(label, labels.end());
+  const ProgramMap::Statement* const statement =
+      map.FindStatement(label->segment, label->offset);
+  ASSERT_NE(statement, nullptr);
+
+  AddFrame({kPanelKey});
+  AddLine("break");
+  AddFrame();  // The boot ROM waits between polls, which runs no instruction.
+  AddLineAtStop("code [\"program\":3]");
+  AddLine("code [WAIT_FOR_ENTER]");
+  AddFrame({kKeyF9});
+  AddLine("code 0:2000");
+  AddFrame({kKeyF9, kKeyF9 | kKeyCtrl});
+  AddLine("code [NOSUCH]");
+  AddFrame({kKeyEscape});
+  AddLine("code [\"x.oza\":1]");
+  AddFrame({kKeyEscape});
+  EXPECT_EQ(RunAppForFrames({kConfigPath}), 0);
+
+  EXPECT_THAT(GetViewText("code", 3),
+              AllOf(StartsWith("\"<BOOTROM>\" program\n"), HasSubstr(" L3\n")));
+  EXPECT_THAT(GetViewText("code", 6), StartsWith("Disassembly\n"));
+  const std::vector<std::string> expected = {
+      absl::StrFormat(
+          "Breakpoint 1: \"<BOOTROM>\"[\"program\":%d], set at 0:%04X.",
+          statement->location.line + 1, statement->offset),
+      "Breakpoint 2: 0:2000, set at 0:2000.",
+      "Disabled breakpoint 2.",
+      "[NOSUCH] is in no module.",
+      "[\"x.oza\":1] is in no module's source files.",
+  };
+  EXPECT_THAT(GetLogLines(), IsSupersetOf(expected));
+}
+
+TEST_F(OzzyAppTest, CodeCommandAndBreakpointKeysOnlyInBreakMode) {
+  AddFrame({kPanelKey, kLogKey});
+  AddLine("code 0:0");
+  AddFrame({kKeyEscape});
+  AddFrame({kKeyF9, kKeyF9 | kKeyCtrl});
+  AddLine("bp toggle");
+  EXPECT_EQ(RunAppForFrames({}), 0);
+
+  // F9 and Ctrl+F9 aren't the panel's, so they did nothing at the prompt.
+  EXPECT_THAT(GetLogLines(),
+              ElementsAre("> code 0:0", HasSubstr("Unknown command \"code\""),
+                          "> bp toggle",
+                          "The code view has no selected line outside break "
+                          "mode."));
 }
 
 TEST_F(OzzyAppTest, FocusPassesOverTheMachineWhileStopped) {
