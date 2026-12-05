@@ -33,6 +33,7 @@
 #include "oz3/ozzy/app/machine_view.h"
 #include "oz3/ozzy/app/ozzy_host.h"
 #include "oz3/ozzy/app/prompt_view.h"
+#include "oz3/ozzy/app/registers_view.h"
 #include "oz3/ozzy/app/status_view.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/ui/command_registry.h"
@@ -87,8 +88,9 @@ using OzzyPowerOnCallback = absl::AnyInvocable<void(Ozzy& ozzy)>;
 // When the Ozzy stops in the host's debugger (see OzzyHost), the app is in
 // break mode until the user continues or steps, or powers the Ozzy off. Break
 // mode opens the panel, says why the Ozzy stopped and where in the status and
-// the log, doesn't run the Ozzy, and gives it no keys. Its commands continue
-// and step the Ozzy, and choose the core that steps run.
+// the log, adds the debugger's views to the panel (the registers, in a Debug
+// tab on the right), doesn't run the Ozzy, and gives it no keys. Its commands
+// continue and step the Ozzy, and choose the core that steps run.
 //
 // While the Ozzy is on, in break mode or not, the panel also has the
 // debugger's commands (see DebugCommands), which set breakpoints and list the
@@ -276,6 +278,11 @@ class OzzyApp final : public gb::Game {
   // Registers the panel's commands.
   void RegisterCommands();
 
+  // Hides `view` if it is drawn, or else reveals it, returning what `view`
+  // says. Outside break mode, a debugger's view is set to be shown or hidden at
+  // the next stop instead.
+  std::string ToggleView(View* view);
+
   // Returns the drive the command's `drive` argument names, or the error for
   // the user if the Ozzy has no such drive.
   absl::StatusOr<int> GetDrive(const CommandArgs& args) const;
@@ -309,6 +316,17 @@ class OzzyApp final : public gb::Game {
   PromptView prompt_view_;
   ErrorView error_view_;
   std::vector<ViewRegistration> view_registrations_;
+
+  // The debugger's views, which break mode adds to the set while it is the
+  // state (see BreakMode), each where it is placed, and whether it is shown,
+  // which `view` sets in or out of break mode, and keeps through later stops.
+  struct DebuggerView {
+    View* view;
+    ViewPlacement placement;
+    bool shown = true;
+  };
+  RegistersView registers_view_;
+  std::vector<DebuggerView> debugger_views_;
 
   // The panel's commands, registered while the app lives, and the break
   // command and the debugger's, registered while the Ozzy is on.

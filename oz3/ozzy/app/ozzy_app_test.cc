@@ -50,10 +50,12 @@ using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::ContainsRegex;
 using ::testing::ElementsAre;
+using ::testing::EndsWith;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
 using ::testing::Optional;
+using ::testing::StartsWith;
 
 // The keys of the panel.
 constexpr uint16_t kPanelKey = CtrlKey('P') | kKeyAlt;
@@ -1142,7 +1144,7 @@ TEST_F(OzzyAppTest, ViewThatIsNone) {
   AddLine("view machine");
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(GetLogLines(), Contains("\"machine\" isn't a view. The views "
-                                      "are status and log."));
+                                      "are status, log, and registers."));
 }
 
 TEST_F(OzzyAppTest, AreaShowsAndHidesAnArea) {
@@ -1624,6 +1626,96 @@ TEST_F(OzzyAppTest, RestartLeavesBreakMode) {
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(GetShownNames(1), ElementsAre("machine"));
   EXPECT_EQ(GetViewText("status"), "Ozzy: on, 1 MHz");
+}
+
+//------------------------------------------------------------------------------
+// The debugger's views
+//------------------------------------------------------------------------------
+
+TEST_F(OzzyAppTest, RegistersViewIsAddedAndDroppedWithBreakMode) {
+  AddFrame({kPanelKey});
+  AddLine("break");
+  AddFrame({kKeyF5});
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_THAT(GetShownNames(0), Not(Contains("registers")));
+  EXPECT_THAT(GetViewText("registers", 1),
+              StartsWith("Core 0: at \"<BOOTROM>\"["));
+  EXPECT_THAT(GetShownNames(), Not(Contains("registers")));
+}
+
+TEST_F(OzzyAppTest, RegistersViewFollowsTheStepsAndTheCurrentCore) {
+  WriteConfig("cores: 2");
+  LoadAtFirstPowerOn(kBreakThenCall);
+  AddFrame();
+  AddFrame({kKeyF11});
+  AddLine("core 1");
+  EXPECT_EQ(RunAppForFrames({kConfigPath}), 0);
+  EXPECT_THAT(GetViewText("registers", 0), StartsWith("Core 0: at 0:100B\n"));
+  EXPECT_THAT(GetViewText("registers", 1), StartsWith("Core 0: at 0:100D\n"));
+  EXPECT_THAT(GetViewText("registers"), AllOf(StartsWith("Core 1: idle\n"),
+                                              EndsWith("\nCore 0: at 0:100D")));
+}
+
+TEST_F(OzzyAppTest, FocusPassesOverTheMachineWhileStopped) {
+  LoadAtFirstPowerOn(kBreakThenCall);
+  AddFrame();
+  AddFrame({kKeyF6});
+  AddFrame({kKeyF6});
+  AddFrame({kKeyF6 | kKeyShift});
+  AddFrame({kKeyF6 | kKeyShift});
+  EXPECT_EQ(RunAppForFrames({}), 0);
+
+  // The log and the prompt take keys, and the machine and the registers don't.
+  EXPECT_EQ(GetFrame(0).focus_area, ViewArea::kFooter);
+  EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kBottom);
+  EXPECT_EQ(GetFrame(2).focus_area, ViewArea::kFooter);
+  EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kBottom);
+  EXPECT_EQ(GetFrame(4).focus_area, ViewArea::kFooter);
+}
+
+TEST_F(OzzyAppTest, ViewHidesTheRegistersThroughLaterStops) {
+  LoadAtFirstPowerOn(kBreakThenCall);
+  AddFrame();
+  AddLine("view registers");
+  AddFrame({kKeyF11});
+  AddLine("view registers");
+  AddFrame({kKeyF11});
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_THAT(GetShownNames(0), Contains("registers"));
+  EXPECT_THAT(GetShownNames(1), Not(Contains("registers")));
+  EXPECT_THAT(GetShownNames(2), Not(Contains("registers")));
+  EXPECT_THAT(GetShownNames(3), Contains("registers"));
+  EXPECT_THAT(GetShownNames(4), Contains("registers"));
+}
+
+TEST_F(OzzyAppTest, ViewSetsTheRegistersOutsideBreakMode) {
+  AddFrame({kPanelKey});
+  AddLine("view registers");
+  AddLine("view registers");
+  AddLine("view registers");
+  AddLine("break");
+  AddFrame();  // The boot ROM waits between polls, which runs no instruction.
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_THAT(
+      GetLogLines(),
+      ElementsAre(
+          "> view registers", "The registers view is hidden in break mode.",
+          "> view registers", "The registers view is shown in break mode.",
+          "> view registers", "The registers view is hidden in break mode.",
+          "> break", "Stopped: core 0 at a break", _));
+  EXPECT_THAT(GetShownNames(), Not(Contains("registers")));
+}
+
+TEST_F(OzzyAppTest, RegistersShowWithTheRightAreaShownAgain) {
+  LoadAtFirstPowerOn(kBreakThenCall);
+  AddFrame({kPanelKey});
+  AddLine("area right");
+  AddFrame();
+  AddLine("view registers");
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_THAT(GetShownNames(2), Not(Contains("registers")));
+  EXPECT_THAT(GetShownNames(), Contains("registers"));
+  EXPECT_THAT(GetFrame(-1).shown_areas, Contains(ViewArea::kRight));
 }
 
 //------------------------------------------------------------------------------

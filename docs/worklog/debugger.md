@@ -1244,7 +1244,7 @@ Depends on: CL10.
 - By hand: `ozzyterm`'s panel, switching layouts and areas (left for the
   user).
 
-### CL12 [ ] ozzy/app, manual: The registers view
+### CL12 [x] ozzy/app, manual: The registers view
 
 Depends on: CL9, CL11.
 
