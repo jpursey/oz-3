@@ -1382,8 +1382,8 @@ TEST_F(OzzyAppTest, StopEntersBreakMode) {
   // The panel opens, with the stop in the status, and the prompt focused. The
   // log, hidden before the stop, stays hidden.
   EXPECT_EQ(GetViewText("status"), "Stopped: core 0 at a break");
-  EXPECT_THAT(GetShownNames(),
-              ElementsAre("machine", "status", "prompt", "registers"));
+  EXPECT_THAT(GetShownNames(), ElementsAre("machine", "status", "prompt",
+                                           "registers", "memory"));
   EXPECT_EQ(GetFrame(-1).focus_area, ViewArea::kFooter);
 }
 
@@ -1709,12 +1709,13 @@ TEST_F(OzzyAppTest, RegistersShowWithTheRightAreaShownAgain) {
 
 TEST_F(OzzyAppTest, MemoryViewIsAddedAndDroppedWithBreakMode) {
   LoadAtFirstPowerOn(kBreakThenCall);
-  AddFrame();
+  AddFrame({kPanelKey, kLogKey, kPanelKey});  // Shows the log, panel closed.
   AddLine("mem 0:1000");
   AddFrame({kKeyF5});
   EXPECT_EQ(RunAppForFrames({}), 0);
 
-  // At the stop, the log's tab is selected, and `mem` selects the memory's.
+  // At the stop, the log's tab is still selected, and `mem` selects the
+  // memory's.
   EXPECT_THAT(GetShownNames(0),
               AllOf(Contains("log"), Not(Contains("memory"))));
   EXPECT_THAT(GetShownNames(1),
@@ -1730,6 +1731,9 @@ TEST_F(OzzyAppTest, MemCommandTakesARelativeLocation) {
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(GetViewText("memory"), StartsWith("0:0010  "));
   EXPECT_EQ(GetViewText("error"), kNotShown);
+
+  // It doesn't show the log, which says nothing.
+  EXPECT_THAT(GetShownNames(), Not(Contains("log")));
 }
 
 TEST_F(OzzyAppTest, MemCommandErrors) {
@@ -1766,22 +1770,22 @@ TEST_F(OzzyAppTest, MemCommandOutsideBreakModeSetsTheNextStop) {
   EXPECT_THAT(GetViewText("memory"), StartsWith("1:2000  "));
 }
 
-TEST_F(OzzyAppTest, MemoryViewKeepsItsAddressThroughStops) {
+TEST_F(OzzyAppTest, MemoryTabStaysSelectedThroughAStep) {
   LoadAtFirstPowerOn(kBreakThenCall);
-  AddFrame();
+  AddFrame({kPanelKey, kLogKey, kPanelKey});  // Shows the log, panel closed.
   AddLine("mem 0:1000");
   AddFrame({kKeyF11});
-  AddLine("view memory");
   EXPECT_EQ(RunAppForFrames({}), 0);
-
-  // Each stop shows the log, which selects its tab.
-  EXPECT_THAT(GetShownNames(2), Not(Contains("memory")));
+  EXPECT_THAT(GetShownNames(1),
+              AllOf(Contains("memory"), Not(Contains("log"))));
+  EXPECT_THAT(GetShownNames(2),
+              AllOf(Contains("memory"), Not(Contains("log"))));
   EXPECT_THAT(GetViewText("memory"), StartsWith("0:1000  "));
 }
 
 TEST_F(OzzyAppTest, MemoryViewIsBesideTheLogInTheBetweenLayout) {
   LoadAtFirstPowerOn(kBreakThenCall);
-  AddFrame({kPanelKey});
+  AddFrame({kPanelKey, kLogKey});
   AddLine("layout between");
   AddFrame();
   AddLine("layout full");
@@ -1811,8 +1815,11 @@ TEST_F(OzzyAppTest, ViewHidesTheMemory) {
   AddLine("view memory");
   AddLine("view memory");
   EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_THAT(GetShownNames(1), Contains("memory"));
-  EXPECT_THAT(GetShownNames(2), Not(Contains("memory")));
+
+  // With the log hidden, the memory's tab is the bottom's only one.
+  EXPECT_THAT(GetShownNames(0), Contains("memory"));
+  EXPECT_THAT(GetShownNames(1), Not(Contains("memory")));
+  EXPECT_THAT(GetShownNames(2), Contains("memory"));
 }
 
 //------------------------------------------------------------------------------
