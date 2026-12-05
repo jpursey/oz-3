@@ -94,6 +94,49 @@ struct DebugInstruction {
   bool operator==(const DebugInstruction&) const = default;
 };
 
+// A breakpoint, as Debugger::GetBreakpoints returns it.
+struct DebugBreakpoint {
+  // Its number, which Debugger::AddBreakpoint returned.
+  int number = 0;
+
+  // Where it was set, as it was written. It is resolved again whenever the
+  // modules change, so a relative one follows its module.
+  DebugLocation location;
+
+  // The cores it stops, a bit for each core index, if it was given them.
+  // Without, a relative one stops the cores of the module each address is in,
+  // and an absolute one every core.
+  std::optional<uint8_t> cores;
+
+  // A disabled breakpoint stops nothing, but is kept and resolved.
+  bool enabled = true;
+
+  // Where it resolved in the current modules (see Debugger::Resolve), in
+  // memory order. It is pending while this is empty.
+  std::vector<DebugAddress> addresses;
+
+  bool operator==(const DebugBreakpoint&) const = default;
+};
+
+// Why a core stopped the processor.
+struct DebugStop {
+  // A core with several reasons to stop gives the first of these.
+  enum class Reason {
+    kBreak,       // A break asked for it (Debugger::Break or BreakAll).
+    kBreakpoint,  // It reached a breakpoint.
+    kStep,        // A step on it finished.
+  };
+
+  int core = 0;
+  Reason reason = Reason::kBreak;
+  int breakpoint = 0;  // The breakpoint's number, for kBreakpoint.
+
+  bool operator==(const DebugStop&) const = default;
+};
+
+// Each core that stopped the processor, in core order.
+using DebugStops = std::vector<DebugStop>;
+
 // Returns the module of a program that ProgramLoader loaded: `program`, as it
 // was loaded to make `loaded`, with `map`, if it has one. Each segment is the
 // size of the pages the program gives it. `loaded` must have a placement for
@@ -114,8 +157,9 @@ DebugModule MakeDebugModule(std::string_view name, const Program& program,
 // are resolved through the modules, so whether a program was loaded by the host
 // or by other code on the processor makes no difference to it.
 //
-// The host runs the processor as it always does, and the debugger only reads
-// it. While the processor is stopped, it reads registers and memory without
+// The host runs the processor as it always does. The debugger only reads it,
+// and sets its cores' traps to stop it (see Breakpoints and Execution below).
+// While the processor is stopped, it reads registers and memory without
 // locks (CpuCore::GetRegisters and MemoryBank::GetMem), as a stopped core may
 // hold a lock that nothing runs to release.
 //
@@ -203,6 +247,90 @@ class Debugger final : public TrapHandler {
       const DebugLocation& location) const;
 
   //----------------------------------------------------------------------------
+  // Breakpoints
+  //----------------------------------------------------------------------------
+
+  // Adds a breakpoint at `location`, and returns its number. Numbers count up
+  // from 1, and are kept through detaching and attaching again, as the
+  // breakpoints themselves are, whether or not the debugger is attached.
+  //
+  // A breakpoint is set at each address the location resolves to (see
+  // Resolve), and is pending where it resolves to none, until a module that
+  // has it is added. It stops each of its cores before it fetches the
+  // instruction at one of its addresses: those in `cores`, if given, or else
+  // the cores of the module each address is in for a relative location, and
+  // every core for an absolute one.
+  //
+  // Returns an error, adding nothing, if the location isn't valid (see
+  // Resolve), or `cores` names no core.
+  absl::StatusOr<int> AddBreakpoint(DebugLocation location,
+                                    std::optional<uint8_t> cores = {});
+
+  // Removes the breakpoint numbered `number`. Returns false if there is none.
+  bool RemoveBreakpoint(int number);
+
+  // Enables or disables the breakpoint numbered `number`, which is enabled when
+  // added. Returns false if there is none.
+  bool EnableBreakpoint(int number, bool enabled);
+
+  // Returns the breakpoints, by number.
+  std::vector<DebugBreakpoint> GetBreakpoints() const;
+
+  // Returns the numbers of the breakpoints that resolved to `address`, enabled
+  // or not, in order.
+  std::vector<int> FindBreakpoints(DebugAddress address) const;
+
+  //----------------------------------------------------------------------------
+  // Execution
+  //----------------------------------------------------------------------------
+
+  // Each of these arms a stop, or ends one. The host runs the processor as it
+  // always does, and Processor::Execute returns early when a core stops it,
+  // with why each did in GetStops. A stop ends every step and break that was
+  // armed before it, leaving the breakpoints. Running the processor again
+  // resumes from the stop, and ends it, whether or not the host called Continue
+  // or a step first.
+  //
+  // A step arms a stop for one core, which may be anywhere: stopped, partway
+  // through an instruction, idle, or waiting. The instruction it steps is the
+  // one the core fetches next, which is the one it stopped before if it is
+  // stopped. Stepping a core ends the stop, as Continue does, so the other
+  // cores' steps end too.
+
+  // Stops the processor before the next instruction any core fetches. It
+  // requires the debugger to be attached.
+  void BreakAll();
+
+  // Stops `core` before its next instruction. This may be asked for at any
+  // time, even within Processor::Execute (such as by a device), and a break
+  // asked for while stopped stops the core after the stop ends.
+  void Break(int core);
+
+  // Stops `core` before the instruction after the one it fetches next.
+  void Step(int core);
+
+  // Steps `core`, running through any call or interrupt: it stops before the
+  // first instruction the core fetches after the next whose address follows
+  // that instruction, or whose SP is at or above where it was (as SP wraps,
+  // within 32 Kiw above it). So it stops at a jump's target, and after a
+  // return in the caller, but runs a call or an interrupt handler through
+  // until it returns.
+  void StepOver(int core);
+
+  // Runs `core` until the function its next instruction is in returns: it
+  // stops after the first instruction that leaves SP above where it was before
+  // the next instruction (as SP wraps, within 32 Kiw above it), and IP equal
+  // to the word just below SP, which the instruction popped.
+  void StepOut(int core);
+
+  // Ends the stop, clearing GetStops, so the host runs on.
+  void Continue();
+
+  // Returns why each core stopped the processor in the last Execute, or none
+  // if it didn't stop.
+  DebugStops GetStops() const;
+
+  //----------------------------------------------------------------------------
   // Disassembly
   //----------------------------------------------------------------------------
 
@@ -219,8 +347,7 @@ class Debugger final : public TrapHandler {
   // TrapHandler
   //----------------------------------------------------------------------------
 
-  // Stops at every trap, as a processor with no handler does, as the debugger
-  // sets no traps of its own yet.
+  // Stops at a core's breakpoints, steps, and breaks.
   bool ShouldStop(int core, int bank, uint16_t address) override;
 
  protected:
@@ -236,6 +363,24 @@ class Debugger final : public TrapHandler {
     int segment = 0;
   };
 
+  // A breakpoint's address, for one core.
+  struct CoreBreakpoint {
+    DebugAddress address;
+    int number = 0;
+  };
+
+  // A step in progress on a core.
+  struct CoreStep {
+    enum class Kind { kNone, kStep, kOver, kOut };
+    Kind kind = Kind::kNone;
+
+    // Whether the core has reached the instruction the step starts at, where
+    // it recorded the rest.
+    bool started = false;
+    DebugAddress next;  // The address after the instruction, for kOver.
+    uint16_t sp = 0;    // SP before the instruction.
+  };
+
   // Validates `module`, as AddModule describes.
   absl::Status ValidateModule(const DebugModule& module) const;
 
@@ -248,6 +393,35 @@ class Debugger final : public TrapHandler {
   // Returns the word at `address` in `bank`, or 0 outside its memory.
   uint16_t ReadWord(int bank, uint16_t address) const;
 
+  // Resolves every breakpoint again, rebuilds core_breakpoints_, and updates
+  // the cores' traps.
+  void UpdateBreakpoints();
+
+  // Sets the trap on each core that a breakpoint, step, or break can stop, and
+  // clears it on the others.
+  void UpdateTraps();
+
+  // Returns the breakpoint numbered `number`, or null if there is none.
+  DebugBreakpoint* FindBreakpoint(int number);
+
+  // Ends the stop, if there is one, with every step and break armed before it.
+  void EndStop();
+
+  // Arms a step of `kind` on `core`.
+  void StartStep(int core, CoreStep::Kind kind);
+
+  // Records where the step on `core` starts: the instruction at `address`,
+  // which the core is about to fetch.
+  void RecordStepStart(int core, DebugAddress address);
+
+  // Returns why `core` stops before the instruction at `address`, or nullopt
+  // if it runs on.
+  std::optional<DebugStop> FindStop(int core, DebugAddress address);
+
+  // Returns whether the step on `core` finishes before the instruction at
+  // `address`.
+  bool IsStepDone(int core, DebugAddress address);
+
   Processor* processor_ = nullptr;
   std::array<const InstructionSetSyntax*, kMaxCores> syntax_ = {};
 
@@ -255,6 +429,23 @@ class Debugger final : public TrapHandler {
   // stay valid until their own module changes.
   absl::node_hash_map<int, DebugModule> modules_;
   std::vector<SegmentEntry> segments_;  // Sorted by bank, then begin.
+
+  // By number. Kept through detaching and attaching again.
+  std::vector<DebugBreakpoint> breakpoints_;
+  int next_breakpoint_ = 1;
+
+  // Each core's enabled breakpoints, sorted by address, with the lowest number
+  // at each address, which a trap searches.
+  std::array<std::vector<CoreBreakpoint>, kMaxCores> core_breakpoints_;
+
+  std::array<CoreStep, kMaxCores> steps_;
+  uint8_t break_cores_ = 0;
+
+  // Breaks asked for while stopped, which are armed once the stop ends.
+  uint8_t next_break_cores_ = 0;
+
+  // Why each core stopped, from the cycle it stopped in until the stop ends.
+  DebugStops stops_;
 };
 
 }  // namespace oz3

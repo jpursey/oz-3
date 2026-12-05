@@ -87,9 +87,13 @@ Device* Processor::GetDevice(std::string_view name) {
 Cycles Processor::Execute(Cycles cycles) {
   // Cores that stopped the last Execute fetch the instruction they stopped
   // before in their next step, which is still due, so the first cycle runs it.
+  // Only a core still in its trap has one to end. Nothing takes a stopped core
+  // out of it, as resetting a core and CRUN both need its lock, which a stopped
+  // core never grants, but a core in any other state is left as it is.
   if (stopped_cores_ != 0) {
     for (int i = 0; i < num_cores_; ++i) {
-      if ((stopped_cores_ & (1 << i)) != 0) {
+      if ((stopped_cores_ & (1 << i)) != 0 &&
+          cores_[i]->GetState() == CpuCore::State::kTrap) {
         cores_[i]->EndTrap({});
       }
     }
@@ -108,7 +112,7 @@ Cycles Processor::Execute(Cycles cycles) {
         if (core->GetState() == CpuCore::State::kTrap) [[unlikely]] {
           HandleTrap(i);
         }
-        DCHECK(core->GetDueCycle() >= cycle || stopped_cores_ != 0)
+        DCHECK(core->GetDueCycle() >= cycle || (stopped_cores_ & (1 << i)) != 0)
             << "Core " << i << " ended a step without a cycle, not at a trap";
       }
     }

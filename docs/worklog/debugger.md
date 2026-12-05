@@ -1071,7 +1071,7 @@ Depends on: CL2.
   instruction set, and maps and sources found in a memory file system by file
   and by folder.
 
-### CL5 [ ] debugger: Breakpoints and steps
+### CL5 [~] debugger: Breakpoints and steps
 
 Depends on: CL1, CL4.
 

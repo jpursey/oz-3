@@ -6,6 +6,7 @@
 #include "oz3/debugger/debugger.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <utility>
@@ -159,6 +160,13 @@ void ResolveLocation(const DebugSegmentOffset& location,
   }
 }
 
+// Returns whether `sp` is above `start`, or at or above it with `or_equal`,
+// as SP wraps: within 32 Kiw above it.
+bool IsStackAbove(uint16_t sp, uint16_t start, bool or_equal) {
+  const int16_t above = static_cast<int16_t>(sp - start);
+  return or_equal ? above >= 0 : above > 0;
+}
+
 // Appends to `addresses` each place `location`, which is relative, is in
 // `module`.
 void ResolveInModule(const DebugLocation& location, const DebugModule& module,
@@ -215,12 +223,16 @@ void Debugger::Attach(Processor* processor,
       }
     }
   }
+  UpdateBreakpoints();
 }
 
 void Debugger::Detach() {
   if (processor_ == nullptr) {
     return;
   }
+
+  // With no handler, a trap stops the processor, so none is left set.
+  processor_->SetTrap(kAllCores, false);
   processor_->SetTrapHandler(nullptr);
   ForgetProcessor();
 }
@@ -232,9 +244,12 @@ void Debugger::ForgetProcessor() {
   syntax_ = {};
   modules_.clear();
   segments_.clear();
+  steps_ = {};
+  break_cores_ = 0;
+  next_break_cores_ = 0;
+  stops_.clear();
+  UpdateBreakpoints();
 }
-
-bool Debugger::ShouldStop(int core, int bank, uint16_t address) { return true; }
 
 //------------------------------------------------------------------------------
 // Modules
@@ -300,12 +315,14 @@ absl::Status Debugger::AddModule(int id, DebugModule module) {
   }
   modules_[id] = std::move(module);
   UpdateSegments();
+  UpdateBreakpoints();
   return absl::OkStatus();
 }
 
 void Debugger::RemoveModule(int id) {
   if (modules_.erase(id) > 0) {
     UpdateSegments();
+    UpdateBreakpoints();
   }
 }
 
@@ -398,6 +415,265 @@ absl::StatusOr<std::vector<DebugAddress>> Debugger::Resolve(
   addresses.erase(std::unique(addresses.begin(), addresses.end()),
                   addresses.end());
   return addresses;
+}
+
+//------------------------------------------------------------------------------
+// Breakpoints
+//------------------------------------------------------------------------------
+
+absl::StatusOr<int> Debugger::AddBreakpoint(DebugLocation location,
+                                            std::optional<uint8_t> cores) {
+  if (absl::Status status = Resolve(location).status(); !status.ok()) {
+    return status;
+  }
+  if (cores == 0) {
+    return absl::InvalidArgumentError("A breakpoint must have a core");
+  }
+  const int number = next_breakpoint_++;
+  breakpoints_.push_back(
+      {.number = number, .location = std::move(location), .cores = cores});
+  UpdateBreakpoints();
+  return number;
+}
+
+bool Debugger::RemoveBreakpoint(int number) {
+  if (std::erase_if(breakpoints_, [number](const DebugBreakpoint& breakpoint) {
+        return breakpoint.number == number;
+      }) == 0) {
+    return false;
+  }
+  UpdateBreakpoints();
+  return true;
+}
+
+bool Debugger::EnableBreakpoint(int number, bool enabled) {
+  DebugBreakpoint* breakpoint = FindBreakpoint(number);
+  if (breakpoint == nullptr) {
+    return false;
+  }
+  if (breakpoint->enabled != enabled) {
+    breakpoint->enabled = enabled;
+    UpdateBreakpoints();
+  }
+  return true;
+}
+
+std::vector<DebugBreakpoint> Debugger::GetBreakpoints() const {
+  return breakpoints_;
+}
+
+std::vector<int> Debugger::FindBreakpoints(DebugAddress address) const {
+  std::vector<int> numbers;
+  for (const DebugBreakpoint& breakpoint : breakpoints_) {
+    if (absl::c_binary_search(breakpoint.addresses, address)) {
+      numbers.push_back(breakpoint.number);
+    }
+  }
+  return numbers;
+}
+
+DebugBreakpoint* Debugger::FindBreakpoint(int number) {
+  auto it = absl::c_find_if(breakpoints_,
+                            [number](const DebugBreakpoint& breakpoint) {
+                              return breakpoint.number == number;
+                            });
+  return it != breakpoints_.end() ? &*it : nullptr;
+}
+
+void Debugger::UpdateBreakpoints() {
+  for (std::vector<CoreBreakpoint>& list : core_breakpoints_) {
+    list.clear();
+  }
+  for (DebugBreakpoint& breakpoint : breakpoints_) {
+    // Each breakpoint's location was valid when it was added, so it resolves.
+    breakpoint.addresses = *Resolve(breakpoint.location);
+    if (!breakpoint.enabled) {
+      continue;
+    }
+    const bool absolute =
+        std::holds_alternative<DebugAddress>(breakpoint.location);
+    for (const DebugAddress& address : breakpoint.addresses) {
+      uint8_t cores = kAllCores;
+      if (breakpoint.cores.has_value()) {
+        cores = *breakpoint.cores;
+      } else if (!absolute) {
+        cores = modules_.find(FindAddress(address)->module)->second.cores;
+      }
+      for (int core = 0; core < kMaxCores; ++core) {
+        if ((cores & (1 << core)) != 0) {
+          core_breakpoints_[core].push_back({address, breakpoint.number});
+        }
+      }
+    }
+  }
+
+  // The breakpoints are in number order, so a stable sort leaves the lowest
+  // number first at each address, which is the one unique keeps.
+  for (std::vector<CoreBreakpoint>& list : core_breakpoints_) {
+    absl::c_stable_sort(list,
+                        [](const CoreBreakpoint& a, const CoreBreakpoint& b) {
+                          return a.address < b.address;
+                        });
+    list.erase(
+        std::unique(list.begin(), list.end(),
+                    [](const CoreBreakpoint& a, const CoreBreakpoint& b) {
+                      return a.address == b.address;
+                    }),
+        list.end());
+  }
+  UpdateTraps();
+}
+
+void Debugger::UpdateTraps() {
+  if (processor_ == nullptr) {
+    return;
+  }
+  uint8_t cores = break_cores_ | next_break_cores_;
+  for (int core = 0; core < kMaxCores; ++core) {
+    if (!core_breakpoints_[core].empty() ||
+        steps_[core].kind != CoreStep::Kind::kNone) {
+      cores |= static_cast<uint8_t>(1 << core);
+    }
+  }
+  processor_->SetTrap(cores, true);
+  processor_->SetTrap(static_cast<uint8_t>(~cores), false);
+}
+
+//------------------------------------------------------------------------------
+// Execution
+//------------------------------------------------------------------------------
+
+void Debugger::BreakAll() {
+  CHECK(processor_ != nullptr) << "The debugger isn't attached";
+  for (int core = 0; core < processor_->GetNumCores(); ++core) {
+    Break(core);
+  }
+}
+
+void Debugger::Break(int core) {
+  CHECK(processor_ != nullptr) << "The debugger isn't attached";
+  CHECK(core >= 0 && core < processor_->GetNumCores());
+  const uint8_t bit = static_cast<uint8_t>(1 << core);
+  if (stops_.empty()) {
+    break_cores_ |= bit;
+  } else {
+    next_break_cores_ |= bit;
+  }
+  processor_->SetTrap(bit, true);
+}
+
+void Debugger::Step(int core) { StartStep(core, CoreStep::Kind::kStep); }
+
+void Debugger::StepOver(int core) { StartStep(core, CoreStep::Kind::kOver); }
+
+void Debugger::StepOut(int core) { StartStep(core, CoreStep::Kind::kOut); }
+
+void Debugger::Continue() { EndStop(); }
+
+DebugStops Debugger::GetStops() const {
+  if (processor_ == nullptr || processor_->GetStoppedCores() == 0) {
+    return {};
+  }
+  return stops_;
+}
+
+void Debugger::EndStop() {
+  if (stops_.empty()) {
+    return;
+  }
+  stops_.clear();
+  steps_ = {};
+  break_cores_ = next_break_cores_;
+  next_break_cores_ = 0;
+  UpdateTraps();
+}
+
+void Debugger::StartStep(int core, CoreStep::Kind kind) {
+  CHECK(processor_ != nullptr) << "The debugger isn't attached";
+  CHECK(core >= 0 && core < processor_->GetNumCores());
+  EndStop();
+  steps_[core] = {.kind = kind};
+
+  // A stopped core fetches the instruction it stopped before without trapping
+  // again, so the step starts there now.
+  const CpuCore* const cpu_core = processor_->GetCore(core);
+  if (cpu_core->GetState() == CpuCore::State::kTrap) {
+    RecordStepStart(core,
+                    {cpu_core->GetTrapBank(), cpu_core->GetTrapAddress()});
+  }
+  processor_->SetTrap(static_cast<uint8_t>(1 << core), true);
+}
+
+void Debugger::RecordStepStart(int core, DebugAddress address) {
+  CoreStep& step = steps_[core];
+  CpuCore::Registers registers;
+  processor_->GetCore(core)->GetRegisters(registers);
+  const int size = Disassemble(core, address, 1)[0].size;
+  step.started = true;
+  step.next = {address.bank, static_cast<uint16_t>(address.address + size)};
+  step.sp = registers[CpuCore::SP];
+}
+
+bool Debugger::ShouldStop(int core, int bank, uint16_t address) {
+  // The processor was run again since it stopped, without a call that ends the
+  // stop, so the stop ends now, before anything armed before it can stop it.
+  if (!stops_.empty() && processor_->GetStoppedCores() == 0) {
+    EndStop();
+  }
+  const std::optional<DebugStop> stop = FindStop(core, {bank, address});
+  if (!stop.has_value()) {
+    return false;
+  }
+  stops_.push_back(*stop);
+  return true;
+}
+
+std::optional<DebugStop> Debugger::FindStop(int core, DebugAddress address) {
+  if ((break_cores_ & (1 << core)) != 0) {
+    return DebugStop{.core = core, .reason = DebugStop::Reason::kBreak};
+  }
+  const std::vector<CoreBreakpoint>& breakpoints = core_breakpoints_[core];
+  auto it = absl::c_lower_bound(
+      breakpoints, address,
+      [](const CoreBreakpoint& breakpoint, const DebugAddress& value) {
+        return breakpoint.address < value;
+      });
+  if (it != breakpoints.end() && it->address == address) {
+    return DebugStop{.core = core,
+                     .reason = DebugStop::Reason::kBreakpoint,
+                     .breakpoint = it->number};
+  }
+  if (IsStepDone(core, address)) {
+    return DebugStop{.core = core, .reason = DebugStop::Reason::kStep};
+  }
+  return std::nullopt;
+}
+
+bool Debugger::IsStepDone(int core, DebugAddress address) {
+  const CoreStep& step = steps_[core];
+  if (step.kind == CoreStep::Kind::kNone) {
+    return false;
+  }
+  if (!step.started) {
+    RecordStepStart(core, address);
+    return false;
+  }
+  if (step.kind == CoreStep::Kind::kStep) {
+    return true;
+  }
+  CpuCore::Registers registers;
+  processor_->GetCore(core)->GetRegisters(registers);
+  const uint16_t sp = registers[CpuCore::SP];
+  if (step.kind == CoreStep::Kind::kOver) {
+    return address == step.next || IsStackAbove(sp, step.sp, true);
+  }
+  if (!IsStackAbove(sp, step.sp, false)) {
+    return false;
+  }
+  const int stack_bank = CpuCore::Banks::FromWord(registers[CpuCore::MB]).stack;
+  const uint16_t popped = ReadWord(
+      stack_bank, static_cast<uint16_t>(registers[CpuCore::BS] + sp - 1));
+  return popped == registers[CpuCore::IP];
 }
 
 //------------------------------------------------------------------------------
