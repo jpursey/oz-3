@@ -11,7 +11,7 @@ set(oz3_debugger_SOURCE
 )
 set(oz3_debugger_DEPS
   absl::algorithm_container
-  absl::btree
+  absl::node_hash_map
   absl::flat_hash_map
   absl::no_destructor
   absl::span

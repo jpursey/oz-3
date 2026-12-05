@@ -14,7 +14,7 @@
 #include <string_view>
 #include <vector>
 
-#include "absl/container/btree_map.h"
+#include "absl/container/node_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/types/span.h"
@@ -192,11 +192,10 @@ class Debugger final : public TrapHandler {
   // An absolute location is always its own address, and a relative one is in
   // every module whose name matches that has it (a label, a line that wrote
   // words, or a segment and offset), at each place it is: a line of a file
-  // included more than once is in each place it was included. A line that
-  // wrote several statements in a row (a macro's use, or a repeated block) is
-  // at the first of them, and a line that wrote none is at the next line in
-  // its file that did. A label or segment offset past the end of its segment is
-  // in none.
+  // included more than once is in each place it was included. A line that wrote
+  // several statements in a row (a macro's use, or a repeated block) is at the
+  // first of them, and a line that wrote none is at the next line in its file
+  // that did. A label or segment offset past the end of its segment is in none.
   //
   // Returns an error if the location isn't valid: its bank isn't a memory
   // bank's index, or its line, segment, or offset is out of range.
@@ -209,10 +208,10 @@ class Debugger final : public TrapHandler {
 
   // Disassembles `count` instructions from `address`, whose bank must be a
   // memory bank's index, as `core` would run them, with its instruction set
-  // syntax. Each follows the one before it,
-  // wrapping at the end of the bank. A word that is no instruction, or any
-  // word of a core without a syntax, is one word on its own. Words outside a
-  // bank's memory read as 0, as they do to a core.
+  // syntax. Each follows the one before it, wrapping at the end of the bank. A
+  // word that is no instruction, or any word of a core without a syntax, is one
+  // word on its own. Words outside a bank's memory read as 0, as they do to a
+  // core.
   std::vector<DebugInstruction> Disassemble(int core, DebugAddress address,
                                             int count) const;
 
@@ -246,40 +245,15 @@ class Debugger final : public TrapHandler {
   // Rebuilds segments_ from modules_.
   void UpdateSegments();
 
-  // Appends to `addresses` each place `location`, which is relative, is in
-  // `module`.
-  static void ResolveInModule(const DebugLocation& location,
-                              const DebugModule& module,
-                              std::vector<DebugAddress>& addresses);
-
-  // Each appends to `addresses` each place a location of its kind is in
-  // `module`, which is none for an absolute one.
-  static void ResolveLocation(const DebugAddress& location,
-                              const DebugModule& module,
-                              std::vector<DebugAddress>& addresses);
-  static void ResolveLocation(const DebugLine& location,
-                              const DebugModule& module,
-                              std::vector<DebugAddress>& addresses);
-  static void ResolveLocation(const DebugLabel& location,
-                              const DebugModule& module,
-                              std::vector<DebugAddress>& addresses);
-  static void ResolveLocation(const DebugSegmentOffset& location,
-                              const DebugModule& module,
-                              std::vector<DebugAddress>& addresses);
-
-  // Appends to `addresses` the address `offset` words into `module`'s segment
-  // `segment`, if the segment has it.
-  static void AddSegmentAddress(const DebugModule& module, int segment,
-                                int offset,
-                                std::vector<DebugAddress>& addresses);
-
   // Returns the word at `address` in `bank`, or 0 outside its memory.
   uint16_t ReadWord(int bank, uint16_t address) const;
 
   Processor* processor_ = nullptr;
   std::array<const InstructionSetSyntax*, kMaxCores> syntax_ = {};
 
-  absl::btree_map<int, DebugModule> modules_;
+  // By id. Nodes don't move as modules come and go, so GetModule's pointers
+  // stay valid until their own module changes.
+  absl::node_hash_map<int, DebugModule> modules_;
   std::vector<SegmentEntry> segments_;  // Sorted by bank, then begin.
 };
 

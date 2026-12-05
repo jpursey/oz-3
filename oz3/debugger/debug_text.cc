@@ -40,8 +40,8 @@ namespace {
 
 // A number starts with a digit, and a label doesn't. A hexadecimal number has
 // no prefix, so one that starts with a letter ("BEEF") is a label to the lexer,
-// and the grammar takes either where it wants a hexadecimal number. Numbers
-// may have letters, so the reader reports a number with the wrong digits.
+// and the grammar takes either where it wants a hexadecimal number. Numbers may
+// have letters, so the reader reports a number with the wrong digits.
 constexpr gb::TokenType kTokenNumber = gb::kTokenUser + 0;
 constexpr gb::TokenType kTokenLabel = gb::kTokenUser + 1;
 

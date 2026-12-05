@@ -27,10 +27,10 @@ namespace oz3 {
 // map.
 //==============================================================================
 
-// Returns the map of the module named `module_name`, from the first of
-// `places` that has one: a map file whose name is the module's with the
-// extension ".oz3m" ("ozos.oz3m" for "OZOS.SYS"), or a folder holding one,
-// matched in any case. A folder's subfolders aren't searched.
+// Returns the map of the module named `module_name`, from the first of `places`
+// that has one: a map file whose name is the module's with the extension
+// ".oz3m" ("ozos.oz3m" for "OZOS.SYS"), or a folder holding one, matched in any
+// case. A folder's subfolders aren't searched.
 //
 // Returns a NotFound error if none of them has a map file of that name, or the
 // error reading the first that does, if it doesn't read.
@@ -77,8 +77,8 @@ class SourceFiles final {
   gb::FileSystem* const file_system_;
   const std::vector<std::string> folders_;
 
-  // The lines of each file asked for, by its path in the map, with no lines
-  // for one that couldn't be read. A rehash moves each vector, which keeps its
+  // The lines of each file asked for, by its path in the map, with no lines for
+  // one that couldn't be read. A rehash moves each vector, which keeps its
   // lines where they are, so GetLines' spans stay valid.
   absl::flat_hash_map<std::string, std::vector<std::string>> files_;
 };

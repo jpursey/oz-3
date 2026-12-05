@@ -22,8 +22,8 @@ namespace {
 
 using ::testing::HasSubstr;
 
-// Returns the location `text` parses to, or an address after a test failure
-// if it doesn't parse.
+// Returns the location `text` parses to, or an address after a test failure if
+// it doesn't parse.
 DebugLocation Parse(std::string_view text) {
   absl::StatusOr<DebugLocation> location = ParseLocation(text);
   EXPECT_TRUE(location.ok()) << text << ": " << location.status();
@@ -105,8 +105,7 @@ TEST(DebugTextTest, Label) {
   label.offset = 0;
   EXPECT_EQ(Parse("[_A1]"), DebugLocation(label));
 
-  // A label never starts with a digit, so this is a segment missing its
-  // offset.
+  // A label never starts with a digit, so this is a segment missing its offset.
   EXPECT_THAT(ParseError("[1A]"), HasSubstr("Expected ':'"));
   EXPECT_THAT(ParseError("[MAIN+]"), HasSubstr("Expected an offset"));
   EXPECT_THAT(ParseError("[MAIN+10000]"), HasSubstr("An offset must be"));

@@ -75,6 +75,99 @@ absl::Status ValidateLocation(const DebugSegmentOffset& offset) {
   return absl::OkStatus();
 }
 
+// Appends to `addresses` the address `offset` words into `module`'s segment
+// `segment`, if the segment has it.
+void AddSegmentAddress(const DebugModule& module, int segment, int offset,
+                       std::vector<DebugAddress>& addresses) {
+  if (segment < 0 || segment >= static_cast<int>(module.segments.size())) {
+    return;
+  }
+  const DebugSegment& placed = module.segments[segment];
+  if (offset < placed.size) {
+    addresses.push_back(
+        {placed.bank, static_cast<uint16_t>(placed.address + offset)});
+  }
+}
+
+// Each appends to `addresses` each place a location of its kind is in `module`,
+// which is none for an absolute one.
+void ResolveLocation(const DebugAddress& location, const DebugModule& module,
+                     std::vector<DebugAddress>& addresses) {}
+
+void ResolveLocation(const DebugLine& location, const DebugModule& module,
+                     std::vector<DebugAddress>& addresses) {
+  if (!IsNamed(module, location.module) || module.map == nullptr) {
+    return;
+  }
+  const ProgramMap& map = *module.map;
+
+  // A map's paths are normalized, as the assembler normalizes them.
+  const std::string file = gb::NormalizePath(location.file);
+  std::vector<bool> in_file;
+  for (const std::string& path : map.GetFiles()) {
+    in_file.push_back(PathEndsWith(path, file));
+  }
+
+  // The statements are in memory order, not by line, so the first line at or
+  // after the one asked for in each file is found before its statements are.
+  absl::Span<const ProgramMap::Statement> statements = map.GetStatements();
+  const int wanted = location.line - 1;
+  std::vector<int> found(in_file.size(), -1);
+  for (const ProgramMap::Statement& statement : statements) {
+    const int file_index = statement.location.file;
+    const int line = statement.location.line;
+    if (in_file[file_index] && line >= wanted &&
+        (found[file_index] < 0 || line < found[file_index])) {
+      found[file_index] = line;
+    }
+  }
+
+  // A line can write several statements in a row (a macro's use, or a repeated
+  // block), which are one place, at the first of them.
+  const ProgramMap::Statement* last = nullptr;
+  for (const ProgramMap::Statement& statement : statements) {
+    const bool follows_last = last != nullptr &&
+                              last->location == statement.location &&
+                              last->segment == statement.segment &&
+                              last->offset + last->size == statement.offset;
+    if (statement.location.line == found[statement.location.file] &&
+        !follows_last) {
+      AddSegmentAddress(module, statement.segment, statement.offset, addresses);
+    }
+    last = &statement;
+  }
+}
+
+void ResolveLocation(const DebugLabel& location, const DebugModule& module,
+                     std::vector<DebugAddress>& addresses) {
+  if (!IsNamed(module, location.module) || module.map == nullptr) {
+    return;
+  }
+  for (const ProgramMap::Label& label : module.map->GetLabels()) {
+    if (absl::EqualsIgnoreCase(label.name, location.label)) {
+      AddSegmentAddress(module, label.segment, label.offset + location.offset,
+                        addresses);
+    }
+  }
+}
+
+void ResolveLocation(const DebugSegmentOffset& location,
+                     const DebugModule& module,
+                     std::vector<DebugAddress>& addresses) {
+  if (IsNamed(module, location.module)) {
+    AddSegmentAddress(module, location.segment, location.offset, addresses);
+  }
+}
+
+// Appends to `addresses` each place `location`, which is relative, is in
+// `module`.
+void ResolveInModule(const DebugLocation& location, const DebugModule& module,
+                     std::vector<DebugAddress>& addresses) {
+  std::visit(
+      [&](const auto& typed) { ResolveLocation(typed, module, addresses); },
+      location);
+}
+
 }  // namespace
 
 DebugModule MakeDebugModule(std::string_view name, const Program& program,
@@ -305,98 +398,6 @@ absl::StatusOr<std::vector<DebugAddress>> Debugger::Resolve(
   addresses.erase(std::unique(addresses.begin(), addresses.end()),
                   addresses.end());
   return addresses;
-}
-
-void Debugger::ResolveInModule(const DebugLocation& location,
-                               const DebugModule& module,
-                               std::vector<DebugAddress>& addresses) {
-  std::visit(
-      [&](const auto& typed) { ResolveLocation(typed, module, addresses); },
-      location);
-}
-
-void Debugger::ResolveLocation(const DebugAddress& location,
-                               const DebugModule& module,
-                               std::vector<DebugAddress>& addresses) {}
-
-void Debugger::ResolveLocation(const DebugLabel& location,
-                               const DebugModule& module,
-                               std::vector<DebugAddress>& addresses) {
-  if (!IsNamed(module, location.module) || module.map == nullptr) {
-    return;
-  }
-  for (const ProgramMap::Label& label : module.map->GetLabels()) {
-    if (absl::EqualsIgnoreCase(label.name, location.label)) {
-      AddSegmentAddress(module, label.segment, label.offset + location.offset,
-                        addresses);
-    }
-  }
-}
-
-void Debugger::ResolveLocation(const DebugSegmentOffset& location,
-                               const DebugModule& module,
-                               std::vector<DebugAddress>& addresses) {
-  if (IsNamed(module, location.module)) {
-    AddSegmentAddress(module, location.segment, location.offset, addresses);
-  }
-}
-
-void Debugger::ResolveLocation(const DebugLine& location,
-                               const DebugModule& module,
-                               std::vector<DebugAddress>& addresses) {
-  if (!IsNamed(module, location.module) || module.map == nullptr) {
-    return;
-  }
-  const ProgramMap& map = *module.map;
-
-  // A map's paths are normalized, as the assembler normalizes them.
-  const std::string file = gb::NormalizePath(location.file);
-  std::vector<bool> in_file;
-  for (const std::string& path : map.GetFiles()) {
-    in_file.push_back(PathEndsWith(path, file));
-  }
-
-  // The statements are in memory order, not by line, so the first line at or
-  // after the one asked for in each file is found before its statements are.
-  absl::Span<const ProgramMap::Statement> statements = map.GetStatements();
-  const int wanted = location.line - 1;
-  std::vector<int> found(in_file.size(), -1);
-  for (const ProgramMap::Statement& statement : statements) {
-    const int file_index = statement.location.file;
-    const int line = statement.location.line;
-    if (in_file[file_index] && line >= wanted &&
-        (found[file_index] < 0 || line < found[file_index])) {
-      found[file_index] = line;
-    }
-  }
-
-  // A line can write several statements in a row (a macro's use, or a
-  // repeated block), which are one place, at the first of them.
-  const ProgramMap::Statement* last = nullptr;
-  for (const ProgramMap::Statement& statement : statements) {
-    const bool follows_last = last != nullptr &&
-                              last->location == statement.location &&
-                              last->segment == statement.segment &&
-                              last->offset + last->size == statement.offset;
-    if (statement.location.line == found[statement.location.file] &&
-        !follows_last) {
-      AddSegmentAddress(module, statement.segment, statement.offset, addresses);
-    }
-    last = &statement;
-  }
-}
-
-void Debugger::AddSegmentAddress(const DebugModule& module, int segment,
-                                 int offset,
-                                 std::vector<DebugAddress>& addresses) {
-  if (segment < 0 || segment >= static_cast<int>(module.segments.size())) {
-    return;
-  }
-  const DebugSegment& placed = module.segments[segment];
-  if (offset < placed.size) {
-    addresses.push_back(
-        {placed.bank, static_cast<uint16_t>(placed.address + offset)});
-  }
 }
 
 //------------------------------------------------------------------------------

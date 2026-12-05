@@ -543,9 +543,9 @@ TEST_F(DebuggerTest, ResolveLineInMacroOrIncludedTwice) {
   const DebugSegment segment = module.segments[0];
   ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
 
-  // Everything a macro's use writes is at the line that uses it, so a line
-  // that uses one is at its first word, and a line in its definition is at the
-  // next use.
+  // Everything a macro's use writes is at the line that uses it, so a line that
+  // uses one is at its first word, and a line in its definition is at the next
+  // use.
   EXPECT_THAT(Resolve(Line("main.oza", 6)), ElementsAre(At(segment, 0)));
   EXPECT_THAT(Resolve(Line("main.oza", 8)), ElementsAre(At(segment, 3)));
   EXPECT_THAT(Resolve(Line("main.oza", 3)), ElementsAre(At(segment, 0)));

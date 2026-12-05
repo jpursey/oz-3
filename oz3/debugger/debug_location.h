@@ -22,8 +22,8 @@ struct DebugAddress {
   auto operator<=>(const DebugAddress&) const = default;
 };
 
-// A line of a source file, resolved to the first line at or after it that
-// wrote words.
+// A line of a source file, resolved to the first line at or after it that wrote
+// words.
 struct DebugLine {
   std::optional<std::string> module;
 
