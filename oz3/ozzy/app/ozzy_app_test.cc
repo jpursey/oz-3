@@ -278,10 +278,16 @@ class OzzyAppTest : public ::testing::Test {
     AddFrame(std::move(typed));
   }
 
-  // Adds a frame that moves focus from the code view, which has it at a stop,
-  // back past the modules view to the prompt, and types `line` and Enter.
+  // Returns the keys that move focus from the code view, which has it at a
+  // stop, back past the modules view to the prompt.
+  static std::vector<uint16_t> GetKeysToPromptAtStop() {
+    return {kKeyF6 | kKeyShift, kKeyF6 | kKeyShift};
+  }
+
+  // Adds a frame that moves focus to the prompt at a stop, and types `line`
+  // and Enter.
   void AddLineAtStop(std::string_view line) {
-    std::vector<uint16_t> typed = {kKeyF6 | kKeyShift, kKeyF6 | kKeyShift};
+    std::vector<uint16_t> typed = GetKeysToPromptAtStop();
     typed.insert(typed.end(), line.begin(), line.end());
     typed.push_back(kKeyEnter);
     AddFrame(std::move(typed));
@@ -1534,7 +1540,7 @@ TEST_F(OzzyAppTest, BreakKeysChangesDontReachTheOzzy) {
 TEST_F(OzzyAppTest, BreakModeCommandsGoAtPowerOff) {
   LoadAtFirstPowerOn(kBreakThenCall);
   AddFrame();
-  std::vector<uint16_t> typed = {kKeyF6 | kKeyShift, kKeyF6 | kKeyShift};
+  std::vector<uint16_t> typed = GetKeysToPromptAtStop();
   for (const char c : std::string_view("off")) {
     typed.push_back(c);
   }

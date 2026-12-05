@@ -60,16 +60,19 @@ void ModulesView::Update() {
   for (const int id : debugger_->GetModuleIds()) {
     const DebugModule* const module = debugger_->GetModule(id);
     const bool open = !closed_.contains(module->name);
+    absl::Span<const std::string> files;
+    if (module->map != nullptr) {
+      files = module->map->GetFiles();
+    }
     std::string_view mark = " ";
-    if (module->map != nullptr && !module->map->GetFiles().empty()) {
+    if (!files.empty()) {
       mark = open ? kOpenMark : kClosedMark;
     }
     lines.push_back(
         {.module = id, .text = absl::StrCat(mark, " ", module->name, " ", id)});
-    if (!open || module->map == nullptr) {
+    if (!open) {
       continue;
     }
-    const absl::Span<const std::string> files = module->map->GetFiles();
     for (int file = 0; file < static_cast<int>(files.size()); ++file) {
       const bool reads = source_files_ != nullptr &&
                          !source_files_->GetLines(files[file]).empty();
@@ -161,19 +164,18 @@ void ModulesView::SetOpen(bool open) {
   if (lines_.empty()) {
     return;
   }
-  const Line& line = lines_[selected_line_];
-
-  // Left on a file selects its module, leaving it open.
-  if (line.file >= 0) {
+  // Left on a file selects its module, above it, leaving it open.
+  int line = selected_line_;
+  if (lines_[line].file >= 0) {
     if (!open) {
-      while (lines_[selected_line_].file >= 0) {
-        --selected_line_;
+      while (lines_[line].file >= 0) {
+        --line;
       }
-      Select(selected_line_);
+      Select(line);
     }
     return;
   }
-  const std::string& name = debugger_->GetModule(line.module)->name;
+  const std::string& name = debugger_->GetModule(lines_[line].module)->name;
   if (open) {
     closed_.erase(name);
   } else {

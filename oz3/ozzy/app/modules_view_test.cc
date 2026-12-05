@@ -105,16 +105,15 @@ class ModulesViewTest : public ::testing::Test {
     view_.Show(&debugger_, &source_files_);
   }
 
-  // Adds "DATA", a module without a map, at 0:3000.
-  void AddData() {
-    ASSERT_TRUE(
-        debugger_
-            .AddModule(
-                kDataId,
-                {.name = "DATA",
-                 .segments = {{.bank = 0, .address = 0x3000, .size = 0x10}}})
-            .ok());
+  // Adds a module without a map, of 10h words at `address` in bank 0.
+  void AddMapless(int id, std::string_view name, uint16_t address) {
+    DebugModule module = {.name = std::string(name)};
+    module.segments.push_back({.bank = 0, .address = address, .size = 0x10});
+    ASSERT_TRUE(debugger_.AddModule(id, std::move(module)).ok());
   }
+
+  // Adds "DATA", a module without a map, at 0:3000.
+  void AddData() { AddMapless(kDataId, "DATA", 0x3000); }
 
   // Adds "COPY", the program's module moved to bank 1, with its map.
   void AddCopy() {
@@ -207,12 +206,7 @@ TEST_F(ModulesViewTest, SelectionIsKeptThroughClearAndShow) {
   AddData();
   Type({kKeyDown, kKeyDown});
   view_.Clear();
-  ASSERT_TRUE(
-      debugger_
-          .AddModule(
-              4, {.name = "LOW",
-                  .segments = {{.bank = 0, .address = 0x0000, .size = 0x10}}})
-          .ok());
+  AddMapless(4, "LOW", 0x0000);
   view_.Show(&debugger_, &source_files_);
   EXPECT_THAT(GetText(),
               ElementsAre("  LOW 4", Utf8(U"▾ TEST 1"), "    main.oza",
@@ -295,13 +289,7 @@ TEST_F(ModulesViewTest, FollowsModulesAddedAndRemoved) {
   // The selection stays on its file as a module is added above it.
   Type({kKeyDown, kKeyDown, kKeyDown, kKeyDown});
   EXPECT_THAT(GetAttributes(), ElementsAre(0, 0, 0, 0, kTextInverse, 0));
-  ASSERT_TRUE(
-      debugger_
-          .AddModule(
-              kDataId,
-              {.name = "DATA",
-               .segments = {{.bank = 0, .address = 0x0000, .size = 0x10}}})
-          .ok());
+  AddMapless(kDataId, "DATA", 0x0000);
   EXPECT_THAT(GetText(),
               ElementsAre("  DATA 2", Utf8(U"▾ TEST 1"), "    main.oza",
                           "    lib.oza", Utf8(U"▾ COPY 3"), "    main.oza"));
