@@ -1314,7 +1314,7 @@ Depends on: CL12.
   layout and beside the log in the between layout, following layout changes.
 - By hand: the memory view in `ozzyterm`'s layouts (left for the user).
 
-### CL15 [ ] ozzy/app, manual: The modules view
+### CL15 [x] ozzy/app, manual: The modules view
 
 Depends on: CL13.
 

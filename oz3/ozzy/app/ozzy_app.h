@@ -32,6 +32,7 @@
 #include "oz3/ozzy/app/frontend.h"
 #include "oz3/ozzy/app/log_view.h"
 #include "oz3/ozzy/app/machine_view.h"
+#include "oz3/ozzy/app/modules_view.h"
 #include "oz3/ozzy/app/ozzy_host.h"
 #include "oz3/ozzy/app/prompt_view.h"
 #include "oz3/ozzy/app/registers_view.h"
@@ -262,6 +263,10 @@ class OzzyApp final : public gb::Game {
   // ViewSet::SetToolViewsShown), focusing the prompt or the machine view.
   void SetPanelOpen(bool open);
 
+  // Reveals the code view, and gives it focus, as the modules view does once
+  // it shows code there.
+  void RevealCodeView();
+
   // Returns the status's text.
   std::string GetStatusText() const;
 
@@ -328,6 +333,7 @@ class OzzyApp final : public gb::Game {
     bool shown = true;
   };
   CodeView code_view_;
+  ModulesView modules_view_{&code_view_, [this] { RevealCodeView(); }};
   RegistersView registers_view_;
   std::vector<DebuggerView> debugger_views_;
 
