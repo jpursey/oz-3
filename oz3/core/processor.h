@@ -133,7 +133,9 @@ class Processor final {
   // instruction (see SetTrap). Execute then finishes the cycle the stop
   // came in, and returns early, with the cores that stopped in it in
   // GetStoppedCores(). Executing again carries on from there exactly as if it
-  // had never stopped: a stop takes no cycles.
+  // had never stopped: a stop takes no cycles. The trap handler is told of the
+  // stop as Execute returns (TrapHandler::OnStopped), and when the next Execute
+  // resumes from it (TrapHandler::OnResumed).
   //
   // This is a public function for the game, and components must therefore *not*
   // execute this function.

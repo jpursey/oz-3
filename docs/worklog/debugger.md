@@ -495,6 +495,12 @@ class TrapHandler {
   // Called when the processor this is the handler of is destroyed, after
   // which it is never called again.
   virtual void OnProcessorDestroyed() {}
+
+  // Called as Execute returns from a stop, after every core that trapped in its
+  // cycle was asked, with the cores that stopped; and when the next Execute
+  // resumes from it. Either may call SetTrap, but not Execute.
+  virtual void OnStopped(uint8_t cores) {}
+  virtual void OnResumed() {}
 };
 
 class Processor {
@@ -537,8 +543,10 @@ class CpuCore {
 - **The processor decides.** A core that ends its step in `kTrap` has
   trapped. The processor asks the handler (a virtual call per instruction on
   that core), and either ends the trap and steps the core again in the same
-  cycle, or records the stop. The next `Execute` ends each stopped core's
-  trap, and the core's step is still due, so the first cycle runs it.
+  cycle, or records the stop. It tells the handler of the stop as `Execute`
+  returns (`OnStopped`), once every core has run through the cycle. The next
+  `Execute` ends each stopped core's trap and tells the handler (`OnResumed`),
+  and the core's step is still due, so the first cycle runs it.
 - **Setting a trap takes no lock.** The core keeps the value it was given, and
   reads it only as it starts an instruction, as it takes a raised interrupt
   between instructions. So the debugger can set it on many cores at once
@@ -573,8 +581,8 @@ A new library, `debugger` (`oz3_debugger`), in tier 2: it uses `core`,
 
 The library has two parts, kept apart:
 - **Actions:** `Debugger`'s functions, which take and return structured values
-  (a `DebugLocation`, a breakpoint's number, `DebugStops`) and have no syntax.
-  A host can drive them from anything: commands, menus, or a test.
+  (a `DebugLocation`, a breakpoint's id, `DebugStops`) and have no syntax. A
+  host can drive them from anything: commands, menus, or a test.
 - **Text:** functions any host's commands and views can share, which turn
   values to text and back: `ParseLocation` and `FormatLocation` (in the
   syntax above), `FormatAddress` (`"OZOS.SYS"[MAIN@LOOP+2]`, or `0:1234` outside
@@ -674,12 +682,12 @@ class Debugger final : public TrapHandler {
   absl::StatusOr<std::vector<DebugAddress>> Resolve(
       const DebugLocation& location) const;
 
-  // Breakpoints, by number. One on a location no module has is pending.
-  // Without `cores`, a relative one stops its module's cores, and an absolute
-  // one every core. Numbers are kept through Detach and Attach.
+  // Breakpoints, by id. One on a location no module has is pending. Without
+  // `cores`, a relative one stops its module's cores, and an absolute one
+  // every core. Ids are kept through Detach and Attach.
   int AddBreakpoint(DebugLocation location, std::optional<uint8_t> cores = {});
-  void RemoveBreakpoint(int number);
-  void EnableBreakpoint(int number, bool enabled);  // Enabled when added.
+  void RemoveBreakpoint(int id);
+  void EnableBreakpoint(int id, bool enabled);  // Enabled when added.
   std::vector<DebugBreakpoint> GetBreakpoints() const;
   std::vector<int> FindBreakpoints(DebugAddress address) const;
 
@@ -743,8 +751,9 @@ class SourceFiles { ... };  // Reads and keeps a map's source files, at their
   cores that can stop are asked.
 - **Stops** are gathered through the cycle: the handler records why each core
   it stops stopped, and the processor's stopped cores say which did. A stop
-  ends every step and break, and leaves the trap set only on cores with
-  breakpoints.
+  ends every step and break (at `OnStopped`, so none armed before it lingers),
+  and leaves the trap set only on cores with breakpoints. Its reasons are
+  cleared when the processor resumes (`OnResumed`).
 - **Steps** set the trap on the core until the stop. `over` and `out` let the core
   run on at each trap until they reach where they stop, so they cost a call
   per instruction on that core. `out` keeps the core's `SP` and `IP` at each
@@ -1071,7 +1080,7 @@ Depends on: CL2.
   instruction set, and maps and sources found in a memory file system by file
   and by folder.
 
-### CL5 [ ] debugger: Breakpoints and steps
+### CL5 [x] debugger: Breakpoints and steps
 
 Depends on: CL1, CL4.
 

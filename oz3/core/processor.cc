@@ -94,6 +94,9 @@ Cycles Processor::Execute(Cycles cycles) {
       }
     }
     stopped_cores_ = 0;
+    if (trap_handler_ != nullptr) {
+      trap_handler_->OnResumed();
+    }
   }
 
   Cycles executed = 0;
@@ -108,7 +111,7 @@ Cycles Processor::Execute(Cycles cycles) {
         if (core->GetState() == CpuCore::State::kTrap) [[unlikely]] {
           HandleTrap(i);
         }
-        DCHECK(core->GetDueCycle() >= cycle || stopped_cores_ != 0)
+        DCHECK(core->GetDueCycle() >= cycle || (stopped_cores_ & (1 << i)) != 0)
             << "Core " << i << " ended a step without a cycle, not at a trap";
       }
     }
@@ -122,6 +125,9 @@ Cycles Processor::Execute(Cycles cycles) {
     }
   }
   clock_.step = ProcessorClock::kStepsDone;
+  if (stopped_cores_ != 0 && trap_handler_ != nullptr) {
+    trap_handler_->OnStopped(stopped_cores_);
+  }
   return executed;
 }
 
