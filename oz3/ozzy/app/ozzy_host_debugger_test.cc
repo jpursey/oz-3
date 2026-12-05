@@ -240,7 +240,10 @@ class OzzyHostDebuggerTest : public ::testing::Test {
         std::move(settings),
         gb::ContextBuilder().SetPtr<gb::FileSystem>(&file_system_).Build());
     EXPECT_TRUE(host.ok()) << host.status();
-    return host.ok() ? *std::move(host) : nullptr;
+    if (!host.ok()) {
+      return nullptr;
+    }
+    return *std::move(host);
   }
 
   // Runs `host`, which must be on, until core 0 halts, a run stops, or `done`
