@@ -6158,6 +6158,75 @@ TEST_F(CpuCoreSleepTest, DeviceAndHostWakeSleepingCoresOnTime) {
       {factory});
 }
 
+// Both cores trap before every instruction, and a trap handler stops the
+// processor at some of them, letting the cores run on at the rest. Core
+// `sleeper` enables interrupts and waits, and core `waker` sets a handler on it
+// and raises the interrupt (CINT) during the wait. After the wait, `sleeper`
+// halts, and the host raises the interrupt again. Expects the handler to be
+// asked about the same traps, and told of the same stops and resumes, as when
+// the cores run every cycle.
+TEST_F(CpuCoreSleepTest, TrapsAndStopsOfSleepingCoresOnTime) {
+  for (const int sleeper : {0, 1}) {
+    SCOPED_TRACE(absl::StrCat("Sleeper is core ", sleeper));
+    const int waker = 1 - sleeper;
+    std::vector<std::unique_ptr<FakeTrapHandler>> handlers;
+    ExpectSameAsRunningEveryCycle(
+        300,
+        [&] {
+          MemAccessor mem0 = GetMemory(0);
+          MemAccessor mem1 = GetMemory(1);
+          mem0.AddValue(Encode(kTestOp_EI));
+          mem0.AddValue(Encode(kTestOp_WAIT, CpuCore::R0));
+          const uint16_t after_wait = mem0.GetAddress();
+          mem0.AddValue(Encode(kTestOp_LV, CpuCore::R1)).AddValue(42);
+          mem0.AddValue(Encode(kTestOp_HALT));
+          mem0.SetAddress(100);
+          mem0.AddValue(Encode(kTestOp_ADDI, CpuCore::R7));
+          mem0.AddValue(Encode(kTestOp_IRET));
+          mem1.AddValue(Encode(kTestOp_NOP));
+          mem1.AddValue(Encode(kTestOp_LV, CpuCore::R0)).AddValue(100);
+          const uint16_t cint = mem1.GetAddress();
+          mem1.AddValue(Encode(kTestOp_CINT, CpuCore::R0, CpuCore::R1))
+              .AddValue(sleeper)
+              .AddValue(7);
+          mem1.AddValue(Encode(kTestOp_HALT));
+          GetState(sleeper).ResetCore();
+          GetState(sleeper).SetRegisters({{CpuCore::R0, 60}});
+          GetState(waker).ResetCore(
+              {.mb = CpuCore::Banks().SetCode(1).ToWord()});
+
+          FakeTrapHandler& handler =
+              *handlers.emplace_back(std::make_unique<FakeTrapHandler>());
+          handler.StopAt(sleeper, after_wait);
+          handler.StopAt(sleeper, 100);
+          handler.StopAt(waker, cint);
+          GetProcessor().SetTrapHandler(&handler);
+          GetProcessor().SetTrap(0b11, true);
+        },
+        [&](Cycles cycle) {
+          if (cycle == 200) {
+            GetProcessor().RaiseInterrupt(7, 1 << sleeper);
+          }
+        });
+    GetProcessor().SetTrapHandler(nullptr);
+    ASSERT_EQ(handlers.size(), 2);
+    EXPECT_EQ(handlers[0]->GetTraps(), handlers[1]->GetTraps());
+    EXPECT_EQ(handlers[0]->GetEvents(), handlers[1]->GetEvents());
+    EXPECT_EQ(GetState(sleeper).r7, 2);
+    EXPECT_EQ(GetState(sleeper).r1, 42);
+
+    // The handler stopped the processor before the interrupt handler twice,
+    // the instruction after the wait, and the CINT.
+    int stops = 0;
+    for (const FakeTrapHandler::Event& event : handlers[1]->GetEvents()) {
+      if (event.kind == FakeTrapHandler::Event::Kind::kStopped) {
+        ++stops;
+      }
+    }
+    EXPECT_EQ(stops, 4);
+  }
+}
+
 //==============================================================================
 // Traps and stops
 //==============================================================================
