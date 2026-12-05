@@ -41,7 +41,6 @@
 #include "oz3/disk/disk_superblock.h"
 #include "oz3/disk/faulty_file_protocol.h"
 #include "oz3/ozzy/machine/boot_rom.h"
-#include "oz3/ozzy/machine/loader_source.h"
 #include "oz3/ozzy/machine/machine_table.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
@@ -100,29 +99,10 @@ constexpr int GetWordsTo(int page) {
 // Helpers
 //==============================================================================
 
-// Returns the loader, assembled once, as it never changes. Null if it doesn't
-// assemble.
-const AsmProgram* GetLoader() {
-  static const AsmProgram* const s_loader =
-      AssembleTestProgram(kLoaderSource.GetText()).release();
-  return s_loader;
-}
-
-// Returns the loader in its boot area, made once.
-const DiskSuperblock::BootArea& GetLoaderBootArea() {
-  static const DiskSuperblock::BootArea* const s_boot_area =
-      new DiskSuperblock::BootArea(
-          GetLoader() != nullptr
-              ? GetBootArea(*GetLoader())
-              : DiskSuperblock::BootArea(DiskSuperblock::kBootAreaWords, 0));
-  return *s_boot_area;
-}
-
 // Expects the loader's source to have each of `expected`'s constants, with its
 // value.
 void ExpectSourceConstants(std::map<std::string_view, uint32_t> expected) {
-  ASSERT_NE(GetLoader(), nullptr);
-  oz3::ExpectSourceConstants(GetLoader()->GetMap(), std::move(expected));
+  oz3::ExpectSourceConstants(GetDefaultLoader().GetMap(), std::move(expected));
 }
 
 // Returns the value of a constant that is an address from the loader's start,
@@ -252,7 +232,8 @@ class LoaderTest : public ::testing::Test {
     file_system.AttachImage(*std::move(image));
     EXPECT_EQ(file_system.Format(*DiskLabel::Parse("SYSTEM"), 0, DateTime()),
               DiskStatus::kOk);
-    EXPECT_EQ(file_system.SetBootArea(GetLoaderBootArea()), DiskStatus::kOk);
+    EXPECT_EQ(file_system.SetBootArea(GetDefaultLoaderBootArea()),
+              DiskStatus::kOk);
     if (os_file.has_value()) {
       DiskFile file;
       EXPECT_EQ(file_system.Create(*DiskFilename::Parse("OZOS.SYS"), DateTime(),
@@ -353,11 +334,10 @@ class LoaderTest : public ::testing::Test {
 
 TEST_F(LoaderTest, FillsTheBootArea) {
   // It assembles to the whole boot area, ending with the boot signature.
-  ASSERT_NE(GetLoader(), nullptr);
-  ASSERT_TRUE(GetLoader()->GetBareProgram().ok());
-  EXPECT_EQ(GetLoader()->GetBareProgram()->contents_words,
+  ASSERT_TRUE(GetDefaultLoader().GetBareProgram().ok());
+  EXPECT_EQ(GetDefaultLoader().GetBareProgram()->contents_words,
             DiskSuperblock::kBootAreaWords);
-  const DiskSuperblock::BootArea& boot_area = GetLoaderBootArea();
+  const DiskSuperblock::BootArea& boot_area = GetDefaultLoaderBootArea();
   EXPECT_EQ(boot_area[DiskSuperblock::kBootAreaWords - 2], kBootSignature[0]);
   EXPECT_EQ(boot_area[DiskSuperblock::kBootAreaWords - 1], kBootSignature[1]);
 }

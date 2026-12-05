@@ -9,17 +9,23 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 
+#include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "gb/base/validated_context.h"
 #include "oz3/core/core_types.h"
+#include "oz3/debugger/debugger.h"
+#include "oz3/devices/debug_port/debug_port.h"
 #include "oz3/devices/disk_drive/disk_drive.h"
 #include "oz3/devices/power_control/power_control.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
+#include "oz3/program/program_map.h"
+#include "oz3/syntax/instruction_set_syntax.h"
 
 namespace oz3 {
 
@@ -28,9 +34,14 @@ namespace oz3 {
 //==============================================================================
 
 // The host's side of an Ozzy: its settings, the context it is created in,
-// whether it is on, and the disk in each drive. The Ozzy exists only while it
-// is on, while the disks outlive it: each drive's disk is in the settings, so
-// it is in the drive at each power on until it is ejected.
+// whether it is on, the disk in each drive, and its debugger. The Ozzy exists
+// only while it is on, while the disks outlive it: each drive's disk is in the
+// settings, so it is in the drive at each power on until it is ejected.
+//
+// The debugger is the host's for its life, and is attached to the Ozzy while it
+// is on, so its breakpoints carry through restarts and power cycles. Its
+// modules are the boot ROM's, from power on, and those the debug port announces
+// (see Debugging below).
 //
 // Disks are changed only through InsertDisk and EjectDisk, which keep the
 // settings and the running drive together. Attaching or detaching an image
@@ -48,12 +59,28 @@ class OzzyHost final {
   static GB_CONTEXT_CONSTRAINT(kConstraintPowerRequestCallback, kScoped,
                                PowerRequestCallback);
 
+  // The host puts its debug port callback in its context while it lives,
+  // replacing any already there, for each Ozzy it creates (see
+  // DebugPort::kConstraintDebugPortCallback).
+  static GB_CONTEXT_CONSTRAINT(kConstraintDebugPortCallback, kScoped,
+                               DebugPortCallback);
+
   // Each Ozzy is created in the host's context, so it holds the rest of what
   // the Ozzy needs from the host (see Ozzy::Contract), such as the file system,
   // which the host also opens the images it inserts in. It must outlive the
   // host unless the contract owns it.
   using Contract = gb::ContextContract<kConstraintPowerRequestCallback,
+                                       kConstraintDebugPortCallback,
                                        Ozzy::kConstraintFileSystem>;
+
+  //----------------------------------------------------------------------------
+  // Constants
+  //----------------------------------------------------------------------------
+
+  // The boot ROM's module, which the debugger has from power on, on core 0.
+  // Its id is one no debug port record uses.
+  static constexpr int kBootRomModuleId = 0;
+  static constexpr std::string_view kBootRomModuleName = "<BOOTROM>";
 
   //----------------------------------------------------------------------------
   // Types
@@ -67,6 +94,11 @@ class OzzyHost final {
     // The first request a program made on the power port during the run, if
     // any. Later requests in the same run are dropped.
     std::optional<PowerRequest> power_request;
+
+    // Whether a core stopped the Ozzy for the debugger, which ended the run
+    // early, dropping the rest of its time (see Ozzy::Run). The debugger's
+    // GetStops says why. The next Run carries on from the stop.
+    bool stopped = false;
   };
 
   //----------------------------------------------------------------------------
@@ -109,6 +141,10 @@ class OzzyHost final {
   // the drive's disk changes.
   std::string_view GetDiskImage(int drive) const;
 
+  // Returns the debugger, which is attached to the Ozzy while it is on. Its
+  // modules are the host's, which the caller must not add or remove.
+  Debugger* GetDebugger() { return &debugger_; }
+
   //----------------------------------------------------------------------------
   // Operations
   //----------------------------------------------------------------------------
@@ -146,6 +182,35 @@ class OzzyHost final {
   // doesn't have the drive, or it is empty.
   absl::Status EjectDisk(int drive);
 
+  //----------------------------------------------------------------------------
+  // Debugging
+  //
+  // At each power on, the debugger is attached to the new Ozzy, and given the
+  // boot ROM's module, kBootRomModuleName, with its map. Each module the debug
+  // port announces is added to it as it loads, from inside Run, before the code
+  // it announces runs, and removed as it unloads. A module's map is the first
+  // of these that has as many segments as the module:
+  //   1. The map SetModuleMap gave for its name.
+  //   2. On the disk in the drive it was loaded from: its name with the
+  //      extension OZ3M ("OZOS.OZ3M" for "OZOS.SYS"), in any case. The disk is
+  //      read from its image as the drive last wrote it, opened again beside
+  //      the drive's, so the drive is undisturbed. This needs a file system
+  //      that opens a file twice, as the operating system's does, though the
+  //      memory protocol doesn't.
+  //   3. In the settings' debug maps (see FindMap).
+  //   4. For "<LOADER>", the default loader's map, if its words in memory are
+  //      the default loader's (see GetDefaultLoaderBootArea).
+  // A module with none of them has no map. A break record stops the core it
+  // names, if the Ozzy has it.
+  //----------------------------------------------------------------------------
+
+  // Gives every module named `name`, in any case, the map in the map file at
+  // `path`, in the context's file system: those added now, and those added
+  // later, through restarts and power cycles, until another map is given for
+  // the name. Returns an error, changing nothing, if the map doesn't read, or
+  // doesn't have as many segments as a module of that name added now.
+  absl::Status SetModuleMap(std::string_view name, std::string_view path);
+
  private:
   //----------------------------------------------------------------------------
   // Implementation
@@ -163,6 +228,29 @@ class OzzyHost final {
   // Called by the power control, from inside Ozzy::Run.
   void OnPowerRequest(PowerRequest request);
 
+  // Called by the debug port, from inside Ozzy::Run.
+  void OnDebugPortRecord(const DebugPortRecord& record);
+
+  // Adds the module the debug port announced, with its map.
+  void AddDebugPortModule(const DebugPortModule& record);
+
+  // Returns the map SetModuleMap gave for `module`'s name, if it fits it, or
+  // null.
+  std::shared_ptr<const ProgramMap> FindGivenMap(const DebugModule& module);
+
+  // Returns the map for `module`, which the debug port announced as loaded
+  // from `drive` (-1 for none), from the first place that has one that fits
+  // it, or null if none does (see Debugging).
+  std::shared_ptr<const ProgramMap> FindModuleMap(const DebugModule& module,
+                                                  int drive);
+
+  // Returns the map of the module named `name` on the disk in `drive`, read
+  // from its image, or nullopt if the drive is empty or the disk has none.
+  std::optional<ProgramMap> ReadDiskMap(int drive, std::string_view name);
+
+  // Returns whether `module` is the default loader, by its words in memory.
+  bool IsDefaultLoader(const DebugModule& module);
+
   // Each drive's image is the disk in it now, which the Ozzy is created with
   // at each power on.
   OzzySettings settings_;
@@ -173,6 +261,16 @@ class OzzyHost final {
 
   // The first power request of the current Run.
   std::optional<PowerRequest> power_request_;
+
+  // The default instruction set's syntax, which every core of every Ozzy has,
+  // for the debugger, which it outlives.
+  const std::unique_ptr<InstructionSetSyntax> syntax_;
+
+  Debugger debugger_;
+
+  // The maps SetModuleMap gave, by module name in upper case.
+  absl::flat_hash_map<std::string, std::shared_ptr<const ProgramMap>>
+      module_maps_;
 
   std::unique_ptr<Ozzy> ozzy_;
 };

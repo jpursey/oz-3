@@ -1142,7 +1142,7 @@ Depends on: CL1, CL6.
   booting the default loader and an OS records modules 1 and 2 with their
   names, cores, and segments; `Run` stopping early and carrying on.
 
-### CL8 [ ] ozzy/app: The app's debugger
+### CL8 [~] ozzy/app: The app's debugger
 
 Depends on: CL5, CL7.
 

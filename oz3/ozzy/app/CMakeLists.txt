@@ -17,7 +17,9 @@ set(oz3_ozzy_app_SOURCE
   teletype_view.cc teletype_view.h
 )
 set(oz3_ozzy_app_DEPS
+  absl::algorithm_container
   absl::any_invocable
+  absl::flat_hash_map
   absl::memory
   absl::span
   absl::status
@@ -31,14 +33,19 @@ set(oz3_ozzy_app_DEPS
   gb_game
   gb_parse
   oz3_core
+  oz3_debugger
+  oz3_devices_debug_port
   oz3_devices_disk_drive
   oz3_devices_keyboard
   oz3_devices_power_control
   oz3_devices_screen
   oz3_devices_teletype
   oz3_disk
+  oz3_instructions
   oz3_ozzy_machine
   oz3_ozzy_ui
+  oz3_program
+  oz3_syntax
 )
 set(oz3_ozzy_app_LIBS
   absl::check
@@ -52,6 +59,7 @@ set(oz3_ozzy_app_TEST_SOURCE
   log_view_test.cc
   machine_view_test.cc
   ozzy_app_test.cc
+  ozzy_host_debugger_test.cc
   ozzy_host_test.cc
   prompt_view_test.cc
   status_view_test.cc
