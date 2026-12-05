@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <variant>
 
@@ -160,11 +161,15 @@ void ResolveLocation(const DebugSegmentOffset& location,
   }
 }
 
-// Returns whether `sp` is above `start`, or at or above it with `or_equal`,
-// as SP wraps: within 32 Kiw above it.
-bool IsStackAbove(uint16_t sp, uint16_t start, bool or_equal) {
-  const int16_t above = static_cast<int16_t>(sp - start);
-  return or_equal ? above >= 0 : above > 0;
+// Returns how far `sp` is above `start`, as SP wraps: negative when it is
+// below, within 32 Kiw.
+int16_t StackOffset(uint16_t sp, uint16_t start) {
+  return static_cast<int16_t>(sp - start);
+}
+
+// Returns whether `breakpoint` is numbered `number`.
+bool HasNumber(const DebugBreakpoint& breakpoint, int number) {
+  return breakpoint.number == number;
 }
 
 // Appends to `addresses` each place `location`, which is relative, is in
@@ -366,7 +371,7 @@ void Debugger::UpdateSegments() {
 // Locations
 //------------------------------------------------------------------------------
 
-std::optional<DebugAddressInfo> Debugger::FindAddress(
+const Debugger::SegmentEntry* Debugger::FindSegment(
     DebugAddress address) const {
   // The segments don't overlap, so the only one that can hold the address is
   // the last that starts at or before it.
@@ -376,18 +381,27 @@ std::optional<DebugAddressInfo> Debugger::FindAddress(
         return value < std::pair(entry.bank, entry.begin);
       });
   if (it == segments_.begin()) {
-    return std::nullopt;
+    return nullptr;
   }
   --it;
   if (it->bank != address.bank || address.address >= it->end) {
+    return nullptr;
+  }
+  return &*it;
+}
+
+std::optional<DebugAddressInfo> Debugger::FindAddress(
+    DebugAddress address) const {
+  const SegmentEntry* entry = FindSegment(address);
+  if (entry == nullptr) {
     return std::nullopt;
   }
   DebugAddressInfo info = {
-      .module = it->module,
-      .segment = it->segment,
-      .offset = address.address - it->begin,
+      .module = entry->module,
+      .segment = entry->segment,
+      .offset = address.address - entry->begin,
   };
-  const ProgramMap* map = modules_.find(it->module)->second.map.get();
+  const ProgramMap* map = modules_.find(entry->module)->second.map.get();
   if (map != nullptr) {
     info.statement = map->FindStatement(info.segment, info.offset);
     info.label = map->FindLabel(info.segment, info.offset);
@@ -437,11 +451,11 @@ absl::StatusOr<int> Debugger::AddBreakpoint(DebugLocation location,
 }
 
 bool Debugger::RemoveBreakpoint(int number) {
-  if (std::erase_if(breakpoints_, [number](const DebugBreakpoint& breakpoint) {
-        return breakpoint.number == number;
-      }) == 0) {
+  DebugBreakpoint* breakpoint = FindBreakpoint(number);
+  if (breakpoint == nullptr) {
     return false;
   }
+  breakpoints_.erase(breakpoints_.begin() + (breakpoint - breakpoints_.data()));
   UpdateBreakpoints();
   return true;
 }
@@ -475,7 +489,7 @@ std::vector<int> Debugger::FindBreakpoints(DebugAddress address) const {
 DebugBreakpoint* Debugger::FindBreakpoint(int number) {
   auto it = absl::c_find_if(breakpoints_,
                             [number](const DebugBreakpoint& breakpoint) {
-                              return breakpoint.number == number;
+                              return HasNumber(breakpoint, number);
                             });
   return it != breakpoints_.end() ? &*it : nullptr;
 }
@@ -497,7 +511,8 @@ void Debugger::UpdateBreakpoints() {
       if (breakpoint.cores.has_value()) {
         cores = *breakpoint.cores;
       } else if (!absolute) {
-        cores = modules_.find(FindAddress(address)->module)->second.cores;
+        // A relative location resolves only to addresses in its modules.
+        cores = modules_.find(FindSegment(address)->module)->second.cores;
       }
       for (int core = 0; core < kMaxCores; ++core) {
         if ((cores & (1 << core)) != 0) {
@@ -507,13 +522,12 @@ void Debugger::UpdateBreakpoints() {
     }
   }
 
-  // The breakpoints are in number order, so a stable sort leaves the lowest
-  // number first at each address, which is the one unique keeps.
+  // The lowest number at each address sorts first, which is the one unique
+  // keeps.
   for (std::vector<CoreBreakpoint>& list : core_breakpoints_) {
-    absl::c_stable_sort(list,
-                        [](const CoreBreakpoint& a, const CoreBreakpoint& b) {
-                          return a.address < b.address;
-                        });
+    absl::c_sort(list, [](const CoreBreakpoint& a, const CoreBreakpoint& b) {
+      return std::tie(a.address, a.number) < std::tie(b.address, b.number);
+    });
     list.erase(
         std::unique(list.begin(), list.end(),
                     [](const CoreBreakpoint& a, const CoreBreakpoint& b) {
@@ -559,7 +573,7 @@ void Debugger::Break(int core) {
   } else {
     next_break_cores_ |= bit;
   }
-  processor_->SetTrap(bit, true);
+  UpdateTraps();
 }
 
 void Debugger::Step(int core) { StartStep(core, CoreStep::Kind::kStep); }
@@ -601,7 +615,7 @@ void Debugger::StartStep(int core, CoreStep::Kind kind) {
     RecordStepStart(core,
                     {cpu_core->GetTrapBank(), cpu_core->GetTrapAddress()});
   }
-  processor_->SetTrap(static_cast<uint8_t>(1 << core), true);
+  UpdateTraps();
 }
 
 void Debugger::RecordStepStart(int core, DebugAddress address) {
@@ -620,17 +634,18 @@ bool Debugger::ShouldStop(int core, int bank, uint16_t address) {
   if (!stops_.empty() && processor_->GetStoppedCores() == 0) {
     EndStop();
   }
-  const std::optional<DebugStop> stop = FindStop(core, {bank, address});
+  std::optional<DebugStop> stop = FindStop(core, {bank, address});
   if (!stop.has_value()) {
     return false;
   }
+  stop->core = core;
   stops_.push_back(*stop);
   return true;
 }
 
 std::optional<DebugStop> Debugger::FindStop(int core, DebugAddress address) {
   if ((break_cores_ & (1 << core)) != 0) {
-    return DebugStop{.core = core, .reason = DebugStop::Reason::kBreak};
+    return DebugStop{.reason = DebugStop::Reason::kBreak};
   }
   const std::vector<CoreBreakpoint>& breakpoints = core_breakpoints_[core];
   auto it = absl::c_lower_bound(
@@ -639,12 +654,11 @@ std::optional<DebugStop> Debugger::FindStop(int core, DebugAddress address) {
         return breakpoint.address < value;
       });
   if (it != breakpoints.end() && it->address == address) {
-    return DebugStop{.core = core,
-                     .reason = DebugStop::Reason::kBreakpoint,
+    return DebugStop{.reason = DebugStop::Reason::kBreakpoint,
                      .breakpoint = it->number};
   }
   if (IsStepDone(core, address)) {
-    return DebugStop{.core = core, .reason = DebugStop::Reason::kStep};
+    return DebugStop{.reason = DebugStop::Reason::kStep};
   }
   return std::nullopt;
 }
@@ -665,9 +679,9 @@ bool Debugger::IsStepDone(int core, DebugAddress address) {
   processor_->GetCore(core)->GetRegisters(registers);
   const uint16_t sp = registers[CpuCore::SP];
   if (step.kind == CoreStep::Kind::kOver) {
-    return address == step.next || IsStackAbove(sp, step.sp, true);
+    return address == step.next || StackOffset(sp, step.sp) >= 0;
   }
-  if (!IsStackAbove(sp, step.sp, false)) {
+  if (StackOffset(sp, step.sp) <= 0) {
     return false;
   }
   const int stack_bank = CpuCore::Banks::FromWord(registers[CpuCore::MB]).stack;

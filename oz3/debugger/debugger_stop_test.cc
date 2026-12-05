@@ -11,17 +11,14 @@
 
 #include "absl/log/check.h"
 #include "gb/file/file_system.h"
-#include "gb/file/memory_file_protocol.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/asm/program_assembler.h"
 #include "oz3/core/cpu_core.h"
 #include "oz3/core/processor.h"
-#include "oz3/core/processor_config.h"
 #include "oz3/debugger/debugger.h"
-#include "oz3/instructions/default_instruction_set.h"
+#include "oz3/debugger/debugger_testing.h"
 #include "oz3/program/program_loader.h"
-#include "oz3/syntax/instruction_set_syntax.h"
 
 namespace oz3 {
 namespace {
@@ -90,71 +87,14 @@ constexpr std::string_view kLoopProgram =
     "  JP LOOP\n"
     ".SEGMENT stack STACK INSTANCE\n";
 
-class DebuggerStopTest : public ::testing::Test {
+class DebuggerStopTest : public DebuggerTestBase {
  protected:
-  DebuggerStopTest()
-      : syntax_(InstructionSetSyntax::Create(
-            GetDefaultInstructionSetDef(), GetDefaultInstructionSet().get())) {
-    CHECK(syntax_ != nullptr);
-    file_system_.Register(std::make_unique<gb::MemoryFileProtocol>());
-    MakeProcessor();
-  }
-
-  // Replaces the processor with a new one, with two banks and two cores.
-  void MakeProcessor() {
-    loader_ = nullptr;
-    processor_ = std::make_unique<Processor>(
-        ProcessorConfig::MultiBankMultiCore(2, 2, GetDefaultInstructionSet()));
-    loader_ = std::make_unique<ProgramLoader>(processor_.get());
-  }
-
-  void Attach() {
-    debugger_.Attach(processor_.get(),
-                     {{DebugSyntax{.syntax = syntax_.get()}}});
-  }
-
-  // Assembles `text`, which must assemble.
-  std::unique_ptr<AsmProgram> Assemble(std::string_view text) {
-    std::vector<gb::ParseError> errors;
-    std::unique_ptr<AsmProgram> program =
-        AssembleProgram(*syntax_, std::string(text), &errors);
-    for (const gb::ParseError& error : errors) {
-      ADD_FAILURE() << error.FormatMessage();
-    }
-    CHECK(program != nullptr);
-    return program;
-  }
-
-  // Assembles the program file at `path`, which must assemble.
-  std::unique_ptr<AsmProgram> AssembleFile(std::string_view path) {
-    std::vector<gb::ParseError> errors;
-    std::unique_ptr<AsmProgram> program =
-        AssembleProgramFile(*syntax_, file_system_, path, &errors);
-    for (const gb::ParseError& error : errors) {
-      ADD_FAILURE() << error.FormatMessage();
-    }
-    CHECK(program != nullptr);
-    return program;
-  }
-
-  // Loads `program`, which must load, and returns its handle.
-  ProgramLoader::Handle Load(const AsmProgram& program) {
-    const ProgramLoader::Handle handle = loader_->Load(program.GetProgram());
-    CHECK(handle != ProgramLoader::kInvalidHandle);
-    return handle;
-  }
-
   // Adds `program`, loaded as `handle`, as the module `id`, named `name`.
   void AddModule(int id, const AsmProgram& program,
                  ProgramLoader::Handle handle, std::string_view name,
                  uint8_t cores = kAllCores) {
-    ASSERT_TRUE(debugger_
-                    .AddModule(id, MakeDebugModule(name, program.GetProgram(),
-                                                   *loader_->GetProgram(handle),
-                                                   std::make_shared<ProgramMap>(
-                                                       program.GetMap()),
-                                                   cores))
-                    .ok());
+    ASSERT_TRUE(
+        debugger_.AddModule(id, MakeModule(program, handle, name, cores)).ok());
   }
 
   // Loads `program`, adds it as the module `id`, named `name`, and returns its
@@ -162,7 +102,7 @@ class DebuggerStopTest : public ::testing::Test {
   ProgramLoader::Handle LoadModule(int id, const AsmProgram& program,
                                    std::string_view name,
                                    uint8_t cores = kAllCores) {
-    const ProgramLoader::Handle handle = Load(program);
+    const ProgramLoader::Handle handle = LoadProgram(program);
     AddModule(id, program, handle, name, cores);
     return handle;
   }
@@ -186,9 +126,7 @@ class DebuggerStopTest : public ::testing::Test {
   DebugAddress Address(std::string_view label, int offset = 0,
                        std::optional<std::string> module = std::nullopt) {
     absl::StatusOr<std::vector<DebugAddress>> addresses =
-        debugger_.Resolve(DebugLabel{.module = std::move(module),
-                                     .label = std::string(label),
-                                     .offset = offset});
+        debugger_.Resolve(Label(label, offset, std::move(module)));
     CHECK(addresses.ok() && addresses->size() == 1) << label;
     return addresses->front();
   }
@@ -230,24 +168,8 @@ class DebuggerStopTest : public ::testing::Test {
     ASSERT_TRUE(debugger_.RemoveBreakpoint(breakpoint));
   }
 
-  std::unique_ptr<InstructionSetSyntax> syntax_;
-  gb::FileSystem file_system_;
-  std::unique_ptr<Processor> processor_;
-  std::unique_ptr<ProgramLoader> loader_;
   std::unique_ptr<AsmProgram> program_;
-  Debugger debugger_;
 };
-
-DebugLabel Label(std::string_view label, int offset = 0,
-                 std::optional<std::string> module = std::nullopt) {
-  return DebugLabel{.module = std::move(module),
-                    .label = std::string(label),
-                    .offset = offset};
-}
-
-DebugLine Line(std::string_view file, int line) {
-  return DebugLine{.file = std::string(file), .line = line};
-}
 
 //==============================================================================
 // Breakpoints
@@ -341,7 +263,7 @@ TEST_F(DebuggerStopTest, AddInvalidBreakpointFails) {
 TEST_F(DebuggerStopTest, PendingBreakpointSetByModuleAddedLater) {
   Attach();
   std::unique_ptr<AsmProgram> program = Assemble(kLoopProgram);
-  const ProgramLoader::Handle handle = Load(*program);
+  const ProgramLoader::Handle handle = LoadProgram(*program);
   Start(0, handle);
   const int breakpoint = AddBreakpoint(Label("LOOP", 0, "A"));
   EXPECT_THAT(debugger_.GetBreakpoints()[0].addresses, IsEmpty());
@@ -367,7 +289,7 @@ TEST_F(DebuggerStopTest, RelativeBreakpointFollowsModuleReloadedElsewhere) {
   const DebugAddress first = Address("LOOP");
 
   // The program loads again where it doesn't overlap the first, with a new id.
-  const ProgramLoader::Handle handle = Load(*program);
+  const ProgramLoader::Handle handle = LoadProgram(*program);
   debugger_.RemoveModule(1);
   AddModule(2, *program, handle, "A");
   const DebugAddress second = Address("LOOP");
@@ -406,7 +328,7 @@ TEST_F(DebuggerStopTest, BreakpointsFollowModuleReassembled) {
                                      "LOOP: NOP\n"     // 4
                                      "  JP LOOP\n"));  // 5
   std::unique_ptr<AsmProgram> second = AssembleFile("mem:/a.oza");
-  const ProgramLoader::Handle handle = Load(*second);
+  const ProgramLoader::Handle handle = LoadProgram(*second);
   AddModule(1, *second, handle, "A");
   const std::vector<DebugBreakpoint> after = debugger_.GetBreakpoints();
   EXPECT_THAT(after[0].addresses, ElementsAre(Address("LOOP")));
@@ -534,7 +456,7 @@ TEST_F(DebuggerStopTest, RunsCycleForCycleAsWithoutBreakpoints) {
 
   // Both cores count in the program's loop, contending for its bank.
   std::vector<CpuCore::Registers> without(2);
-  ProgramLoader::Handle handle = Load(*program);
+  ProgramLoader::Handle handle = LoadProgram(*program);
   Start(0, handle, 0);
   Start(1, handle, 1);
   ASSERT_EQ(processor_->Execute(kRunCycles), kRunCycles);

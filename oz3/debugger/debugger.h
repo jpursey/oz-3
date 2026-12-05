@@ -387,6 +387,9 @@ class Debugger final : public TrapHandler {
   // Forgets the processor, its syntax, and every module.
   void ForgetProcessor();
 
+  // Returns the segment that holds `address`, or null if none does.
+  const SegmentEntry* FindSegment(DebugAddress address) const;
+
   // Rebuilds segments_ from modules_.
   void UpdateSegments();
 
@@ -414,8 +417,8 @@ class Debugger final : public TrapHandler {
   // which the core is about to fetch.
   void RecordStepStart(int core, DebugAddress address);
 
-  // Returns why `core` stops before the instruction at `address`, or nullopt
-  // if it runs on.
+  // Returns why `core` stops before the instruction at `address`, without its
+  // core, or nullopt if it runs on.
   std::optional<DebugStop> FindStop(int core, DebugAddress address);
 
   // Returns whether the step on `core` finishes before the instruction at

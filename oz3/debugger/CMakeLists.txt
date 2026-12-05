@@ -36,6 +36,7 @@ set(oz3_debugger_TEST_SOURCE
   debug_text_test.cc
   debugger_stop_test.cc
   debugger_test.cc
+  debugger_testing.h
 )
 set(oz3_debugger_TEST_DEPS
   oz3_asm

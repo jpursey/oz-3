@@ -11,10 +11,8 @@
 #include <string_view>
 #include <vector>
 
-#include "absl/log/check.h"
 #include "absl/strings/str_cat.h"
 #include "gb/file/file_system.h"
-#include "gb/file/memory_file_protocol.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/asm/program_assembler.h"
@@ -22,6 +20,7 @@
 #include "oz3/core/memory_bank_config.h"
 #include "oz3/core/processor.h"
 #include "oz3/core/processor_config.h"
+#include "oz3/debugger/debugger_testing.h"
 #include "oz3/instructions/default_instruction_set.h"
 #include "oz3/program/program_loader.h"
 #include "oz3/syntax/instruction_set_syntax.h"
@@ -41,54 +40,12 @@ class OtherTrapHandler final : public TrapHandler {
   }
 };
 
-class DebuggerTest : public ::testing::Test {
+class DebuggerTest : public DebuggerTestBase {
  protected:
-  DebuggerTest()
-      : syntax_(InstructionSetSyntax::Create(GetDefaultInstructionSetDef(),
-                                             GetDefaultInstructionSet().get())),
-        processor_(
-            std::make_unique<Processor>(ProcessorConfig::MultiBankMultiCore(
-                2, 2, GetDefaultInstructionSet()))),
-        loader_(std::make_unique<ProgramLoader>(processor_.get())) {
-    CHECK(syntax_ != nullptr);
-    file_system_.Register(std::make_unique<gb::MemoryFileProtocol>());
-  }
-
-  void Attach() {
-    debugger_.Attach(processor_.get(),
-                     {{DebugSyntax{.syntax = syntax_.get()}}});
-  }
-
-  // Assembles `text`, which must assemble.
-  std::unique_ptr<AsmProgram> Assemble(std::string_view text) {
-    std::vector<gb::ParseError> errors;
-    std::unique_ptr<AsmProgram> program =
-        AssembleProgram(*syntax_, std::string(text), &errors);
-    for (const gb::ParseError& error : errors) {
-      ADD_FAILURE() << error.FormatMessage();
-    }
-    return program;
-  }
-
-  // Assembles the program file at `path`, which must assemble.
-  std::unique_ptr<AsmProgram> AssembleFile(std::string_view path) {
-    std::vector<gb::ParseError> errors;
-    std::unique_ptr<AsmProgram> program =
-        AssembleProgramFile(*syntax_, file_system_, path, &errors);
-    for (const gb::ParseError& error : errors) {
-      ADD_FAILURE() << error.FormatMessage();
-    }
-    return program;
-  }
-
   // Loads `program`, which must load, and returns it as a module named `name`,
   // with its map.
   DebugModule Load(const AsmProgram& program, std::string_view name) {
-    const ProgramLoader::Handle handle = loader_->Load(program.GetProgram());
-    CHECK(handle != ProgramLoader::kInvalidHandle);
-    return MakeDebugModule(name, program.GetProgram(),
-                           *loader_->GetProgram(handle),
-                           std::make_shared<ProgramMap>(program.GetMap()));
+    return MakeModule(program, LoadProgram(program), name);
   }
 
   // Returns a module without a map, with one segment.
@@ -105,37 +62,7 @@ class DebuggerTest : public ::testing::Test {
     EXPECT_TRUE(addresses.ok()) << addresses.status();
     return addresses.value_or(std::vector<DebugAddress>{});
   }
-
-  std::unique_ptr<InstructionSetSyntax> syntax_;
-  gb::FileSystem file_system_;
-  std::unique_ptr<Processor> processor_;
-  std::unique_ptr<ProgramLoader> loader_;
-  Debugger debugger_;
 };
-
-// Returns the address `offset` words into `segment`.
-DebugAddress At(const DebugSegment& segment, int offset) {
-  return {segment.bank, static_cast<uint16_t>(segment.address + offset)};
-}
-
-DebugLabel Label(std::string_view label, int offset = 0,
-                 std::optional<std::string> module = std::nullopt) {
-  return DebugLabel{.module = std::move(module),
-                    .label = std::string(label),
-                    .offset = offset};
-}
-
-DebugLine Line(std::string_view file, int line,
-               std::optional<std::string> module = std::nullopt) {
-  return DebugLine{
-      .module = std::move(module), .file = std::string(file), .line = line};
-}
-
-DebugSegmentOffset Segment(int segment, int offset,
-                           std::optional<std::string> module = std::nullopt) {
-  return DebugSegmentOffset{
-      .module = std::move(module), .segment = segment, .offset = offset};
-}
 
 //==============================================================================
 // Attaching
