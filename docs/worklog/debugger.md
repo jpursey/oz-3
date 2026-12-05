@@ -1263,7 +1263,7 @@ Depends on: CL9, CL11.
   machine view; `view` hiding the view through later stops.
 - By hand: the registers at a stop in `ozzyterm` (left for the user).
 
-### CL13 [ ] ozzy/app, manual: The code view
+### CL13 [~] ozzy/app, manual: The code view
 
 Depends on: CL12, CL16.
 
