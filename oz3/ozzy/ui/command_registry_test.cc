@@ -216,12 +216,12 @@ TEST_F(CommandRegistryTest, IdentifierStartingWithUnderscore) {
   EXPECT_EQ(Said(registry_.Run("help _Start2")), "help command=[_start2]");
 }
 
-TEST_F(CommandRegistryTest, CommandWithLocation) {
+TEST_F(CommandRegistryTest, CommandWithText) {
   auto def = std::make_unique<CommandDef>();
   def->name = "mem";
-  def->args = R"($where=Location [$core="core" $n=%number])";
+  def->args = R"($where=Text [$core="core" $n=%number])";
   def->run = [](const CommandArgs& args) -> absl::StatusOr<std::string> {
-    return absl::StrCat("where=[", args.GetLocation("where"), "] core=[",
+    return absl::StrCat("where=[", args.GetText("where"), "] core=[",
                         args.GetString("n"), "]");
   };
   CommandRegistration mem = registry_.Register(std::move(def));
@@ -235,7 +235,7 @@ TEST_F(CommandRegistryTest, CommandWithLocation) {
             "where=[[_START#2]] core=[]");
   EXPECT_EQ(Said(registry_.Run("mem ff")), "where=[ff] core=[]");
 
-  // A space ends the location.
+  // A space ends the text.
   EXPECT_EQ(Said(registry_.Run("mem [MAIN] + 2")),
             "Error: Parse error at \"+\": Unexpected text after the command "
             "(column 12)");

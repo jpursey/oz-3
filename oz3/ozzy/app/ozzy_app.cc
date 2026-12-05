@@ -224,7 +224,7 @@ std::string DescribeAddress(const Debugger& debugger, DebugAddress address) {
   const ProgramMap* const map = debugger.GetModule(info->module)->map.get();
   const ProgramMap::Location& location = info->statement->location;
   absl::StrAppend(&text, ", ", gb::RemoveFolder(map->GetFiles()[location.file]),
-                  ":", location.line);
+                  ":", location.line + 1);
   return text;
 }
 
@@ -282,6 +282,7 @@ class OzzyApp::BreakMode final : public gb::GameState {
   // Set at OnEnter.
   OzzyApp* app_ = nullptr;
   Debugger* debugger_ = nullptr;
+  const Processor* processor_ = nullptr;
   int core_ = 0;
   bool opened_panel_ = false;
 
@@ -291,6 +292,7 @@ class OzzyApp::BreakMode final : public gb::GameState {
 void OzzyApp::BreakMode::OnEnter() {
   app_ = Context().GetPtr<OzzyApp>();
   debugger_ = app_->host_->GetDebugger();
+  processor_ = app_->host_->GetOzzy()->GetProcessor();
   const DebugStops& stops = debugger_->GetStops();
   core_ = 0;
   if (!stops.empty()) {
@@ -298,12 +300,11 @@ void OzzyApp::BreakMode::OnEnter() {
   }
 
   // The log says where each core that stopped is, until views show it.
-  const Processor* const processor = app_->host_->GetOzzy()->GetProcessor();
   std::vector<std::string> lines = {FormatStops(stops)};
   for (const DebugStop& stop : stops) {
     lines.push_back(absl::StrCat(
         "Core ", stop.core, " is ",
-        DescribeCore(*debugger_, *processor->GetCore(stop.core)), "."));
+        DescribeCore(*debugger_, *processor_->GetCore(stop.core)), "."));
   }
   app_->log_view_.AddLines(absl::StrJoin(lines, "\n"));
   app_->views_.Reveal(&app_->log_view_);
@@ -389,8 +390,7 @@ absl::StatusOr<std::string> OzzyApp::BreakMode::RunOut(const CommandArgs&) {
 absl::StatusOr<std::string> OzzyApp::BreakMode::RunCore(
     const CommandArgs& args) {
   const std::string_view text = args.GetString("core");
-  const Processor* const processor = app_->host_->GetOzzy()->GetProcessor();
-  const int count = processor->GetNumCores();
+  const int count = processor_->GetNumCores();
   int core = 0;
   if (!absl::SimpleAtoi(text, &core) || core < 0 || core >= count) {
     return CommandError(absl::StrFormat(
@@ -398,7 +398,8 @@ absl::StatusOr<std::string> OzzyApp::BreakMode::RunCore(
   }
   core_ = core;
   return absl::StrCat("Core ", core, " is the current core, ",
-                      DescribeCore(*debugger_, *processor->GetCore(core)), ".");
+                      DescribeCore(*debugger_, *processor_->GetCore(core)),
+                      ".");
 }
 
 //==============================================================================

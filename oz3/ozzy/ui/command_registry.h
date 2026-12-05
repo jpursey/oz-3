@@ -47,9 +47,9 @@ class CommandArgs final {
   // it wasn't given.
   std::string_view GetString(std::string_view name) const;
 
-  // Returns the text of the location named `name` (a `Location`), as typed,
-  // or empty if it wasn't given.
-  std::string_view GetLocation(std::string_view name) const;
+  // Returns the text named `name` (a `Text`), as typed, or empty if it wasn't
+  // given.
+  std::string_view GetText(std::string_view name) const;
 
  private:
   const gb::ParsedItem* item_ = nullptr;
@@ -90,10 +90,10 @@ struct CommandHotKey {
 // - Symbols: each ASCII punctuation character but the backtick, backslash, and
 //   quotes, alone (`":"`, `"["`).
 //
-// A location for the debugger is matched by the rule `Location`
-// (`$where=Location`): a run of tokens with nothing between them, whose text
-// is read as typed (see CommandArgs::GetLocation), so the debugger reads it by
-// its own rules, where `""` in a string is a `"`.
+// The rule `Text` (`$where=Text`) matches a run of tokens with nothing between
+// them, whose text the handler reads as typed (see CommandArgs::GetText), to
+// read by rules of its own, such as a location for the debugger, where `""` in
+// a string is a `"`.
 //
 // The handler gets the command's parsed arguments (see CommandArgs), and
 // returns what the command says, which may be empty, or an error.

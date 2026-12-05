@@ -52,12 +52,12 @@ constexpr gb::LexerConfig kLexerConfig = {
     .user_tokens = kUserTokens,
 };
 
-// Starts the program: the number token, and the rules any command may use. A
-// location is its first token, and the rest that touch it (see
-// CommandArgs::GetLocation).
+// Starts the program: the number token, and the rules any command may use.
+// Text is its first token, and the rest that touch it (see
+// CommandArgs::GetText).
 constexpr std::string_view kProgramStart = R"(
   %number = 0;
-  Location { $first=!%end $rest=^!%end*; }
+  Text { $first=!%end $rest=^!%end*; }
 )";
 
 // Ends every command's rule, after its arguments.
@@ -129,22 +129,21 @@ const gb::ParsedItem* CommandArgs::GetItem(std::string_view name) const {
 }
 
 std::string_view CommandArgs::GetString(std::string_view name) const {
-  const gb::ParsedItem* item = GetItem(name);
-  if (item == nullptr) {
+  if (item_ == nullptr) {
     return {};
   }
-  return item->GetToken().GetString();
+  return item_->GetString(name);
 }
 
-std::string_view CommandArgs::GetLocation(std::string_view name) const {
-  const gb::ParsedItem* location = GetItem(name);
-  if (location == nullptr) {
+std::string_view CommandArgs::GetText(std::string_view name) const {
+  const gb::ParsedItem* text = GetItem(name);
+  if (text == nullptr) {
     return {};
   }
-  const gb::Token first = location->GetToken("first");
+  const gb::Token first = text->GetToken("first");
+  const absl::Span<const gb::ParsedItem> rest = text->GetItems("rest");
   gb::Token last = first;
-  if (const absl::Span<const gb::ParsedItem> rest = location->GetItems("rest");
-      !rest.empty()) {
+  if (!rest.empty()) {
     last = rest.back().GetToken();
   }
   return lexer_->GetTokenRangeText(first, last);
