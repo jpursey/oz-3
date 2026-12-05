@@ -20,6 +20,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
 #include "gb/parse/lexer.h"
 #include "gb/parse/lexer_config.h"
@@ -304,6 +305,28 @@ std::string FormatAddress(const Debugger& debugger, DebugAddress address) {
   return FormatLocation(DebugSegmentOffset{.module = module->name,
                                            .segment = info->segment,
                                            .offset = info->offset});
+}
+
+std::string FormatStops(const DebugStops& stops) {
+  if (stops.empty()) {
+    return "Running";
+  }
+  return absl::StrCat(
+      "Stopped: ",
+      absl::StrJoin(stops, ", ", [](std::string* out, const DebugStop& stop) {
+        absl::StrAppend(out, "core ", stop.core);
+        switch (stop.reason) {
+          case DebugStop::Reason::kBreak:
+            absl::StrAppend(out, " at a break");
+            return;
+          case DebugStop::Reason::kBreakpoint:
+            absl::StrAppend(out, " at breakpoint ", stop.breakpoint);
+            return;
+          case DebugStop::Reason::kStep:
+            absl::StrAppend(out, " stepped");
+            return;
+        }
+      }));
 }
 
 }  // namespace oz3

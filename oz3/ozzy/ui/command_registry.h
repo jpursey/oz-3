@@ -15,12 +15,46 @@
 
 #include "absl/functional/any_invocable.h"
 #include "absl/status/statusor.h"
+#include "gb/parse/lexer.h"
 #include "gb/parse/parse_result.h"
 #include "gb/parse/parser_program.h"
 
 namespace oz3 {
 
 class CommandRegistry;
+
+//==============================================================================
+// CommandArgs
+//==============================================================================
+
+// A command's arguments, as its handler gets them: what its grammar matched,
+// by the names the grammar gave them (see CommandDef). Anything not given (an
+// optional part of the grammar) reads as empty. It is valid only during the
+// handler's call.
+class CommandArgs final {
+ public:
+  // Arguments of which nothing was given.
+  CommandArgs() = default;
+
+  // The arguments `item` holds, which `lexer` read. Both must outlive them.
+  CommandArgs(const gb::ParsedItem* item, const gb::Lexer* lexer)
+      : item_(item), lexer_(lexer) {}
+
+  // Returns the item named `name`, or null if it wasn't given.
+  const gb::ParsedItem* GetItem(std::string_view name) const;
+
+  // Returns the value of the token named `name` (see CommandDef), or empty if
+  // it wasn't given.
+  std::string_view GetString(std::string_view name) const;
+
+  // Returns the text of the location named `name` (a `Location`), as typed,
+  // or empty if it wasn't given.
+  std::string_view GetLocation(std::string_view name) const;
+
+ private:
+  const gb::ParsedItem* item_ = nullptr;
+  const gb::Lexer* lexer_ = nullptr;
+};
 
 //==============================================================================
 // CommandHotKey
@@ -41,26 +75,31 @@ struct CommandHotKey {
 // A command: its name, its arguments' grammar, how it is described in help,
 // its hot keys, and its handler.
 //
-// The name is a lower case identifier (letters, then letters, digits, and
+// The name is a lower case identifier (a letter, then letters, digits, and
 // underscores), which is typed in any case.
 //
 // The arguments are a sequence of rule items in gb_parse program text (see
 // gb/parse/parser_program.h), matched after the name, such as
 // `$drive=%ident [":"] $image=%string`. Alternatives are a group, in
-// parentheses, as there is no `;`. Identifiers are read in lower case, and
-// strings in double quotes are read as written, with no escapes. The only
-// symbol is ":".
+// parentheses, as there is no `;`. The tokens are:
+// - Identifiers (`%ident`): letters, digits, and underscores, not starting
+//   with a digit, read in lower case.
+// - Numbers (`%number`): a digit, then letters and digits, read as written,
+//   which the handler reads in the base it wants ("2", "1A0").
+// - Strings (`%string`): in double quotes, read as written, with no escapes.
+// - Symbols: each ASCII punctuation character but the backtick, backslash, and
+//   quotes, alone (`":"`, `"["`).
 //
-// The handler gets the command's parsed line, and reads what its grammar named
-// from it (see gb/parse/parse_result.h). An identifier's
-// `GetString(name)` is in lower case, and a string's is its text between the
-// quotes, as written. Anything not given (an optional part of the grammar)
-// reads as empty: `GetItem(name)` is null, and `GetString(name)` is empty. The
-// item is only valid during the call. It returns what the command says, which
-// may be empty, or an error.
+// A location for the debugger is matched by the rule `Location`
+// (`$where=Location`): a run of tokens with nothing between them, whose text
+// is read as typed (see CommandArgs::GetLocation), so the debugger reads it by
+// its own rules, where `""` in a string is a `"`.
+//
+// The handler gets the command's parsed arguments (see CommandArgs), and
+// returns what the command says, which may be empty, or an error.
 //
 // The hot keys each run the command with their arguments, which must parse,
-// or with an empty item if they have none, as if no arguments were given.
+// or with no arguments if they have none.
 struct CommandDef {
   std::string name;
   std::string args;         // Program text; empty for none.
@@ -68,8 +107,7 @@ struct CommandDef {
   std::string summary;      // One line, for help.
   std::string description;  // More, for help on the command; may be empty.
   std::vector<CommandHotKey> hot_keys;
-  absl::AnyInvocable<absl::StatusOr<std::string>(const gb::ParsedItem& args)>
-      run;
+  absl::AnyInvocable<absl::StatusOr<std::string>(const CommandArgs& args)> run;
 };
 
 //==============================================================================
@@ -183,7 +221,7 @@ class CommandRegistry final {
 
   // Runs `command`'s handler with `args`, noting that it runs.
   static absl::StatusOr<std::string> RunCommand(Command* command,
-                                                const gb::ParsedItem& args);
+                                                const CommandArgs& args);
 
   // Each command is kept in its own allocation, so one that runs stays where
   // it is while its handler registers or unregisters others.

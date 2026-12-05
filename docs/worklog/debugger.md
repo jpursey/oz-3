@@ -1159,7 +1159,7 @@ Depends on: CL5, CL7.
   OS set before power on stops it, and again after a restart; a program
   without a map.
 
-### CL9 [ ] ozzy/ui, ozzy/app, manual: Break mode and stepping
+### CL9 [~] ozzy/ui, ozzy/app, manual: Break mode and stepping
 
 Depends on: CL8.
 
