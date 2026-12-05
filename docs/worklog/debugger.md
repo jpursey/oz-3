@@ -1282,7 +1282,7 @@ Depends on: CL12, CL16.
 - By hand: stepping through the boot ROM and the loader in `ozzyterm` (left for
   the user).
 
-### CL14 [ ] ozzy/app, manual: The memory view
+### CL14 [x] ozzy/app, manual: The memory view
 
 Depends on: CL12.
 
