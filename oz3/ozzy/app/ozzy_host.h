@@ -202,9 +202,7 @@ class OzzyHost final {
   //   2. On the disk in the drive it was loaded from: its name with the
   //      extension OZ3M ("OZOS.OZ3M" for "OZOS.SYS"), in any case. The disk is
   //      read from its image as the drive last wrote it, opened again beside
-  //      the drive's, so the drive is undisturbed. This needs a file system
-  //      that opens a file twice, as the operating system's does, though the
-  //      memory protocol doesn't.
+  //      the drive's, so the drive is undisturbed.
   //   3. In the settings' debug maps (see FindMap).
   //   4. For "<LOADER>", the default loader's map, if its words in memory are
   //      the default loader's (see GetDefaultLoaderBootArea).
