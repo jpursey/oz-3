@@ -92,7 +92,8 @@ PortBank::PortBank(int num_ports) : ports_(num_ports) {
   DCHECK(num_ports >= 0 && num_ports <= kMaxPorts);
 }
 
-std::unique_ptr<Lock> PortBank::LockPort(int index) {
+std::unique_ptr<Lock> PortBank::LockPort(int index,
+                                         ExecutionComponent* component) {
   DCHECK(index >= 0 && index < GetCount());
   Port& port = ports_[index];
   if (port.lockable_ == nullptr) {
@@ -105,7 +106,7 @@ std::unique_ptr<Lock> PortBank::LockPort(int index) {
           absl::WrapUnique(new internal::PortLockable(this, index));
     }
   }
-  return port.lockable_->RequestLock();
+  return port.lockable_->RequestLock(component);
 }
 
 void PortBank::OnPortLocked(int index) {

@@ -9,6 +9,7 @@
 
 #include "absl/log/check.h"
 #include "absl/log/log.h"
+#include "oz3/core/execution_component.h"
 
 namespace oz3 {
 
@@ -35,9 +36,10 @@ void Lockable::AllowLock() {
   }
 }
 
-std::unique_ptr<Lock> Lockable::RequestLock() {
+std::unique_ptr<Lock> Lockable::RequestLock(ExecutionComponent* component) {
   auto new_lock = std::make_unique<Lock>();
   if (lock_.Exists() || !allow_locks_) {
+    new_lock->component_ = component;
     pending_locks_.push(new_lock->self_ptr_);
   } else {
     new_lock->lockable_ = this;
@@ -53,6 +55,9 @@ void Lockable::Unlock() {
     pending_locks_.pop();
     if (lock_.Exists()) {
       lock_->lockable_ = this;
+      if (lock_->component_ != nullptr) {
+        lock_->component_->WakeForLock({});
+      }
       OnLocked();
       break;
     }

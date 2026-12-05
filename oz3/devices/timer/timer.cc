@@ -68,11 +68,12 @@ Cycles Timer::GetTickCycle() const {
 }
 
 void Timer::Execute() {
-  // Both run each time, so the timer waits for every lock it needs at once.
+  // Both run each time, so the timer waits for every lock it needs at once,
+  // asleep until each is granted.
   const bool tick_waiting = ExecuteTick();
-  const bool clock_waiting = ExecuteClock();
-  if (tick_waiting || clock_waiting) {
-    AdvanceCycles(1);
+  ExecuteClock();
+  if (tick_waiting) {
+    Sleep();
     return;
   }
 
@@ -98,18 +99,18 @@ bool Timer::ExecuteTick() {
   return false;
 }
 
-bool Timer::ExecuteClock() {
+void Timer::ExecuteClock() {
   if (clock_lock_ == nullptr) {
     // A write sets the status, and it only changes under the port's lock, so
     // a port with its status clear needs no lock to know it wasn't written.
     // Once the lock is requested, it is released when it is granted.
     if (GetPort(kClockPort).GetStatus() == 0) {
-      return false;
+      return;
     }
     clock_lock_ = LockPort(kClockPort);
   }
   if (!clock_lock_->IsLocked()) {
-    return true;
+    return;
   }
 
   // A read while the timer waited for the lock takes the index back.
@@ -119,7 +120,6 @@ bool Timer::ExecuteClock() {
     AnswerClock(*clock_lock_, index);
   }
   clock_lock_.reset();
-  return false;
 }
 
 void Timer::AnswerClock(const Lock& lock, uint16_t index) {

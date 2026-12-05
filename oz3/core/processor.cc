@@ -60,12 +60,12 @@ Processor::Processor(const ProcessorConfig& config, Contract contract)
   for (const CpuCoreConfig& core_config : config.GetCpuCoreConfigs()) {
     cores_[num_cores_] = std::make_unique<CpuCore>(core_config, num_cores_);
     cores_[num_cores_]->AttachProcessor({}, this);
-    cores_[num_cores_]->AttachClock({}, &cycles_);
+    cores_[num_cores_]->AttachClock({}, &clock_, num_cores_);
     ++num_cores_;
   }
-  for (const std::unique_ptr<Device>& device : devices_) {
-    device->AttachProcessor({}, this);
-    device->AttachClock({}, &cycles_);
+  for (int i = 0; i < static_cast<int>(devices_.size()); ++i) {
+    devices_[i]->AttachProcessor({}, this);
+    devices_[i]->AttachClock({}, &clock_, GetDeviceStepOrder(i));
   }
 }
 
@@ -99,10 +99,11 @@ Cycles Processor::Execute(Cycles cycles) {
   Cycles executed = 0;
   while (executed < cycles && stopped_cores_ == 0) {
     ++executed;
-    const Cycles cycle = ++cycles_;
+    const Cycles cycle = ++clock_.cycles;
     for (int i = 0; i < num_cores_; ++i) {
       CpuCore* const core = cores_[i].get();
       if (core->GetDueCycle() < cycle) {
+        clock_.step = i;
         core->Step({});
         if (core->GetState() == CpuCore::State::kTrap) [[unlikely]] {
           HandleTrap(i);
@@ -111,12 +112,16 @@ Cycles Processor::Execute(Cycles cycles) {
             << "Core " << i << " ended a step without a cycle, not at a trap";
       }
     }
-    for (const std::unique_ptr<Device>& device : devices_) {
+    const int device_count = static_cast<int>(devices_.size());
+    for (int i = 0; i < device_count; ++i) {
+      Device* const device = devices_[i].get();
       if (device->GetDueCycle() < cycle) {
+        clock_.step = GetDeviceStepOrder(i);
         device->Step({});
       }
     }
   }
+  clock_.step = ProcessorClock::kStepsDone;
   return executed;
 }
 

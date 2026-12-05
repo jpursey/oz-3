@@ -7,11 +7,31 @@
 #define OZ3_CORE_EXECUTION_COMPONENT_H_
 
 #include <algorithm>
+#include <limits>
 
 #include "oz3/core/component.h"
 #include "oz3/core/core_types.h"
 
 namespace oz3 {
+
+//==============================================================================
+// ProcessorClock
+//==============================================================================
+
+// Where a Processor is in running its components, which they read: the cycle
+// it is running, and which component it is stepping in it.
+struct ProcessorClock {
+  // The step order between Execute() calls, after every step of the last cycle.
+  static constexpr int kStepsDone = std::numeric_limits<int>::max();
+
+  // The processor's cycle count, which is the cycle it is running while it
+  // runs one.
+  Cycles cycles = 0;
+
+  // The step order (see ExecutionComponent::AttachClock) of the component the
+  // processor is stepping, or kStepsDone between Execute() calls.
+  int step = kStepsDone;
+};
 
 //==============================================================================
 // ExecutionComponent
@@ -24,9 +44,10 @@ namespace oz3 {
 //
 // A component with nothing to do can end an Execute() asleep, and isn't run
 // again until it is woken: by Wake(), from anywhere, or by the deadline it gave
-// Sleep(). A woken component runs at the cycle after the wake, whoever woke it.
-// While it sleeps, its cycles stay where it fell asleep, and waking catches
-// them up to the processor's, so they never go backward.
+// Sleep(). A woken component runs at the cycle after the wake, whoever woke it,
+// but for a lock it asked for being granted (see WakeForLock). While it sleeps,
+// its cycles stay where it fell asleep, and waking catches them up to the
+// processor's, so they never go backward.
 class ExecutionComponent : public Component {
  public:
   //----------------------------------------------------------------------------
@@ -58,18 +79,32 @@ class ExecutionComponent : public Component {
   // call from anywhere. Does nothing if it is awake, or not attached to a
   // processor.
   void Wake() {
-    // The processor's next cycle is the one at its count, unless the component
-    // fell asleep later, or is already due to wake sooner. An awake component's
-    // due cycle is its cycles, so this leaves it as it is.
+    // The processor's next cycle is the one at its count.
     if (clock_ != nullptr) {
-      due_cycle_ = std::max(cycles_, std::min(due_cycle_, *clock_));
+      WakeAt(clock_->cycles);
+    }
+  }
+
+  // Called by a Lockable when it grants a queued lock the component asked for
+  // (see Lockable::RequestLock). Wakes the component if it is asleep, in time
+  // to run in the current cycle if the processor hasn't stepped it yet in it,
+  // and otherwise as Wake() does. So it uses the lock in the same cycle as if
+  // it had checked for it every cycle.
+  void WakeForLock(CoreInternal) {
+    // Due at the cycle before the processor's count, the component runs in the
+    // current cycle, if the processor's steps haven't passed it yet.
+    if (clock_ != nullptr) {
+      WakeAt(step_order_ > clock_->step ? clock_->cycles - 1 : clock_->cycles);
     }
   }
 
   // Called by the Processor when the component is attached, with the
-  // processor's cycle count, which Wake() needs.
-  void AttachClock(CoreInternal, const Cycles* processor_cycles) {
-    clock_ = processor_cycles;
+  // processor's clock, which waking needs, and the component's step order:
+  // where it is in the order the processor steps its components each cycle,
+  // which ProcessorClock::step is compared to.
+  void AttachClock(CoreInternal, const ProcessorClock* clock, int step_order) {
+    clock_ = clock;
+    step_order_ = step_order;
   }
 
   // Called by the Processor once it has reached GetDueCycle(): catches a woken
@@ -95,8 +130,10 @@ class ExecutionComponent : public Component {
   // cycle if it runs on, or in the next Execute's first cycle if it stopped.
   //
   // There are several factors that may affect how many cycles are executed:
-  // - If the component is waiting on a component lock, it should generally
-  //   execute one cycle, as the lock may be released after that cycle.
+  // - If the component is waiting on a component lock, it should sleep until
+  //   the lock is granted, if it named itself when it asked for the lock (see
+  //   Lockable::RequestLock), or otherwise execute one cycle, as the lock may
+  //   be granted after that cycle.
   // - If the component is waiting on an external event, it should generally
   //   execute one cycle, so it can respond to the event (if it occurs) at the
   //   correct cycle time, or sleep until whatever the event comes from wakes
@@ -131,13 +168,22 @@ class ExecutionComponent : public Component {
   // Implementation
   //----------------------------------------------------------------------------
 
+  // Wakes the component to run at `cycle` (see GetDueCycle()), unless it fell
+  // asleep later, or is already due to wake sooner. An awake component's
+  // due cycle is its cycles, so this leaves it as it is.
+  void WakeAt(Cycles cycle) {
+    due_cycle_ = std::max(cycles_, std::min(due_cycle_, cycle));
+  }
+
   Cycles cycles_ = 0;  // Cycles executed.
 
   // When to run next: cycles_ while awake, and later while asleep, as a sleep
   // is at least one cycle.
   Cycles due_cycle_ = 0;
 
-  const Cycles* clock_ = nullptr;  // The processor's cycles, once attached.
+  // The processor's clock, and the component's step order, once attached.
+  const ProcessorClock* clock_ = nullptr;
+  int step_order_ = 0;
 };
 
 }  // namespace oz3

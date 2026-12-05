@@ -161,13 +161,12 @@ void DiskDrive::Execute() {
   }
 
   // A run that waits takes a cycle. While a lock it asked for isn't granted,
-  // it keeps its locks and runs again the next cycle. Otherwise it waits for
-  // the OS, and sleeps until a port access wakes it.
+  // it keeps its locks, and sleeps until the lock is granted. Otherwise it
+  // waits for the OS, and sleeps until a port access wakes it.
   AdvanceCycles(1);
-  if (IsWaitingForLock()) {
-    return;
+  if (!IsWaitingForLock()) {
+    ReleaseLocks();
   }
-  ReleaseLocks();
   Sleep();
 }
 

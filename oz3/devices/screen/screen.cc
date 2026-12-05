@@ -363,10 +363,10 @@ void Screen::DrawPixels(absl::Span<const uint16_t> characters, int compact_row,
 void Screen::Execute() {
   if (GetCycles() >= GetRefreshCycle()) {
     if (lock_ == nullptr) {
-      lock_ = memory_.RequestLock();
+      lock_ = memory_.RequestLock(this);
     }
     if (!lock_->IsLocked()) {
-      AdvanceCycles(1);
+      Sleep();
       return;
     }
     Refresh(*lock_);

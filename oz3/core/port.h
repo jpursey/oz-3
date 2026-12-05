@@ -250,10 +250,12 @@ class PortBank final {
 
   // Requests a lock on the port at the specified index. The port address is
   // reset to word 0 when the lock is granted, which may be later if the port
-  // is already locked.
+  // is already locked, and then wakes `component`, if one is given, as
+  // Lockable::RequestLock describes.
   //
   // The index must be in the range [0, GetCount()-1].
-  std::unique_ptr<Lock> LockPort(int index);
+  std::unique_ptr<Lock> LockPort(int index,
+                                 ExecutionComponent* component = nullptr);
 
  private:
   //----------------------------------------------------------------------------

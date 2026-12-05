@@ -109,25 +109,22 @@ void Keyboard::SetKeyState(int key, bool held) {
 }
 
 void Keyboard::Execute() {
-  // Both run each time, so the keyboard waits for every lock it needs at once.
-  const bool typed_keys_waiting = ExecuteTypedKeys();
-  const bool key_state_waiting = ExecuteKeyState();
-  if (typed_keys_waiting || key_state_waiting) {
-    AdvanceCycles(1);
-    return;
-  }
+  // Both run each time, so the keyboard waits for every lock it needs at once,
+  // asleep until each is granted.
+  ExecuteTypedKeys();
+  ExecuteKeyState();
   Sleep();
 }
 
-bool Keyboard::ExecuteTypedKeys() {
+void Keyboard::ExecuteTypedKeys() {
   if (keys_.empty()) {
-    return false;
+    return;
   }
   if (typed_keys_lock_ == nullptr) {
     typed_keys_lock_ = LockPort(0);
   }
   if (!typed_keys_lock_->IsLocked()) {
-    return true;
+    return;
   }
 
   // The key event goes in only if the status is clear, so one not yet read
@@ -139,14 +136,12 @@ bool Keyboard::ExecuteTypedKeys() {
     keys_.pop();
     RaiseInterrupt(0);
   }
-  return false;
 }
 
-bool Keyboard::ExecuteKeyState() {
+void Keyboard::ExecuteKeyState() {
   if (key_state_port_ < 0) {
-    return false;
+    return;
   }
-  bool waiting = false;
   for (int i = 0; i < kKeyStatePorts; ++i) {
     KeyStatePort& state = key_state_[i];
     const int port_index = key_state_port_ + i;
@@ -166,7 +161,6 @@ bool Keyboard::ExecuteKeyState() {
       state.lock = LockPort(port_index);
     }
     if (!state.lock->IsLocked()) {
-      waiting = true;
       continue;
     }
 
@@ -182,7 +176,6 @@ bool Keyboard::ExecuteKeyState() {
     state.changed = false;
     state.lock.reset();
   }
-  return waiting;
 }
 
 }  // namespace oz3

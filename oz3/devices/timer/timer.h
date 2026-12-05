@@ -196,9 +196,9 @@ class Timer final : public Device {
   // port's lock.
   bool ExecuteTick();
 
-  // Answers the clock port if a program asked it something. Returns whether
-  // the timer is waiting for the clock port's lock.
-  bool ExecuteClock();
+  // Answers the clock port if a program asked it something, or waits for the
+  // clock port's lock.
+  void ExecuteClock();
 
   // Answers `index` on the clock port, with `lock` holding it.
   void AnswerClock(const Lock& lock, uint16_t index);
