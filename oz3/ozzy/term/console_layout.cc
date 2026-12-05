@@ -238,7 +238,10 @@ void PlaceFloating(const View* view, ConsoleSize size,
 }
 
 // Lays out the main view and the left, right, and bottom in the console's
-// `rows`, each framed, adding them to `layout`.
+// `rows`, each framed, adding them to `layout`. The frames share the lines
+// between them. An area first gets what its views want, up to a quarter of the
+// console, and then whatever the main view doesn't want, the right before the
+// left.
 void LayOutFramed(const ViewSet& views, ConsoleSize size, FreeRows rows,
                   ConsoleLayout& layout) {
   const std::vector<const View*> main = views.GetDrawnIn(ViewArea::kMain);

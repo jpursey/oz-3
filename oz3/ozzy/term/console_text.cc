@@ -189,7 +189,9 @@ constexpr char32_t kBoxCharacters[16][4] = {
     {U'\u253C', U'\u256A', U'\u256B', U'\u256C'},  // All four.
 };
 
-// Returns the box character that draws `lines`, which aren't none.
+// Returns the box character that draws `lines`, which aren't none. Unicode has
+// no character whose line changes weight within a cell, so a line is double
+// across the cell if either side of it is.
 char32_t GetBoxCharacter(const CellLines& lines) {
   const int sides = (lines[kLeft] > 0 ? 1 : 0) | (lines[kRight] > 0 ? 2 : 0) |
                     (lines[kUp] > 0 ? 4 : 0) | (lines[kDown] > 0 ? 8 : 0);
@@ -198,7 +200,9 @@ char32_t GetBoxCharacter(const CellLines& lines) {
   return kBoxCharacters[sides][weights];
 }
 
-// Writes `frame`'s tabs' names in its top line (see ComposeConsoleText).
+// Writes `frame`'s tabs' names in its top line, each with a space either side
+// and a line between, cut off at its right corner. With more than one tab, the
+// selected tab's name is inverse.
 void WriteTabs(const ConsoleFrame& frame, TextContent& picture) {
   const int end = frame.position.column + frame.size.columns;
   const int row = frame.position.row - 1;
@@ -220,7 +224,9 @@ void WriteTabs(const ConsoleFrame& frame, TextContent& picture) {
   }
 }
 
-// Draws `frames` in `picture` (see ComposeConsoleText), which is `size`.
+// Draws `frames` in `picture`, which is `size`: single lines, or double for
+// the focused area, joined where they meet, so a line shared with the focused
+// area is double. Splits are always single.
 void DrawFrames(absl::Span<const ConsoleFrame> frames, ConsoleSize size,
                 TextContent& picture) {
   std::vector<CellLines> lines(size.columns * size.rows);
