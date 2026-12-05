@@ -95,6 +95,11 @@ class ProgramMap final {
                                            std::vector<Label> labels,
                                            std::vector<Constant> constants);
 
+  // Returns whether `statement` can continue `before` (see
+  // Statement::continues): it starts where `before` ends in its segment, at
+  // its location.
+  static bool CanContinue(const Statement& before, const Statement& statement);
+
   // Constructs an empty map.
   ProgramMap() = default;
 

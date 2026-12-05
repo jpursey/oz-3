@@ -134,15 +134,6 @@ absl::Status AddName(std::string_view name, std::string_view what, int index,
   return absl::OkStatus();
 }
 
-// Returns whether `statement` can continue `before`: it is right after it in
-// its segment, at its location.
-bool ContinuesStatement(const ProgramMap::Statement& before,
-                        const ProgramMap::Statement& statement) {
-  return before.segment == statement.segment &&
-         before.offset + before.size == statement.offset &&
-         before.location == statement.location;
-}
-
 SegmentOffset GetSegmentOffset(const ProgramMap::Statement& statement) {
   return {statement.segment, statement.offset};
 }
@@ -152,6 +143,13 @@ SegmentOffset GetSegmentOffset(const ProgramMap::Label& label) {
 }
 
 }  // namespace
+
+bool ProgramMap::CanContinue(const Statement& before,
+                             const Statement& statement) {
+  return before.segment == statement.segment &&
+         before.offset + before.size == statement.offset &&
+         before.location == statement.location;
+}
 
 absl::StatusOr<ProgramMap> ProgramMap::Create(std::vector<std::string> files,
                                               std::vector<std::string> segments,
@@ -196,25 +194,22 @@ absl::StatusOr<ProgramMap> ProgramMap::Create(std::vector<std::string> files,
     }
   }
 
-  // Statements can only be validated as not overlapping once they are in
-  // order.
+  // Statements can only be validated as not overlapping, or continuing the
+  // one before them, once they are in order.
   absl::c_sort(statements, [](const Statement& a, const Statement& b) {
     return GetSegmentOffset(a) < GetSegmentOffset(b);
   });
-  for (int i = 1; i < static_cast<int>(statements.size()); ++i) {
-    const Statement& before = statements[i - 1];
+  for (int i = 0; i < static_cast<int>(statements.size()); ++i) {
+    const Statement* before = i > 0 ? &statements[i - 1] : nullptr;
     const Statement& statement = statements[i];
-    if (before.segment == statement.segment &&
-        before.offset + before.size > statement.offset) {
+    if (before != nullptr && before->segment == statement.segment &&
+        before->offset + before->size > statement.offset) {
       return absl::InvalidArgumentError(absl::StrCat(
-          "The statements at offsets ", before.offset, " and ",
+          "The statements at offsets ", before->offset, " and ",
           statement.offset, " in segment ", statement.segment, " overlap"));
     }
-  }
-  for (int i = 0; i < static_cast<int>(statements.size()); ++i) {
-    const Statement& statement = statements[i];
     if (statement.continues &&
-        (i == 0 || !ContinuesStatement(statements[i - 1], statement))) {
+        (before == nullptr || !CanContinue(*before, statement))) {
       return absl::InvalidArgumentError(absl::StrCat(
           "The statement at offset ", statement.offset, " in segment ",
           statement.segment,

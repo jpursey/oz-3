@@ -13,7 +13,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -2501,34 +2500,30 @@ ProgramMap ProgramAssembler::BuildMap() {
   }
 
   // Statements that write no words, such as .CONST, aren't in the map. Each
-  // continues the one before it in memory if the same reading of a line wrote
-  // both, one right after the other.
-  std::vector<const Statement*> written;
-  written.reserve(statements_.size());
-  for (const Statement& statement : statements_) {
-    if (statement.size > 0) {
-      written.push_back(&statement);
-    }
-  }
-  absl::c_stable_sort(written, [](const Statement* a, const Statement* b) {
-    return std::tie(a->segment, a->offset) < std::tie(b->segment, b->offset);
-  });
+  // continues the one before it in its segment if the same reading of a line
+  // wrote both, one right after the other. A segment's statements are read in
+  // offset order, as its reserved size only grows.
   std::vector<ProgramMap::Statement> statements;
-  statements.reserve(written.size());
-  const Statement* before = nullptr;
-  for (const Statement* statement : written) {
-    const ProgramMap::Location location = GetMapLocation(statement->token);
-    const bool continues = before != nullptr &&
-                           before->line_read == statement->line_read &&
-                           before->segment == statement->segment &&
-                           before->offset + before->size == statement->offset &&
-                           statements.back().location == location;
-    statements.push_back({.segment = statement->segment,
-                          .offset = statement->offset,
-                          .size = statement->size,
-                          .location = location,
-                          .continues = continues});
-    before = statement;
+  statements.reserve(statements_.size());
+  std::vector<int> line_reads;  // Of each statement in `statements`.
+  line_reads.reserve(statements_.size());
+  std::vector<int> last(segments_.size(), -1);  // In `statements`.
+  for (const Statement& statement : statements_) {
+    if (statement.size == 0) {
+      continue;
+    }
+    ProgramMap::Statement map_statement = {
+        .segment = statement.segment,
+        .offset = statement.offset,
+        .size = statement.size,
+        .location = GetMapLocation(statement.token)};
+    const int before = last[statement.segment];
+    map_statement.continues =
+        before >= 0 && line_reads[before] == statement.line_read &&
+        ProgramMap::CanContinue(statements[before], map_statement);
+    last[statement.segment] = static_cast<int>(statements.size());
+    statements.push_back(map_statement);
+    line_reads.push_back(statement.line_read);
   }
 
   std::vector<ProgramMap::Label> labels;
