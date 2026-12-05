@@ -279,9 +279,9 @@ class OzzyAppTest : public ::testing::Test {
   }
 
   // Adds a frame that moves focus from the code view, which has it at a stop,
-  // back to the prompt, and types `line` and Enter.
+  // back past the modules view to the prompt, and types `line` and Enter.
   void AddLineAtStop(std::string_view line) {
-    std::vector<uint16_t> typed = {kKeyF6 | kKeyShift};
+    std::vector<uint16_t> typed = {kKeyF6 | kKeyShift, kKeyF6 | kKeyShift};
     typed.insert(typed.end(), line.begin(), line.end());
     typed.push_back(kKeyEnter);
     AddFrame(std::move(typed));
@@ -1153,8 +1153,9 @@ TEST_F(OzzyAppTest, ViewThatIsNone) {
   AddFrame({kPanelKey, kLogKey});
   AddLine("view machine");
   EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_THAT(GetLogLines(), Contains("\"machine\" isn't a view. The views "
-                                      "are status, log, code, and registers."));
+  EXPECT_THAT(GetLogLines(),
+              Contains("\"machine\" isn't a view. The views are status, log, "
+                       "modules, code, and registers."));
 }
 
 TEST_F(OzzyAppTest, AreaShowsAndHidesAnArea) {
@@ -1533,8 +1534,12 @@ TEST_F(OzzyAppTest, BreakKeysChangesDontReachTheOzzy) {
 TEST_F(OzzyAppTest, BreakModeCommandsGoAtPowerOff) {
   LoadAtFirstPowerOn(kBreakThenCall);
   AddFrame();
-  std::vector<uint16_t> typed = {kKeyF6 | kKeyShift, 'o',    'f', 'f',
-                                 kKeyEnter,          kKeyF11};
+  std::vector<uint16_t> typed = {kKeyF6 | kKeyShift, kKeyF6 | kKeyShift};
+  for (const char c : std::string_view("off")) {
+    typed.push_back(c);
+  }
+  typed.push_back(kKeyEnter);
+  typed.push_back(kKeyF11);
   for (const char c : std::string_view("core 0")) {
     typed.push_back(c);
   }
@@ -1685,6 +1690,22 @@ TEST_F(OzzyAppTest, CodeViewIsFocusedAtEachStopAndFollowsTheSteps) {
   EXPECT_THAT(GetShownNames(), Not(Contains("code")));
 }
 
+TEST_F(OzzyAppTest, ModulesViewShowsAModuleInTheCodeView) {
+  LoadAtFirstPowerOn(kBreakThenCall);
+  AddFrame();
+  AddFrame({kKeyF6 | kKeyShift});
+  AddFrame({kKeyEnter});
+  AddFrame({kKeyF5});
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_THAT(GetViewText("modules", 0), StartsWith(Utf8(U"▾ <BOOTROM> 0\n")));
+  EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kLeft);
+
+  // Enter shows the boot ROM's start, and focuses the code view.
+  EXPECT_THAT(GetViewText("code", 2), StartsWith("\"<BOOTROM>\" "));
+  EXPECT_EQ(GetFrame(2).focus_area, ViewArea::kRight);
+  EXPECT_THAT(GetShownNames(), Not(Contains("modules")));
+}
+
 TEST_F(OzzyAppTest, CodeViewHiddenLeavesThePromptFocused) {
   LoadAtFirstPowerOn(kBreakThenCall);
   AddFrame();
@@ -1703,15 +1724,19 @@ TEST_F(OzzyAppTest, FocusPassesOverTheMachineWhileStopped) {
   AddFrame({kKeyF6});
   AddFrame({kKeyF6 | kKeyShift});
   AddFrame({kKeyF6 | kKeyShift});
+  AddFrame({kKeyF6 | kKeyShift});
+  AddFrame({kKeyF6 | kKeyShift});
   EXPECT_EQ(RunAppForFrames({}), 0);
 
-  // The code view, the log, and the prompt take keys, and the machine and the
-  // registers don't.
+  // The modules, the code view, the log, and the prompt take keys, and the
+  // machine and the registers don't.
   EXPECT_EQ(GetFrame(0).focus_area, ViewArea::kRight);
   EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kBottom);
   EXPECT_EQ(GetFrame(2).focus_area, ViewArea::kFooter);
   EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kBottom);
   EXPECT_EQ(GetFrame(4).focus_area, ViewArea::kRight);
+  EXPECT_EQ(GetFrame(5).focus_area, ViewArea::kLeft);
+  EXPECT_EQ(GetFrame(6).focus_area, ViewArea::kFooter);
 }
 
 TEST_F(OzzyAppTest, ViewHidesTheRegistersThroughLaterStops) {
