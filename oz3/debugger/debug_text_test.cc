@@ -143,7 +143,8 @@ TEST(DebugTextTest, SegmentOffset) {
   line.file = "12";
   EXPECT_EQ(Parse("[\"12\":1]"), DebugLocation(line));
 
-  EXPECT_THAT(ParseError("[A:0]"), HasSubstr("Expected ']'"));
+  EXPECT_THAT(ParseError("[A:0]"), HasSubstr("A segment must be"));
+  EXPECT_THAT(ParseError("[1A:X]"), HasSubstr("A segment must be"));
   EXPECT_THAT(ParseError("[1A:0]"), HasSubstr("A segment must be"));
   EXPECT_THAT(ParseError("[0:]"), HasSubstr("Expected an offset"));
   EXPECT_THAT(ParseError("[0:X]"), HasSubstr("An offset must be"));

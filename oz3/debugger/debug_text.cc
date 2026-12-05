@@ -76,7 +76,7 @@ constexpr std::string_view kProgram = R"---(
   }
   Place {
     $file=%string ":" $line=%number:"Expected a line number";
-    $segment=%number ":" $offset=Hex:"Expected an offset";
+    $segment=Hex ":" $offset=Hex:"Expected an offset";
     $label=%label ["+" $offset=Hex:"Expected an offset"];
   }
   Hex { %number; %label; }
@@ -144,6 +144,17 @@ class NumberReader final {
   const gb::Lexer* const lexer_;
 };
 
+// Returns the offset of `place`, or 0 if it has none.
+absl::StatusOr<int> ReadOffset(const NumberReader& reader,
+                               const gb::ParsedItem& place) {
+  const gb::ParsedItem* offset = place.GetItem("offset");
+  if (offset == nullptr) {
+    return 0;
+  }
+  return reader.ReadHex(offset->GetToken(), kMemoryBankMaxSize - 1,
+                        "An offset");
+}
+
 // Returns the relative location of `place`, in `module`.
 absl::StatusOr<DebugLocation> ReadPlace(const NumberReader& reader,
                                         const gb::ParsedItem& place,
@@ -159,16 +170,6 @@ absl::StatusOr<DebugLocation> ReadPlace(const NumberReader& reader,
                      .line = *line};
   }
 
-  int offset = 0;
-  if (const gb::ParsedItem* offset_item = place.GetItem("offset");
-      offset_item != nullptr) {
-    absl::StatusOr<int> value = reader.ReadHex(
-        offset_item->GetToken(), kMemoryBankMaxSize - 1, "An offset");
-    if (!value.ok()) {
-      return value.status();
-    }
-    offset = *value;
-  }
   if (const gb::ParsedItem* segment = place.GetItem("segment");
       segment != nullptr) {
     absl::StatusOr<int> index = reader.ReadDecimal(
@@ -176,12 +177,20 @@ absl::StatusOr<DebugLocation> ReadPlace(const NumberReader& reader,
     if (!index.ok()) {
       return index.status();
     }
+    absl::StatusOr<int> offset = ReadOffset(reader, place);
+    if (!offset.ok()) {
+      return offset.status();
+    }
     return DebugSegmentOffset{
-        .module = std::move(module), .segment = *index, .offset = offset};
+        .module = std::move(module), .segment = *index, .offset = *offset};
+  }
+  absl::StatusOr<int> offset = ReadOffset(reader, place);
+  if (!offset.ok()) {
+    return offset.status();
   }
   return DebugLabel{.module = std::move(module),
                     .label = std::string(place.GetToken("label").GetString()),
-                    .offset = offset};
+                    .offset = *offset};
 }
 
 // Returns whether `text` is printable ASCII, which a string can hold.

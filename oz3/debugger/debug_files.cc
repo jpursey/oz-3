@@ -5,6 +5,7 @@
 
 #include "oz3/debugger/debug_files.h"
 
+#include <memory>
 #include <optional>
 #include <utility>
 
