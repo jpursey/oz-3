@@ -387,6 +387,7 @@ Each of the left, right, and bottom is as big as its views want, up to a quarter
 | status  | The header, in inverse    | Whether the Ozzy is on, its clock rate, its speed over the last second (once one has run), and each drive's disk; or, while it is stopped, why (see [Debugging](#debugging)) |
 | log     | The bottom, in a Log tab  | What commands said and what the Ozzy did, the last 1000 lines, newest at the bottom; hidden until `view log` or `help` shows it, or a program shuts the Ozzy down, each of which shows the bottom and selects the log's tab too |
 | registers | The right, in a Debug tab | While the Ozzy is stopped, the current core's registers, and where each core is (see [Debugging](#debugging)) |
+| memory  | The bottom, in a Memory tab, or beside the log in its tab | While the Ozzy is stopped, its memory from an address (see [Debugging](#debugging)) |
 | prompt  | The footer                | `> ` and the command being typed                                                                          |
 | error   | Over everything, framed   | A command's error, or why a power on failed, until Enter or Escape dismisses it, open panel or not        |
 
@@ -405,10 +406,11 @@ A command's name and a drive are written in any case, and a drive with or withou
 | `eject <drive>`            |            | Takes the disk out of a drive, as a floppy pulled, losing what the Ozzy's file system hadn't written to it            |
 | `drives`                   |            | Lists each drive and the path of its disk                                                                             |
 | `stats`                    |            | Says how the Ozzy has run so far, as `--stats` does, and its clock rate and speed                                     |
-| `view <name>`              | Ctrl+L for `log` | Shows or hides a view, `status`, `log`, or `registers`, wherever it is; showing it shows its area and selects its tab too |
+| `view <name>`              | Ctrl+L for `log` | Shows or hides a view, `status`, `log`, `registers`, or `memory`, wherever it is; showing it shows its area and selects its tab too |
 | `area left \| right \| bottom` | Ctrl+Alt+Left, Right, Down | Shows or hides an area, which stays as it was set while the panel is closed and opened  |
 | `layout [full \| between]` | Ctrl+Alt+Up | Lays the bottom out across the whole width (full), or below the Ozzy only, between the left and right (between), or without either, switches between them |
 | `break`                    | Ctrl+Alt+B | Stops the Ozzy before the next instruction any core runs, while it is on (see [Debugging](#debugging))                |
+| `mem <location>`           |            | Shows memory from a location in the memory view, and selects its tab, or outside break mode, sets where it starts at the next stop, while the Ozzy is on (see [Debugging](#debugging)) |
 | `help [<command>]`         | Ctrl+H, F1 | Lists the commands, or says how to use one, in the log, which it shows                                                |
 | `quit`                     |            | Powers the Ozzy off, and quits, exiting with 0                                                                        |
 
@@ -418,7 +420,7 @@ A command's name and a drive are written in any case, and a drive with or withou
 
 The debugger **stops** the whole Ozzy at once: every core and device, before the next instruction a core runs. `break` (Ctrl+Alt+B) stops it, and a program can ask it to stop a core with the debug port's break. A stop puts `ozzyterm` in **break mode**, which opens the panel, if it wasn't open, focusing the prompt, and shows the log. The status says why each core that stopped did (`Stopped: core 0 at breakpoint 2, core 2 stepped`), and the log says that, and where each of them is: where it is in its module, by the nearest label before it if its module has a map, the address, and the source line, if its map has one (`Core 0 is at "OZOS.SYS"[MAIN@LOOP+2] (2:1012), kernel.oza:42.`). The first of them is the **current core**, which the steps run.
 
-Break mode adds the debugger's views to the panel, and takes them away when it ends: the registers, in a `Debug` tab on the right. The right holds nothing outside break mode, so it appears with them, unless `area right` hid it. Each is shown or hidden as `view` last left it, which it keeps through later stops, and `view` sets outside break mode too, for the next stop.
+Break mode adds the debugger's views to the panel, and takes them away when it ends: the registers, in a `Debug` tab on the right, and the memory, on the bottom. The bottom is short in the full layout, so there the memory is in a `Memory` tab of its own, beside the log's, and narrow in the between layout, so there it is in the log's tab, to the left of the log; it moves whenever the layout changes, and if it was shown, its tab is selected. The right holds nothing outside break mode, so it appears with them, unless `area right` hid it. Each is shown or hidden as `view` last left it, which it keeps through later stops, and `view` sets outside break mode too, for the next stop.
 
 The **registers** view shows the current core: where it is, as the log says, its registers in hexadecimal, two to a line, its status flags, and its banks. Then it says where each other core is. The flags are `ZSCOIWN` (see [Flags](2-Specifications.md#flags)), each its letter while set, or `-`, and the banks are the core's `CODE`, `STACK`, `DATA`, and `EXTRA` banks, from `MB`. It takes no keys.
 
@@ -437,6 +439,19 @@ Banks C2 S2 D2 E0
 Core 1: partway through the instruction at "OZOS.SYS"[MAIN@LOOP+2] (2:1012), kernel.oza:42
 Core 2: idle
 ```
+
+The **memory** view shows a bank's memory, 8 words a row, from an address: each row's address, its words in hexadecimal, and the words' bytes as characters, low byte first, as packed strings are, with a faint `.` for a byte that isn't printable ASCII (20h to 7Eh). So a string of a character a word reads `H.e.l.l.o.`, and a packed one `Hello.`. A word the bank has no memory for is `----`, and a page a device maps, such as the screen's, shows the bank's own words under the map, not the device's. A label in the map of the module that holds a word gets a faint line of its own above the word's row, with the word's address. `mem <location>` shows memory from a location, and selects the view's tab; outside break mode, it sets where the view starts at the next stop. The view keeps its address through stops, and starts at `0:0000` until `mem` moves it.
+
+A **location** is an absolute address, `<bank>:<address>` in hexadecimal (`0:1200`), or a place relative to a module, in brackets, after the module's name as a string if it gives one, matched in any case: a source line, the line in decimal (`["loader.oza":42]`), a label and an offset in hexadecimal (`[MAIN@LOOP+2]`), or a segment's index and an offset in it (`"OZOS.SYS"[0:1A0]`). Without a module, a place is in every module that has it, and `mem` fails if it is in more than one, listing where, so the module can be named or an address given.
+
+```
+0:1000  MAIN:
+0:1006  PACKED:
+0:1000  0048 0065 006C 006C 006F 0000 6548 6C6C  H.e.l.l.o...Hell
+0:1008  006F 0000 0000 0000 0000 0000 0000 0000  o...............
+```
+
+While it has focus (F6), Up and Down scroll it a row, PageUp and PageDown a page of the rows it shows, and Ctrl+Up and Ctrl+Down a memory page (1000h words), each within the bank, wrapping around its end. Ctrl+Left and Ctrl+Right go to the same address in the previous and next bank, and Home goes back to where `mem` last put it.
 
 A core is at an address while it is before an instruction, or else partway through the instruction at an address, idle, waiting, starting an interrupt, or returning from one. A core partway through an instruction has run some of its microcode: its `IP` is already past the instruction, and its registers, `ST` included, are as that microcode left them.
 

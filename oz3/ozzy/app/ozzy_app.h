@@ -30,6 +30,7 @@
 #include "oz3/ozzy/app/frontend.h"
 #include "oz3/ozzy/app/log_view.h"
 #include "oz3/ozzy/app/machine_view.h"
+#include "oz3/ozzy/app/memory_view.h"
 #include "oz3/ozzy/app/ozzy_host.h"
 #include "oz3/ozzy/app/prompt_view.h"
 #include "oz3/ozzy/app/registers_view.h"
@@ -88,8 +89,9 @@ using OzzyPowerOnCallback = absl::AnyInvocable<void(Ozzy& ozzy)>;
 // break mode until the user continues or steps, or powers the Ozzy off. Break
 // mode opens the panel, says why the Ozzy stopped and where in the status and
 // the log, adds the debugger's views to the panel (the registers, in a Debug
-// tab on the right), doesn't run the Ozzy, and gives it no keys. Its commands
-// continue and step the Ozzy, and choose the core that steps run.
+// tab on the right, and the memory in the bottom), doesn't run the Ozzy, and
+// gives it no keys. Its commands continue and step the Ozzy, and choose the
+// core that steps run.
 //
 // Each frame runs the Ozzy for the time since the last, at most kMaxRunTime,
 // so a host that falls behind slows the Ozzy rather than racing to catch up.
@@ -193,12 +195,12 @@ class OzzyApp final : public gb::Game {
   //----------------------------------------------------------------------------
 
   // Powers the Ozzy on, attaches it to the machine view, and registers the
-  // break command. Returns the error for the user if it didn't power on,
-  // leaving it off.
+  // break and mem commands. Returns the error for the user if it didn't power
+  // on, leaving it off.
   absl::Status PowerOn();
 
-  // Leaves break mode, unregisters the break command, detaches the Ozzy from
-  // the machine view, and powers it off.
+  // Leaves break mode, unregisters the break and mem commands, detaches the
+  // Ozzy from the machine view, and powers it off.
   void PowerOff();
 
   // Shows the error of a power on that failed, and opens the panel.
@@ -296,6 +298,7 @@ class OzzyApp final : public gb::Game {
   absl::StatusOr<std::string> RunHelp(const CommandArgs& args);
   absl::StatusOr<std::string> RunQuit(const CommandArgs& args);
   absl::StatusOr<std::string> RunBreak(const CommandArgs& args);
+  absl::StatusOr<std::string> RunMem(const CommandArgs& args);
 
   gb::ValidatedContext context_;
   gb::Clock* clock_ = nullptr;
@@ -313,21 +316,38 @@ class OzzyApp final : public gb::Game {
   std::vector<ViewRegistration> view_registrations_;
 
   // The debugger's views, which break mode adds to the set while it is the
-  // state (see BreakMode), each where it is placed, and whether it is shown,
-  // which `view` sets in or out of break mode, and keeps through later stops.
+  // state (see BreakMode), each where it is placed in the bottom's layout, and
+  // whether it is shown, which `view` sets in or out of break mode, and keeps
+  // through later stops.
   struct DebuggerView {
+    // Returns where the view is placed in `layout`.
+    const ViewPlacement& GetPlacement(ViewBottomLayout layout) const {
+      if (layout == ViewBottomLayout::kBetween &&
+          between_placement.has_value()) {
+        return *between_placement;
+      }
+      return placement;
+    }
+
     View* view;
     ViewPlacement placement;
+
+    // Where it is placed in the between layout instead, if not at
+    // `placement`.
+    std::optional<ViewPlacement> between_placement;
+
     bool shown = true;
   };
   RegistersView registers_view_;
+  MemoryView memory_view_;
   std::vector<DebuggerView> debugger_views_;
 
-  // The panel's commands, registered while the app lives, and the break
-  // command, registered while the Ozzy is on.
+  // The panel's commands, registered while the app lives, and the break and
+  // mem commands, registered while the Ozzy is on.
   CommandRegistry commands_;
   std::vector<CommandRegistration> command_registrations_;
   CommandRegistration break_command_;
+  CommandRegistration mem_command_;
 
   // Set by the quit key and the quit command, which end the app once the
   // frame's keys are handled.
