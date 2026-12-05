@@ -5,6 +5,7 @@
 
 set(oz3_ozzy_app_SOURCE
   character_code_point.cc character_code_point.h
+  code_view.cc code_view.h
   debug_commands.cc debug_commands.h
   error_view.cc error_view.h
   frontend.h
@@ -54,6 +55,7 @@ set(oz3_ozzy_app_LIBS
 )
 set(oz3_ozzy_app_TEST_SOURCE
   character_code_point_test.cc
+  code_view_test.cc
   debug_commands_test.cc
   error_view_test.cc
   fake_frontend.h

@@ -94,6 +94,18 @@ OzzyHost::OzzyHost(OzzySettings settings, gb::ValidatedContext context)
       [this](PowerRequest request) { OnPowerRequest(request); });
   context_.SetNew<DebugPortCallback>(
       [this](const DebugPortRecord& record) { OnDebugPortRecord(record); });
+  if (gb::FileSystem* const file_system = context_.GetPtr<gb::FileSystem>()) {
+    std::vector<std::string> folders;
+    for (const std::string& path : settings_.debug.maps) {
+      if (absl::EndsWithIgnoreCase(path, ".oz3m")) {
+        folders.emplace_back(gb::RemoveFilename(path));
+      } else {
+        folders.push_back(path);
+      }
+    }
+    source_files_ =
+        std::make_unique<SourceFiles>(file_system, std::move(folders));
+  }
 }
 
 OzzyHost::~OzzyHost() { PowerOff(); }
@@ -108,6 +120,7 @@ absl::Status OzzyHost::PowerOn() {
     return ozzy.status();
   }
   ozzy_ = *std::move(ozzy);
+  ForgetSourceFiles();
   const DebugSyntax syntax = {.cores = kAllCores,
                               .syntax = &GetDefaultSyntax()};
   debugger_.Attach(ozzy_->GetProcessor(), {syntax});
@@ -261,7 +274,14 @@ absl::Status OzzyHost::SetModuleMap(std::string_view name,
     CHECK(status.ok()) << status;
   }
   module_maps_[absl::AsciiStrToUpper(name)] = std::move(map);
+  ForgetSourceFiles();
   return absl::OkStatus();
+}
+
+void OzzyHost::ForgetSourceFiles() {
+  if (source_files_ != nullptr) {
+    source_files_->ForgetFiles();
+  }
 }
 
 void OzzyHost::OnPowerRequest(PowerRequest request) {
@@ -293,6 +313,9 @@ void OzzyHost::AddDebugPortModule(const DebugPortModule& record) {
          .size = segment.size});
   }
   module.map = FindModuleMap(module, record.drive);
+  if (module.map != nullptr) {
+    ForgetSourceFiles();
+  }
 
   // The debug port checks each field's range, so what the debugger rejects is
   // a module whose segments overlap each other, which can't be debugged. The

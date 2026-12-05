@@ -211,9 +211,11 @@ absl::Status CommandError(std::string_view message) {
 //==============================================================================
 
 // The app while the Ozzy is stopped in the debugger: it opens the panel, says
-// where each core that stopped is, pauses the machine view's keys, and
-// registers the commands that continue and step the Ozzy, from OnEnter until
-// OnExit. The first core that stopped is the current core, which steps run.
+// where each core that stopped is, pauses the machine view's keys, adds the
+// debugger's views, focusing the code view if it is drawn, and registers the
+// commands that continue and step the Ozzy, from OnEnter until OnExit. The
+// first core that stopped is the current core, which steps run and the views
+// show.
 class OzzyApp::BreakMode final : public gb::GameState {
  public:
   static GB_CONTEXT_CONSTRAINT(kConstraintApp, kInRequired, OzzyApp);
@@ -281,6 +283,9 @@ void OzzyApp::BreakMode::OnEnter() {
   opened_panel_ = !app_->views_.AreToolViewsShown();
   app_->SetPanelOpen(true);
   AddViews();
+  if (app_->views_.IsDrawn(&app_->code_view_)) {
+    app_->views_.SetFocus(&app_->code_view_);
+  }
 
   AddCommand({.name = "continue",
               .usage = "continue",
@@ -325,6 +330,8 @@ void OzzyApp::BreakMode::AddCommand(CommandDef def) {
 
 void OzzyApp::BreakMode::SetCurrentCore(int core) {
   core_ = core;
+  app_->code_view_.Show(debugger_, processor_, app_->host_->GetSourceFiles(),
+                        core_);
   app_->registers_view_.Show(debugger_, processor_, core_);
 }
 
@@ -341,6 +348,7 @@ void OzzyApp::BreakMode::OnExit() {
     debugger_view.shown = app_->views_.IsShown(debugger_view.view);
   }
   view_registrations_.clear();
+  app_->code_view_.Clear();
   app_->registers_view_.Clear();
   command_registrations_.clear();
   app_->machine_view_.SetPaused(false);
@@ -419,6 +427,9 @@ OzzyApp::OzzyApp() {
   RegisterCommands();
 
   // The debugger's views, which break mode adds, shown at first.
+  debugger_views_.push_back(
+      {.view = &code_view_,
+       .placement = {.area = ViewArea::kRight, .tab = "Debug", .order = 0}});
   debugger_views_.push_back(
       {.view = &registers_view_,
        .placement = {.area = ViewArea::kRight, .tab = "Debug", .order = 1}});

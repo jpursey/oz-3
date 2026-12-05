@@ -386,7 +386,8 @@ Each of the left, right, and bottom is as big as its views want, up to a quarter
 | ------- | ------------------------- | --------------------------------------------------------------------------------------------------------- |
 | status  | The header, in inverse    | Whether the Ozzy is on, its clock rate, its speed over the last second (once one has run), and each drive's disk; or, while it is stopped, why (see [Debugging](#debugging)) |
 | log     | The bottom, in a Log tab  | What commands said and what the Ozzy did, the last 1000 lines, newest at the bottom; hidden until `view log` or `help` shows it, or a program shuts the Ozzy down, each of which shows the bottom and selects the log's tab too |
-| registers | The right, in a Debug tab | While the Ozzy is stopped, the current core's registers, and where each core is (see [Debugging](#debugging)) |
+| code    | The right, in a Debug tab | While the Ozzy is stopped, the current core's code, as source or disassembly (see [Debugging](#debugging)) |
+| registers | The right, in a Debug tab, below the code | While the Ozzy is stopped, the current core's registers, and where each core is (see [Debugging](#debugging)) |
 | prompt  | The footer                | `> ` and the command being typed                                                                          |
 | error   | Over everything, framed   | A command's error, or why a power on failed, until Enter or Escape dismisses it, open panel or not        |
 
@@ -405,7 +406,7 @@ A command's name and a drive are written in any case, and a drive with or withou
 | `eject <drive>`            |            | Takes the disk out of a drive, as a floppy pulled, losing what the Ozzy's file system hadn't written to it            |
 | `drives`                   |            | Lists each drive and the path of its disk                                                                             |
 | `stats`                    |            | Says how the Ozzy has run so far, as `--stats` does, and its clock rate and speed                                     |
-| `view <name>`              | Ctrl+L for `log` | Shows or hides a view, `status`, `log`, or `registers`, wherever it is; showing it shows its area and selects its tab too |
+| `view <name>`              | Ctrl+L for `log` | Shows or hides a view, `status`, `log`, `code`, or `registers`, wherever it is; showing it shows its area and selects its tab too |
 | `area left \| right \| bottom` | Ctrl+Alt+Left, Right, Down | Shows or hides an area, which stays as it was set while the panel is closed and opened  |
 | `layout [full \| between]` | Ctrl+Alt+Up | Lays the bottom out across the whole width (full), or below the Ozzy only, between the left and right (between), or without either, switches between them |
 | `break`                    | Ctrl+Alt+B | Stops the Ozzy before the next instruction any core runs, while it is on (see [Debugging](#debugging))                |
@@ -416,9 +417,22 @@ A command's name and a drive are written in any case, and a drive with or withou
 
 `ozzyterm` debugs the Ozzy whenever it is on, with nothing to turn on, and a program can't tell: it runs the same, cycle for cycle, however often it is stopped. The debugger knows the code in memory as **modules**: the boot ROM's, `<BOOTROM>`, from power on, and those programs tell the [debug port](#the-debug-ports-modules) about, each with its map where one is found: beside it on its disk, with the extension `OZ3M` (`OZOS.OZ3M` beside `OZOS.SYS`), in the config's [`debug` maps](#debug), or, for the default loader, its own.
 
-The debugger **stops** the whole Ozzy at once: every core and device, before the next instruction a core runs. `break` (Ctrl+Alt+B) stops it, and a program can ask it to stop a core with the debug port's break. A stop puts `ozzyterm` in **break mode**, which opens the panel, if it wasn't open, focusing the prompt. The status says why each core that stopped did (`Stopped: core 0 at breakpoint 2, core 2 stepped`), and the log, which a stop doesn't show (`view log` does), says that, and where each of them is: where it is in its module, by the nearest label before it if its module has a map, the address, and the source line, if its map has one (`Core 0 is at "OZOS.SYS"[MAIN@LOOP+2] (2:1012), kernel.oza:42.`). The first of them is the **current core**, which the steps run.
+The debugger **stops** the whole Ozzy at once: every core and device, before the next instruction a core runs. `break` (Ctrl+Alt+B) stops it, and a program can ask it to stop a core with the debug port's break. A stop puts `ozzyterm` in **break mode**, which opens the panel, if it wasn't open, focusing the code view (or the prompt, while `view` hides it). The status says why each core that stopped did (`Stopped: core 0 at breakpoint 2, core 2 stepped`), and the log, which a stop doesn't show (`view log` does), says that, and where each of them is: where it is in its module, by the nearest label before it if its module has a map, the address, and the source line, if its map has one (`Core 0 is at "OZOS.SYS"[MAIN@LOOP+2] (2:1012), kernel.oza:42.`). The first of them is the **current core**, which the steps run.
 
-Break mode adds the debugger's views to the panel, and takes them away when it ends: the registers, in a `Debug` tab on the right. The right holds nothing outside break mode, so it appears with them, unless `area right` hid it. Each is shown or hidden as `view` last left it, which it keeps through later stops, and `view` sets outside break mode too, for the next stop.
+Break mode adds the debugger's views to the panel, and takes them away when it ends: the code, above the registers, in a `Debug` tab on the right. The right holds nothing outside break mode, so it appears with them, unless `area right` hid it. Each is shown or hidden as `view` last left it, which it keeps through later stops, and `view` sets outside break mode too, for the next stop.
+
+The **code** view shows the current core's code, a line each, with a column of marks: `→` at the instruction the core runs next (or is partway through), and `●` at a breakpoint, or `○` where every breakpoint is disabled. Where the code's module has a map, and the source file reads, the lines are the source file's: those that wrote no code are faint, and each that did starts with its address. Otherwise they are the code disassembled with the core's instruction set, an instruction a line, with its address and any label there. Its first line names the module and the file, or says it is disassembly. A source file is read at the path its map holds, or else found by its name in the config's [`debug` maps](#debug) folders (and the folders of the map files there), and read again once a module gets a new map, or the Ozzy powers on.
+
+```
+"OZOS.SYS" kernel.oza
+        MAIN:
+ → 1002     MOV R0, R1
+●  1003     ADD R0, R2
+            ; Wait for the next key.
+   1004 @LOOP: INS 1, R0
+```
+
+The selected line is inverse. While the view has focus, Up and Down move it, PageUp and PageDown a page, Ctrl+Home and Ctrl+End go to the start and end of the file (or, in disassembly, of the module's segment), and Home goes back to the instruction the core runs next, where the view opens at each stop. Ctrl+Left and Ctrl+Right go to the module's previous and next source file that reads, in its map's order, and Tab switches between the source and the disassembly at the selected line. Disassembly scrolls back by the map's statements, or a word at a time where there are none. F6 moves focus on to the other views, and the prompt, as it does from any view.
 
 The **registers** view shows the current core: where it is, as the log says, its registers in hexadecimal, two to a line, its status flags, and its banks. Then it says where each other core is. The flags are `ZSCOIWN` (see [Flags](2-Specifications.md#flags)), each its letter while set, or `-`, and the banks are the core's `CODE`, `STACK`, `DATA`, and `EXTRA` banks, from `MB`. It takes no keys.
 

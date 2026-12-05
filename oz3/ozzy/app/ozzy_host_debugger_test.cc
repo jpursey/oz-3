@@ -25,6 +25,7 @@
 #include "oz3/asm/program_assembler.h"
 #include "oz3/core/core_types.h"
 #include "oz3/core/cpu_core.h"
+#include "oz3/debugger/debug_files.h"
 #include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debugger.h"
 #include "oz3/devices/debug_port/debug_port.h"
@@ -598,6 +599,56 @@ TEST_F(OzzyHostDebuggerTest, BreakRecordForACoreTheOzzyDoesntHaveIsIgnored) {
   EXPECT_FALSE(end.stopped);
   EXPECT_THAT(host->GetDebugger()->GetStops(), IsEmpty());
   EXPECT_EQ(GetRegisters(*host->GetOzzy())[CpuCore::R0], 1);
+}
+
+//------------------------------------------------------------------------------
+// Source files
+//------------------------------------------------------------------------------
+
+TEST_F(OzzyHostDebuggerTest, SourceFilesFoundInTheSettingsMapsFolders) {
+  ASSERT_TRUE(file_system_.CreateFolder(kMapFolder));
+  ASSERT_TRUE(file_system_.CreateFolder("temp:/other"));
+  ASSERT_TRUE(file_system_.WriteFile("temp:/maps/kernel.oza", "KERNEL\n"));
+  ASSERT_TRUE(file_system_.WriteFile("temp:/other/lib.oza", "LIB\n"));
+  ASSERT_TRUE(file_system_.WriteFile("temp:/other/os.oz3m", ""));
+
+  // A map file in the settings gives its folder.
+  std::unique_ptr<OzzyHost> host =
+      CreateHost({std::string(kMapFolder), "temp:/other/os.oz3m"});
+  ASSERT_NE(host, nullptr);
+  SourceFiles* const files = host->GetSourceFiles();
+  ASSERT_NE(files, nullptr);
+  EXPECT_THAT(files->GetLines("/build/kernel.oza"), ElementsAre("KERNEL"));
+  EXPECT_THAT(files->GetLines("/build/lib.oza"), ElementsAre("LIB"));
+}
+
+TEST_F(OzzyHostDebuggerTest, SourceFilesReadAgainForANewMapAndAtPowerOn) {
+  MakeTestImage(&file_system_, kImagePath);
+  std::unique_ptr<AsmProgram> os = AssembleTestProgram(kOsSource);
+  ASSERT_NE(os, nullptr);
+  WriteMap(kOsMapPath, os->GetMap());
+  std::unique_ptr<OzzyHost> host = CreateHost();
+  ASSERT_NE(host, nullptr);
+  SourceFiles* const files = host->GetSourceFiles();
+  ASSERT_NE(files, nullptr);
+
+  ASSERT_TRUE(file_system_.WriteFile("temp:/main.oza", "1\n"));
+  EXPECT_THAT(files->GetLines("temp:/main.oza"), ElementsAre("1"));
+  ASSERT_TRUE(file_system_.WriteFile("temp:/main.oza", "2\n"));
+  EXPECT_THAT(files->GetLines("temp:/main.oza"), ElementsAre("1"));
+  ASSERT_TRUE(host->SetModuleMap("OZOS.SYS", kOsMapPath).ok());
+  EXPECT_THAT(files->GetLines("temp:/main.oza"), ElementsAre("2"));
+
+  ASSERT_TRUE(file_system_.WriteFile("temp:/main.oza", "3\n"));
+  ASSERT_TRUE(host->PowerOn().ok());
+  EXPECT_THAT(files->GetLines("temp:/main.oza"), ElementsAre("3"));
+}
+
+TEST_F(OzzyHostDebuggerTest, NoSourceFilesWithoutAFileSystem) {
+  absl::StatusOr<std::unique_ptr<OzzyHost>> host =
+      OzzyHost::Create({}, gb::ContextBuilder().Build());
+  ASSERT_TRUE(host.ok()) << host.status();
+  EXPECT_EQ((*host)->GetSourceFiles(), nullptr);
 }
 
 }  // namespace

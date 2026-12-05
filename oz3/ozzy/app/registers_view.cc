@@ -74,6 +74,20 @@ std::string FormatFlags(uint16_t st) {
 
 }  // namespace
 
+DebugAddress GetCoreAddress(const CpuCore& core) {
+  // A core partway through an instruction has moved IP past it, and may have
+  // changed MB and BC.
+  if (core.GetState() == CpuCore::State::kRunInstruction) {
+    return {.bank = core.GetInstructionBank(),
+            .address = core.GetInstructionAddress()};
+  }
+  CpuCore::Registers registers;
+  core.GetRegisters(registers);
+  return {.bank = CpuCore::Banks::FromWord(registers[CpuCore::MB]).code,
+          .address = static_cast<uint16_t>(registers[CpuCore::BC] +
+                                           registers[CpuCore::IP])};
+}
+
 std::string DescribeCore(const Debugger& debugger, const CpuCore& core) {
   switch (core.GetState()) {
     case CpuCore::State::kIdle:
@@ -87,23 +101,15 @@ std::string DescribeCore(const Debugger& debugger, const CpuCore& core) {
     case CpuCore::State::kReturnFromInterrupt:
       return "returning from an interrupt";
     case CpuCore::State::kRunInstruction:
-      return absl::StrCat(
-          "partway through the instruction at ",
-          DescribeAddress(debugger, {.bank = core.GetInstructionBank(),
-                                     .address = core.GetInstructionAddress()}));
+      return absl::StrCat("partway through the instruction at ",
+                          DescribeAddress(debugger, GetCoreAddress(core)));
     case CpuCore::State::kStartInstruction:
     case CpuCore::State::kPendingTrap:
     case CpuCore::State::kTrap:
     case CpuCore::State::kFetchInstruction:
       break;
   }
-  CpuCore::Registers registers;
-  core.GetRegisters(registers);
-  const DebugAddress address = {
-      .bank = CpuCore::Banks::FromWord(registers[CpuCore::MB]).code,
-      .address = static_cast<uint16_t>(registers[CpuCore::BC] +
-                                       registers[CpuCore::IP])};
-  return absl::StrCat("at ", DescribeAddress(debugger, address));
+  return absl::StrCat("at ", DescribeAddress(debugger, GetCoreAddress(core)));
 }
 
 RegistersView::RegistersView() : View("registers") {}
