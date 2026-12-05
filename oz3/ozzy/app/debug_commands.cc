@@ -205,8 +205,39 @@ DebugCommands::DebugCommands(OzzyHost* host, CommandRegistry* commands,
     : host_(host),
       debugger_(host->GetDebugger()),
       show_log_(std::move(show_log)),
-      get_selected_location_(std::move(get_selected_location)) {
+      get_selected_location_(std::move(get_selected_location)),
+      commands_(commands) {
+  RegisterBp(/*with_keys=*/false);
   registrations_.push_back(commands->Register(std::make_unique<CommandDef>(
+      CommandDef{.name = "module",
+                 .args = std::string(kModuleArgs),
+                 .usage = "module <action> ...",
+                 .summary = "Modules: list, or give one a map.",
+                 .description =
+                     "module list: Lists the modules: their ids, names, "
+                     "cores, segments, and whether each has a map.\n"
+                     "module map \"<name>\" \"<map>\": Gives the modules of "
+                     "that name the map file on the host, now and whenever "
+                     "one loads. The name is written as in a location, and "
+                     "the map as an image is.",
+                 .run = std::bind_front(&DebugCommands::RunModule, this)})));
+}
+
+void DebugCommands::SetBreakMode(bool in_break_mode) {
+  RegisterBp(/*with_keys=*/in_break_mode);
+}
+
+//------------------------------------------------------------------------------
+// Implementation
+//------------------------------------------------------------------------------
+
+void DebugCommands::RegisterBp(bool with_keys) {
+  std::vector<CommandHotKey> hot_keys;
+  if (with_keys) {
+    hot_keys = {{kToggleKey, "toggle"}, {kSwitchKey, "switch"}};
+  }
+  bp_registration_.Reset();
+  bp_registration_ = commands_->Register(std::make_unique<CommandDef>(
       CommandDef{.name = "bp",
                  .args = std::string(kBpArgs),
                  .usage = "bp <action> ...",
@@ -229,26 +260,9 @@ DebugCommands::DebugCommands(OzzyHost* host, CommandRegistry* commands,
                      "line, or enables them if all are disabled.\n"
                      "bp list: Lists the breakpoints, and whether each is "
                      "set, pending, or disabled.",
-                 .hot_keys = {{kToggleKey, "toggle"}, {kSwitchKey, "switch"}},
-                 .run = std::bind_front(&DebugCommands::RunBp, this)})));
-  registrations_.push_back(commands->Register(std::make_unique<CommandDef>(
-      CommandDef{.name = "module",
-                 .args = std::string(kModuleArgs),
-                 .usage = "module <action> ...",
-                 .summary = "Modules: list, or give one a map.",
-                 .description =
-                     "module list: Lists the modules: their ids, names, "
-                     "cores, segments, and whether each has a map.\n"
-                     "module map \"<name>\" \"<map>\": Gives the modules of "
-                     "that name the map file on the host, now and whenever "
-                     "one loads. The name is written as in a location, and "
-                     "the map as an image is.",
-                 .run = std::bind_front(&DebugCommands::RunModule, this)})));
+                 .hot_keys = std::move(hot_keys),
+                 .run = std::bind_front(&DebugCommands::RunBp, this)}));
 }
-
-//------------------------------------------------------------------------------
-// Implementation
-//------------------------------------------------------------------------------
 
 absl::StatusOr<DebugLocation> DebugCommands::GetLocation(
     const CommandArgs& args) const {
@@ -260,13 +274,11 @@ absl::StatusOr<DebugLocation> DebugCommands::GetLocationOrSelected(
   if (!args.GetText("where").empty()) {
     return GetLocation(args);
   }
-  std::optional<DebugLocation> location = get_selected_location_();
-  if (!location.has_value()) {
-    return CommandError(
-        "Give a location, as the code view has no selected line outside "
-        "break mode.");
+  absl::StatusOr<DebugLocation> location = get_selected_location_();
+  if (!location.ok()) {
+    return CommandError(location.status().message());
   }
-  return *std::move(location);
+  return location;
 }
 
 absl::StatusOr<std::vector<int>> DebugCommands::FindBreakpointsAt(

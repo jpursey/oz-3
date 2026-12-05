@@ -13,6 +13,8 @@
 #include <utility>
 #include <vector>
 
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "gb/file/path.h"
@@ -55,6 +57,38 @@ std::string ExpandTabs(std::string_view line) {
     }
   }
   return text;
+}
+
+// Returns the end of the path of `map`'s file `file` that names it and no
+// other of its files (see SourcePathEndsWith): its name, with as many of its
+// folders as that takes.
+std::string GetFileName(const ProgramMap& map, int file) {
+  const absl::Span<const std::string> paths = map.GetFiles();
+  const std::string_view path = paths[file];
+  std::string_view name = gb::RemoveFolder(path);
+  while (name.size() < path.size()) {
+    bool unique = true;
+    for (int other = 0; other < static_cast<int>(paths.size()); ++other) {
+      if (other != file && SourcePathEndsWith(paths[other], name)) {
+        unique = false;
+        break;
+      }
+    }
+    if (unique) {
+      break;
+    }
+
+    // The name and the folder before it, from the separator before that.
+    const std::string_view before =
+        path.substr(0, path.size() - name.size() - 1);
+    const size_t separator = before.find_last_of("/:");
+    if (separator == std::string_view::npos) {
+      name = path;
+    } else {
+      name = path.substr(separator + 1);
+    }
+  }
+  return std::string(name);
 }
 
 // Returns the address `offset` words into `segment`.
@@ -138,24 +172,57 @@ void CodeView::ShowDisassembly(DebugAddress address) {
   Changed();
 }
 
-std::optional<DebugLocation> CodeView::GetSelectedLocation() const {
+absl::StatusOr<DebugLocation> CodeView::GetSelectedLocation() const {
   if (processor_ == nullptr) {
-    return std::nullopt;
+    return absl::FailedPreconditionError(
+        "The code view has no selected line outside break mode.");
   }
+  DebugLocation location;
+  DebugAddress address;
   if (file_ >= 0) {
-    return DebugLine{
-        .module = module_name_,
-        .file = std::string(gb::RemoveFolder(map_->GetFiles()[file_])),
-        .line = selected_line_ + 1};
+    const std::optional<DebugAddress> line_address = FindLineAddress();
+    if (!line_address.has_value()) {
+      return absl::FailedPreconditionError(
+          "There is no code at or after the code view's selected line.");
+    }
+    address = *line_address;
+    location = DebugLine{.module = module_name_,
+                         .file = GetFileName(*map_, file_),
+                         .line = selected_line_ + 1};
+  } else {
+    address = selected_address_;
+    const std::optional<DebugAddressInfo> info =
+        debugger_->FindAddress(address);
+    if (!info.has_value() || info->label == nullptr) {
+      return address;
+    }
+    location = DebugLabel{.module = debugger_->GetModule(info->module)->name,
+                          .label = info->label->name,
+                          .offset = info->offset - info->label->offset};
   }
-  const std::optional<DebugAddressInfo> info =
-      debugger_->FindAddress(selected_address_);
-  if (!info.has_value() || info->label == nullptr) {
-    return selected_address_;
+
+  // A location that is in other places too (a module loaded more than once,
+  // or a file included more than once) is written as the address.
+  const absl::StatusOr<std::vector<DebugAddress>> addresses =
+      debugger_->Resolve(location);
+  if (!addresses.ok() || addresses->size() != 1 ||
+      addresses->front() != address) {
+    return address;
   }
-  return DebugLabel{.module = debugger_->GetModule(info->module)->name,
-                    .label = info->label->name,
-                    .offset = info->offset - info->label->offset};
+  return location;
+}
+
+std::optional<DebugAddress> CodeView::FindLineAddress() const {
+  const int count = static_cast<int>(line_code_.size());
+  for (int line = selected_line_; line < count; ++line) {
+    for (const LineCode& code : line_code_[line]) {
+      if (code.starts) {
+        return DebugAddress{.bank = code.bank,
+                            .address = static_cast<uint16_t>(code.begin)};
+      }
+    }
+  }
+  return std::nullopt;
 }
 
 std::optional<CodeView::SourceLine> CodeView::FindSourceLine(
@@ -394,15 +461,9 @@ void CodeView::SwitchMode() {
   }
 
   // A line that wrote nothing switches at the next line that did.
-  const int count = static_cast<int>(line_code_.size());
-  for (int line = selected_line_; line < count; ++line) {
-    for (const LineCode& code : line_code_[line]) {
-      if (code.starts) {
-        ShowDisassembly(
-            {.bank = code.bank, .address = static_cast<uint16_t>(code.begin)});
-        return;
-      }
-    }
+  if (const std::optional<DebugAddress> address = FindLineAddress();
+      address.has_value()) {
+    ShowDisassembly(*address);
   }
 }
 

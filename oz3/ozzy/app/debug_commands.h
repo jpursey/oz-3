@@ -41,10 +41,10 @@ absl::StatusOr<std::optional<DebugAddress>> ResolveOneAddress(
 // DebugCommands
 //==============================================================================
 
-// Returns the code view's selected line, as a location, or nullopt if there is
-// none.
+// Returns the code view's selected line, as a location, or the error for the
+// user if there is none.
 using SelectedLocationCallback =
-    absl::AnyInvocable<std::optional<DebugLocation>()>;
+    absl::AnyInvocable<absl::StatusOr<DebugLocation>()>;
 
 // The commands of a host's debugger that are there whenever its Ozzy is on,
 // registered while this lives: `bp`, which sets, clears, enables, disables,
@@ -56,7 +56,7 @@ using SelectedLocationCallback =
 // breakpoints at one address (`bp toggle` and `bp switch`) fails if its
 // location is in several places, listing them, and acts on the pending
 // breakpoints written as it is if it is in none. Without a location, each acts
-// at the code view's selected line, which F9 and Ctrl+F9 do.
+// at the code view's selected line, which F9 and Ctrl+F9 do in break mode.
 class DebugCommands final {
  public:
   // Registers the commands in `commands`. The host's Ozzy must be on, and
@@ -71,10 +71,20 @@ class DebugCommands final {
   DebugCommands& operator=(const DebugCommands&) = delete;
   ~DebugCommands() = default;
 
+  // Sets whether the app is in break mode, where F9 and Ctrl+F9 run `bp
+  // toggle` and `bp switch` at the code view's selected line. Outside it, the
+  // keys aren't the commands', so they reach the Ozzy. It must not be called
+  // from a command.
+  void SetBreakMode(bool in_break_mode);
+
  private:
   //----------------------------------------------------------------------------
   // Implementation
   //----------------------------------------------------------------------------
+
+  // Registers `bp`, again if it is registered, with F9 and Ctrl+F9 if
+  // `with_keys`.
+  void RegisterBp(bool with_keys);
 
   // Returns the location the command's `where` argument writes, or the error
   // for the user.
@@ -128,6 +138,8 @@ class DebugCommands final {
   Debugger* const debugger_;
   absl::AnyInvocable<void()> show_log_;
   SelectedLocationCallback get_selected_location_;
+  CommandRegistry* const commands_;
+  CommandRegistration bp_registration_;
   std::vector<CommandRegistration> registrations_;
 };
 

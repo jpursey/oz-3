@@ -1753,16 +1753,20 @@ TEST_F(OzzyAppTest, CodeCommandAndBreakpointKeys) {
   EXPECT_THAT(GetLogLines(), IsSupersetOf(expected));
 }
 
-TEST_F(OzzyAppTest, CodeCommandOnlyInBreakMode) {
+TEST_F(OzzyAppTest, CodeCommandAndBreakpointKeysOnlyInBreakMode) {
   AddFrame({kPanelKey, kLogKey});
   AddLine("code 0:0");
   AddFrame({kKeyEscape});
-  AddFrame({kKeyF9});
+  AddFrame({kKeyF9, kKeyF9 | kKeyCtrl});
+  AddLine("bp toggle");
   EXPECT_EQ(RunAppForFrames({}), 0);
+
+  // F9 and Ctrl+F9 aren't the panel's, so they did nothing at the prompt.
   EXPECT_THAT(GetLogLines(),
               ElementsAre("> code 0:0", HasSubstr("Unknown command \"code\""),
-                          "Give a location, as the code view has no selected "
-                          "line outside break mode."));
+                          "> bp toggle",
+                          "The code view has no selected line outside break "
+                          "mode."));
 }
 
 TEST_F(OzzyAppTest, FocusPassesOverTheMachineWhileStopped) {

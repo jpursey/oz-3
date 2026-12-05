@@ -38,6 +38,7 @@ namespace {
 
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Not;
 using ::testing::StartsWith;
 
 // The program of the test's modules, whose LOOP is the word after MAIN.
@@ -138,7 +139,8 @@ class DebugCommandsTest : public ::testing::Test {
   std::unique_ptr<DebugCommands> commands_;
   std::unique_ptr<AsmProgram> program_;
   int logs_shown_ = 0;
-  std::optional<DebugLocation> selected_;
+  absl::StatusOr<DebugLocation> selected_ =
+      absl::FailedPreconditionError("Nothing is selected.");
 };
 
 //==============================================================================
@@ -149,6 +151,10 @@ TEST_F(DebugCommandsTest, HelpListsWhatEachDoes) {
   absl::StatusOr<std::string> help = registry_.GetHelp("bp");
   ASSERT_TRUE(help.ok()) << help.status();
   EXPECT_THAT(*help, HasSubstr("\nbp toggle [<location>]: "));
+  EXPECT_THAT(*help, Not(HasSubstr("F9")));
+  commands_->SetBreakMode(true);
+  help = registry_.GetHelp("bp");
+  ASSERT_TRUE(help.ok()) << help.status();
   EXPECT_THAT(*help, HasSubstr("F9: bp toggle, Ctrl+F9: bp switch"));
   help = registry_.GetHelp("module");
   ASSERT_TRUE(help.ok()) << help.status();
@@ -309,6 +315,8 @@ TEST_F(DebugCommandsTest, BpToggleAndSwitchAtTheSelectedLineByHotKey) {
     return **std::move(result);
   };
 
+  commands_->SetBreakMode(true);
+
   // A source line, a label, and an address, each at the same word.
   const DebugLocation locations[] = {
       DebugLine{.module = "A", .file = "program", .line = 5},
@@ -337,11 +345,19 @@ TEST_F(DebugCommandsTest, BpToggleAndSwitchAtTheSelectedLineByHotKey) {
 }
 
 TEST_F(DebugCommandsTest, BpToggleAndSwitchWithoutASelectedLineFail) {
-  const std::string error =
-      "Give a location, as the code view has no selected line outside break "
-      "mode.";
-  EXPECT_EQ(RunError("bp toggle"), error);
-  EXPECT_EQ(RunError("bp switch"), error);
+  EXPECT_EQ(RunError("bp toggle"), "Nothing is selected.");
+  EXPECT_EQ(RunError("bp switch"), "Nothing is selected.");
+}
+
+TEST_F(DebugCommandsTest, HotKeysOnlyInBreakMode) {
+  selected_ = DebugAddress{.bank = 1, .address = 0x1001};
+  EXPECT_FALSE(registry_.RunHotKey(kKeyF9).has_value());
+  commands_->SetBreakMode(true);
+  EXPECT_TRUE(registry_.RunHotKey(kKeyF9).has_value());
+  EXPECT_TRUE(registry_.RunHotKey(kKeyF9 | kKeyCtrl).has_value());
+  commands_->SetBreakMode(false);
+  EXPECT_FALSE(registry_.RunHotKey(kKeyF9 | kKeyCtrl).has_value());
+  EXPECT_EQ(Run("bp list"), "1: 1:1001, disabled at 1:1001");
 }
 
 TEST_F(DebugCommandsTest, BpListShowsTheLog) {

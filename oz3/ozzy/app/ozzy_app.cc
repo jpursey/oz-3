@@ -213,8 +213,8 @@ struct ModuleFile {
   int file = 0;
 };
 
-// Returns the first source file of each of `debugger`'s modules, in memory
-// order, that `line` names, in its module or any module.
+// Returns each source file of `debugger`'s modules, in memory order, that
+// `line` names, in its module or any module.
 std::vector<ModuleFile> FindSourceFiles(const Debugger& debugger,
                                         const DebugLine& line) {
   const std::string file = gb::NormalizePath(line.file);
@@ -230,7 +230,6 @@ std::vector<ModuleFile> FindSourceFiles(const Debugger& debugger,
     for (int index = 0; index < static_cast<int>(paths.size()); ++index) {
       if (SourcePathEndsWith(paths[index], file)) {
         found.push_back({.module = id, .file = index});
-        break;
       }
     }
   }
@@ -322,6 +321,7 @@ void OzzyApp::BreakMode::OnEnter() {
   opened_panel_ = !app_->views_.AreToolViewsShown();
   app_->SetPanelOpen(true);
   AddViews();
+  app_->debug_commands_->SetBreakMode(true);
   if (app_->views_.IsDrawn(&app_->code_view_)) {
     app_->views_.SetFocus(&app_->code_view_);
   }
@@ -397,6 +397,7 @@ void OzzyApp::BreakMode::OnExit() {
     debugger_view.shown = app_->views_.IsShown(debugger_view.view);
   }
   view_registrations_.clear();
+  app_->debug_commands_->SetBreakMode(false);
   app_->code_view_.Clear();
   app_->registers_view_.Clear();
   command_registrations_.clear();
@@ -483,17 +484,26 @@ absl::Status OzzyApp::BreakMode::ShowLine(const DebugLine& line) {
     return CommandError(
         absl::StrCat(FormatLocation(line), " is in no module's source files."));
   }
-  if (files.size() > 1) {
-    std::vector<std::string> names;
-    for (const ModuleFile& file : files) {
-      names.push_back(FormatLocation(
-          DebugLine{.module = debugger_->GetModule(file.module)->name,
-                    .file = line.file,
-                    .line = line.line}));
-    }
+
+  // The same file in modules of one name (a program loaded more than once) is
+  // shown in the first. Any other files it names fail it, listing them.
+  const DebugModule* const first = debugger_->GetModule(files.front().module);
+  const std::string_view first_path =
+      first->map->GetFiles()[files.front().file];
+  std::vector<std::string> places;
+  bool same = true;
+  for (const ModuleFile& file : files) {
+    const DebugModule* const module = debugger_->GetModule(file.module);
+    const std::string_view path = module->map->GetFiles()[file.file];
+    same = same && absl::EqualsIgnoreCase(module->name, first->name) &&
+           path == first_path;
+    places.push_back(absl::StrCat("\"", module->name, "\" ", path));
+  }
+  if (!same) {
     return CommandError(
-        absl::StrCat(FormatLocation(line), " is in several modules: ",
-                     absl::StrJoin(names, ", "), ". Name its module."));
+        absl::StrCat(FormatLocation(line),
+                     " names several files: ", absl::StrJoin(places, ", "),
+                     ". Name its module, or more of its path."));
   }
   if (!app_->code_view_.ShowFile(files.front().module, files.front().file,
                                  line.line - 1)) {
