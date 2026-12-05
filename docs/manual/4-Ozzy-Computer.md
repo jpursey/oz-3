@@ -386,6 +386,7 @@ Each of the left, right, and bottom is as big as its views want, up to a quarter
 | ------- | ------------------------- | --------------------------------------------------------------------------------------------------------- |
 | status  | The header, in inverse    | Whether the Ozzy is on, its clock rate, its speed over the last second (once one has run), and each drive's disk; or, while it is stopped, why (see [Debugging](#debugging)) |
 | log     | The bottom, in a Log tab  | What commands said and what the Ozzy did, the last 1000 lines, newest at the bottom; hidden until `view log` or `help` shows it, or a program shuts the Ozzy down, each of which shows the bottom and selects the log's tab too |
+| registers | The right, in a Debug tab | While the Ozzy is stopped, the current core's registers, and where each core is (see [Debugging](#debugging)) |
 | prompt  | The footer                | `> ` and the command being typed                                                                          |
 | error   | Over everything, framed   | A command's error, or why a power on failed, until Enter or Escape dismisses it, open panel or not        |
 
@@ -404,7 +405,7 @@ A command's name and a drive are written in any case, and a drive with or withou
 | `eject <drive>`            |            | Takes the disk out of a drive, as a floppy pulled, losing what the Ozzy's file system hadn't written to it            |
 | `drives`                   |            | Lists each drive and the path of its disk                                                                             |
 | `stats`                    |            | Says how the Ozzy has run so far, as `--stats` does, and its clock rate and speed                                     |
-| `view <name>`              | Ctrl+L for `log` | Shows or hides a view, `status` or `log`, wherever it is; showing it shows its area and selects its tab too       |
+| `view <name>`              | Ctrl+L for `log` | Shows or hides a view, `status`, `log`, or `registers`, wherever it is; showing it shows its area and selects its tab too |
 | `area left \| right \| bottom` | Ctrl+Alt+Left, Right, Down | Shows or hides an area, which stays as it was set while the panel is closed and opened  |
 | `layout [full \| between]` | Ctrl+Alt+Up | Lays the bottom out across the whole width (full), or below the Ozzy only, between the left and right (between), or without either, switches between them |
 | `break`                    | Ctrl+Alt+B | Stops the Ozzy before the next instruction any core runs, while it is on (see [Debugging](#debugging))                |
@@ -417,7 +418,29 @@ A command's name and a drive are written in any case, and a drive with or withou
 
 The debugger **stops** the whole Ozzy at once: every core and device, before the next instruction a core runs. `break` (Ctrl+Alt+B) stops it, and a program can ask it to stop a core with the debug port's break. A stop puts `ozzyterm` in **break mode**, which opens the panel, if it wasn't open, focusing the prompt, and shows the log. The status says why each core that stopped did (`Stopped: core 0 at breakpoint 2, core 2 stepped`), and the log says that, and where each of them is: where it is in its module, by the nearest label before it if its module has a map, the address, and the source line, if its map has one (`Core 0 is at "OZOS.SYS"[MAIN@LOOP+2] (2:1012), kernel.oza:42.`). The first of them is the **current core**, which the steps run.
 
-While it is stopped, the Ozzy stays where it stopped, its view showing what it last drew, and gets no keys, with the panel open or not. Every core but those that stopped is wherever it was in its own instruction, as a core may be partway through one. Continuing, or a step, leaves break mode, and closes the panel if break mode opened it, and the Ozzy runs on exactly as if it had never stopped. A stop ends every step in progress, so a core stepped over a call while another stops the Ozzy is left where it got to. Powering the Ozzy off, or restarting it, leaves break mode too.
+Break mode adds the debugger's views to the panel, and takes them away when it ends: the registers, in a `Debug` tab on the right. The right holds nothing outside break mode, so it appears with them, unless `area right` hid it. Each is shown or hidden as `view` last left it, which it keeps through later stops, and `view` sets outside break mode too, for the next stop.
+
+The **registers** view shows the current core: where it is, as the log says, its registers in hexadecimal, two to a line, its status flags, and its banks. Then it says where each other core is. The flags are `ZSCOIWN` (see [Flags](2-Specifications.md#flags)), each its letter while set, or `-`, and the banks are the core's `CODE`, `STACK`, `DATA`, and `EXTRA` banks, from `MB`. It takes no keys.
+
+```
+Core 0: at "OZOS.SYS"[MAIN+4] (2:1004), kernel.oza:12
+R0 0000  R1 0001
+R2 0000  R3 0000
+R4 0000  R5 0000
+R6 0000  R7 0000
+IP 0004  SP FFF2
+FP 0000  MB 0222
+BC 1000  BS 2000
+BD 3000  BE 0000
+ST 0011  Z---I--
+Banks C2 S2 D2 E0
+Core 1: partway through the instruction at "OZOS.SYS"[MAIN@LOOP+2] (2:1012), kernel.oza:42
+Core 2: idle
+```
+
+A core is at an address while it is before an instruction, or else partway through the instruction at an address, idle, waiting, starting an interrupt, or returning from one. A core partway through an instruction has run some of its microcode: its `IP` is already past the instruction, and its registers, `ST` included, are as that microcode left them.
+
+While it is stopped, the Ozzy stays where it stopped, its view showing what it last drew, and gets no keys, with the panel open or not, so F6 passes over it. Every core but those that stopped is wherever it was in its own instruction, as a core may be partway through one. Continuing, or a step, leaves break mode, and closes the panel if break mode opened it, and the Ozzy runs on exactly as if it had never stopped. A stop ends every step in progress, so a core stepped over a call while another stops the Ozzy is left where it got to. Powering the Ozzy off, or restarting it, leaves break mode too.
 
 | Command    | Hot key   | What                                                                                       |
 | ---------- | --------- | ------------------------------------------------------------------------------------------ |

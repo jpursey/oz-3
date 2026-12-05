@@ -9,7 +9,6 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
-#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <string>
@@ -28,6 +27,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/time/time.h"
+#include "absl/types/span.h"
 #include "gb/cli/cli.h"
 #include "gb/cli/cli_writer.h"
 #include "gb/cli/run_command_line.h"
@@ -36,7 +36,6 @@
 #include "gb/game/game_state.h"
 #include "oz3/core/cpu_core.h"
 #include "oz3/core/processor.h"
-#include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debug_text.h"
 #include "oz3/debugger/debugger.h"
 #include "oz3/devices/keyboard/keyboard.h"
@@ -205,49 +204,6 @@ absl::Status CommandError(std::string_view message) {
   return absl::FailedPreconditionError(message);
 }
 
-//==============================================================================
-// Break mode
-//==============================================================================
-
-// Returns `address` for the user: where it is in its module, if it is in one,
-// and the address ("\"OZOS.SYS\"[MAIN+2] (2:1012)"), and the source line that
-// wrote it, if its module's map says (", main.oza:12").
-std::string DescribeAddress(const Debugger& debugger, DebugAddress address) {
-  std::string text = FormatAddress(debugger, address);
-  const std::string absolute = FormatLocation(address);
-  if (text != absolute) {
-    absl::StrAppend(&text, " (", absolute, ")");
-  }
-  const std::optional<DebugAddressInfo> info = debugger.FindAddress(address);
-  if (!info.has_value() || info->statement == nullptr) {
-    return text;
-  }
-  const ProgramMap* const map = debugger.GetModule(info->module)->map.get();
-  const ProgramMap::Location& location = info->statement->location;
-  absl::StrAppend(&text, ", ", gb::RemoveFolder(map->GetFiles()[location.file]),
-                  ":", location.line + 1);
-  return text;
-}
-
-// Returns where `core` is, for the user: at an address while it is stopped
-// before an instruction, or else idle, waiting, or running (partway through
-// an instruction or an interrupt's start).
-std::string DescribeCore(const Debugger& debugger, const CpuCore& core) {
-  const CpuCore::State state = core.GetState();
-  if (state == CpuCore::State::kTrap) {
-    return absl::StrCat(
-        "at ", DescribeAddress(debugger, {.bank = core.GetTrapBank(),
-                                          .address = core.GetTrapAddress()}));
-  }
-  if (state == CpuCore::State::kIdle) {
-    return "idle";
-  }
-  if (state == CpuCore::State::kWaiting) {
-    return "waiting";
-  }
-  return "running";
-}
-
 }  // namespace
 
 //==============================================================================
@@ -273,6 +229,13 @@ class OzzyApp::BreakMode final : public gb::GameState {
   // Registers `def` until OnExit.
   void AddCommand(CommandDef def);
 
+  // Makes `core` the current core, which steps run and the views show.
+  void SetCurrentCore(int core);
+
+  // Adds the debugger's views to the app's view set until OnExit, each where
+  // the app places it, and shown as `view` last left it.
+  void AddViews();
+
   // Closes the panel if break mode opened it, and leaves break mode, so the
   // app runs the Ozzy to its next stop.
   void Resume();
@@ -291,6 +254,7 @@ class OzzyApp::BreakMode final : public gb::GameState {
   bool opened_panel_ = false;
 
   std::vector<CommandRegistration> command_registrations_;
+  std::vector<ViewRegistration> view_registrations_;
 };
 
 void OzzyApp::BreakMode::OnEnter() {
@@ -298,12 +262,14 @@ void OzzyApp::BreakMode::OnEnter() {
   debugger_ = app_->host_->GetDebugger();
   processor_ = app_->host_->GetOzzy()->GetProcessor();
   const DebugStops& stops = debugger_->GetStops();
-  core_ = 0;
+  int core = 0;
   if (!stops.empty()) {
-    core_ = stops.front().core;
+    core = stops.front().core;
   }
+  SetCurrentCore(core);
 
-  // The log says where each core that stopped is, until views show it.
+  // The log keeps where each core that stopped is, as the views show only the
+  // latest stop.
   std::vector<std::string> lines = {FormatStops(stops)};
   for (const DebugStop& stop : stops) {
     lines.push_back(absl::StrCat(
@@ -315,6 +281,7 @@ void OzzyApp::BreakMode::OnEnter() {
   app_->machine_view_.SetPaused(true);
   opened_panel_ = !app_->views_.AreToolViewsShown();
   app_->SetPanelOpen(true);
+  AddViews();
 
   AddCommand({.name = "continue",
               .usage = "continue",
@@ -357,7 +324,25 @@ void OzzyApp::BreakMode::AddCommand(CommandDef def) {
       app_->commands_.Register(std::make_unique<CommandDef>(std::move(def))));
 }
 
+void OzzyApp::BreakMode::SetCurrentCore(int core) {
+  core_ = core;
+  app_->registers_view_.Show(debugger_, processor_, core_);
+}
+
+void OzzyApp::BreakMode::AddViews() {
+  for (const DebuggerView& debugger_view : app_->debugger_views_) {
+    view_registrations_.push_back(
+        app_->views_.Add(debugger_view.view, debugger_view.placement));
+    app_->views_.SetShown(debugger_view.view, debugger_view.shown);
+  }
+}
+
 void OzzyApp::BreakMode::OnExit() {
+  for (DebuggerView& debugger_view : app_->debugger_views_) {
+    debugger_view.shown = app_->views_.IsShown(debugger_view.view);
+  }
+  view_registrations_.clear();
+  app_->registers_view_.Clear();
   command_registrations_.clear();
   app_->machine_view_.SetPaused(false);
 }
@@ -403,7 +388,7 @@ absl::StatusOr<std::string> OzzyApp::BreakMode::RunCore(
     return CommandError(absl::StrFormat(
         "\"%s\" isn't a core. The Ozzy's cores are 0 to %d.", text, count - 1));
   }
-  core_ = core;
+  SetCurrentCore(core);
   return absl::StrCat("Core ", core, " is the current core, ",
                       DescribeCore(*debugger_, *processor_->GetCore(core)),
                       ".");
@@ -433,6 +418,11 @@ OzzyApp::OzzyApp() {
   views_.SetShown(&prompt_view_, true);
   views_.SetFocus(&machine_view_);
   RegisterCommands();
+
+  // The debugger's views, which break mode adds, shown at first.
+  debugger_views_.push_back(
+      {.view = &registers_view_,
+       .placement = {.area = ViewArea::kRight, .tab = "Debug", .order = 1}});
 
   state_context_.SetPtr<OzzyApp>(this);
   states_ = gb::GameStateMachine::Create(&state_context_);
@@ -888,7 +878,7 @@ void OzzyApp::RegisterCommands() {
   add({.name = "view",
        .args = "$view=%ident",
        .usage = "view <name>",
-       .summary = "Shows or hides a view: status or log.",
+       .summary = "Shows or hides a view: status, log, or registers.",
        .description = "While the log has focus (F6), Up, Down, PageUp, "
                       "PageDown, Home, and End scroll it.",
        .hot_keys = {{kLogKey, "log"}},
@@ -1024,19 +1014,42 @@ absl::StatusOr<std::string> OzzyApp::RunStats(const CommandArgs&) const {
 
 absl::StatusOr<std::string> OzzyApp::RunView(const CommandArgs& args) {
   const std::string_view name = args.GetString("view");
-  for (View* const view :
-       std::initializer_list<View*>{&status_view_, &log_view_}) {
+  std::vector<View*> views = {&status_view_, &log_view_};
+  for (DebuggerView& debugger_view : debugger_views_) {
+    views.push_back(debugger_view.view);
+  }
+  for (View* const view : views) {
     if (view->GetName() == name) {
-      if (views_.IsDrawn(view)) {
-        views_.SetShown(view, false);
-      } else {
-        views_.Reveal(view);
-      }
-      return std::string();
+      return ToggleView(view);
     }
   }
+  std::vector<std::string_view> names;
+  for (const View* const view : views) {
+    names.push_back(view->GetName());
+  }
   return CommandError(absl::StrFormat(
-      "\"%s\" isn't a view. The views are status and log.", name));
+      "\"%s\" isn't a view. The views are %s, and %s.", name,
+      absl::StrJoin(absl::MakeConstSpan(names).first(names.size() - 1), ", "),
+      names.back()));
+}
+
+std::string OzzyApp::ToggleView(View* view) {
+  // Outside break mode, a debugger's view is only set to be shown or hidden at
+  // the next stop.
+  for (DebuggerView& debugger_view : debugger_views_) {
+    if (debugger_view.view == view && !IsInBreakMode()) {
+      debugger_view.shown = !debugger_view.shown;
+      return absl::StrFormat("The %s view is %s in break mode.",
+                             view->GetName(),
+                             debugger_view.shown ? "shown" : "hidden");
+    }
+  }
+  if (views_.IsDrawn(view)) {
+    views_.SetShown(view, false);
+  } else {
+    views_.Reveal(view);
+  }
+  return std::string();
 }
 
 absl::StatusOr<std::string> OzzyApp::RunArea(const CommandArgs& args) {

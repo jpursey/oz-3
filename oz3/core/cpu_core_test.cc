@@ -1162,6 +1162,27 @@ TEST_F(CpuCoreTest, RunsAfterReset) {
   EXPECT_EQ(state.ip, 2);
 }
 
+TEST_F(CpuCoreTest, InstructionAddressIsWhereItWasFetched) {
+  ASSERT_TRUE(Init());
+  CoreState& state = GetState();
+  state.ResetCore({.bc = 0x100});
+
+  // The first NOP is partway through, with IP already past it.
+  Execute(1);
+  ASSERT_EQ(state.core.GetState(), CpuCore::State::kRunInstruction);
+  EXPECT_EQ(state.core.GetInstructionBank(), 0);
+  EXPECT_EQ(state.core.GetInstructionAddress(), 0x100);
+  EXPECT_EQ(state.ip, 1);
+
+  while (state.core.GetCycles() > GetCycles()) {
+    Execute(1);
+  }
+  Execute(1);
+  ASSERT_EQ(state.core.GetState(), CpuCore::State::kRunInstruction);
+  EXPECT_EQ(state.core.GetInstructionAddress(), 0x101);
+  EXPECT_EQ(state.ip, 2);
+}
+
 TEST_F(CpuCoreTest, CoreLockPreventsExecution) {
   ASSERT_TRUE(Init());
   CoreState& state = GetState();
