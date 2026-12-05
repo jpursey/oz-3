@@ -270,6 +270,9 @@ class OzzyApp::BreakMode final : public gb::GameState {
   void OnExit() override;
 
  private:
+  // Registers `def` until OnExit.
+  void AddCommand(CommandDef def);
+
   // Closes the panel if break mode opened it, and leaves break mode, so the
   // app runs the Ozzy to its next stop.
   void Resume();
@@ -313,21 +316,18 @@ void OzzyApp::BreakMode::OnEnter() {
   opened_panel_ = !app_->views_.AreToolViewsShown();
   app_->SetPanelOpen(true);
 
-  const auto add = [this](CommandDef def) {
-    command_registrations_.push_back(
-        app_->commands_.Register(std::make_unique<CommandDef>(std::move(def))));
-  };
-  add({.name = "continue",
-       .usage = "continue",
-       .summary = "Runs the Ozzy from where it stopped.",
-       .hot_keys = {{kContinueKey}},
-       .run = std::bind_front(&BreakMode::RunContinue, this)});
-  add({.name = "step",
-       .usage = "step",
-       .summary = "Runs the current core's next instruction.",
-       .hot_keys = {{kStepKey}},
-       .run = std::bind_front(&BreakMode::RunStep, this)});
-  add({.name = "over",
+  AddCommand({.name = "continue",
+              .usage = "continue",
+              .summary = "Runs the Ozzy from where it stopped.",
+              .hot_keys = {{kContinueKey}},
+              .run = std::bind_front(&BreakMode::RunContinue, this)});
+  AddCommand({.name = "step",
+              .usage = "step",
+              .summary = "Runs the current core's next instruction.",
+              .hot_keys = {{kStepKey}},
+              .run = std::bind_front(&BreakMode::RunStep, this)});
+  AddCommand(
+      {.name = "over",
        .usage = "over",
        .summary = "Steps the current core over calls and interrupts.",
        .description =
@@ -336,7 +336,8 @@ void OzzyApp::BreakMode::OnEnter() {
            "call or an interrupt runs until it returns.",
        .hot_keys = {{kOverKey}},
        .run = std::bind_front(&BreakMode::RunOver, this)});
-  add({.name = "out",
+  AddCommand(
+      {.name = "out",
        .usage = "out",
        .summary = "Runs the current core until its function returns.",
        .description =
@@ -344,11 +345,16 @@ void OzzyApp::BreakMode::OnEnter() {
            "it was, and IP equal to the word it popped.",
        .hot_keys = {{kOutKey}},
        .run = std::bind_front(&BreakMode::RunOut, this)});
-  add({.name = "core",
-       .args = "$core=%number",
-       .usage = "core <n>",
-       .summary = "Makes a core the current core, which steps run.",
-       .run = std::bind_front(&BreakMode::RunCore, this)});
+  AddCommand({.name = "core",
+              .args = "$core=%number",
+              .usage = "core <n>",
+              .summary = "Makes a core the current core, which steps run.",
+              .run = std::bind_front(&BreakMode::RunCore, this)});
+}
+
+void OzzyApp::BreakMode::AddCommand(CommandDef def) {
+  command_registrations_.push_back(
+      app_->commands_.Register(std::make_unique<CommandDef>(std::move(def))));
 }
 
 void OzzyApp::BreakMode::OnExit() {
