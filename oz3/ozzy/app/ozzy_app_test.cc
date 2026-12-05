@@ -1489,6 +1489,29 @@ TEST_F(OzzyAppTest, BreakKeyWorksWithThePanelClosed) {
                                       "[^:]+:[0-9]+\\.$"));
 }
 
+TEST_F(OzzyAppTest, BreakKeysChangesDontReachTheOzzy) {
+  LoadAtFirstPowerOn(kShutDownWithKeysHeld);
+  AddFrame({CtrlKey('B') | kKeyAlt}, {{.key = 2, .held = true}});
+  AddFrame({kKeyF5}, {{.key = 2, .held = false}});
+  AddFrame({}, {{.key = 3, .held = true}});
+  EXPECT_EQ(RunAppForFrames({}, 1), 0);
+  EXPECT_THAT(GetLogLines(), Contains("The Ozzy shut down, exit code 8."));
+}
+
+TEST_F(OzzyAppTest, BreakModeCommandsGoAtPowerOff) {
+  LoadAtFirstPowerOn(kBreakThenCall);
+  AddFrame();
+  std::vector<uint16_t> typed = {'o', 'f', 'f', kKeyEnter, kKeyF11};
+  for (const char c : std::string_view("core 0")) {
+    typed.push_back(c);
+  }
+  typed.push_back(kKeyEnter);
+  AddFrame(std::move(typed));
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_EQ(GetViewText("status"), "Ozzy: off, 1 MHz");
+  EXPECT_THAT(GetViewText("error"), HasSubstr("Unknown command \"core\"."));
+}
+
 TEST_F(OzzyAppTest, BreakCommand) {
   AddFrame({kPanelKey});
   AddLine("break");

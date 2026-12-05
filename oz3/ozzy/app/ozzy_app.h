@@ -213,14 +213,14 @@ class OzzyApp final : public gb::Game {
   // Break mode
   //----------------------------------------------------------------------------
 
-  // Returns whether the app is in break mode, which it enters and leaves at
-  // the state machine's update.
+  // Returns whether the app is in break mode. Its commands leave it at the
+  // state machine's next update.
   bool IsInBreakMode() const;
 
   // Enters break mode at once, as the Ozzy has stopped.
   void EnterBreakMode();
 
-  // Leaves break mode at the state machine's next update, if the app is in it.
+  // Leaves break mode at once, if the app is in it, as the Ozzy powers off.
   void LeaveBreakMode();
 
   //----------------------------------------------------------------------------
@@ -232,7 +232,7 @@ class OzzyApp final : public gb::Game {
   // commands', and those that move focus and select tabs) while it is open or
   // the app is in break mode, or else the break key, then the focused view. Key
   // changes go to the focused view, unless the typed keys moved focus to
-  // another view.
+  // another view or were the break key.
   void HandleKeys();
   void HandleKey(uint16_t key);
 

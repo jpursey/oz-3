@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/log/check.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
@@ -677,6 +678,7 @@ void OzzyApp::EnterBreakMode() {
 void OzzyApp::LeaveBreakMode() {
   if (IsInBreakMode()) {
     states_->ChangeState(gb::kNoGameStateId, gb::kNoGameStateId);
+    states_->Update(absl::ZeroDuration());
   }
 }
 
@@ -695,10 +697,12 @@ void OzzyApp::HandleKeys() {
     }
   }
 
-  // In a frame where the typed keys moved focus to another view, key changes
-  // are dropped, so the keys that moved it (such as the panel key's tap) don't
-  // reach that view.
-  if (views_.GetFocus() == focus) {
+  // In a frame where the typed keys moved focus to another view, or typed the
+  // break key, key changes are dropped, so the keys that moved it (such as the
+  // panel key's tap) don't reach that view, and a program never sees the break
+  // key.
+  if (views_.GetFocus() == focus &&
+      !absl::c_linear_search(keys.typed, kBreakKey)) {
     for (const KeyChange& change : keys.changes) {
       views_.HandleKeyChange(change);
     }
