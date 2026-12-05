@@ -36,6 +36,7 @@
 #include "gb/game/game_state.h"
 #include "oz3/core/cpu_core.h"
 #include "oz3/core/processor.h"
+#include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debug_text.h"
 #include "oz3/debugger/debugger.h"
 #include "oz3/devices/keyboard/keyboard.h"
@@ -267,6 +268,7 @@ void OzzyApp::BreakMode::OnEnter() {
     core = stops.front().core;
   }
   SetCurrentCore(core);
+  app_->memory_view_.Show(debugger_, processor_);
 
   // The log keeps where each core that stopped is, as the views show only the
   // latest stop. It isn't shown, so the stop moves no view but the panel's.
@@ -329,9 +331,10 @@ void OzzyApp::BreakMode::SetCurrentCore(int core) {
 }
 
 void OzzyApp::BreakMode::AddViews() {
+  const ViewBottomLayout layout = app_->views_.GetBottomLayout();
   for (const DebuggerView& debugger_view : app_->debugger_views_) {
-    view_registrations_.push_back(
-        app_->views_.Add(debugger_view.view, debugger_view.placement));
+    view_registrations_.push_back(app_->views_.Add(
+        debugger_view.view, debugger_view.GetPlacement(layout)));
     app_->views_.SetShown(debugger_view.view, debugger_view.shown);
   }
 }
@@ -342,6 +345,7 @@ void OzzyApp::BreakMode::OnExit() {
   }
   view_registrations_.clear();
   app_->registers_view_.Clear();
+  app_->memory_view_.Clear();
   command_registrations_.clear();
   app_->machine_view_.SetPaused(false);
 }
@@ -418,10 +422,17 @@ OzzyApp::OzzyApp() {
   views_.SetFocus(&machine_view_);
   RegisterCommands();
 
-  // The debugger's views, which break mode adds, shown at first.
+  // The debugger's views, which break mode adds, shown at first but for the
+  // memory, which `mem` or `view` shows.
   debugger_views_.push_back(
       {.view = &registers_view_,
        .placement = {.area = ViewArea::kRight, .tab = "Debug", .order = 1}});
+  debugger_views_.push_back(
+      {.view = &memory_view_,
+       .placement = {.area = ViewArea::kBottom, .tab = "Memory"},
+       .between_placement =
+           ViewPlacement{.area = ViewArea::kBottom, .tab = "Log", .order = -1},
+       .shown = false});
 
   state_context_.SetPtr<OzzyApp>(this);
   states_ = gb::GameStateMachine::Create(&state_context_);
@@ -608,12 +619,25 @@ absl::Status OzzyApp::PowerOn() {
       .description = "Ctrl+Alt+B stops it whether the panel is open or not.",
       .hot_keys = {{kBreakKey}},
       .run = std::bind_front(&OzzyApp::RunBreak, this)}));
+  mem_command_ = commands_.Register(std::make_unique<CommandDef>(CommandDef{
+      .name = "mem",
+      .args = "$location=Text",
+      .usage = "mem <location>",
+      .summary = "Shows memory from a location in the memory view.",
+      .description =
+          "Outside break mode, it sets where the view starts at the next "
+          "stop. While the view has focus, Up and Down scroll it a row, "
+          "PageUp and PageDown a page, Ctrl+Up and Ctrl+Down a memory page "
+          "(1000h words), Ctrl+Left and Ctrl+Right go to the previous and "
+          "next bank, and Home goes back to the location.",
+      .run = std::bind_front(&OzzyApp::RunMem, this)}));
   return absl::OkStatus();
 }
 
 void OzzyApp::PowerOff() {
   LeaveBreakMode();
   break_command_.Reset();
+  mem_command_.Reset();
   machine_view_.Detach();
   host_->PowerOff();
   speed_percent_.reset();
@@ -877,7 +901,7 @@ void OzzyApp::RegisterCommands() {
   add({.name = "view",
        .args = "$view=%ident",
        .usage = "view <name>",
-       .summary = "Shows or hides a view: status, log, or registers.",
+       .summary = "Shows or hides a view: status, log, registers, or memory.",
        .description = "While the log has focus (F6), Up, Down, PageUp, "
                       "PageDown, Home, and End scroll it.",
        .hot_keys = {{kLogKey, "log"}},
@@ -1077,6 +1101,22 @@ absl::StatusOr<std::string> OzzyApp::RunLayout(const CommandArgs& args) {
         "\"%s\" isn't a layout. The layouts are full and between.", name));
   }
   views_.SetBottomLayout(layout);
+  if (IsInBreakMode()) {
+    // A view drawn before the move is still drawn after it, in its new tab,
+    // keeping focus if it had it.
+    const View* const focus = views_.GetFocus();
+    for (const DebuggerView& debugger_view : debugger_views_) {
+      const bool drawn = views_.IsDrawn(debugger_view.view);
+      views_.SetPlacement(debugger_view.view,
+                          debugger_view.GetPlacement(layout));
+      if (drawn) {
+        views_.Reveal(debugger_view.view);
+      }
+      if (focus == debugger_view.view && drawn) {
+        views_.SetFocus(debugger_view.view);
+      }
+    }
+  }
   return std::string();
 }
 
@@ -1100,6 +1140,39 @@ absl::StatusOr<std::string> OzzyApp::RunBreak(const CommandArgs&) {
     return CommandError("The Ozzy is stopped already.");
   }
   host_->GetDebugger()->BreakAll();
+  return std::string();
+}
+
+absl::StatusOr<std::string> OzzyApp::RunMem(const CommandArgs& args) {
+  const std::string_view text = args.GetText("location");
+  const absl::StatusOr<DebugLocation> location = ParseLocation(text);
+  if (!location.ok()) {
+    return CommandError(location.status().message());
+  }
+  const absl::StatusOr<std::vector<DebugAddress>> addresses =
+      host_->GetDebugger()->Resolve(*location);
+  if (!addresses.ok()) {
+    return CommandError(addresses.status().message());
+  }
+  if (addresses->empty()) {
+    return CommandError(absl::StrCat("No module has ", text, "."));
+  }
+  if (addresses->size() > 1) {
+    std::vector<std::string> places;
+    for (const DebugAddress& address : *addresses) {
+      places.push_back(FormatLocation(address));
+    }
+    return CommandError(absl::StrCat(
+        text, " is in several places: ", absl::StrJoin(places, ", "),
+        ". Name its module, or give an address."));
+  }
+  memory_view_.MoveTo(addresses->front());
+  if (!IsInBreakMode()) {
+    return absl::StrCat("The memory view shows ",
+                        FormatLocation(addresses->front()),
+                        " at the next stop.");
+  }
+  views_.Reveal(&memory_view_);
   return std::string();
 }
 
