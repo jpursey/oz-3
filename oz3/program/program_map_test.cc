@@ -206,6 +206,37 @@ TEST(ProgramMapTest, StatementsOverlap) {
   ExpectInvalid(parts, "statements at offsets 3 and 3 in segment 0 overlap");
 }
 
+TEST(ProgramMapTest, StatementContinues) {
+  // The statements are in order once created, so the last continues the first.
+  MapParts parts;
+  parts.statements = {
+      {.segment = 0,
+       .offset = 2,
+       .size = 1,
+       .location = {.line = 4},
+       .continues = true},
+      {.segment = 0, .offset = 0, .size = 2, .location = {.line = 4}}};
+  absl::StatusOr<ProgramMap> map = CreateMap(parts);
+  ASSERT_TRUE(map.ok()) << map.status();
+  EXPECT_FALSE(map->GetStatements()[0].continues);
+  EXPECT_TRUE(map->GetStatements()[1].continues);
+
+  // It continues only a statement right before it, at its location.
+  parts.statements[0].location.line = 5;
+  ExpectInvalid(parts,
+                "The statement at offset 2 in segment 0 continues no "
+                "statement right before it at its location");
+  parts.statements[0].location.line = 4;
+  parts.statements[0].offset = 3;
+  ExpectInvalid(parts, "The statement at offset 3 in segment 0 continues no");
+  parts.statements[0].offset = 0;
+  parts.statements[0].segment = 1;
+  ExpectInvalid(parts, "The statement at offset 0 in segment 1 continues no");
+  parts.statements = {
+      {.segment = 0, .offset = 0, .size = 1, .continues = true}};
+  ExpectInvalid(parts, "The statement at offset 0 in segment 0 continues no");
+}
+
 TEST(ProgramMapTest, StatementLocation) {
   MapParts parts;
   parts.statements = {

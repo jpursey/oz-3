@@ -217,6 +217,9 @@ class ProgramAssembler final {
     int size = 0;  // The words it writes, if any.
     std::string_view scope;
     StatementContents contents;
+
+    // The reading of a line that wrote it (see line_reads_).
+    int line_read = 0;
   };
 
   // A segment declared with .SEGMENT, or the default program's one segment,
@@ -613,6 +616,11 @@ class ProgramAssembler final {
   std::vector<std::unique_ptr<ProgramMacro>> repeats_;
   int repetitions_ = 0;
   absl::flat_hash_map<gb::LexerContentId, Expansion> expansions_;
+
+  // The lines read outside an expansion, each of which numbers the statements
+  // it writes, its expansions' included. A line read again (in a file included
+  // twice) is a new reading.
+  int line_reads_ = 0;
 
   // Errors, and each one's formatted message, to report each error once. An
   // error's invocations follow it in `errors_`, but only it counts, in
@@ -1046,6 +1054,7 @@ void ProgramAssembler::ReadContent(gb::LexerContentId content) {
 
 void ProgramAssembler::ReadLines(gb::LexerContentId content,
                                  std::vector<OpenIf>* ifs) {
+  const bool expanded = expansions_.contains(content);
   while (!stopped_) {
     if (!ifs->empty() && ifs->back().state != IfState::kAssembling) {
       const SkippedLine skipped = SkipLine(content, ifs);
@@ -1056,7 +1065,7 @@ void ProgramAssembler::ReadLines(gb::LexerContentId content,
         continue;
       }
     }
-    if (!expansions_.contains(content) && !ValidateNoMacroLabel(content)) {
+    if (!expanded && !ValidateNoMacroLabel(content)) {
       if (!ReadInvalidLine(content, ifs)) {
         return;
       }
@@ -1070,6 +1079,9 @@ void ProgramAssembler::ReadLines(gb::LexerContentId content,
         return;
       }
       continue;
+    }
+    if (!expanded) {
+      ++line_reads_;
     }
     ReadLine(content, *line, ifs);
     if (line->GetToken("end").IsEnd()) {
@@ -1908,7 +1920,8 @@ void ProgramAssembler::AddStatement(const gb::Token& token,
        .offset = static_cast<uint16_t>(GetSegment().reserved_size),
        .size = static_cast<int>(size),
        .scope = scope_,
-       .contents = std::move(contents)});
+       .contents = std::move(contents),
+       .line_read = line_reads_});
 }
 
 void ProgramAssembler::UseSegment(const gb::Token& token) {
@@ -2486,16 +2499,31 @@ ProgramMap ProgramAssembler::BuildMap() {
                                                    : "");
   }
 
-  // Statements that write no words, such as .CONST, aren't in the map.
+  // Statements that write no words, such as .CONST, aren't in the map. Each
+  // continues the one before it in its segment if the same reading of a line
+  // wrote both, one right after the other. A segment's statements are read in
+  // offset order, as its reserved size only grows.
   std::vector<ProgramMap::Statement> statements;
   statements.reserve(statements_.size());
+  std::vector<int> line_reads;  // Of each statement in `statements`.
+  line_reads.reserve(statements_.size());
+  std::vector<int> last(segments_.size(), -1);  // In `statements`.
   for (const Statement& statement : statements_) {
-    if (statement.size > 0) {
-      statements.push_back({.segment = statement.segment,
-                            .offset = statement.offset,
-                            .size = statement.size,
-                            .location = GetMapLocation(statement.token)});
+    if (statement.size == 0) {
+      continue;
     }
+    ProgramMap::Statement map_statement = {
+        .segment = statement.segment,
+        .offset = statement.offset,
+        .size = statement.size,
+        .location = GetMapLocation(statement.token)};
+    const int before = last[statement.segment];
+    map_statement.continues =
+        before >= 0 && line_reads[before] == statement.line_read &&
+        ProgramMap::CanContinue(statements[before], map_statement);
+    last[statement.segment] = static_cast<int>(statements.size());
+    statements.push_back(map_statement);
+    line_reads.push_back(statement.line_read);
   }
 
   std::vector<ProgramMap::Label> labels;

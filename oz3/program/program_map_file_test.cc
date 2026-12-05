@@ -109,6 +109,11 @@ ProgramMap MakeMap() {
         .offset = 2,
         .size = 1,
         .location = {.file = 1, .line = 0}},
+       {.segment = 0,
+        .offset = 3,
+        .size = 2,
+        .location = {.file = 1, .line = 0},
+        .continues = true},
        {.segment = 1,
         .offset = 6,
         .size = 3,
@@ -226,9 +231,9 @@ TEST_F(ProgramMapFileTest, ReadRepeatedChunk) {
 
 TEST_F(ProgramMapFileTest, ReadChunkOfOtherVersion) {
   std::vector<gb::ChunkWriter> chunks = MakeEmptyChunks();
-  chunks[kStatements] = MakeEmptyChunk(kChunkTypeProgramMapStatements, 2);
+  chunks[kStatements] = MakeEmptyChunk(kChunkTypeProgramMapStatements, 1);
   WriteChunks(kChunkTypeProgramMap, chunks);
-  ExpectReadFails("has a STMT chunk of version 2, which this doesn't read");
+  ExpectReadFails("has a STMT chunk of version 1, which this doesn't read");
 }
 
 TEST_F(ProgramMapFileTest, ReadChunkTooSmallForItsEntries) {
@@ -282,6 +287,16 @@ TEST_F(ProgramMapFileTest, ReadConstantWithBadWordValueFlag) {
       .name = constants.AddString("N"), .has_word_value = 2};
   WriteChunks(kChunkTypeProgramMap, chunks);
   ExpectReadFails("has the constant N with has_word_value 2");
+}
+
+TEST_F(ProgramMapFileTest, ReadStatementWithBadContinuesFlag) {
+  std::vector<gb::ChunkWriter> chunks = MakeEmptyChunks();
+  chunks[kStatements] = gb::ChunkWriter::New<ProgramMapFileStatement>(
+      kChunkTypeProgramMapStatements, kProgramMapChunkVersion, 1);
+  *chunks[kStatements].GetChunkData<ProgramMapFileStatement>() = {
+      .size = 1, .continues = 2};
+  WriteChunks(kChunkTypeProgramMap, chunks);
+  ExpectReadFails("has statement 0 with continues 2, which must be 0 or 1");
 }
 
 TEST_F(ProgramMapFileTest, ReadMapThatIsNotValid) {

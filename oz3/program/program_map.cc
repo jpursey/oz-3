@@ -144,6 +144,13 @@ SegmentOffset GetSegmentOffset(const ProgramMap::Label& label) {
 
 }  // namespace
 
+bool ProgramMap::CanContinue(const Statement& before,
+                             const Statement& statement) {
+  return before.segment == statement.segment &&
+         before.offset + before.size == statement.offset &&
+         before.location == statement.location;
+}
+
 absl::StatusOr<ProgramMap> ProgramMap::Create(std::vector<std::string> files,
                                               std::vector<std::string> segments,
                                               std::vector<Statement> statements,
@@ -187,19 +194,26 @@ absl::StatusOr<ProgramMap> ProgramMap::Create(std::vector<std::string> files,
     }
   }
 
-  // Statements can only be validated as not overlapping once they are in
-  // order.
+  // Statements can only be validated as not overlapping, or continuing the
+  // one before them, once they are in order.
   absl::c_sort(statements, [](const Statement& a, const Statement& b) {
     return GetSegmentOffset(a) < GetSegmentOffset(b);
   });
-  for (int i = 1; i < static_cast<int>(statements.size()); ++i) {
-    const Statement& before = statements[i - 1];
+  for (int i = 0; i < static_cast<int>(statements.size()); ++i) {
+    const Statement* before = i > 0 ? &statements[i - 1] : nullptr;
     const Statement& statement = statements[i];
-    if (before.segment == statement.segment &&
-        before.offset + before.size > statement.offset) {
+    if (before != nullptr && before->segment == statement.segment &&
+        before->offset + before->size > statement.offset) {
       return absl::InvalidArgumentError(absl::StrCat(
-          "The statements at offsets ", before.offset, " and ",
+          "The statements at offsets ", before->offset, " and ",
           statement.offset, " in segment ", statement.segment, " overlap"));
+    }
+    if (statement.continues &&
+        (before == nullptr || !CanContinue(*before, statement))) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          "The statement at offset ", statement.offset, " in segment ",
+          statement.segment,
+          " continues no statement right before it at its location"));
     }
   }
   absl::c_sort(labels, [](const Label& a, const Label& b) {

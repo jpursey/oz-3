@@ -54,7 +54,8 @@ gb::ChunkWriter WriteStatements(
                   .offset = statement.offset,
                   .size = statement.size,
                   .file = statement.location.file,
-                  .line = statement.location.line};
+                  .line = statement.location.line,
+                  .continues = statement.continues ? 1 : 0};
   }
   return writer;
 }
@@ -284,11 +285,16 @@ bool MapFileReader::ReadStatements(gb::ChunkReader& chunk) {
   statements_.resize(entries.size());
   for (int i = 0; i < static_cast<int>(entries.size()); ++i) {
     const ProgramMapFileStatement& entry = entries[i];
+    if (entry.continues != 0 && entry.continues != 1) {
+      return Fail(absl::StrCat("has statement ", i, " with continues ",
+                               entry.continues, ", which must be 0 or 1"));
+    }
     ProgramMap::Statement& statement = statements_[i];
     statement.segment = entry.segment;
     statement.offset = entry.offset;
     statement.size = entry.size;
     statement.location = {.file = entry.file, .line = entry.line};
+    statement.continues = entry.continues == 1;
   }
   return true;
 }

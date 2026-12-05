@@ -5,6 +5,7 @@
 
 #include "oz3/debugger/debugger.h"
 
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -331,6 +332,14 @@ TEST_F(DebuggerTest, ResolveInvalidRelative) {
   EXPECT_FALSE(debugger_.Resolve(Label("MAIN", -1)).ok());
   EXPECT_FALSE(debugger_.Resolve(Segment(-1, 0)).ok());
   EXPECT_FALSE(debugger_.Resolve(Segment(0, -1)).ok());
+
+  // An offset must be in a bank, so one from a label can't overflow.
+  EXPECT_TRUE(debugger_.Resolve(Label("MAIN", kMemoryBankMaxSize - 1)).ok());
+  EXPECT_FALSE(debugger_.Resolve(Label("MAIN", kMemoryBankMaxSize)).ok());
+  EXPECT_FALSE(
+      debugger_.Resolve(Label("MAIN", std::numeric_limits<int>::max())).ok());
+  EXPECT_TRUE(debugger_.Resolve(Segment(0, kMemoryBankMaxSize - 1)).ok());
+  EXPECT_FALSE(debugger_.Resolve(Segment(0, kMemoryBankMaxSize)).ok());
 }
 
 TEST_F(DebuggerTest, ResolveLabelInSeveralModules) {
@@ -480,6 +489,25 @@ TEST_F(DebuggerTest, ResolveLineInMacroOrIncludedTwice) {
   // A file included twice has each of its lines in both places.
   EXPECT_THAT(Resolve(Line("lib.oza", 1)),
               ElementsAre(At(segment, 2), At(segment, 5)));
+}
+
+TEST_F(DebuggerTest, ResolveLineInFileIncludedTwiceInARow) {
+  ASSERT_TRUE(file_system_.WriteFile("mem:/main.oza",
+                                     ".STACK 1\n"
+                                     ".INCLUDE \"lib.oza\"\n"
+                                     ".INCLUDE \"lib.oza\"\n"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/lib.oza", "  .DW 1\n"));
+  std::unique_ptr<AsmProgram> program = AssembleFile("mem:/main.oza");
+  ASSERT_NE(program, nullptr);
+  Attach();
+  DebugModule module = Load(*program, "A");
+  const DebugSegment segment = module.segments[0];
+  ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
+
+  // The two inclusions' words are next to each other, at the same line, but
+  // are still two places.
+  EXPECT_THAT(Resolve(Line("lib.oza", 1)),
+              ElementsAre(At(segment, 0), At(segment, 1)));
 }
 
 //==============================================================================

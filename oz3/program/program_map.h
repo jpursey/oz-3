@@ -39,6 +39,13 @@ class ProgramMap final {
     int size = 0;  // In words, at least 1.
     Location location;
 
+    // Whether the statement continues the one before it in its segment: the
+    // same reading of a line wrote both, one right after the other. A line
+    // that uses a macro, or is a .REPT, can write several statements, which
+    // are one place in the program, at the first of them. A line read again
+    // (in a file included twice) starts again.
+    bool continues = false;
+
     bool operator==(const Statement&) const = default;
   };
 
@@ -74,6 +81,8 @@ class ProgramMap final {
   // - A statement's segment is out of range, its size is less than 1, it
   //   starts before 0 or passes the end of a segment, or it overlaps another
   //   statement in its segment.
+  // - A statement continues one that isn't right before it in its segment, or
+  //   is at another location.
   // - A label's segment is out of range, or its offset is before 0 or past the
   //   end of a segment.
   // - A label or constant has no name, or the name of another label or
@@ -85,6 +94,11 @@ class ProgramMap final {
                                            std::vector<Statement> statements,
                                            std::vector<Label> labels,
                                            std::vector<Constant> constants);
+
+  // Returns whether `statement` can continue `before` (see
+  // Statement::continues): it starts where `before` ends in its segment, at
+  // its location.
+  static bool CanContinue(const Statement& before, const Statement& statement);
 
   // Constructs an empty map.
   ProgramMap() = default;

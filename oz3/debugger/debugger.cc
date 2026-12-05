@@ -63,18 +63,24 @@ absl::Status ValidateLocation(const DebugLine& line) {
   return absl::OkStatus();
 }
 
-absl::Status ValidateLocation(const DebugLabel& label) {
-  if (label.offset < 0) {
-    return absl::InvalidArgumentError("An offset can't be negative");
+// Returns an error if `offset` isn't in a bank, as ParseLocation's are.
+absl::Status ValidateOffset(int offset) {
+  if (offset < 0 || offset >= kMemoryBankMaxSize) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("Offset ", offset, " isn't in a bank"));
   }
   return absl::OkStatus();
 }
 
+absl::Status ValidateLocation(const DebugLabel& label) {
+  return ValidateOffset(label.offset);
+}
+
 absl::Status ValidateLocation(const DebugSegmentOffset& offset) {
-  if (offset.segment < 0 || offset.offset < 0) {
-    return absl::InvalidArgumentError("A segment or offset can't be negative");
+  if (offset.segment < 0) {
+    return absl::InvalidArgumentError("A segment can't be negative");
   }
-  return absl::OkStatus();
+  return ValidateOffset(offset.offset);
 }
 
 // Appends to `addresses` the address `offset` words into `module`'s segment
@@ -126,17 +132,11 @@ void ResolveLocation(const DebugLine& location, const DebugModule& module,
 
   // A line can write several statements in a row (a macro's use, or a repeated
   // block), which are one place, at the first of them.
-  const ProgramMap::Statement* last = nullptr;
   for (const ProgramMap::Statement& statement : statements) {
-    const bool follows_last = last != nullptr &&
-                              last->location == statement.location &&
-                              last->segment == statement.segment &&
-                              last->offset + last->size == statement.offset;
     if (statement.location.line == found[statement.location.file] &&
-        !follows_last) {
+        !statement.continues) {
       AddSegmentAddress(module, statement.segment, statement.offset, addresses);
     }
-    last = &statement;
   }
 }
 

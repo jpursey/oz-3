@@ -243,7 +243,8 @@ class Debugger final : public TrapHandler {
   // that did. A label or segment offset past the end of its segment is in none.
   //
   // Returns an error if the location isn't valid: its bank isn't a memory
-  // bank's index, or its line, segment, or offset is out of range.
+  // bank's index, its line or segment is out of range, or its offset isn't in
+  // a bank's words.
   absl::StatusOr<std::vector<DebugAddress>> Resolve(
       const DebugLocation& location) const;
 

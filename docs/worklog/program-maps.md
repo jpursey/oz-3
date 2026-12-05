@@ -38,6 +38,11 @@ class ProgramMap final {
     int offset = 0;
     int size = 0;  // In words, at least 1.
     Location location;
+
+    // Whether the same reading of a line wrote the statement right after the
+    // one before it in its segment (a macro's use or a .REPT), so the two are
+    // one place. A line read again (in a file included twice) starts again.
+    bool continues = false;
   };
 
   // A label or local label, whose value is its offset in its segment.
@@ -133,6 +138,8 @@ sound as one assembled, `Create` validates that:
 - Every statement's segment is in range, its size is at least 1, it doesn't
   pass the end of a segment (64 Kiw), and no two statements in a segment
   overlap.
+- A statement that continues another is right after it in its segment, at
+  its location.
 - Every label's segment is in range, and its offset is from 0 to the end of a
   segment (a label can be at the end of a full segment).
 - Label and constant names aren't empty, and each is used once among both, as
@@ -145,17 +152,21 @@ It doesn't check the map against a `Program`, which a map file doesn't hold.
 
 - A Game Bits chunk file of type `OZMP`, with at most one chunk each for the
   files (`FILE`), segments (`SEGM`), statements (`STMT`), labels (`LABL`), and
-  constants (`CNST`), each at version 1. The writer writes all five, and a
+  constants (`CNST`), each at version 2. The writer writes all five, and a
   chunk the file doesn't have reads as empty. Strings are null terminated
   `ChunkPtr<const char>`s (an empty one is written as its terminator alone,
   and a null one reads as empty), and the rest are fixed size fields, with a
-  constant's word value beside a flag for whether it has one.
+  constant's word value beside a flag for whether it has one, and a flag for
+  whether a statement continues the one before it. (Version 2 added that
+  flag, in the statement's reserved field, and version 1 files are no longer
+  read: assembling the program again writes its map at version 2.)
 - Reading fails if the file can't be opened, isn't a chunk file or is
   corrupt, or is another type of chunk file; if a chunk is given twice, is a
   version this doesn't read, or is too small for its count of entries; if a
-  string isn't in its chunk or doesn't end there; if a word value flag isn't
-  0 or 1; or if `Create` rejects the map. Other chunk types are skipped, so a
-  later version can add chunks that older readers ignore.
+  string isn't in its chunk or doesn't end there; if a word value or
+  continues flag isn't 0 or 1; or if `Create` rejects the map. Other chunk
+  types are skipped, so a later version can add chunks that older readers
+  ignore.
 - `ChunkReader` validates entries and strings against the chunk's size (Game
   Bits *Validate chunk contents*), so a corrupt map file fails to read rather
   than reading out of bounds.
