@@ -523,7 +523,7 @@ TEST_F(OzzyHostDebuggerTest, SetModuleMapGivesTheMapNowAndAfterAPowerCycle) {
   ExpectMap(host->GetDebugger()->GetModule(kOsId), os->GetMap());
 }
 
-TEST_F(OzzyHostDebuggerTest, SetModuleMapComesBeforeTheBootRomsMap) {
+TEST_F(OzzyHostDebuggerTest, SetModuleMapReplacesTheBootRomsMap) {
   MakeTestImage(&file_system_, kImagePath);
   std::unique_ptr<AsmProgram> other = AssembleTestProgram(R"(
       .STACK 16
@@ -537,11 +537,23 @@ TEST_F(OzzyHostDebuggerTest, SetModuleMapComesBeforeTheBootRomsMap) {
   WriteMap(kOsMapPath, other->GetMap());
   std::unique_ptr<OzzyHost> host = CreateHost();
   ASSERT_NE(host, nullptr);
-  const absl::Status status = host->SetModuleMap("<BOOTROM>", kOsMapPath);
-  ASSERT_TRUE(status.ok()) << status;
 
+  // Given while off, the map is the boot ROM's at power on.
+  absl::Status status = host->SetModuleMap("<BOOTROM>", kOsMapPath);
+  ASSERT_TRUE(status.ok()) << status;
   ASSERT_TRUE(host->PowerOn().ok());
   ExpectMap(host->GetDebugger()->GetModule(kBootRomId), other->GetMap());
+
+  // Given while on, the boot ROM has the map now, and after a power cycle.
+  host->PowerOff();
+  WriteMap(kOsMapPath, GetBootRom().GetMap());
+  ASSERT_TRUE(host->PowerOn().ok());
+  status = host->SetModuleMap("<bootrom>", kOsMapPath);
+  ASSERT_TRUE(status.ok()) << status;
+  ExpectMap(host->GetDebugger()->GetModule(kBootRomId), GetBootRom().GetMap());
+  host->PowerOff();
+  ASSERT_TRUE(host->PowerOn().ok());
+  ExpectMap(host->GetDebugger()->GetModule(kBootRomId), GetBootRom().GetMap());
 }
 
 TEST_F(OzzyHostDebuggerTest, SetModuleMapFailsForAMapThatDoesntFit) {
@@ -552,8 +564,11 @@ TEST_F(OzzyHostDebuggerTest, SetModuleMapFailsForAMapThatDoesntFit) {
   WriteMap(kOsMapPath, os->GetMap());
   std::unique_ptr<OzzyHost> host = CreateHost();
   ASSERT_NE(host, nullptr);
-  ASSERT_TRUE(host->PowerOn().ok());
 
+  // While off, against the boot ROM's module the host holds, and while on.
+  EXPECT_EQ(host->SetModuleMap("<BOOTROM>", kOsMapPath).code(),
+            absl::StatusCode::kInvalidArgument);
+  ASSERT_TRUE(host->PowerOn().ok());
   EXPECT_EQ(host->SetModuleMap("<BOOTROM>", kOsMapPath).code(),
             absl::StatusCode::kInvalidArgument);
   ExpectMap(host->GetDebugger()->GetModule(kBootRomId), GetBootRom().GetMap());
