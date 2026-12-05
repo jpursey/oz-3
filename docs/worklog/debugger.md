@@ -1196,7 +1196,7 @@ Depends on: CL9.
 - By hand: setting breakpoints in the boot ROM and the default loader in
   `ozzyterm` (left for the user, and said so in the PR).
 
-### CL17 [ ] ozzy/app, manual: The code command and breakpoint keys
+### CL17 [~] ozzy/app, manual: The code command and breakpoint keys
 
 Depends on: CL13.
 

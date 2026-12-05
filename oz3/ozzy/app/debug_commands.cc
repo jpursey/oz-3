@@ -26,6 +26,7 @@
 #include "oz3/core/core_types.h"
 #include "oz3/core/processor.h"
 #include "oz3/debugger/debug_text.h"
+#include "oz3/devices/keyboard/keyboard.h"
 
 namespace oz3 {
 
@@ -41,7 +42,7 @@ constexpr std::string_view kBpArgs = R"(
        [("core" $core=%number:"Expected a core" | $all="all")] |
    $action=("clear" | "enable" | "disable")
        ($id=%number | $all="all"):"Expected a breakpoint's id, or all" |
-   $action=("toggle" | "switch") $where=Text:"Expected a location" |
+   $action=("toggle" | "switch") [$where=Text] |
    $action="list"
   ):"Expected set, clear, toggle, enable, disable, switch, or list"
 )";
@@ -58,6 +59,10 @@ constexpr std::string_view kModuleArgs = R"(
 //==============================================================================
 // Text
 //==============================================================================
+
+// The hot keys of `bp toggle` and `bp switch`.
+constexpr uint16_t kToggleKey = kKeyF9;
+constexpr uint16_t kSwitchKey = kKeyF9 | kKeyCtrl;
 
 // The error a command returns for the user.
 absl::Status CommandError(std::string_view message) {
@@ -155,14 +160,52 @@ std::string DescribeSegment(const DebugSegment& segment) {
 }  // namespace
 
 //==============================================================================
+// Locations
+//==============================================================================
+
+absl::StatusOr<DebugLocation> ParseCommandLocation(std::string_view text) {
+  absl::StatusOr<DebugLocation> location = ParseLocation(text);
+  if (!location.ok()) {
+    return CommandError(
+        absl::StrCat(text, " isn't a location: ", location.status().message()));
+  }
+  return location;
+}
+
+absl::StatusOr<std::optional<DebugAddress>> ResolveOneAddress(
+    const Debugger& debugger, const DebugLocation& location) {
+  absl::StatusOr<std::vector<DebugAddress>> addresses =
+      debugger.Resolve(location);
+  if (!addresses.ok()) {
+    return CommandError(addresses.status().message());
+  }
+  if (addresses->size() > 1) {
+    return CommandError(absl::StrCat(
+        FormatLocation(location), " is in several places: ",
+        absl::StrJoin(*addresses, ", ",
+                      [&debugger](std::string* out, DebugAddress address) {
+                        absl::StrAppend(out,
+                                        DescribeAddress(debugger, address));
+                      }),
+        ". Name its module, or give an address."));
+  }
+  if (addresses->empty()) {
+    return std::nullopt;
+  }
+  return addresses->front();
+}
+
+//==============================================================================
 // DebugCommands
 //==============================================================================
 
 DebugCommands::DebugCommands(OzzyHost* host, CommandRegistry* commands,
-                             absl::AnyInvocable<void()> show_log)
+                             absl::AnyInvocable<void()> show_log,
+                             SelectedLocationCallback get_selected_location)
     : host_(host),
       debugger_(host->GetDebugger()),
-      show_log_(std::move(show_log)) {
+      show_log_(std::move(show_log)),
+      get_selected_location_(std::move(get_selected_location)) {
   registrations_.push_back(commands->Register(std::make_unique<CommandDef>(
       CommandDef{.name = "bp",
                  .args = std::string(kBpArgs),
@@ -174,17 +217,19 @@ DebugCommands::DebugCommands(OzzyHost* host, CommandRegistry* commands,
                      "on its module's cores, one core, or all.\n"
                      "bp clear <id> | all: Clears a breakpoint, or all of "
                      "them.\n"
-                     "bp toggle <location>: Sets a breakpoint, or clears "
-                     "those at the location's address.\n"
+                     "bp toggle [<location>]: Sets a breakpoint, or clears "
+                     "those at the location's address, or at the code "
+                     "view's selected line.\n"
                      "bp enable <id> | all: Enables a breakpoint, or all of "
                      "them.\n"
                      "bp disable <id> | all: Disables a breakpoint, or all of "
                      "them, keeping it to enable again.\n"
-                     "bp switch <location>: Disables the breakpoints at the "
-                     "location's address, or enables them if all are "
-                     "disabled.\n"
+                     "bp switch [<location>]: Disables the breakpoints at "
+                     "the location's address, or the code view's selected "
+                     "line, or enables them if all are disabled.\n"
                      "bp list: Lists the breakpoints, and whether each is "
                      "set, pending, or disabled.",
+                 .hot_keys = {{kToggleKey, "toggle"}, {kSwitchKey, "switch"}},
                  .run = std::bind_front(&DebugCommands::RunBp, this)})));
   registrations_.push_back(commands->Register(std::make_unique<CommandDef>(
       CommandDef{.name = "module",
@@ -207,34 +252,32 @@ DebugCommands::DebugCommands(OzzyHost* host, CommandRegistry* commands,
 
 absl::StatusOr<DebugLocation> DebugCommands::GetLocation(
     const CommandArgs& args) const {
-  const std::string_view text = args.GetText("where");
-  absl::StatusOr<DebugLocation> location = ParseLocation(text);
-  if (!location.ok()) {
-    return CommandError(
-        absl::StrCat(text, " isn't a location: ", location.status().message()));
+  return ParseCommandLocation(args.GetText("where"));
+}
+
+absl::StatusOr<DebugLocation> DebugCommands::GetLocationOrSelected(
+    const CommandArgs& args) {
+  if (!args.GetText("where").empty()) {
+    return GetLocation(args);
   }
-  return location;
+  std::optional<DebugLocation> location = get_selected_location_();
+  if (!location.has_value()) {
+    return CommandError(
+        "Give a location, as the code view has no selected line outside "
+        "break mode.");
+  }
+  return *std::move(location);
 }
 
 absl::StatusOr<std::vector<int>> DebugCommands::FindBreakpointsAt(
     const DebugLocation& location) const {
-  absl::StatusOr<std::vector<DebugAddress>> addresses =
-      debugger_->Resolve(location);
-  if (!addresses.ok()) {
-    return CommandError(addresses.status().message());
+  absl::StatusOr<std::optional<DebugAddress>> address =
+      ResolveOneAddress(*debugger_, location);
+  if (!address.ok()) {
+    return address.status();
   }
-  if (addresses->size() > 1) {
-    return CommandError(absl::StrCat(
-        FormatLocation(location), " is in several places: ",
-        absl::StrJoin(*addresses, ", ",
-                      [this](std::string* out, DebugAddress address) {
-                        absl::StrAppend(out,
-                                        DescribeAddress(*debugger_, address));
-                      }),
-        ". Name its module, or give an address."));
-  }
-  if (addresses->size() == 1) {
-    return debugger_->FindBreakpoints(addresses->front());
+  if (address->has_value()) {
+    return debugger_->FindBreakpoints(**address);
   }
 
   // A location in no module has only the pending breakpoints written as it is,
@@ -359,7 +402,7 @@ absl::StatusOr<std::string> DebugCommands::RunBpClear(const CommandArgs& args) {
 
 absl::StatusOr<std::string> DebugCommands::RunBpToggle(
     const CommandArgs& args) {
-  absl::StatusOr<DebugLocation> location = GetLocation(args);
+  absl::StatusOr<DebugLocation> location = GetLocationOrSelected(args);
   if (!location.ok()) {
     return location.status();
   }
@@ -387,7 +430,7 @@ absl::StatusOr<std::string> DebugCommands::RunBpEnable(const CommandArgs& args,
 
 absl::StatusOr<std::string> DebugCommands::RunBpSwitch(
     const CommandArgs& args) {
-  absl::StatusOr<DebugLocation> location = GetLocation(args);
+  absl::StatusOr<DebugLocation> location = GetLocationOrSelected(args);
   if (!location.ok()) {
     return location.status();
   }

@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -22,6 +23,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
@@ -36,6 +38,7 @@
 #include "gb/game/game_state.h"
 #include "oz3/core/cpu_core.h"
 #include "oz3/core/processor.h"
+#include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debug_text.h"
 #include "oz3/debugger/debugger.h"
 #include "oz3/devices/keyboard/keyboard.h"
@@ -204,6 +207,36 @@ absl::Status CommandError(std::string_view message) {
   return absl::FailedPreconditionError(message);
 }
 
+// A source file of a module's map, by the module's id and the file's index.
+struct ModuleFile {
+  int module = 0;
+  int file = 0;
+};
+
+// Returns the first source file of each of `debugger`'s modules, in memory
+// order, that `line` names, in its module or any module.
+std::vector<ModuleFile> FindSourceFiles(const Debugger& debugger,
+                                        const DebugLine& line) {
+  const std::string file = gb::NormalizePath(line.file);
+  std::vector<ModuleFile> found;
+  for (const int id : debugger.GetModuleIds()) {
+    const DebugModule* const module = debugger.GetModule(id);
+    if (module->map == nullptr ||
+        (line.module.has_value() &&
+         !absl::EqualsIgnoreCase(*line.module, module->name))) {
+      continue;
+    }
+    const absl::Span<const std::string> paths = module->map->GetFiles();
+    for (int index = 0; index < static_cast<int>(paths.size()); ++index) {
+      if (SourcePathEndsWith(paths[index], file)) {
+        found.push_back({.module = id, .file = index});
+        break;
+      }
+    }
+  }
+  return found;
+}
+
 }  // namespace
 
 //==============================================================================
@@ -247,6 +280,11 @@ class OzzyApp::BreakMode final : public gb::GameState {
   absl::StatusOr<std::string> RunOver(const CommandArgs& args);
   absl::StatusOr<std::string> RunOut(const CommandArgs& args);
   absl::StatusOr<std::string> RunCore(const CommandArgs& args);
+  absl::StatusOr<std::string> RunCode(const CommandArgs& args);
+
+  // Shows the source line `line` names in the code view, or returns the error
+  // for the user if no module has its file, several do, or it doesn't read.
+  absl::Status ShowLine(const DebugLine& line);
 
   // Set at OnEnter.
   OzzyApp* app_ = nullptr;
@@ -322,6 +360,16 @@ void OzzyApp::BreakMode::OnEnter() {
               .usage = "core <n>",
               .summary = "Makes a core the current core, which steps run.",
               .run = std::bind_front(&BreakMode::RunCore, this)});
+  AddCommand(
+      {.name = "code",
+       .args = "$where=Text:\"Expected a location\"",
+       .usage = "code <location>",
+       .summary = "Shows a location in the code view.",
+       .description =
+           "A source line shows its file there, in its module, or the one "
+           "module that has the file. Any other location shows the code at "
+           "its address, which must be in one place.",
+       .run = std::bind_front(&BreakMode::RunCode, this)});
 }
 
 void OzzyApp::BreakMode::AddCommand(CommandDef def) {
@@ -400,6 +448,59 @@ absl::StatusOr<std::string> OzzyApp::BreakMode::RunCore(
   return absl::StrCat("Core ", core, " is the current core, ",
                       DescribeCore(*debugger_, *processor_->GetCore(core)),
                       ".");
+}
+
+absl::StatusOr<std::string> OzzyApp::BreakMode::RunCode(
+    const CommandArgs& args) {
+  absl::StatusOr<DebugLocation> location =
+      ParseCommandLocation(args.GetText("where"));
+  if (!location.ok()) {
+    return location.status();
+  }
+  if (const DebugLine* const line = std::get_if<DebugLine>(&*location)) {
+    if (absl::Status status = ShowLine(*line); !status.ok()) {
+      return status;
+    }
+  } else {
+    absl::StatusOr<std::optional<DebugAddress>> address =
+        ResolveOneAddress(*debugger_, *location);
+    if (!address.ok()) {
+      return address.status();
+    }
+    if (!address->has_value()) {
+      return CommandError(
+          absl::StrCat(FormatLocation(*location), " is in no module."));
+    }
+    app_->code_view_.ShowAddress(**address);
+  }
+  app_->views_.Reveal(&app_->code_view_);
+  return std::string();
+}
+
+absl::Status OzzyApp::BreakMode::ShowLine(const DebugLine& line) {
+  const std::vector<ModuleFile> files = FindSourceFiles(*debugger_, line);
+  if (files.empty()) {
+    return CommandError(
+        absl::StrCat(FormatLocation(line), " is in no module's source files."));
+  }
+  if (files.size() > 1) {
+    std::vector<std::string> names;
+    for (const ModuleFile& file : files) {
+      names.push_back(FormatLocation(
+          DebugLine{.module = debugger_->GetModule(file.module)->name,
+                    .file = line.file,
+                    .line = line.line}));
+    }
+    return CommandError(
+        absl::StrCat(FormatLocation(line), " is in several modules: ",
+                     absl::StrJoin(names, ", "), ". Name its module."));
+  }
+  if (!app_->code_view_.ShowFile(files.front().module, files.front().file,
+                                 line.line - 1)) {
+    return CommandError(absl::StrCat("The source file of ",
+                                     FormatLocation(line), " doesn't read."));
+  }
+  return absl::OkStatus();
 }
 
 //==============================================================================
@@ -621,7 +722,8 @@ absl::Status OzzyApp::PowerOn() {
       .hot_keys = {{kBreakKey}},
       .run = std::bind_front(&OzzyApp::RunBreak, this)}));
   debug_commands_ = std::make_unique<DebugCommands>(
-      host_.get(), &commands_, [this] { views_.Reveal(&log_view_); });
+      host_.get(), &commands_, [this] { views_.Reveal(&log_view_); },
+      [this] { return code_view_.GetSelectedLocation(); });
   return absl::OkStatus();
 }
 
