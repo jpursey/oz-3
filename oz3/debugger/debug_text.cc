@@ -1,0 +1,309 @@
+// Copyright (c) 2026 John Pursey
+//
+// Use of this source code is governed by an MIT-style License that can be found
+// in the LICENSE file or at https://opensource.org/licenses/MIT.
+
+#include "oz3/debugger/debug_text.h"
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <variant>
+
+#include "absl/algorithm/container.h"
+#include "absl/base/no_destructor.h"
+#include "absl/log/check.h"
+#include "absl/status/status.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
+#include "absl/strings/str_replace.h"
+#include "gb/parse/lexer.h"
+#include "gb/parse/lexer_config.h"
+#include "gb/parse/parse_error.h"
+#include "gb/parse/parse_result.h"
+#include "gb/parse/parser.h"
+#include "gb/parse/parser_program.h"
+#include "oz3/core/core_types.h"
+#include "oz3/program/program_map.h"
+
+namespace oz3 {
+
+namespace {
+
+//==============================================================================
+// Grammar
+//==============================================================================
+
+// A number starts with a digit, and a label doesn't. A hexadecimal number has
+// no prefix, so one that starts with a letter ("BEEF") is a label to the lexer,
+// and the grammar takes either where it wants a hexadecimal number. Numbers may
+// have letters, so the reader reports a number with the wrong digits.
+constexpr gb::TokenType kTokenNumber = gb::kTokenUser + 0;
+constexpr gb::TokenType kTokenLabel = gb::kTokenUser + 1;
+
+constexpr gb::Symbol kSymbols[] = {'[', ']', ':', '+'};
+
+constexpr gb::LexerConfig::UserToken kUserTokens[] = {
+    {.name = "number",
+     .type = kTokenNumber,
+     .regex = R"-(([0-9][0-9A-Za-z]*))-"},
+    {.name = "label",
+     .type = kTokenLabel,
+     .regex = R"-(([A-Za-z_@][0-9A-Za-z_@#]*))-"},
+};
+
+// A string can hold any character, with "" for a '"', as program source does.
+constexpr gb::LexerConfig kLexerConfig = {
+    .flags = {gb::LexerFlag::kDoubleQuoteString,
+              gb::LexerFlag::kQuoteQuoteEscape, gb::LexerFlag::kDecodeEscape},
+    .symbols = kSymbols,
+    .user_tokens = kUserTokens,
+};
+
+constexpr std::string_view kProgram = R"---(
+  %number = 0;
+  %label = 1;
+
+  Location {
+    [$module=%string] "[" $place=Place "]"
+        %end:"Unexpected text after the location";
+    $bank=Hex ":" $address=Hex:"Expected an address"
+        %end:"Unexpected text after the address";
+  }
+  Place {
+    $file=%string ":" $line=%number:"Expected a line number";
+    $segment=Hex ":" $offset=Hex:"Expected an offset";
+    $label=%label ["+" $offset=Hex:"Expected an offset"];
+  }
+  Hex { %number; %label; }
+)---";
+
+std::shared_ptr<const gb::ParserProgram> CreateProgram() {
+  std::string error_message;
+  std::shared_ptr<const gb::ParserProgram> program =
+      gb::ParserProgram::Create(kLexerConfig, kProgram, &error_message);
+  CHECK(program != nullptr) << error_message;
+  return program;
+}
+
+std::shared_ptr<const gb::ParserProgram> GetProgram() {
+  static absl::NoDestructor<std::shared_ptr<const gb::ParserProgram>> s_program(
+      CreateProgram());
+  return *s_program;
+}
+
+//==============================================================================
+// Reading numbers
+//==============================================================================
+
+// Reads the numbers of a parsed location, reporting an error at the number at
+// fault.
+class NumberReader final {
+ public:
+  explicit NumberReader(const gb::Lexer* lexer) : lexer_(lexer) {}
+
+  // Returns the hexadecimal number `token` writes, if it is at most `max`.
+  absl::StatusOr<int> ReadHex(const gb::Token& token, int max,
+                              std::string_view what) const {
+    std::string_view text = token.GetString();
+    uint32_t value = 0;
+    if (text.size() > 8 || !absl::c_all_of(text, absl::ascii_isxdigit) ||
+        !absl::SimpleHexAtoi(text, &value) ||
+        value > static_cast<uint32_t>(max)) {
+      return Error(token, absl::StrFormat("%s must be a hexadecimal number "
+                                          "up to %X",
+                                          what, max));
+    }
+    return static_cast<int>(value);
+  }
+
+  // Returns the decimal number `token` writes, if it is from `min` to `max`.
+  absl::StatusOr<int> ReadDecimal(const gb::Token& token, int min, int max,
+                                  std::string_view what) const {
+    std::string_view text = token.GetString();
+    int value = 0;
+    if (text.size() > 9 || !absl::c_all_of(text, absl::ascii_isdigit) ||
+        !absl::SimpleAtoi(text, &value) || value < min || value > max) {
+      return Error(token, absl::StrCat(what, " must be a number from ", min,
+                                       " to ", max));
+    }
+    return value;
+  }
+
+ private:
+  absl::Status Error(const gb::Token& token, std::string_view message) const {
+    return absl::InvalidArgumentError(
+        gb::ParseError(lexer_->GetTokenLocation(token), message)
+            .FormatMessage());
+  }
+
+  const gb::Lexer* const lexer_;
+};
+
+// Returns the offset of `place`, or 0 if it has none.
+absl::StatusOr<int> ReadOffset(const NumberReader& reader,
+                               const gb::ParsedItem& place) {
+  const gb::ParsedItem* offset = place.GetItem("offset");
+  if (offset == nullptr) {
+    return 0;
+  }
+  return reader.ReadHex(offset->GetToken(), kMemoryBankMaxSize - 1,
+                        "An offset");
+}
+
+// Returns the relative location of `place`, in `module`.
+absl::StatusOr<DebugLocation> ReadPlace(const NumberReader& reader,
+                                        const gb::ParsedItem& place,
+                                        std::optional<std::string> module) {
+  if (const gb::ParsedItem* file = place.GetItem("file"); file != nullptr) {
+    absl::StatusOr<int> line =
+        reader.ReadDecimal(place.GetToken("line"), 1, 999'999'999, "A line");
+    if (!line.ok()) {
+      return line.status();
+    }
+    return DebugLine{.module = std::move(module),
+                     .file = std::string(file->GetToken().GetString()),
+                     .line = *line};
+  }
+
+  if (const gb::ParsedItem* segment = place.GetItem("segment");
+      segment != nullptr) {
+    absl::StatusOr<int> index = reader.ReadDecimal(
+        segment->GetToken(), 0, kMemoryBankMaxSize - 1, "A segment");
+    if (!index.ok()) {
+      return index.status();
+    }
+    absl::StatusOr<int> offset = ReadOffset(reader, place);
+    if (!offset.ok()) {
+      return offset.status();
+    }
+    return DebugSegmentOffset{
+        .module = std::move(module), .segment = *index, .offset = *offset};
+  }
+  absl::StatusOr<int> offset = ReadOffset(reader, place);
+  if (!offset.ok()) {
+    return offset.status();
+  }
+  return DebugLabel{.module = std::move(module),
+                    .label = std::string(place.GetToken("label").GetString()),
+                    .offset = *offset};
+}
+
+// Returns whether `text` is printable ASCII, which a string can hold.
+bool IsPrintable(std::string_view text) {
+  return absl::c_all_of(text, [](char c) { return c >= ' ' && c <= '~'; });
+}
+
+// Appends `value` to `text` as a string, with each '"' in it doubled.
+void AppendString(std::string_view value, std::string& text) {
+  absl::StrAppend(&text, "\"", absl::StrReplaceAll(value, {{"\"", "\"\""}}),
+                  "\"");
+}
+
+// Appends `module` to `text` as a string, if it names one.
+void AppendModule(const std::optional<std::string>& module, std::string& text) {
+  if (module.has_value()) {
+    AppendString(*module, text);
+  }
+}
+
+// Each appends a location of its kind to `text`.
+void AppendLocation(const DebugAddress& location, std::string& text) {
+  absl::StrAppendFormat(&text, "%X:%04X", location.bank, location.address);
+}
+
+void AppendLocation(const DebugLine& location, std::string& text) {
+  AppendModule(location.module, text);
+  text.push_back('[');
+  AppendString(location.file, text);
+  absl::StrAppend(&text, ":", location.line, "]");
+}
+
+void AppendLocation(const DebugLabel& location, std::string& text) {
+  AppendModule(location.module, text);
+  absl::StrAppend(&text, "[", location.label);
+  if (location.offset != 0) {
+    absl::StrAppendFormat(&text, "+%X", location.offset);
+  }
+  text.push_back(']');
+}
+
+void AppendLocation(const DebugSegmentOffset& location, std::string& text) {
+  AppendModule(location.module, text);
+  absl::StrAppendFormat(&text, "[%d:%X]", location.segment, location.offset);
+}
+
+}  // namespace
+
+//==============================================================================
+// Text functions
+//==============================================================================
+
+absl::StatusOr<DebugLocation> ParseLocation(std::string_view text) {
+  std::unique_ptr<gb::Parser> parser = gb::Parser::Create(GetProgram());
+  gb::Lexer& lexer = parser->GetLexer();
+  const gb::LexerContentId content = lexer.AddContent(std::string(text));
+  if (content == gb::kNoLexerContent) {
+    return absl::InvalidArgumentError("A location is one line");
+  }
+  gb::ParseResult result = parser->Parse(content, "Location");
+  if (!result.IsOk()) {
+    return absl::InvalidArgumentError(result.GetError().FormatMessage());
+  }
+
+  const NumberReader reader(&lexer);
+  if (const gb::ParsedItem* place = result->GetItem("place");
+      place != nullptr) {
+    std::optional<std::string> module;
+    if (const gb::ParsedItem* module_item = result->GetItem("module");
+        module_item != nullptr) {
+      module = std::string(module_item->GetToken().GetString());
+    }
+    return ReadPlace(reader, *place, std::move(module));
+  }
+
+  absl::StatusOr<int> bank =
+      reader.ReadHex(result->GetToken("bank"), kMaxMemoryBanks - 1, "A bank");
+  if (!bank.ok()) {
+    return bank.status();
+  }
+  absl::StatusOr<int> address = reader.ReadHex(
+      result->GetToken("address"), kMemoryBankMaxSize - 1, "An address");
+  if (!address.ok()) {
+    return address.status();
+  }
+  return DebugAddress{*bank, static_cast<uint16_t>(*address)};
+}
+
+std::string FormatLocation(const DebugLocation& location) {
+  // Each kind of location has its own overload, so a kind without one doesn't
+  // compile.
+  std::string text;
+  std::visit([&text](const auto& typed) { AppendLocation(typed, text); },
+             location);
+  return text;
+}
+
+std::string FormatAddress(const Debugger& debugger, DebugAddress address) {
+  const std::optional<DebugAddressInfo> info = debugger.FindAddress(address);
+  const DebugModule* module =
+      info.has_value() ? debugger.GetModule(info->module) : nullptr;
+  if (module == nullptr || !IsPrintable(module->name)) {
+    return FormatLocation(address);
+  }
+  if (info->label != nullptr) {
+    return FormatLocation(
+        DebugLabel{.module = module->name,
+                   .label = info->label->name,
+                   .offset = info->offset - info->label->offset});
+  }
+  return FormatLocation(DebugSegmentOffset{.module = module->name,
+                                           .segment = info->segment,
+                                           .offset = info->offset});
+}
+
+}  // namespace oz3

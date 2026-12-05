@@ -1,0 +1,88 @@
+// Copyright (c) 2026 John Pursey
+//
+// Use of this source code is governed by an MIT-style License that can be found
+// in the LICENSE file or at https://opensource.org/licenses/MIT.
+
+#ifndef OZ3_DEBUGGER_DEBUG_FILES_H_
+#define OZ3_DEBUGGER_DEBUG_FILES_H_
+
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/container/flat_hash_map.h"
+#include "absl/status/statusor.h"
+#include "absl/types/span.h"
+#include "gb/file/file_system.h"
+#include "oz3/program/program_map.h"
+
+namespace oz3 {
+
+//==============================================================================
+// Debugger files
+//
+// Finding a module's map and source files on the host, for a host that wants
+// to. The debugger itself never looks for files: the host gives each module its
+// map.
+//==============================================================================
+
+// Returns the map of the module named `module_name`, from the first of `places`
+// that has one: a map file whose name is the module's with the extension
+// ".oz3m" ("ozos.oz3m" for "OZOS.SYS"), or a folder holding one, matched in any
+// case. A folder's subfolders aren't searched.
+//
+// Returns a NotFound error if none of them has a map file of that name, or the
+// error reading the first that does, if it doesn't read.
+absl::StatusOr<ProgramMap> FindMap(gb::FileSystem& file_system,
+                                   absl::Span<const std::string> places,
+                                   std::string_view module_name);
+
+// The lines of source files that maps name, each read once, when first asked
+// for.
+//
+// A map holds each source file's path as the assembler found it: the main
+// file's as given to it, absolute or relative to where it ran, and each
+// included file's joined to the folder of the file that includes it. So a file
+// is read at its path first, which reads while the host runs where the
+// assembler did, and otherwise is looked for by its name in the folders the
+// host gives.
+class SourceFiles final {
+ public:
+  // Reads files in `file_system`, which must outlive this. A file that doesn't
+  // read at its path is looked for by name, in any case, in each of `folders`,
+  // in order.
+  SourceFiles(gb::FileSystem* file_system, std::vector<std::string> folders);
+
+  SourceFiles(const SourceFiles&) = delete;
+  SourceFiles& operator=(const SourceFiles&) = delete;
+  ~SourceFiles() = default;
+
+  // Returns the lines of the source file a map names as `path`, without their
+  // line breaks, or no lines if it can't be read. The first call for a path
+  // reads it, and later calls return what it read, until ForgetFiles. The lines
+  // are valid until then.
+  absl::Span<const std::string> GetLines(std::string_view path);
+
+  // Forgets every file, so each is read again when next asked for, and every
+  // span GetLines returned is invalid. A host calls this when it gives a module
+  // a new map, as a rebuild may have changed its source files.
+  void ForgetFiles();
+
+ private:
+  // Reads the lines of the file at `path`, or returns nullopt if it doesn't
+  // read.
+  std::optional<std::vector<std::string>> ReadLines(std::string_view path);
+
+  gb::FileSystem* const file_system_;
+  const std::vector<std::string> folders_;
+
+  // The lines of each file asked for, by its path in the map, with no lines for
+  // one that couldn't be read. A rehash moves each vector, which keeps its
+  // lines where they are, so GetLines' spans stay valid.
+  absl::flat_hash_map<std::string, std::vector<std::string>> files_;
+};
+
+}  // namespace oz3
+
+#endif  // OZ3_DEBUGGER_DEBUG_FILES_H_

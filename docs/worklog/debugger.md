@@ -272,9 +272,8 @@ never be read as an address, and a label can't be read as a module's name:
 
   Without a module, a place is in every module that has it
   (`[MAIN@LOOP]`); with one, only in that module
-  (`"OZOS.SYS"[MAIN@LOOP+2]`). A module whose name holds a `"` can't be named,
-  as strings have no escapes, so its places are given without a module or as
-  addresses. The Ozzy's names never do.
+  (`"OZOS.SYS"[MAIN@LOOP+2]`). In a module's name or a file, `""` is a `"`,
+  as in program source, so any name can be written.
 
 **Breakpoints** are kept as they were written, never as where they resolved
 to. Each is resolved again, against the module's current map, whenever a
@@ -622,8 +621,13 @@ struct DebugAddressInfo {
 };
 
 // An absolute address, or a location relative to a module (by name, or any
-// module): a source line, a label and offset, or a segment and offset.
-struct DebugLocation { ... };
+// module): a source line, a label and offset, or a segment and offset. Each
+// relative one has an optional module, none for every module.
+struct DebugLine { module; file; line; };
+struct DebugLabel { module; label; offset; };
+struct DebugSegmentOffset { module; segment; offset; };
+using DebugLocation =
+    std::variant<DebugAddress, DebugLine, DebugLabel, DebugSegmentOffset>;
 
 // A core's instruction set syntax, for disassembly, on the cores in `cores`.
 struct DebugSyntax {
@@ -689,9 +693,10 @@ class Debugger final : public TrapHandler {
   void Continue();         // Clears the stop, so the host runs on.
   const DebugStops& GetStops() const;
 
-  // Disassembles `count` instructions from an address with a core's syntax.
-  std::vector<std::string> Disassemble(int core, DebugAddress address,
-                                       int count) const;
+  // Disassembles `count` instructions from an address with a core's syntax,
+  // each with its address, size, and text.
+  std::vector<DebugInstruction> Disassemble(int core, DebugAddress address,
+                                            int count) const;
 };
 
 // Finding a module's files, for a host that wants to.
@@ -717,10 +722,12 @@ class SourceFiles { ... };  // Reads and keeps a map's source files, at their
   places: a label or source line given without its module, in each module
   that has it (two programs built from one library's source); one module
   name loaded more than once (a program the OS runs on two cores, each its own
-  module); and a source line inside a macro's definition, which every use of
-  the macro writes. A breakpoint is set at each. A command that needs one
-  address, such as `mem`, fails if there are several, listing them, so the
-  user can name the module or give an address.
+  module); and a line of a file included more than once, which each include
+  writes. (A line in a macro's definition is not one: a map puts everything a
+  macro's use writes at the line that uses it, so a line that writes several
+  statements in a row is one place, at the first.) A breakpoint is set at
+  each. A command that needs one address, such as `mem`, fails if there are
+  several, listing them, so the user can name the module or give an address.
 - **Breakpoints** are kept as the `DebugLocation` they were set with, never as
   an offset in a segment. A relative one matches modules by name, so it
   follows a module reloaded with a new id or at a new address.
@@ -755,8 +762,9 @@ class SourceFiles { ... };  // Reads and keeps a map's source files, at their
 - **`FindMap`** looks in each place in order: a map file whose name is the
   module's with the extension `.oz3m`, or a folder holding one, in any case.
   **`SourceFiles`** reads each source file once, when first asked for its
-  lines, and again once a module is given a new map, as a rebuild may have
-  changed it. Neither is used by `Debugger` itself.
+  lines (a span, empty for a file that doesn't read), and forgets every file
+  once a module is given a new map, as a rebuild may have changed them, so
+  each is read again. Neither is used by `Debugger` itself.
 
 **Brittleness:** while attached, the processor holds the debugger as its trap
 handler, a raw pointer, and the debugger holds the processor. Neither order of
@@ -1041,7 +1049,7 @@ Depends on: nothing.
 - Standard checks.
 - Unit tests: `oz3asm`'s tests with the new extensions.
 
-### CL4 [ ] debugger: Modules, locations, and files
+### CL4 [x] debugger: Modules, locations, and files
 
 Depends on: CL2.
 
@@ -1055,12 +1063,13 @@ Depends on: CL2.
 - Standard checks.
 - Unit tests: lookup with and without maps, overlapping modules, absolute and
   relative locations resolved in several modules, a label in several modules,
-  a line in a macro's definition, modules dropped at detach, the processor
-  destroyed first and the debugger first, locations parsed and formatted (each
-  place with and without a module, a module name with any printable
-  character, a label that is also a module's name, and a segment's offset
-  beside a file's line), disassembly with the default instruction set, and
-  maps and sources found in a memory file system by file and by folder.
+  a line in a macro's definition and a file included twice, modules dropped
+  at detach, the processor destroyed first and the debugger first, locations
+  parsed and formatted (each place with and without a module, a module name
+  with any printable character, a label that is also a module's name, and a
+  segment's offset beside a file's line), disassembly with the default
+  instruction set, and maps and sources found in a memory file system by file
+  and by folder.
 
 ### CL5 [ ] debugger: Breakpoints and steps
 
