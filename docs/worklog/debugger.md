@@ -1102,7 +1102,7 @@ Depends on: nothing.
   word, a start dropping a record in progress, the table, and no
   callback in the context.
 
-### CL7 [ ] ozzy/machine, manual: The debug port in the Ozzy
+### CL7 [~] ozzy/machine, manual: The debug port in the Ozzy
 
 Depends on: CL1, CL6.
 

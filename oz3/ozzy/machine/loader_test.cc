@@ -17,6 +17,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/time/time.h"
+#include "gb/base/context.h"
 #include "gb/file/file_system.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -26,6 +27,7 @@
 #include "oz3/core/date_time.h"
 #include "oz3/core/memory_bank.h"
 #include "oz3/core/processor.h"
+#include "oz3/devices/debug_port/debug_port.h"
 #include "oz3/devices/disk_drive/disk_drive.h"
 #include "oz3/devices/disk_drive/disk_drive_command.h"
 #include "oz3/devices/keyboard/keyboard.h"
@@ -172,9 +174,32 @@ bool IsWaitingAfterError(Ozzy& ozzy) {
          GetWord(ozzy, kLoaderErrorAddress) != 0;
 }
 
+// Returns the debug port's module for the loader, as the boot ROM announces
+// it: the boot area's words in page 1, from drive A:.
+DebugPortModule GetLoaderModule() {
+  return {.id = 1,
+          .drive = 0,
+          .name = "<LOADER>",
+          .cores = 0x01,
+          .segments = {{.bank = 0,
+                        .address = kLoaderStart,
+                        .size = DiskSuperblock::kBootAreaWords}}};
+}
+
+// Returns the debug port's module for the OS, as the loader announces it: its
+// contents and stack of `size` words at `start` in `bank`, from drive A:.
+DebugPortModule GetOsModule(int bank, int start, int size) {
+  return {.id = 2,
+          .drive = 0,
+          .name = "OZOS.SYS",
+          .cores = 0x01,
+          .segments = {{.bank = bank, .address = start, .size = size}}};
+}
+
 // Expects the test OS, with `gap` and `stack` words, to have been started by
 // the loader and halted: at kOsStart in bank 0, in pages 1 to `last_page`, or
-// at 0 in another `bank`, in pages 0 to `last_page`.
+// at 0 in another `bank`, in pages 0 to `last_page`. The debug port has the
+// loader and the OS as its modules.
 void ExpectOsRan(Ozzy& ozzy, int gap, int stack, int last_page, int bank = 0) {
   ASSERT_TRUE(IsHalted(ozzy));
   const int size = kOsWords + gap + stack;
@@ -203,6 +228,11 @@ void ExpectOsRan(Ozzy& ozzy, int gap, int stack, int last_page, int bank = 0) {
   EXPECT_EQ(GetWord(ozzy, start + 1, bank), 0x1234);
   EXPECT_EQ(GetWord(ozzy, start + 2 + gap, bank), 0x5678);
   EXPECT_EQ(GetWord(ozzy, start + 3 + gap, bank), 0x9ABC);
+
+  EXPECT_THAT(ozzy.GetDebugPort()->GetModules(),
+              ::testing::UnorderedElementsAre(
+                  ::testing::Pair(1, GetLoaderModule()),
+                  ::testing::Pair(2, GetOsModule(bank, start, size))));
 }
 
 //==============================================================================
@@ -255,8 +285,11 @@ class LoaderTest : public ::testing::Test {
   std::unique_ptr<Ozzy> Boot(OzzySettings settings,
                              std::unique_ptr<DiskImage> image) {
     settings.drives.resize(1);
-    absl::StatusOr<std::unique_ptr<Ozzy>> ozzy =
-        Ozzy::Create(settings, WithPowerCallback({}, &requests_));
+    gb::Context context;
+    context.SetNew<DebugPortCallback>(
+        [this](const DebugPortRecord& record) { records_.push_back(record); });
+    absl::StatusOr<std::unique_ptr<Ozzy>> ozzy = Ozzy::Create(
+        settings, WithPowerCallback(std::move(context), &requests_));
     EXPECT_TRUE(ozzy.ok()) << ozzy.status();
     if (!ozzy.ok()) {
       return nullptr;
@@ -288,7 +321,7 @@ class LoaderTest : public ::testing::Test {
   // again, and expects the boot ROM to show the loader's error `code`: on the
   // screen, the banner and prompt as at power on, with the error on the status
   // row, or on the teletype without one, the error and then the prompt again.
-  // The Ozzy never asks to restart.
+  // The Ozzy never asks to restart, and the debug port has only the loader.
   void ExpectError(Ozzy& ozzy, uint16_t code) {
     std::string output;
     RunUntil(ozzy, [&output](Ozzy& ozzy) {
@@ -314,12 +347,16 @@ class LoaderTest : public ::testing::Test {
                       GetLoaderErrorStatus(code), "\r\n\r\n", kBootPrompt)));
     }
     EXPECT_THAT(requests_, ::testing::IsEmpty());
+    EXPECT_THAT(
+        ozzy.GetDebugPort()->GetModules(),
+        ::testing::UnorderedElementsAre(::testing::Pair(1, GetLoaderModule())));
   }
 
   gb::FileSystem host_;
   FaultyFileProtocol* protocol_ = nullptr;
   int image_count_ = 0;
   std::vector<PowerRequest> requests_;
+  std::vector<DebugPortRecord> records_;  // From the debug port.
 };
 
 //==============================================================================
@@ -378,6 +415,14 @@ TEST_F(LoaderTest, SourceKnowsTheDiskDrive) {
   });
 }
 
+TEST_F(LoaderTest, SourceKnowsTheDebugPort) {
+  ExpectSourceConstants({
+      {"DEBUG_PORT", kOzzyDebugPort},
+      {"DEBUG_LOADED",
+       0x00010000 | static_cast<uint32_t>(DebugPortKind::kLoaded)},
+  });
+}
+
 TEST_F(LoaderTest, SourceKnowsBarePrograms) {
   ExpectSourceConstants({
       {"BARE_ID", (static_cast<uint32_t>(kBareProgramFileVersion) << 16) |
@@ -405,6 +450,12 @@ TEST_F(LoaderTest, StartsTheOs) {
   RunUntilHalted(*ozzy);
   ExpectOsRan(*ozzy, 0x3000, 0x20, 4);
   EXPECT_THAT(requests_, ::testing::IsEmpty());
+
+  // The boot ROM announced the loader, and then the loader the OS.
+  EXPECT_THAT(records_,
+              ::testing::ElementsAre(DebugPortRecord(GetLoaderModule()),
+                                     DebugPortRecord(GetOsModule(
+                                         0, kOsStart, kOsWords + 0x3020))));
 }
 
 TEST_F(LoaderTest, SmallestOs) {

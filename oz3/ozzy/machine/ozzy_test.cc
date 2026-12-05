@@ -76,6 +76,8 @@ TEST(OzzyTest, DefaultOzzy) {
   EXPECT_EQ(ozzy->GetTeletype(), nullptr);
   ASSERT_NE(ozzy->GetTimer(), nullptr);
   EXPECT_EQ(ozzy->GetTimer(), processor->GetDevice(Ozzy::kTimerName));
+  ASSERT_NE(ozzy->GetDebugPort(), nullptr);
+  EXPECT_EQ(ozzy->GetDebugPort(), processor->GetDevice(Ozzy::kDebugPortName));
   for (const char letter : {'A', 'B', 'C', 'D'}) {
     EXPECT_EQ(ozzy->GetDrive(letter), nullptr) << letter;
   }
@@ -240,7 +242,7 @@ TEST(OzzyTest, DefaultMachineTable) {
   ASSERT_NE(ozzy, nullptr);
   EXPECT_THAT(
       GetTableWords(*ozzy, 0, kMachineHeaderSize),
-      ElementsAre(kMachineTableVersion, 0x4240, 0x000F, 1, 48, 1, 4, 0));
+      ElementsAre(kMachineTableVersion, 0x4240, 0x000F, 1, 48, 1, 5, 0));
   EXPECT_THAT(GetTableWords(*ozzy, kMachineTableBanks, kMachineBankSize),
               ElementsAre(0x0001, 0x7FFE));
 
@@ -251,6 +253,9 @@ TEST(OzzyTest, DefaultMachineTable) {
   offset = kMachineTableDevices;
   EXPECT_THAT(GetTableWords(*ozzy, offset, kMachineDeviceSize),
               ElementsAre(6, 0, 0xFFFF, 0, 0xFFFF, 0xFFFF, 0, 0));
+  offset += kMachineDeviceSize;
+  EXPECT_THAT(GetTableWords(*ozzy, offset, kMachineDeviceSize),
+              ElementsAre(7, 5, 0xFFFF, 0, 0xFFFF, 0xFFFF, 0, 0));
   offset += kMachineDeviceSize;
   EXPECT_THAT(GetTableWords(*ozzy, offset, kMachineDeviceSize),
               ElementsAre(1, 0xFFFF, 6, 0x01, 0, 15, 80, 24));
@@ -279,7 +284,7 @@ TEST(OzzyTest, FullMachineTable) {
   ASSERT_NE(ozzy, nullptr);
   EXPECT_THAT(
       GetTableWords(*ozzy, 0, kMachineHeaderSize),
-      ElementsAre(kMachineTableVersion, 0xE100, 0x05F5, 3, 256, 3, 5, 0));
+      ElementsAre(kMachineTableVersion, 0xE100, 0x05F5, 3, 256, 3, 6, 0));
   EXPECT_THAT(GetTableWords(*ozzy, kMachineTableBanks, 3 * kMachineBankSize),
               ElementsAre(0x0001, 0x0002, 0, 0xFFFF, 0, 0x7FFF));
   int offset = kMachineTableBanks + 3 * kMachineBankSize;
@@ -288,6 +293,9 @@ TEST(OzzyTest, FullMachineTable) {
   offset = kMachineTableDevices;
   EXPECT_THAT(GetTableWords(*ozzy, offset, kMachineDeviceSize),
               ElementsAre(6, 0, 0xFFFF, 0, 0xFFFF, 0xFFFF, 0, 0));
+  offset += kMachineDeviceSize;
+  EXPECT_THAT(GetTableWords(*ozzy, offset, kMachineDeviceSize),
+              ElementsAre(7, 5, 0xFFFF, 0, 0xFFFF, 0xFFFF, 0, 0));
   offset += kMachineDeviceSize;
 
   // The screen's, keyboard's, and timer's interrupts are on every core, which
@@ -327,17 +335,21 @@ TEST(OzzyTest, AllBanksMachineTable) {
 }
 
 TEST(OzzyTest, NoDevicesMachineTable) {
-  // The power control is the one device every Ozzy has.
+  // The power control and the debug port are the devices every Ozzy has.
   OzzySettings settings;
   settings.screen.reset();
   settings.keyboard = false;
   settings.timer.reset();
   std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(settings);
   ASSERT_NE(ozzy, nullptr);
-  EXPECT_EQ(GetTableWords(*ozzy, kMachineHeaderDevices, 1)[0], 1);
-  EXPECT_THAT(GetTableWords(*ozzy, kMachineTableDevices, kMachineDeviceSize),
+  EXPECT_EQ(GetTableWords(*ozzy, kMachineHeaderDevices, 1)[0], 2);
+  int offset = kMachineTableDevices;
+  EXPECT_THAT(GetTableWords(*ozzy, offset, kMachineDeviceSize),
               ElementsAre(6, 0, 0xFFFF, 0, 0xFFFF, 0xFFFF, 0, 0));
-  const int offset = kMachineTableDevices + kMachineDeviceSize;
+  offset += kMachineDeviceSize;
+  EXPECT_THAT(GetTableWords(*ozzy, offset, kMachineDeviceSize),
+              ElementsAre(7, 5, 0xFFFF, 0, 0xFFFF, 0xFFFF, 0, 0));
+  offset += kMachineDeviceSize;
   EXPECT_THAT(GetTableWords(*ozzy, offset, kMachineTableSize - offset),
               Each(0));
 }
@@ -394,14 +406,14 @@ TEST_F(OzzyDriveTest, MachineTableWithSomeDrives) {
   settings.drives = {{.slots = 3}, {.slots = 255}};
   std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(settings);
   ASSERT_NE(ozzy, nullptr);
-  EXPECT_EQ(GetTableWords(*ozzy, kMachineHeaderDevices, 1)[0], 6);
-  EXPECT_EQ(GetDeviceEntry(*ozzy, 3)[kMachineDeviceType],
+  EXPECT_EQ(GetTableWords(*ozzy, kMachineHeaderDevices, 1)[0], 7);
+  EXPECT_EQ(GetDeviceEntry(*ozzy, 4)[kMachineDeviceType],
             static_cast<uint16_t>(MachineDeviceType::kTimer));
-  EXPECT_THAT(GetDeviceEntry(*ozzy, 4),
-              ElementsAre(5, 16, 2, 0x01, 0xFFFF, 0xFFFF, 'A', 3));
   EXPECT_THAT(GetDeviceEntry(*ozzy, 5),
+              ElementsAre(5, 16, 2, 0x01, 0xFFFF, 0xFFFF, 'A', 3));
+  EXPECT_THAT(GetDeviceEntry(*ozzy, 6),
               ElementsAre(5, 19, 3, 0x01, 0xFFFF, 0xFFFF, 'B', 255));
-  const int offset = kMachineTableDevices + 6 * kMachineDeviceSize;
+  const int offset = kMachineTableDevices + 7 * kMachineDeviceSize;
   EXPECT_THAT(GetTableWords(*ozzy, offset, kMachineTableSize - offset),
               Each(0));
 }
@@ -412,16 +424,16 @@ TEST_F(OzzyDriveTest, MachineTableWithEveryDevice) {
   settings.drives.resize(kOzzyDriveCount);
   std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(settings);
   ASSERT_NE(ozzy, nullptr);
-  EXPECT_EQ(GetTableWords(*ozzy, kMachineHeaderDevices, 1)[0], 9);
-  EXPECT_THAT(GetDeviceEntry(*ozzy, 5),
-              ElementsAre(5, 16, 2, 0x01, 0xFFFF, 0xFFFF, 'A', 4));
+  EXPECT_EQ(GetTableWords(*ozzy, kMachineHeaderDevices, 1)[0], 10);
   EXPECT_THAT(GetDeviceEntry(*ozzy, 6),
-              ElementsAre(5, 19, 3, 0x01, 0xFFFF, 0xFFFF, 'B', 4));
+              ElementsAre(5, 16, 2, 0x01, 0xFFFF, 0xFFFF, 'A', 4));
   EXPECT_THAT(GetDeviceEntry(*ozzy, 7),
-              ElementsAre(5, 22, 4, 0x01, 0xFFFF, 0xFFFF, 'C', 4));
+              ElementsAre(5, 19, 3, 0x01, 0xFFFF, 0xFFFF, 'B', 4));
   EXPECT_THAT(GetDeviceEntry(*ozzy, 8),
+              ElementsAre(5, 22, 4, 0x01, 0xFFFF, 0xFFFF, 'C', 4));
+  EXPECT_THAT(GetDeviceEntry(*ozzy, 9),
               ElementsAre(5, 25, 5, 0x01, 0xFFFF, 0xFFFF, 'D', 4));
-  const int offset = kMachineTableDevices + 9 * kMachineDeviceSize;
+  const int offset = kMachineTableDevices + 10 * kMachineDeviceSize;
   EXPECT_THAT(GetTableWords(*ozzy, offset, kMachineTableSize - offset),
               Each(0));
 }
@@ -613,6 +625,50 @@ TEST(OzzyTest, ShortRunsAddUp) {
   ASSERT_NE(ozzy, nullptr);
   EXPECT_EQ(ozzy->Run(absl::Milliseconds(10500)), 73);
   EXPECT_EQ(ozzy->Run(absl::Milliseconds(500)), 4);
+}
+
+TEST(OzzyTest, RunStopsEarly) {
+  OzzySettings settings;
+  settings.clock_hz = 1000;
+  std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(settings);
+  ASSERT_NE(ozzy, nullptr);
+  Processor* processor = ozzy->GetProcessor();
+
+  // With no trap handler, core 0 stops the processor before its first
+  // instruction, in the first cycle.
+  processor->SetTrap(0x01, true);
+  EXPECT_EQ(ozzy->Run(absl::Milliseconds(10)), 1);
+  EXPECT_EQ(processor->GetStoppedCores(), 0x01);
+  EXPECT_EQ(processor->GetCycles(), 1);
+
+  // It carries on from the stop, running only its own time.
+  processor->SetTrap(0x01, false);
+  EXPECT_EQ(ozzy->Run(absl::Milliseconds(10)), 10);
+  EXPECT_EQ(processor->GetStoppedCores(), 0);
+  EXPECT_EQ(processor->GetCycles(), 11);
+}
+
+TEST(OzzyTest, RunStoppingDropsTheFraction) {
+  // Without the timer, whose default rate is faster than this clock.
+  OzzySettings settings;
+  settings.timer.reset();
+  settings.clock_hz = 2;
+  std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(settings);
+  ASSERT_NE(ozzy, nullptr);
+  Processor* processor = ozzy->GetProcessor();
+
+  // 750 ms is 1.5 cycles, which runs 1, and would leave half a cycle for the
+  // next run, but it stops in that cycle.
+  processor->SetTrap(0x01, true);
+  EXPECT_EQ(ozzy->Run(absl::Milliseconds(750)), 1);
+  EXPECT_EQ(processor->GetStoppedCores(), 0x01);
+
+  // So 250 ms is half a cycle, which runs none, and the next 250 ms the other
+  // half.
+  processor->SetTrap(0x01, false);
+  EXPECT_EQ(ozzy->Run(absl::Milliseconds(250)), 0);
+  EXPECT_EQ(ozzy->Run(absl::Milliseconds(250)), 1);
+  EXPECT_EQ(processor->GetCycles(), 2);
 }
 
 TEST(OzzyTest, RunNothing) {

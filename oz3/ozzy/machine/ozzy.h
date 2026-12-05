@@ -17,6 +17,7 @@
 #include "gb/file/file_system.h"
 #include "oz3/core/core_types.h"
 #include "oz3/core/processor.h"
+#include "oz3/devices/debug_port/debug_port.h"
 #include "oz3/devices/disk_drive/disk_drive.h"
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/devices/power_control/power_control.h"
@@ -54,7 +55,8 @@ class Ozzy final {
   // needs. The callback is called from inside Run, so it must not destroy the
   // Ozzy or run it: the host notes the request, and acts on it once Run
   // returns. The context is also the processor's, so it holds what the devices
-  // need from the host too (see Create).
+  // need from the host too (see Create), such as the debug port's callback
+  // (DebugPort::kConstraintDebugPortCallback), which is optional.
   using Contract =
       gb::ContextContract<kConstraintFileSystem,
                           PowerControl::kConstraintPowerRequestCallback>;
@@ -65,6 +67,7 @@ class Ozzy final {
 
   // The names of the devices in the Processor.
   static constexpr std::string_view kPowerName = "Power";
+  static constexpr std::string_view kDebugPortName = "Debug";
   static constexpr std::string_view kScreenName = "Screen";
   static constexpr std::string_view kKeyboardName = "Keyboard";
   static constexpr std::string_view kTeletypeName = "Teletype";
@@ -109,6 +112,9 @@ class Ozzy final {
 
   Processor* GetProcessor() { return processor_.get(); }
 
+  // Returns the debug port, which every Ozzy has.
+  DebugPort* GetDebugPort() { return debug_port_; }
+
   // Return the devices, each null if the Ozzy doesn't have one.
   Screen* GetScreen() { return screen_; }
   Keyboard* GetKeyboard() { return keyboard_; }
@@ -125,11 +131,17 @@ class Ozzy final {
   // Operations
   //----------------------------------------------------------------------------
 
-  // Runs the cycles that `time` is at the clock rate, and returns them. The
-  // fraction of a cycle left over is carried to the next call, so many short
-  // runs add up to the clock rate exactly. A `time` that isn't positive runs
-  // nothing. It must be a real time between frames or steps, not anywhere
+  // Runs the cycles that `time` is at the clock rate, and returns the cycles it
+  // ran. The fraction of a cycle left over is carried to the next call, so many
+  // short runs add up to the clock rate exactly. A `time` that isn't positive
+  // runs nothing. It must be a real time between frames or steps, not anywhere
   // near the thousands of years whose cycles would overflow.
+  //
+  // If a core stops the processor (see Processor::SetTrap), Run returns as
+  // soon as it stops, with the cycles it ran until then, and the processor's
+  // GetStoppedCores() says which cores stopped it. The rest of `time` is
+  // dropped, with the fraction left over, so the next Run carries on from the
+  // stop with only its own time, rather than catching up.
   Cycles Run(absl::Duration time);
 
  private:
@@ -140,6 +152,7 @@ class Ozzy final {
   explicit Ozzy(std::unique_ptr<Processor> processor);
 
   const std::unique_ptr<Processor> processor_;
+  DebugPort* const debug_port_;
   Screen* const screen_;
   Keyboard* const keyboard_;
   Teletype* const teletype_;
@@ -147,7 +160,7 @@ class Ozzy final {
   std::array<DiskDrive*, kOzzyDriveCount> drives_;
 
   // The time times the clock rate left over from the last Run, which is less
-  // than a cycle.
+  // than a cycle, or 0 if it stopped early.
   absl::Duration run_remainder_;
 };
 

@@ -79,6 +79,7 @@ enum class MachineDeviceType : uint16_t {
   kTimer = 4,
   kDrive = 5,
   kPower = 6,
+  kDebugPort = 7,
 };
 
 inline constexpr int kMachineDeviceType = 0;

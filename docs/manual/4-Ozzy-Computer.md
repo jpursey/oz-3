@@ -1,12 +1,12 @@
 # Ozzy Computer
 
-The **Ozzy** is a computer built on the OZ-3: a processor with its cores, memory banks, and ports, a console of a [screen, a keyboard, and a teletype](3-Devices.md), a [timer](3.4-Timer.md), up to four [disk drives](3.5-Disk-Drive.md), `A:` to `D:`, and a [power control](3.6-Power-Control.md), which programs shut it down and restart it with.
+The **Ozzy** is a computer built on the OZ-3: a processor with its cores, memory banks, and ports, a console of a [screen, a keyboard, and a teletype](3-Devices.md), a [timer](3.4-Timer.md), up to four [disk drives](3.5-Disk-Drive.md), `A:` to `D:`, a [power control](3.6-Power-Control.md), which programs shut it down and restart it with, and a [debug port](3.7-Debug-Port.md), which programs tell a debugger on the host about the code they load with.
 
 Ozzys aren't all alike. A config file says how fast an Ozzy is, how many cores and how much memory it has, and which devices it has. Programs find out what they are running on from the **machine table**, which the Ozzy puts in memory at power on. How each device is wired (its port, interrupt, and memory) is the same in every Ozzy, so programs can rely on it.
 
 ### The config file
 
-An Ozzy is described by a `.ozzy` file. Everything has a default, so an empty file is the default Ozzy: 1 MHz, one core, 48 ports, one bank with 56 Kiw of RAM, a screen, a keyboard, and a timer, with no drives, and the power control every Ozzy has.
+An Ozzy is described by a `.ozzy` file. Everything has a default, so an empty file is the default Ozzy: 1 MHz, one core, 48 ports, one bank with 56 Kiw of RAM, a screen, a keyboard, and a timer, with no drives, and the power control and debug port every Ozzy has.
 
 ```
 // hello.ozzy
@@ -25,7 +25,8 @@ devices: [
 drives: [
   { preset: "floppy-1440k", image: "disks/system.ozd" },  // A:
   { preset: "hd-20m", image: "disks/work.ozd" }           // B:
-]
+],
+debug: { maps: ["build", "tools/ozos.oz3m"] }
 ```
 
 The format is like JSON, without the braces around the whole file: keys needn't be quoted, strings may be in single or double quotes, `//` and `/* */` comments are allowed, and numbers may be hexadecimal (`0x7FFE`). Unlike JSON, commas between entries are optional, so a file can have one entry a line without them, and a comma after the last entry is allowed.
@@ -38,6 +39,7 @@ The format is like JSON, without the braces around the whole file: keys needn't 
 | `banks`    | one bank  | The memory banks, 1 to 16 of them (see below)              |
 | `devices`  | see below | The devices, each a map with a `type` and its own settings |
 | `drives`   | none      | The disk drives, `A:` first, up to 4 (see below)           |
+| `debug`    | none      | Where a debugger looks for programs' maps (see below)      |
 
 The cores' [mailboxes](2-Specifications.md#mailboxes) are as well as the `ports`, so every Ozzy has them, one from each core to each core.
 
@@ -49,7 +51,7 @@ Page 0 of bank 0 is always the boot ROM, so bank 0's mask can't have bit 0. Page
 
 #### Devices
 
-`devices` is a list of the Ozzy's devices, each a map with a `type` of `"screen"`, `"keyboard"`, `"teletype"`, or `"timer"`, and its settings. A setting left out takes its default, so `{ type: "screen" }` is an 80 by 24 screen. Without `devices`, the Ozzy has a screen, a keyboard, and a timer, each with its defaults, and `devices: []` is an Ozzy with none. Every Ozzy has a power control as well, which a config file doesn't list, as it has no settings and can't be left out.
+`devices` is a list of the Ozzy's devices, each a map with a `type` of `"screen"`, `"keyboard"`, `"teletype"`, or `"timer"`, and its settings. A setting left out takes its default, so `{ type: "screen" }` is an 80 by 24 screen. Without `devices`, the Ozzy has a screen, a keyboard, and a timer, each with its defaults, and `devices: []` is an Ozzy with none. Every Ozzy has a power control and a debug port as well, which a config file doesn't list, as they have no settings and can't be left out.
 
 An Ozzy has at most one of each device, as its console shows one screen and one teletype, it is typed on with one keyboard, and one timer is all its cores need.
 
@@ -58,6 +60,7 @@ Each device is wired the same way in every Ozzy, so a config file doesn't say ho
 | Device   | Ports                                   | Interrupt               | Memory            |
 | -------- | --------------------------------------- | ----------------------- | ----------------- |
 | Power    | 0                                       | none                    | none              |
+| Debug    | 5                                       | none                    | none              |
 | Screen   | none                                    | 6, on every core        | Page 15 of bank 0 |
 | Keyboard | 1 for typed keys, and 6 to 15 key state | 1, shared by every core | none              |
 | Teletype | 2                                       | none                    | none              |
@@ -67,7 +70,7 @@ Each device is wired the same way in every Ozzy, so a config file doesn't say ho
 | Drive C: | 22 to 24                                | 4, on core 0            | none              |
 | Drive D: | 25 to 27                                | 5, on core 0            | none              |
 
-The keyboard has both typed keys and key state (see [Keyboard](3.2-Keyboard.md)), and its interrupt is for typed keys. Its key state is on ports 6 to 15. Each drive has 3 ports, its command, data, and control ports (see [Ports](3.5-Disk-Drive.md#ports)), from port 16 for `A:`, leaving ports 5 and 28 to 31 for devices to come. An Ozzy's drives are lettered in order, from `A:`, so an Ozzy with drives always has an `A:`, which may be empty.
+The keyboard has both typed keys and key state (see [Keyboard](3.2-Keyboard.md)), and its interrupt is for typed keys. Its key state is on ports 6 to 15. Each drive has 3 ports, its command, data, and control ports (see [Ports](3.5-Disk-Drive.md#ports)), from port 16 for `A:`, leaving ports 28 to 31 for devices to come. An Ozzy's drives are lettered in order, from `A:`, so an Ozzy with drives always has an `A:`, which may be empty.
 
 The keyboard's interrupt is shared, so each key is handled by only one core (see [Interrupts](2-Specifications.md#interrupts)). The screen's refresh and the timer's tick are news for every core, so they are not shared, and every core with a handler for them is told. A drive's completion is for core 0 alone, which boots the Ozzy and runs the operating system, as the operating system issues every drive command, and a completion can be read only once (see [The command protocol](3.5-Disk-Drive.md#the-command-protocol)). Another core can still use a drive by reading its control port, but only core 0 can wait for its interrupt.
 
@@ -99,6 +102,10 @@ The preset is the drive's kind, and the drive's other settings change what it gi
 
 An image is a host file, made with [`oz3dsk`](3.5-Disk-Drive.md#oz3dsk), whose path is written the host's way. A relative path is from the config file's folder, so a config and its disks move together. A path that starts with a protocol, as `file:disks/a.ozd` does, is kept as written, so a relative one is from that protocol's current folder instead. The host may give the config file's folder a protocol of its own: [`ozzyterm`](#running-ozzy) names it `config:`, so `config:/disks/a.ozd` is the same image as `disks/a.ozd`. Two drives can't have the same image, and while an Ozzy runs, nothing else may change its images (see [Disks coming and going](3.5-Disk-Drive.md#disks-coming-and-going)). A read-only image is a write-protected disk.
 
+#### Debug
+
+`debug` is a map of the settings for debugging the Ozzy's programs, which a debugger on the host uses, and the machine doesn't. It has one key, `maps`: a list of folders and [map files](2.5-Program-Source.md#oz3asm) (`.oz3m`) to look in for the maps of the modules programs tell the debug port about (see [The debug port's modules](#the-debug-ports-modules)), in the order to look. Each is a host path, written as a drive's `image` is, and relative to the config file's folder in the same way. There are none by default.
+
 #### Errors
 
 A config file with an error doesn't make an Ozzy. An unknown key, a value of the wrong type, and a value out of range are all errors, so a typo never goes unnoticed. Each error names the file, the line and column of the value it is about, and its setting, by its keys and list indexes:
@@ -107,6 +114,7 @@ A config file with an error doesn't make an Ozzy. An unknown key, a value of the
 hello.ozzy(12:5): devices[1].port: unknown key
 hello.ozzy(2:8): cores: must be an int
 hello.ozzy(15:3): drives[1]: missing preset
+hello.ozzy(17:18): debug.maps[0]: must be a string
 ```
 
 The Ozzy's own rules are checked once the whole file is read, so their errors name the file and the setting, but not a line:
@@ -164,11 +172,11 @@ Bank `n`'s entry is at `F08h + 2n`, with bit `p` for page `p`. A bank the Ozzy d
 | 0    | ROM pages: 0001h for bank 0, and 0 otherwise |
 | 1    | RAM pages                                    |
 
-Device entry `n` is at `F28h + 8n`. The Ozzy's devices come first, in a fixed order: the power control, the screen, the keyboard, the teletype, the timer, then the drives in letter order, for those it has. The entries after them are all 0.
+Device entry `n` is at `F28h + 8n`. The Ozzy's devices come first, in a fixed order: the power control, the debug port, the screen, the keyboard, the teletype, the timer, then the drives in letter order, for those it has. The entries after them are all 0.
 
 | Word | Device entry                                                                                   |
 | ---- | ---------------------------------------------------------------------------------------------- |
-| 0    | Type: 1 for the screen, 2 the keyboard, 3 the teletype, 4 the timer, 5 a drive, 6 the power control, 0 for none |
+| 0    | Type: 1 for the screen, 2 the keyboard, 3 the teletype, 4 the timer, 5 a drive, 6 the power control, 7 the debug port, 0 for none |
 | 1    | Port (the keyboard's typed keys, the timer's tick port, or a drive's command port), or FFFFh for none |
 | 2    | Interrupt, or FFFFh for none                                                                   |
 | 3    | Interrupt cores, with bit `n` for core `n`, and bit 15 if it is shared, or 0 for no interrupt  |
@@ -186,14 +194,15 @@ For example, the default Ozzy's table is:
 
 | Words      | Values                               | What                                                            |
 | ---------- | ------------------------------------ | --------------------------------------------------------------- |
-| F00h-F07h  | 1, 4240h, 000Fh, 1, 30h, 1, 4, 0     | Version 1, 1 MHz, 1 core, 48 ports, 1 bank, and 4 devices       |
+| F00h-F07h  | 1, 4240h, 000Fh, 1, 30h, 1, 5, 0     | Version 1, 1 MHz, 1 core, 48 ports, 1 bank, and 5 devices       |
 | F08h-F09h  | 0001h, 7FFEh                         | Bank 0: the boot ROM on page 0, and RAM on pages 1 to 14        |
 | F0Ah-F27h  | 0                                    | Banks 1 to 15, which it doesn't have                            |
 | F28h-F2Fh  | 6, 0, FFFFh, 0, FFFFh, FFFFh, 0, 0   | The power control, on port 0                                    |
-| F30h-F37h  | 1, FFFFh, 6, 0001h, 0, 0Fh, 50h, 18h | The screen: interrupt 6 on core 0, page 15 of bank 0, 80 by 24  |
-| F38h-F3Fh  | 2, 1, 1, 8001h, FFFFh, FFFFh, 6, 0   | The keyboard: typed keys on port 1 with interrupt 1 shared on core 0, and key state on ports 6 to 15 |
-| F40h-F47h  | 4, 3, 0, 0001h, FFFFh, FFFFh, 3Ch, 0 | The timer: ticks on port 3 with interrupt 0 on core 0, and the clock on port 4, at 60 ticks a second |
-| F48h-FFFh  | 0                                    | No more devices, and the reserved words                         |
+| F30h-F37h  | 7, 5, FFFFh, 0, FFFFh, FFFFh, 0, 0   | The debug port, on port 5                                       |
+| F38h-F3Fh  | 1, FFFFh, 6, 0001h, 0, 0Fh, 50h, 18h | The screen: interrupt 6 on core 0, page 15 of bank 0, 80 by 24  |
+| F40h-F47h  | 2, 1, 1, 8001h, FFFFh, FFFFh, 6, 0   | The keyboard: typed keys on port 1 with interrupt 1 shared on core 0, and key state on ports 6 to 15 |
+| F48h-F4Fh  | 4, 3, 0, 0001h, FFFFh, FFFFh, 3Ch, 0 | The timer: ticks on port 3 with interrupt 0 on core 0, and the clock on port 4, at 60 ticks a second |
+| F50h-FFFh  | 0                                    | No more devices, and the reserved words                         |
 
 ### The boot ROM
 
@@ -245,7 +254,7 @@ Interrupts are enabled only while it waits. The boot ROM sets no handler for any
 
 #### Booting
 
-On Enter, the boot ROM hides the cursor and shows `Loading...`. Then it reads the boot area of the disk in `A:` (see [Superblock](3.5-Disk-Drive.md#superblock)) with `READ BOOT` to 1000h to 10DFh of bank 0, just below its stack, and checks that its last two words are the **boot signature**, `"BOOT"` packed: 4F42h, 544Fh. If they are, it starts the code in the boot area, the **loader** (see [The loader](#the-loader)). If anything fails, it shows why and waits for Enter again:
+On Enter, the boot ROM hides the cursor and shows `Loading...`. Then it reads the boot area of the disk in `A:` (see [Superblock](3.5-Disk-Drive.md#superblock)) with `READ BOOT` to 1000h to 10DFh of bank 0, just below its stack, and checks that its last two words are the **boot signature**, `"BOOT"` packed: 4F42h, 544Fh. If they are, it tells the debug port about the code in the boot area, the **loader**, as module 1 (see [The debug port's modules](#the-debug-ports-modules)), and starts it (see [The loader](#the-loader)). If anything fails, it shows why and waits for Enter again:
 
 | Why                                     | Status                       |
 | --------------------------------------- | ---------------------------- |
@@ -299,7 +308,7 @@ The boot ROM's source is `oz3/ozzy/machine/boot_rom.oza`, written for the [defau
 
 The default loader, `oz3/ozzy/machine/loader.oza`, is the loader a system disk is given by default. It loads `OZOS.SYS`, the operating system, from the boot drive and starts it. The file is a [bare program](2.4-Program-Files.md#bare-programs), which the loader puts just after itself and the boot ROM's stack, in bank 0: from 1200h, through as many of the pages after page 1 as its contents and stack fill. If those pages aren't all RAM in the [machine table](#the-machine-table), or it would pass the end of bank 0, the loader puts it at 0 in the first of banks 1 to 15 whose pages are RAM from page 0 to where it ends. Either way, its contents and stack are at most FFFFh words, as the header says them in a word.
 
-The loader opens the file, reads all of it with one `READ PACKED`, sending each data block's words straight to where they go as they arrive, and closes it (see [Disk Drive](3.5-Disk-Drive.md)). It writes the blocks with `EXTRA` set to where the operating system goes. Then it starts it as a bare program at its first word, `b` (1200h in bank 0, or 0 in another bank), with `RST SELF, CODE | STACK | DATA | EXTRA` (see [RST](2.2-Default-Instruction-Set.md#rst)), so:
+The loader opens the file, reads all of it with one `READ PACKED`, sending each data block's words straight to where they go as they arrive, and closes it (see [Disk Drive](3.5-Disk-Drive.md)). It writes the blocks with `EXTRA` set to where the operating system goes. Then it tells the debug port about it, as module 2 (see [The debug port's modules](#the-debug-ports-modules)), and starts it as a bare program at its first word, `b` (1200h in bank 0, or 0 in another bank), with `RST SELF, CODE | STACK | DATA | EXTRA` (see [RST](2.2-Default-Instruction-Set.md#rst)), so:
 
 * `CODE`, `STACK`, and `DATA` are its bank, which it can read from `MB`. `BC` and `BD` are `b`, and `BS` is `b` plus its contents and stack words, with `IP` and `SP` 0.
 * `EXTRA` is bank 0 at base 0, so the machine table is at `E(F00h)`.
@@ -317,6 +326,17 @@ If it can't load the file, it fails with an error code, which the boot ROM shows
 | F3h        | The file doesn't fit: not in bank 0 from 1200h, nor in any other bank from 0             |
 
 A block that ends past the contents fails before any of its words are written, so the loader never writes outside the RAM it found for the operating system. It doesn't check the rest of what makes a bare program valid, such as blocks being in order and not overlapping, which can't write outside it.
+
+### The debug port's modules
+
+Code that loads other code tells the [debug port](3.7-Debug-Port.md) what it loaded, as a module with an id of its own, so a debugger on the host can follow it. Booting an Ozzy loads two modules, which keep their ids:
+
+| Id | Module     | Announced by                                  | Drive          | Cores  | Segment                                                                 |
+| -- | ---------- | --------------------------------------------- | -------------- | ------ | ----------------------------------------------------------------------- |
+| 1  | `<LOADER>` | The boot ROM, before it starts the loader     | `A:` (0)       | Core 0 | The boot area's 224 words at 1000h of bank 0                            |
+| 2  | `OZOS.SYS` | The default loader, before it starts the OS   | The boot drive | Core 0 | The OS's contents and stack, at `b` in its bank (see [The default loader](#the-default-loader)) |
+
+Each waits for the debug port to take the record's last word before it starts the code, so the host knows of it before it runs. A disk's own loader may announce what it loads too, as module 2. So the operating system picks the ids of the programs it loads from 3.
 
 ### Running Ozzy
 
