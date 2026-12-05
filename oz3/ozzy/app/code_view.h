@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "absl/status/statusor.h"
 #include "absl/types/span.h"
 #include "oz3/core/processor.h"
 #include "oz3/debugger/debug_files.h"
@@ -74,10 +75,14 @@ class CodeView final : public View {
   bool ShowFile(int module, int file, int line);
 
   // Returns the selected line as a location, as relative as the view can
-  // write it, with its module's name: the source line where it shows source,
-  // the nearest label and an offset where the module has a map, and the
-  // address otherwise. Returns nullopt while the view shows nothing.
-  std::optional<DebugLocation> GetSelectedLocation() const;
+  // write it, with its module's name: the source line where it shows source
+  // (its file named by as much of its path as names it alone in the map), the
+  // nearest label and an offset where the module has a map, and the address
+  // otherwise. A relative location that is in other places too (a module
+  // loaded more than once) is written as the address. Returns an error for the
+  // user while the view shows nothing, or if no code is at or after the
+  // selected source line in its file.
+  absl::StatusOr<DebugLocation> GetSelectedLocation() const;
 
   // Reads the breakpoints and the modules again, a change only if they
   // differ. If the module shown is gone, has a new map, or its file no longer
@@ -175,6 +180,10 @@ class CodeView final : public View {
     int line = 0;
   };
   std::optional<SourceLine> FindSourceLine(DebugAddress address) const;
+
+  // Returns the address of the first code at or after the selected source line
+  // in its file, or nullopt if there is none.
+  std::optional<DebugAddress> FindLineAddress() const;
 
   // Reads which words each line of the file shown, of `module`, wrote.
   void ReadLineCode(const DebugModule& module);
