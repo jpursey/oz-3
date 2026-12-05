@@ -65,9 +65,8 @@ class SourceFiles final {
   absl::Span<const std::string> GetLines(std::string_view path);
 
   // Forgets every file, so each is read again when next asked for, and every
-  // span GetLines returned is invalid. A host calls
-  // this when it gives a module a new map, as a rebuild may have changed its
-  // source files.
+  // span GetLines returned is invalid. A host calls this when it gives a module
+  // a new map, as a rebuild may have changed its source files.
   void ForgetFiles();
 
  private:

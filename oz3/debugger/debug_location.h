@@ -22,9 +22,6 @@ struct DebugAddress {
   auto operator<=>(const DebugAddress&) const = default;
 };
 
-// Each relative location names its module, matched in any case, or none for
-// every module.
-
 // A line of a source file, resolved to the first line at or after it that
 // wrote words.
 struct DebugLine {
@@ -59,9 +56,11 @@ struct DebugSegmentOffset {
 };
 
 // A place in memory, as a debugger's user names one: an absolute address, or a
-// place relative to a module. A location is resolved against the modules a
-// debugger has (see Debugger::Resolve), and written as text with
-// FormatLocation (see debug_text.h).
+// place relative to a module (a line, a label, or a segment offset). Each
+// relative location names its module, matched in any case, or none for every
+// module. A location is resolved against the modules a debugger has (see
+// Debugger::Resolve), and written as text with FormatLocation (see
+// debug_text.h).
 using DebugLocation =
     std::variant<DebugAddress, DebugLine, DebugLabel, DebugSegmentOffset>;
 
