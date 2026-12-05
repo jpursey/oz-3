@@ -41,6 +41,8 @@ class TrapHandler {
 
   // Called when Processor::Execute resumes after a stop, ending the stopped
   // cores' traps, before it runs any cycle (so also when executing 0 cycles).
+  // A handler set while the processor was stopped is called too, though it
+  // wasn't told of the stop.
   // As in ShouldStop, it must not execute the processor, and may set or clear
   // the trap on any core.
   virtual void OnResumed() {}

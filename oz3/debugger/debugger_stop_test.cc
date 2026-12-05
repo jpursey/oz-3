@@ -552,6 +552,14 @@ TEST_F(DebuggerStopTest, BreakWhileStoppedStopsAfterTheStop) {
   EXPECT_EQ(StoppedAt(0), Address("LOOP"));
 }
 
+TEST_F(DebuggerStopTest, ResumingClearsStops) {
+  Attach();
+  RunTo(kLoopProgram, "MAIN");
+  EXPECT_THAT(debugger_.GetStops(), Not(IsEmpty()));
+  EXPECT_EQ(processor_->Execute(0), 0);
+  EXPECT_THAT(debugger_.GetStops(), IsEmpty());
+}
+
 TEST_F(DebuggerStopTest, RunningOnWithoutContinueEndsTheStop) {
   Attach();
   RunTo(kLoopProgram, "MAIN");

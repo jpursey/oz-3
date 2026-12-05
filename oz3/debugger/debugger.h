@@ -300,7 +300,8 @@ class Debugger final : public TrapHandler {
   void BreakAll();
 
   // Stops `core` before its next instruction. This may be asked for at any
-  // time, even within Processor::Execute (such as by a device).
+  // time, even within Processor::Execute (such as by a device), though one
+  // asked for in the cycle a stop comes in is ended by that stop.
   void Break(int core);
 
   // Stops `core` before the instruction after the one it fetches next.
