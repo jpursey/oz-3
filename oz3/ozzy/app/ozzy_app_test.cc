@@ -1703,7 +1703,8 @@ TEST_F(OzzyAppTest, ModulesViewShowsAModuleInTheCodeView) {
   AddFrame({kKeyEnter});
   AddFrame({kKeyF5});
   EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_THAT(GetViewText("modules", 0), StartsWith(Utf8(U"▾ <BOOTROM> 0\n")));
+  EXPECT_THAT(GetViewText("modules", 0),
+              StartsWith(Utf8(U"\u25BE <BOOTROM> 0\n")));
   EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kLeft);
 
   // Enter shows the boot ROM's start, and focuses the code view.

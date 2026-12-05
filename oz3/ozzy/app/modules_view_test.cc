@@ -191,8 +191,8 @@ TEST_F(ModulesViewTest, ModulesWithAndWithoutMaps) {
   // In memory order, each module's files under it, and the selected line
   // inverse.
   EXPECT_THAT(GetText(),
-              ElementsAre(Utf8(U"▾ TEST 1"), "    main.oza", "    lib.oza",
-                          "  DATA 2", Utf8(U"▾ COPY 3"), "    main.oza"));
+              ElementsAre(Utf8(U"\u25BE TEST 1"), "    main.oza", "    lib.oza",
+                          "  DATA 2", Utf8(U"\u25BE COPY 3"), "    main.oza"));
   EXPECT_THAT(GetAttributes(), ElementsAre(kTextInverse, 0, 0, 0, 0, 0));
 
   // Clearing it shows nothing.
@@ -210,7 +210,7 @@ TEST_F(ModulesViewTest, SelectionIsKeptThroughClearAndShow) {
   EXPECT_THAT(GetText(), ElementsAre("", "", "", "", "", ""));
   view_.Show(&debugger_, &source_files_);
   EXPECT_THAT(GetText(),
-              ElementsAre("  LOW 4", Utf8(U"▾ TEST 1"), "    main.oza",
+              ElementsAre("  LOW 4", Utf8(U"\u25BE TEST 1"), "    main.oza",
                           "    lib.oza", "  DATA 2", ""));
   EXPECT_THAT(GetAttributes(), ElementsAre(0, 0, 0, kTextInverse, 0, 0));
 }
@@ -260,10 +260,10 @@ TEST_F(ModulesViewTest, RightAndLeftOpenAndClose) {
   AddData();
   Type({kKeyLeft});
   EXPECT_THAT(GetText(),
-              ElementsAre(Utf8(U"▸ TEST 1"), "  DATA 2", "", "", "", ""));
+              ElementsAre(Utf8(U"\u25B8 TEST 1"), "  DATA 2", "", "", "", ""));
   EXPECT_TRUE(in_set_.Changed());
   Type({kKeyRight});
-  EXPECT_THAT(GetText(), ElementsAre(Utf8(U"▾ TEST 1"), "    main.oza",
+  EXPECT_THAT(GetText(), ElementsAre(Utf8(U"\u25BE TEST 1"), "    main.oza",
                                      "    lib.oza", "  DATA 2", "", ""));
 
   // Left on a file selects its module, leaving it open, and a module without
@@ -271,7 +271,7 @@ TEST_F(ModulesViewTest, RightAndLeftOpenAndClose) {
   Type({kKeyDown, kKeyDown, kKeyLeft});
   EXPECT_THAT(GetAttributes(), ElementsAre(kTextInverse, 0, 0, 0, 0, 0));
   Type({kKeyDown, kKeyDown, kKeyDown, kKeyLeft});
-  EXPECT_THAT(GetText(), ElementsAre(Utf8(U"▾ TEST 1"), "    main.oza",
+  EXPECT_THAT(GetText(), ElementsAre(Utf8(U"\u25BE TEST 1"), "    main.oza",
                                      "    lib.oza", "  DATA 2", "", ""));
   EXPECT_THAT(GetAttributes(), ElementsAre(0, 0, 0, kTextInverse, 0, 0));
 
@@ -282,16 +282,17 @@ TEST_F(ModulesViewTest, RightAndLeftOpenAndClose) {
     segment.bank = 1;
   }
   ASSERT_TRUE(debugger_.AddModule(kDataId, std::move(data)).ok());
-  EXPECT_THAT(GetText(),
-              ElementsAre(Utf8(U"▾ TEST 1"), "    main.oza", "    lib.oza",
-                          Utf8(U"▾ DATA 2"), "    main.oza", "    lib.oza"));
+  EXPECT_THAT(GetText(), ElementsAre(Utf8(U"\u25BE TEST 1"), "    main.oza",
+                                     "    lib.oza", Utf8(U"\u25BE DATA 2"),
+                                     "    main.oza", "    lib.oza"));
 
   // A module stays closed by name, when loaded again with another id.
   Type({kKeyUp, kKeyUp, kKeyUp, kKeyLeft});
   debugger_.RemoveModule(kTestId);
   ASSERT_TRUE(debugger_.AddModule(kCopyId, module_).ok());
-  EXPECT_THAT(GetText(), ElementsAre(Utf8(U"▸ TEST 3"), Utf8(U"▾ DATA 2"),
-                                     "    main.oza", "    lib.oza", "", ""));
+  EXPECT_THAT(GetText(),
+              ElementsAre(Utf8(U"\u25B8 TEST 3"), Utf8(U"\u25BE DATA 2"),
+                          "    main.oza", "    lib.oza", "", ""));
 }
 
 TEST_F(ModulesViewTest, FollowsModulesAddedAndRemoved) {
@@ -302,9 +303,9 @@ TEST_F(ModulesViewTest, FollowsModulesAddedAndRemoved) {
   Type({kKeyDown, kKeyDown, kKeyDown, kKeyDown});
   EXPECT_THAT(GetAttributes(), ElementsAre(0, 0, 0, 0, kTextInverse, 0));
   AddMapless(kDataId, "DATA", 0x0000);
-  EXPECT_THAT(GetText(),
-              ElementsAre("  DATA 2", Utf8(U"▾ TEST 1"), "    main.oza",
-                          "    lib.oza", Utf8(U"▾ COPY 3"), "    main.oza"));
+  EXPECT_THAT(GetText(), ElementsAre("  DATA 2", Utf8(U"\u25BE TEST 1"),
+                                     "    main.oza", "    lib.oza",
+                                     Utf8(U"\u25BE COPY 3"), "    main.oza"));
   EXPECT_THAT(GetAttributes(), ElementsAre(0, 0, 0, 0, 0, kTextInverse));
 
   // Without its file, it goes to its module.
@@ -312,7 +313,7 @@ TEST_F(ModulesViewTest, FollowsModulesAddedAndRemoved) {
   copy.map = nullptr;
   ASSERT_TRUE(debugger_.AddModule(kCopyId, copy).ok());
   EXPECT_THAT(GetText(),
-              ElementsAre("  DATA 2", Utf8(U"▾ TEST 1"), "    main.oza",
+              ElementsAre("  DATA 2", Utf8(U"\u25BE TEST 1"), "    main.oza",
                           "    lib.oza", "  COPY 3", ""));
   EXPECT_THAT(GetAttributes(), ElementsAre(0, 0, 0, 0, kTextInverse, 0));
 
@@ -323,7 +324,7 @@ TEST_F(ModulesViewTest, FollowsModulesAddedAndRemoved) {
   // It stays on its file as a module above it is removed.
   Type({kKeyUp});
   debugger_.RemoveModule(kDataId);
-  EXPECT_THAT(GetText(), ElementsAre(Utf8(U"▾ TEST 1"), "    main.oza",
+  EXPECT_THAT(GetText(), ElementsAre(Utf8(U"\u25BE TEST 1"), "    main.oza",
                                      "    lib.oza", "", "", ""));
   EXPECT_THAT(GetAttributes(), ElementsAre(0, kTextInverse, 0, 0, 0, 0));
 
