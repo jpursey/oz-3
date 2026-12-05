@@ -725,7 +725,9 @@ class SourceFiles { ... };  // Reads and keeps a map's source files, at their
   module); and a line of a file included more than once, which each include
   writes. (A line in a macro's definition is not one: a map puts everything a
   macro's use writes at the line that uses it, so a line that writes several
-  statements in a row is one place, at the first.) A breakpoint is set at
+  statements in a row is one place, at the first, which the map marks with
+  `Statement::continues`. A file included twice in a row is still two places,
+  though its lines' statements can be next to each other.) A breakpoint is set at
   each. A command that needs one address, such as `mem`, fails if there are
   several, listing them, so the user can name the module or give an address.
 - **Breakpoints** are kept as the `DebugLocation` they were set with, never as

@@ -27,7 +27,7 @@ namespace oz3 {
 //==============================================================================
 
 inline constexpr gb::ChunkType kChunkTypeProgramMap = {'O', 'Z', 'M', 'P'};
-inline constexpr int32_t kProgramMapChunkVersion = 1;
+inline constexpr int32_t kProgramMapChunkVersion = 2;
 
 // The source files (GetFiles) and segment names (GetSegments), each a
 // ProgramMapFileString.
@@ -38,7 +38,8 @@ struct ProgramMapFileString {
   gb::ChunkPtr<const char> value;
 };
 
-// The statements (GetStatements).
+// The statements (GetStatements). `continues` is 1 if the statement continues
+// the one before it, and 0 if it doesn't.
 inline constexpr gb::ChunkType kChunkTypeProgramMapStatements = {'S', 'T', 'M',
                                                                  'T'};
 struct ProgramMapFileStatement {
@@ -47,7 +48,7 @@ struct ProgramMapFileStatement {
   int32_t size;
   int32_t file;
   int32_t line;
-  int32_t reserved;
+  int32_t continues;
 };
 
 // The labels (GetLabels).

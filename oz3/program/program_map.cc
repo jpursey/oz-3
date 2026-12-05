@@ -134,6 +134,15 @@ absl::Status AddName(std::string_view name, std::string_view what, int index,
   return absl::OkStatus();
 }
 
+// Returns whether `statement` can continue `before`: it is right after it in
+// its segment, at its location.
+bool ContinuesStatement(const ProgramMap::Statement& before,
+                        const ProgramMap::Statement& statement) {
+  return before.segment == statement.segment &&
+         before.offset + before.size == statement.offset &&
+         before.location == statement.location;
+}
+
 SegmentOffset GetSegmentOffset(const ProgramMap::Statement& statement) {
   return {statement.segment, statement.offset};
 }
@@ -200,6 +209,16 @@ absl::StatusOr<ProgramMap> ProgramMap::Create(std::vector<std::string> files,
       return absl::InvalidArgumentError(absl::StrCat(
           "The statements at offsets ", before.offset, " and ",
           statement.offset, " in segment ", statement.segment, " overlap"));
+    }
+  }
+  for (int i = 0; i < static_cast<int>(statements.size()); ++i) {
+    const Statement& statement = statements[i];
+    if (statement.continues &&
+        (i == 0 || !ContinuesStatement(statements[i - 1], statement))) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          "The statement at offset ", statement.offset, " in segment ",
+          statement.segment,
+          " continues no statement right before it at its location"));
     }
   }
   absl::c_sort(labels, [](const Label& a, const Label& b) {

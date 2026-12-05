@@ -2885,7 +2885,8 @@ TEST_F(ProgramAssemblerTest, RepeatLineTooLong) {
 }
 
 TEST_F(ProgramAssemblerTest, MapOfMacros) {
-  // Everything an invocation defines and writes is at the line that invokes it.
+  // Everything an invocation defines and writes is at the line that invokes it,
+  // and each statement it writes after the first continues the one before.
   const ProgramMap map = AssembleMap(
       ".STACK 1\n"
       ".MACRO INNER name\n"
@@ -2911,11 +2912,13 @@ TEST_F(ProgramAssemblerTest, MapOfMacros) {
                           MapStatement{.segment = 0,
                                        .offset = 2,
                                        .size = 1,
-                                       .location = {.file = 0, .line = 11}},
+                                       .location = {.file = 0, .line = 11},
+                                       .continues = true},
                           MapStatement{.segment = 0,
                                        .offset = 3,
                                        .size = 1,
-                                       .location = {.file = 0, .line = 11}}));
+                                       .location = {.file = 0, .line = 11},
+                                       .continues = true}));
   EXPECT_THAT(map.GetLabels(),
               ElementsAre(MapLabel{.name = "LABEL",
                                    .segment = 0,
@@ -2956,6 +2959,23 @@ TEST_F(ProgramAssemblerTest, MapOfRepeats) {
                                    .segment = 0,
                                    .offset = 2,
                                    .location = {.file = 0, .line = 4}}));
+
+  // Each repetition after the first continues the one before, but the next
+  // .REPT starts again.
+  EXPECT_THAT(map.GetStatements(),
+              ElementsAre(MapStatement{.segment = 0,
+                                       .offset = 0,
+                                       .size = 1,
+                                       .location = {.file = 0, .line = 1}},
+                          MapStatement{.segment = 0,
+                                       .offset = 1,
+                                       .size = 1,
+                                       .location = {.file = 0, .line = 1},
+                                       .continues = true},
+                          MapStatement{.segment = 0,
+                                       .offset = 2,
+                                       .size = 1,
+                                       .location = {.file = 0, .line = 4}}));
 }
 
 TEST_F(ProgramAssemblerTest, MapOfTextProgram) {
@@ -3133,7 +3153,8 @@ TEST_F(ProgramAssemblerTest, MapConstants) {
 TEST_F(ProgramAssemblerTest, MapIncludes) {
   // Each file is in the map once, by the path it was read from, in the order
   // first read. A statement in a file included twice is in the map twice, at
-  // the same line.
+  // the same line, and the second doesn't continue the first, even right after
+  // it.
   ASSERT_TRUE(file_system_.WriteFile("mem:/main.oza",
                                      ".STACK 1\n"
                                      ".INCLUDE \"lib/a.oza\"\n"
