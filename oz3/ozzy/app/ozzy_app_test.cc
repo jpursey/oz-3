@@ -1677,9 +1677,9 @@ TEST_F(OzzyAppTest, CodeViewIsFocusedAtEachStopAndFollowsTheSteps) {
   // The program isn't a module, so its code is disassembled.
   EXPECT_THAT(GetViewText("code", 0),
               AllOf(StartsWith("Disassembly\n"),
-                    HasSubstr(Utf8(U"\n → 100B TSTP.I 0005h\n"))));
+                    HasSubstr(Utf8(U"\n \u2192 100B TSTP.I 0005h\n"))));
   EXPECT_THAT(GetViewText("code", 1),
-              HasSubstr(Utf8(U"\n → 100D JC S, 000Bh\n")));
+              HasSubstr(Utf8(U"\n \u2192 100D JC S, 000Bh\n")));
   EXPECT_EQ(GetFrame(0).focus_area, ViewArea::kRight);
   EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kRight);
   EXPECT_THAT(GetShownNames(), Not(Contains("code")));
