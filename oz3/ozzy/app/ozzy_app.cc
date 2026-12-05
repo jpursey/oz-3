@@ -303,7 +303,8 @@ void OzzyApp::BreakMode::OnEnter() {
     core_ = stops.front().core;
   }
 
-  // The log says where each core that stopped is, until views show it.
+  // The log says where each core that stopped is, until views show it. It
+  // isn't shown, so the stop moves no view but the panel.
   std::vector<std::string> lines = {FormatStops(stops)};
   for (const DebugStop& stop : stops) {
     lines.push_back(absl::StrCat(
@@ -311,7 +312,6 @@ void OzzyApp::BreakMode::OnEnter() {
         DescribeCore(*debugger_, *processor_->GetCore(stop.core)), "."));
   }
   app_->log_view_.AddLines(absl::StrJoin(lines, "\n"));
-  app_->views_.Reveal(&app_->log_view_);
   app_->machine_view_.SetPaused(true);
   opened_panel_ = !app_->views_.AreToolViewsShown();
   app_->SetPanelOpen(true);
