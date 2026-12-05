@@ -21,9 +21,12 @@ namespace oz3 {
 
 namespace {
 
-// The marks of a module that is open, and one that is closed, each a cell.
-constexpr std::string_view kOpenMark = "▾";
-constexpr std::string_view kClosedMark = "▸";
+// The marks of a module that is open, and one that is closed, each a cell, in
+// UTF-8 bytes, so they don't depend on how a compiler reads the source or
+// encodes its strings: a small triangle pointing down (U+25BE), and one
+// pointing right (U+25B8).
+constexpr std::string_view kOpenMark = "\xE2\x96\xBE";
+constexpr std::string_view kClosedMark = "\xE2\x96\xB8";
 
 // The cells a file is indented by, under its module.
 constexpr std::string_view kFileIndent = "    ";
