@@ -137,12 +137,19 @@ std::vector<int> GetSplitLengths(absl::Span<const View* const> views,
                                  TextSize size, bool side_by_side) {
   const int count = static_cast<int>(views.size());
   std::vector<int> lengths(count);
-  const int space = (side_by_side ? size.columns : size.rows) - (count - 1);
+  // Each view is offered the area, less the lines between them.
+  TextSize max = size;
+  int space = 0;
+  if (side_by_side) {
+    space = size.columns - (count - 1);
+    max.columns = space;
+  } else {
+    space = size.rows - (count - 1);
+    max.rows = space;
+  }
   if (space <= 0) {
     return lengths;
   }
-  TextSize max = size;
-  (side_by_side ? max.columns : max.rows) = space;
 
   // Each view that doesn't prefer all it is offered gets what it prefers while
   // there is room, and those that do share the rest (marked by -1 here).
@@ -163,7 +170,10 @@ std::vector<int> GetSplitLengths(absl::Span<const View* const> views,
   int filler = 0;
   for (int& length : lengths) {
     if (length < 0) {
-      length = rest / fillers + (filler < rest % fillers ? 1 : 0);
+      length = rest / fillers;
+      if (filler < rest % fillers) {
+        ++length;
+      }
       ++filler;
     }
   }
@@ -271,11 +281,22 @@ void LayOutFramed(const ViewSet& views, ConsoleSize size, FreeRows rows,
   }
   const int right_columns = columns[0];
   const int left_columns = columns[1];
-  const bool full = views.GetBottomLayout() == ViewBottomLayout::kFull;
-  const int side_rows = full ? main_rows : height - 2;
-  const TextPosition main_position = {
-      .column = 1 + (left_columns > 0 ? left_columns + 1 : 0),
-      .row = rows.top + 1};
+  TextPosition main_position = {.column = 1, .row = rows.top + 1};
+  if (left_columns > 0) {
+    main_position.column += left_columns + 1;
+  }
+
+  // The bottom is across the whole width below the left and right (full), or
+  // else below the main view only, the left and right beside it.
+  int side_rows = height - 2;
+  TextPosition bottom_position = {.column = main_position.column,
+                                  .row = rows.top + main_rows + 2};
+  TextSize bottom_size = {.columns = main_columns, .rows = bottom_rows[0]};
+  if (views.GetBottomLayout() == ViewBottomLayout::kFull) {
+    side_rows = main_rows;
+    bottom_position.column = 1;
+    bottom_size.columns = size.columns - 2;
+  }
   const std::optional<ViewArea> focus_area = views.GetFocusArea();
 
   // Each area framed, in the order of ViewArea.
@@ -298,12 +319,7 @@ void LayOutFramed(const ViewSet& views, ConsoleSize size, FreeRows rows,
        &right,
        {.column = main_position.column + main_columns + 1, .row = rows.top + 1},
        {.columns = right_columns, .rows = side_rows}},
-      {ViewArea::kBottom,
-       &bottom,
-       {.column = full ? 1 : main_position.column,
-        .row = rows.top + main_rows + 2},
-       {.columns = full ? size.columns - 2 : main_columns,
-        .rows = bottom_rows[0]}},
+      {ViewArea::kBottom, &bottom, bottom_position, bottom_size},
   };
   for (const Framed& area : framed) {
     if (area.size.columns <= 0 || area.size.rows <= 0) {

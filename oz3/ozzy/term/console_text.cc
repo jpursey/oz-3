@@ -156,7 +156,11 @@ void AddLine(ConsoleSize size, TextPosition from, int length, bool across,
              int weight, std::vector<CellLines>& lines) {
   for (int index = 0; index <= length; ++index) {
     TextPosition position = from;
-    (across ? position.column : position.row) += index;
+    if (across) {
+      position.column += index;
+    } else {
+      position.row += index;
+    }
     if (index > 0) {
       AddLineSide(size, position, across ? kLeft : kUp, weight, lines);
     }
@@ -219,13 +223,20 @@ char32_t GetBoxCharacter(absl::Span<const CellLines> lines, ConsoleSize size,
       {.column = position.column, .row = position.row + 1}};
   int sides = 0;
   for (const CellSide side : {kLeft, kRight, kUp, kDown}) {
-    if (is_double
-            ? cell[side] == 2
-            : cell[side] == 1 && !IsDoubleCell(lines, size, neighbors[side])) {
+    bool drawn = false;
+    if (is_double) {
+      // Only the double lines, so the double box stays whole.
+      drawn = cell[side] == 2;
+    } else if (cell[side] == 1) {
+      // A single line stops short of a double one.
+      drawn = !IsDoubleCell(lines, size, neighbors[side]);
+    }
+    if (drawn) {
       sides |= 1 << side;
     }
   }
-  return kBoxCharacters[sides][is_double ? 1 : 0];
+  const int weight = is_double ? 1 : 0;
+  return kBoxCharacters[sides][weight];
 }
 
 // Writes `frame`'s tabs' names in its top line, each with a space either side
@@ -245,9 +256,12 @@ void WriteTabs(const ConsoleFrame& frame, TextContent& picture) {
     if (cells <= 0) {
       return;
     }
+    uint8_t attributes = 0;
+    if (!titled && tab == frame.selected_tab) {
+      attributes = kTextInverse;
+    }
     WriteText(picture, {.column = column, .row = row},
-              GetTextCells(text, cells),
-              !titled && tab == frame.selected_tab ? kTextInverse : 0);
+              GetTextCells(text, cells), attributes);
     column += cells + 1;
   }
 }
