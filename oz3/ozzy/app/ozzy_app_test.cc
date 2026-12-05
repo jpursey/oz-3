@@ -1382,8 +1382,8 @@ TEST_F(OzzyAppTest, StopEntersBreakMode) {
   // The panel opens, with the stop in the status, and the prompt focused. The
   // log, hidden before the stop, stays hidden.
   EXPECT_EQ(GetViewText("status"), "Stopped: core 0 at a break");
-  EXPECT_THAT(GetShownNames(), ElementsAre("machine", "status", "prompt",
-                                           "registers", "memory"));
+  EXPECT_THAT(GetShownNames(),
+              ElementsAre("machine", "status", "prompt", "registers"));
   EXPECT_EQ(GetFrame(-1).focus_area, ViewArea::kFooter);
 }
 
@@ -1788,6 +1788,7 @@ TEST_F(OzzyAppTest, MemoryViewIsBesideTheLogInTheBetweenLayout) {
   AddFrame({kPanelKey, kLogKey});
   AddLine("layout between");
   AddFrame();
+  AddLine("view memory");
   AddLine("layout full");
   AddLine("view log");
   AddLine("layout between");
@@ -1798,14 +1799,16 @@ TEST_F(OzzyAppTest, MemoryViewIsBesideTheLogInTheBetweenLayout) {
   // In the between layout, the memory is in the log's tab, before it, and in
   // the full layout, in a tab of its own, which a layout change selects if the
   // memory was drawn, as `mem` does.
-  EXPECT_THAT(GetShownNames(2), IsSupersetOf({"memory", "log"}));
-  EXPECT_THAT(GetShownNames(3),
-              AllOf(Contains("memory"), Not(Contains("log"))));
-  EXPECT_THAT(GetShownNames(4),
+  EXPECT_THAT(GetShownNames(2),
               AllOf(Contains("log"), Not(Contains("memory"))));
-  EXPECT_THAT(GetShownNames(5), IsSupersetOf({"memory", "log"}));
+  EXPECT_THAT(GetShownNames(3), IsSupersetOf({"memory", "log"}));
+  EXPECT_THAT(GetShownNames(4),
+              AllOf(Contains("memory"), Not(Contains("log"))));
+  EXPECT_THAT(GetShownNames(5),
+              AllOf(Contains("log"), Not(Contains("memory"))));
   EXPECT_THAT(GetShownNames(6), IsSupersetOf({"memory", "log"}));
-  EXPECT_THAT(GetShownNames(7),
+  EXPECT_THAT(GetShownNames(7), IsSupersetOf({"memory", "log"}));
+  EXPECT_THAT(GetShownNames(8),
               AllOf(Contains("memory"), Not(Contains("log"))));
 }
 
@@ -1816,10 +1819,10 @@ TEST_F(OzzyAppTest, ViewHidesTheMemory) {
   AddLine("view memory");
   EXPECT_EQ(RunAppForFrames({}), 0);
 
-  // With the log hidden, the memory's tab is the bottom's only one.
-  EXPECT_THAT(GetShownNames(0), Contains("memory"));
-  EXPECT_THAT(GetShownNames(1), Not(Contains("memory")));
-  EXPECT_THAT(GetShownNames(2), Contains("memory"));
+  // It is hidden until `mem` or `view` shows it.
+  EXPECT_THAT(GetShownNames(0), Not(Contains("memory")));
+  EXPECT_THAT(GetShownNames(1), Contains("memory"));
+  EXPECT_THAT(GetShownNames(2), Not(Contains("memory")));
 }
 
 //------------------------------------------------------------------------------

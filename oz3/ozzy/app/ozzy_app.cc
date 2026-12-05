@@ -422,15 +422,17 @@ OzzyApp::OzzyApp() {
   views_.SetFocus(&machine_view_);
   RegisterCommands();
 
-  // The debugger's views, which break mode adds, shown at first.
+  // The debugger's views, which break mode adds, shown at first but for the
+  // memory, which `mem` or `view` shows.
   debugger_views_.push_back(
       {.view = &registers_view_,
        .placement = {.area = ViewArea::kRight, .tab = "Debug", .order = 1}});
   debugger_views_.push_back(
       {.view = &memory_view_,
        .placement = {.area = ViewArea::kBottom, .tab = "Memory"},
-       .between_placement = ViewPlacement{
-           .area = ViewArea::kBottom, .tab = "Log", .order = -1}});
+       .between_placement =
+           ViewPlacement{.area = ViewArea::kBottom, .tab = "Log", .order = -1},
+       .shown = false});
 
   state_context_.SetPtr<OzzyApp>(this);
   states_ = gb::GameStateMachine::Create(&state_context_);
