@@ -77,9 +77,20 @@ class MemoryView final : public View {
   // A line of the view's text, a cell each character.
   using Line = std::vector<TextCell>;
 
+  // Lines of the view's text, and how many of them are rows of words.
+  struct Lines {
+    bool operator==(const Lines&) const = default;
+
+    std::vector<Line> lines;
+    int rows = 0;
+  };
+
   // Returns the first `count` lines the view shows from its address, or none
-  // without a processor, setting `rows` to how many of them are rows of words.
-  std::vector<Line> GetLines(int count, int* rows) const;
+  // without a processor.
+  Lines GetLines(int count) const;
+
+  // Appends a line to `lines` for each label at `address` in its module's map.
+  void AppendLabels(DebugAddress address, std::vector<Line>& lines) const;
 
   // Moves the first row to `address`, if it isn't there.
   void SetAddress(DebugAddress address);
@@ -90,9 +101,8 @@ class MemoryView final : public View {
   DebugAddress home_;
 
   // The lines as last laid out, which Update compares with what the view shows
-  // now, and how many of them are rows of words, which is a page.
-  mutable std::vector<Line> laid_out_lines_;
-  mutable int laid_out_rows_ = 0;
+  // now, and whose rows of words are a page.
+  mutable Lines laid_out_;
 };
 
 }  // namespace oz3

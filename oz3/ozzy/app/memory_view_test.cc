@@ -88,15 +88,20 @@ class MemoryViewTest : public ::testing::Test {
     return processor_->GetMemory(bank)->GetMem(address, size);
   }
 
-  // Returns the view's rows at 80 columns and `rows` rows, without trailing
-  // spaces.
-  std::vector<std::string> GetText(const MemoryView& view, int rows = 6) {
-    std::vector<std::string> text =
-        GetRows(view.GetText({.columns = 80, .rows = rows}));
-    for (std::string& row : text) {
+  // Returns the rows of `content`, without trailing spaces.
+  static std::vector<std::string> GetTrimmedRows(const TextContent& content) {
+    std::vector<std::string> rows = GetRows(content);
+    for (std::string& row : rows) {
       row.erase(row.find_last_not_of(' ') + 1);
     }
-    return text;
+    return rows;
+  }
+
+  // Returns the view's rows at 80 columns and `rows` rows, without trailing
+  // spaces.
+  static std::vector<std::string> GetText(const MemoryView& view,
+                                          int rows = 6) {
+    return GetTrimmedRows(view.GetText({.columns = 80, .rows = rows}));
   }
 
   // Returns the address of the view's first row as text.
@@ -147,10 +152,7 @@ TEST_F(MemoryViewTest, WordsCharactersAndLabels) {
   const int bank = start_.bank;
   const int address = start_.address;
   const TextContent& content = view.GetText({.columns = 80, .rows = 7});
-  std::vector<std::string> rows = GetRows(content);
-  for (std::string& row : rows) {
-    row.erase(row.find_last_not_of(' ') + 1);
-  }
+  const std::vector<std::string> rows = GetTrimmedRows(content);
   EXPECT_THAT(
       rows,
       ElementsAre(
