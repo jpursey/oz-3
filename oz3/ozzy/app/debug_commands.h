@@ -11,7 +11,6 @@
 #include <string>
 #include <vector>
 
-#include "absl/functional/any_invocable.h"
 #include "absl/status/statusor.h"
 #include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debugger.h"
@@ -37,10 +36,8 @@ namespace oz3 {
 class DebugCommands final {
  public:
   // Registers the commands in `commands`. The host's Ozzy must be on, and
-  // `host` and `commands` must outlive this. `show_log` is called when a
-  // command lists something, so the log it is added to can be seen.
-  DebugCommands(OzzyHost* host, CommandRegistry* commands,
-                absl::AnyInvocable<void()> show_log);
+  // `host` and `commands` must outlive this.
+  DebugCommands(OzzyHost* host, CommandRegistry* commands);
 
   DebugCommands(const DebugCommands&) = delete;
   DebugCommands& operator=(const DebugCommands&) = delete;
@@ -97,7 +94,6 @@ class DebugCommands final {
 
   OzzyHost* const host_;
   Debugger* const debugger_;
-  absl::AnyInvocable<void()> show_log_;
   std::vector<CommandRegistration> registrations_;
 };
 

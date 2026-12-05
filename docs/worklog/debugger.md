@@ -1164,7 +1164,7 @@ Depends on: CL5, CL7.
 Depends on: CL8.
 
 - Break mode as a `GameState`, and the status's stop. Without the views yet,
-  a stop shows where it is in the log.
+  a stop writes where it is to the log, without showing the log.
 - `break`, `continue`, `step`, `over`, `out`, and `core`, with their hot keys.
 - The `CommandRegistry`'s lexer gains the symbols locations use, so the
   commands that take one (CL14's `mem`, and CL16's) need nothing more from it.

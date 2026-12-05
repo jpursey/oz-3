@@ -272,7 +272,7 @@ void OzzyApp::BreakMode::OnEnter() {
   app_->modules_view_.Show(debugger_, app_->host_->GetSourceFiles());
 
   // The log keeps where each core that stopped is, as the views show only the
-  // latest stop.
+  // latest stop. It isn't shown, so the stop moves no view but the panel's.
   std::vector<std::string> lines = {FormatStops(stops)};
   for (const DebugStop& stop : stops) {
     lines.push_back(absl::StrCat(
@@ -280,7 +280,6 @@ void OzzyApp::BreakMode::OnEnter() {
         DescribeCore(*debugger_, *processor_->GetCore(stop.core)), "."));
   }
   app_->log_view_.AddLines(absl::StrJoin(lines, "\n"));
-  app_->views_.Reveal(&app_->log_view_);
   app_->machine_view_.SetPaused(true);
   opened_panel_ = !app_->views_.AreToolViewsShown();
   app_->SetPanelOpen(true);
@@ -625,8 +624,7 @@ absl::Status OzzyApp::PowerOn() {
       .description = "Ctrl+Alt+B stops it whether the panel is open or not.",
       .hot_keys = {{kBreakKey}},
       .run = std::bind_front(&OzzyApp::RunBreak, this)}));
-  debug_commands_ = std::make_unique<DebugCommands>(
-      host_.get(), &commands_, [this] { views_.Reveal(&log_view_); });
+  debug_commands_ = std::make_unique<DebugCommands>(host_.get(), &commands_);
   return absl::OkStatus();
 }
 
