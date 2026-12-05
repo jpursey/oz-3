@@ -5,6 +5,7 @@
 
 #include "oz3/ozzy/app/machine_view.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -178,6 +179,8 @@ void MachineView::LayOutScreen(TextContent& content) const {
 
   const TextPosition origin = {.column = (size.columns - picture.columns) / 2,
                                .row = (size.rows - picture.rows) / 2};
+  std::fill(content.cells.begin(), content.cells.end(),
+            TextCell{.code_point = kSurround, .attributes = kTextFaint});
   for (int row = 0; row < picture.rows; ++row) {
     const uint16_t* const cells = &picture.cells[row * picture.columns];
     TextCell* const text_cells =
@@ -187,11 +190,6 @@ void MachineView::LayOutScreen(TextContent& content) const {
           .code_point = GetCharacterCodePoint(cells[column] & 0xFF),
           .attributes = static_cast<uint8_t>(cells[column] >> 8)};
     }
-  }
-  if (size.columns >= picture.columns + 2 && size.rows >= picture.rows + 2) {
-    WriteTextFrame(content, origin,
-                   {.columns = picture.columns, .rows = picture.rows},
-                   ViewBorder::kNormal);
   }
   // The cursor shows only while the screen draws it, so it blinks with it.
   if (ozzy_->GetScreen()->IsCursorOn()) {

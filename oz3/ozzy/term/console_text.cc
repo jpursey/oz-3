@@ -6,9 +6,11 @@
 #include "oz3/ozzy/term/console_text.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/strings/str_cat.h"
 #include "absl/types/span.h"
@@ -125,17 +127,198 @@ void DrawCustomCursor(ScreenCursorStyle style, TextCell& cell) {
   }
 }
 
+//==============================================================================
+// Frames
+//==============================================================================
+
+// The sides of a cell a line goes toward.
+enum CellSide { kLeft, kRight, kUp, kDown };
+
+// The weights of the lines out of a cell of a picture, by side: 0 for none, 1
+// for single, and 2 for double.
+using CellLines = std::array<int, 4>;
+
+// Adds a line of `weight` out of the cell at `position` toward `side`, unless
+// the cell is outside `size`. A line already there keeps the greater weight.
+void AddLineSide(ConsoleSize size, TextPosition position, CellSide side,
+                 int weight, std::vector<CellLines>& lines) {
+  if (position.column < 0 || position.column >= size.columns ||
+      position.row < 0 || position.row >= size.rows) {
+    return;
+  }
+  int& line = lines[position.row * size.columns + position.column][side];
+  line = std::max(line, weight);
+}
+
+// Adds a line of `weight` from the cell at `from` to the cell `length` cells
+// right of it if `across`, or else below it.
+void AddLine(ConsoleSize size, TextPosition from, int length, bool across,
+             int weight, std::vector<CellLines>& lines) {
+  for (int index = 0; index <= length; ++index) {
+    TextPosition position = from;
+    if (across) {
+      position.column += index;
+    } else {
+      position.row += index;
+    }
+    if (index > 0) {
+      AddLineSide(size, position, across ? kLeft : kUp, weight, lines);
+    }
+    if (index < length) {
+      AddLineSide(size, position, across ? kRight : kDown, weight, lines);
+    }
+  }
+}
+
+// The box characters for the sides a cell's lines go toward, by a mask of 1
+// for left, 2 for right, 4 for up, and 8 for down: single, and double.
+constexpr char32_t kBoxCharacters[16][2] = {
+    {U' ', U' '},           {U'\u2500', U'\u2550'},  // Left.
+    {U'\u2500', U'\u2550'},                          // Right.
+    {U'\u2500', U'\u2550'},                          // Left and right.
+    {U'\u2502', U'\u2551'},                          // Up.
+    {U'\u2518', U'\u255D'},                          // Up and left.
+    {U'\u2514', U'\u255A'},                          // Up and right.
+    {U'\u2534', U'\u2569'},                          // Up and across.
+    {U'\u2502', U'\u2551'},                          // Down.
+    {U'\u2510', U'\u2557'},                          // Down and left.
+    {U'\u250C', U'\u2554'},                          // Down and right.
+    {U'\u252C', U'\u2566'},                          // Down and across.
+    {U'\u2502', U'\u2551'},                          // Up and down.
+    {U'\u2524', U'\u2563'},                          // Down, up, and left.
+    {U'\u251C', U'\u2560'},                          // Down, up, and right.
+    {U'\u253C', U'\u256C'},                          // All four.
+};
+
+// Returns whether the cell at `position` of `lines`, which is `size`, is on a
+// double line.
+bool IsDoubleCell(absl::Span<const CellLines> lines, ConsoleSize size,
+                  TextPosition position) {
+  if (position.column < 0 || position.column >= size.columns ||
+      position.row < 0 || position.row >= size.rows) {
+    return false;
+  }
+  for (const int weight :
+       lines[position.row * size.columns + position.column]) {
+    if (weight == 2) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Returns the box character for the cell at `position` of `lines`, which is
+// `size`, or a space for none. A cell on a double line draws only its double
+// lines, so a double box stays whole, and a single line stops short of a
+// double one rather than joining it, as Unicode's characters that mix them
+// don't join well.
+char32_t GetBoxCharacter(absl::Span<const CellLines> lines, ConsoleSize size,
+                         TextPosition position) {
+  const CellLines& cell = lines[position.row * size.columns + position.column];
+  const bool is_double = IsDoubleCell(lines, size, position);
+  const TextPosition neighbors[] = {
+      {.column = position.column - 1, .row = position.row},
+      {.column = position.column + 1, .row = position.row},
+      {.column = position.column, .row = position.row - 1},
+      {.column = position.column, .row = position.row + 1}};
+  int sides = 0;
+  for (const CellSide side : {kLeft, kRight, kUp, kDown}) {
+    bool drawn = false;
+    if (is_double) {
+      // Only the double lines, so the double box stays whole.
+      drawn = cell[side] == 2;
+    } else if (cell[side] == 1) {
+      // A single line stops short of a double one.
+      drawn = !IsDoubleCell(lines, size, neighbors[side]);
+    }
+    if (drawn) {
+      sides |= 1 << side;
+    }
+  }
+  const int weight = is_double ? 1 : 0;
+  return kBoxCharacters[sides][weight];
+}
+
+// Writes `frame`'s tabs' names in its top line, each with a space either side
+// and a line between, cut off at its right corner. With more than one tab, the
+// selected tab's name is inverse.
+void WriteTabs(const ConsoleFrame& frame, TextContent& picture) {
+  const int end = frame.position.column + frame.size.columns;
+  const int row = frame.position.row - 1;
+  const bool titled = frame.tabs.size() == 1;
+  int column = frame.position.column;
+  for (const std::string_view tab : frame.tabs) {
+    if (tab.empty()) {
+      continue;
+    }
+    const std::string text = absl::StrCat(" ", tab, " ");
+    const int cells = std::min(GetTextCellCount(text), end - column);
+    if (cells <= 0) {
+      return;
+    }
+    uint8_t attributes = 0;
+    if (!titled && tab == frame.selected_tab) {
+      attributes = kTextInverse;
+    }
+    WriteText(picture, {.column = column, .row = row},
+              GetTextCells(text, cells), attributes);
+    column += cells + 1;
+  }
+}
+
+// Draws `frames` in `picture`, which is `size`: single lines joined where they
+// meet, and the focused area's frame a whole double box, including the lines it
+// shares (see GetBoxCharacter). Splits are always single.
+void DrawFrames(absl::Span<const ConsoleFrame> frames, ConsoleSize size,
+                TextContent& picture) {
+  std::vector<CellLines> lines(size.columns * size.rows);
+  for (const ConsoleFrame& frame : frames) {
+    const int weight = frame.focused ? 2 : 1;
+    const TextPosition top_left = {.column = frame.position.column - 1,
+                                   .row = frame.position.row - 1};
+    const int width = frame.size.columns + 1;
+    const int height = frame.size.rows + 1;
+    AddLine(size, top_left, width, /*across=*/true, weight, lines);
+    AddLine(size, {.column = top_left.column, .row = top_left.row + height},
+            width, /*across=*/true, weight, lines);
+    AddLine(size, top_left, height, /*across=*/false, weight, lines);
+    AddLine(size, {.column = top_left.column + width, .row = top_left.row},
+            height, /*across=*/false, weight, lines);
+    for (const int split : frame.splits) {
+      if (frame.side_by_side) {
+        AddLine(size, {.column = split, .row = top_left.row}, height,
+                /*across=*/false, 1, lines);
+      } else {
+        AddLine(size, {.column = top_left.column, .row = split}, width,
+                /*across=*/true, 1, lines);
+      }
+    }
+  }
+  for (int row = 0; row < size.rows; ++row) {
+    for (int column = 0; column < size.columns; ++column) {
+      const char32_t code_point =
+          GetBoxCharacter(lines, size, {.column = column, .row = row});
+      if (code_point != U' ') {
+        picture.cells[row * size.columns + column] = {.code_point = code_point};
+      }
+    }
+  }
+  for (const ConsoleFrame& frame : frames) {
+    WriteTabs(frame, picture);
+  }
+}
+
 }  // namespace
 
 //==============================================================================
 // Console text
 //==============================================================================
 
-void ComposeConsoleText(absl::Span<const ConsoleViewPlace> places,
-                        const View* key_focus, ConsoleSize size,
-                        TextContent& picture) {
+void ComposeConsoleText(const ConsoleLayout& layout, const View* key_focus,
+                        ConsoleSize size, TextContent& picture) {
   ResetTextContent(picture, {.columns = size.columns, .rows = size.rows});
-  for (const ConsoleViewPlace& place : places) {
+  DrawFrames(layout.frames, size, picture);
+  for (const ConsoleViewPlace& place : layout.places) {
     const TextContent& text = place.view->GetText(place.size);
     for (int row = 0; row < place.size.rows; ++row) {
       const auto first = text.cells.begin() + row * place.size.columns;

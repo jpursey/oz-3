@@ -31,6 +31,7 @@
 namespace oz3 {
 namespace {
 
+using ::testing::Each;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -244,45 +245,55 @@ TEST(MachineViewTest, CursorWithoutAKeyboard) {
   EXPECT_EQ(content.cursor_style, ScreenCursorStyle::kBlock);
 }
 
-TEST(MachineViewTest, ScreenCenteredWithAFrame) {
+// Returns `count` cells of the machine view's surround.
+std::string Surround(int count) {
+  return Utf8(std::u32string(count, MachineView::kSurround));
+}
+
+TEST(MachineViewTest, ScreenCenteredInItsSurround) {
   std::unique_ptr<Ozzy> ozzy = CreateWrittenOzzy();
   ASSERT_NE(ozzy, nullptr);
   MachineView view;
   view.Attach(ozzy.get());
   view.Update();
 
-  // Two cells more each way is room for the frame, and any odd cell is on the
-  // right and the bottom.
+  // Every cell around the screen is the surround, faint, and any odd cell is
+  // on the right and the bottom.
   const TextContent& content = view.GetText({.columns = 7, .rows = 5});
   EXPECT_THAT(
       GetRows(content),
-      ElementsAre(Utf8(U"\u250C\u2500\u2500\u2500\u2500\u2510 "),
-                  Utf8(U"\u2502") + GetWrittenRows()[0] + Utf8(U"\u2502 "),
-                  Utf8(U"\u2502") + GetWrittenRows()[1] + Utf8(U"\u2502 "),
-                  Utf8(U"\u2514\u2500\u2500\u2500\u2500\u2518 "), "       "));
+      ElementsAre(Surround(7), Surround(1) + GetWrittenRows()[0] + Surround(2),
+                  Surround(1) + GetWrittenRows()[1] + Surround(2), Surround(7),
+                  Surround(7)));
   EXPECT_THAT(GetRowAttributes(content, 1),
-              ElementsAre(0, kTextUnderline, 0, kTextInverse, 0, 0, 0));
+              ElementsAre(kTextFaint, kTextUnderline, 0, kTextInverse, 0,
+                          kTextFaint, kTextFaint));
+  EXPECT_THAT(GetRowAttributes(content, 0), Each(kTextFaint));
   EXPECT_EQ(content.cursor, (TextPosition{.column = 2, .row = 2}));
 }
 
-TEST(MachineViewTest, ScreenCenteredWithoutRoomForAFrame) {
+TEST(MachineViewTest, ScreenCenteredAcrossOrDown) {
   std::unique_ptr<Ozzy> ozzy = CreateWrittenOzzy();
   ASSERT_NE(ozzy, nullptr);
   MachineView view;
   view.Attach(ozzy.get());
   view.Update();
 
-  // Room for the frame across but not down.
+  // Room across, and only the screen's rows down.
   EXPECT_THAT(GetRows(view.GetText({.columns = 8, .rows = 3})),
-              ElementsAre("  " + GetWrittenRows()[0] + "  ",
-                          "  " + GetWrittenRows()[1] + "  ", "        "));
+              ElementsAre(Surround(2) + GetWrittenRows()[0] + Surround(2),
+                          Surround(2) + GetWrittenRows()[1] + Surround(2),
+                          Surround(8)));
 
-  // Room down but not across.
-  const TextContent& content = view.GetText({.columns = 5, .rows = 4});
-  EXPECT_THAT(GetRows(content),
-              ElementsAre("     ", GetWrittenRows()[0] + " ",
-                          GetWrittenRows()[1] + " ", "     "));
+  // Room down, and only the screen's columns across.
+  const TextContent& content = view.GetText({.columns = 4, .rows = 4});
+  EXPECT_THAT(GetRows(content), ElementsAre(Surround(4), GetWrittenRows()[0],
+                                            GetWrittenRows()[1], Surround(4)));
   EXPECT_EQ(content.cursor, (TextPosition{.column = 1, .row = 2}));
+
+  // Exactly the screen's size has no surround.
+  EXPECT_THAT(GetRows(view.GetText({.columns = 4, .rows = 2})),
+              ElementsAre(GetWrittenRows()[0], GetWrittenRows()[1]));
 }
 
 TEST(MachineViewTest, MessageWhereTheScreenDoesNotFit) {

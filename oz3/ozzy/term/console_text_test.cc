@@ -65,6 +65,38 @@ std::vector<std::string> GetRows(const TextContent& picture) {
   return rows;
 }
 
+// Returns the text of each row of `picture`, with each box character as an
+// ASCII stand-in: '-' and '|' for single lines, '=' and 'H' for double lines,
+// and '+' and '#' for single and double corners and junctions. Tests check the
+// exact character of a corner or junction where it matters.
+std::vector<std::string> GetArt(const TextContent& picture) {
+  std::vector<std::string> rows;
+  for (int row = 0; row < picture.size.rows; ++row) {
+    std::string text;
+    for (int column = 0; column < picture.size.columns; ++column) {
+      const char32_t code_point =
+          picture.cells[row * picture.size.columns + column].code_point;
+      if (code_point == U'\u2500') {
+        text += '-';
+      } else if (code_point == U'\u2502') {
+        text += '|';
+      } else if (code_point == U'\u2550') {
+        text += '=';
+      } else if (code_point == U'\u2551') {
+        text += 'H';
+      } else if (code_point >= U'\u250C' && code_point <= U'\u253C') {
+        text += '+';
+      } else if (code_point >= U'\u2552' && code_point <= U'\u256C') {
+        text += '#';
+      } else {
+        gb::AppendUtf8(&text, code_point);
+      }
+    }
+    rows.push_back(std::move(text));
+  }
+  return rows;
+}
+
 // The sequence that hides the cursor.
 constexpr std::string_view kHideCursor = "\x1B[?25l";
 
@@ -259,7 +291,8 @@ TEST(ConsoleTextTest, CursorShownAfterChangedRows) {
 //==============================================================================
 
 // Views as the app's panel has them, bottom up, in a set, so their cursors
-// can be the focused view's.
+// can be the focused view's. The tool views are hidden at first, so the
+// machine has the whole console, unframed.
 class ComposeConsoleTextTest : public ::testing::Test {
  protected:
   ComposeConsoleTextTest() {
@@ -267,7 +300,6 @@ class ComposeConsoleTextTest : public ::testing::Test {
     log_.SetPreferredSize(TextSize{.columns = 100, .rows = 1});
     error_.SetFill(U'e', kTextInverse);
     error_.SetPreferredSize(TextSize{.columns = 2, .rows = 1});
-    set_.SetToolViewsShown(true);
   }
 
   // Returns the focus cursor of the console's picture of `size` with the shown
@@ -300,30 +332,32 @@ class ComposeConsoleTextTest : public ::testing::Test {
       set_.Add(&error_, {.area = ViewArea::kFloating});
 };
 
-TEST_F(ComposeConsoleTextTest, ViewsBottomUpWithBorders) {
+TEST_F(ComposeConsoleTextTest, FramesThenViewsBottomUp) {
+  set_.SetToolViewsShown(true);
   set_.SetShown(&machine_, true);
   set_.SetShown(&log_, true);
   set_.SetShown(&error_, true);
   const TextContent picture = Compose({.columns = 8, .rows = 8});
-  EXPECT_THAT(
-      GetRows(picture),
-      ElementsAre(
-          "........", "........", gb::ToUtf8(U"..\u2554\u2550\u2550\u2557.."),
-          gb::ToUtf8(U"..\u2551ee\u2551.."),
-          gb::ToUtf8(U"..\u255A\u2550\u2550\u255D.."),
-          gb::ToUtf8(U"\u250C\u2500\u2500\u2500\u2500\u2500\u2500\u2510"),
-          gb::ToUtf8(U"\u2502llllll\u2502"),
-          gb::ToUtf8(U"\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2518")));
+  EXPECT_THAT(GetArt(picture),
+              ElementsAre("+------+", "|......|", "|.#==#.|", "|.HeeH.|",
+                          "|.#==#.|", "+ Log -+", "|llllll|", "+------+"));
+  EXPECT_EQ(picture.cells[0].code_point, U'\u250C');
+  EXPECT_EQ(picture.cells[5 * 8].code_point, U'\u251C');
+  EXPECT_EQ(picture.cells[5 * 8 + 7].code_point, U'\u2524');
+  EXPECT_EQ(picture.cells[7 * 8 + 7].code_point, U'\u2518');
+  EXPECT_EQ(picture.cells[2 * 8 + 2].code_point, U'\u2554');
 
-  // A view's attributes are its own, and a border has none.
+  // A view's attributes are its own, and a frame and its title have none.
   EXPECT_EQ(picture.cells[3 * 8 + 3].attributes, kTextInverse);
   EXPECT_EQ(picture.cells[3 * 8 + 2].attributes, 0);
   EXPECT_EQ(picture.cells[0].attributes, 0);
+  EXPECT_EQ(picture.cells[5 * 8 + 2].attributes, 0);
 }
 
 TEST_F(ComposeConsoleTextTest, CursorIsTheInputViews) {
   machine_.SetCursor(TextPosition{.column = 1, .row = 2});
   log_.SetCursor(TextPosition{.column = 3, .row = 0});
+  set_.SetToolViewsShown(true);
   set_.SetShown(&machine_, true);
   set_.SetShown(&log_, true);
   set_.SetFocus(&log_);
@@ -331,7 +365,7 @@ TEST_F(ComposeConsoleTextTest, CursorIsTheInputViews) {
             (TextPosition{.column = 4, .row = 6}));
   set_.SetFocus(&machine_);
   EXPECT_EQ(ComposeFocusCursor({.columns = 8, .rows = 8}),
-            (TextPosition{.column = 1, .row = 2}));
+            (TextPosition{.column = 2, .row = 3}));
 
   // A modal view without a cursor takes the keys, so none is shown.
   set_.SetShown(&error_, true);
@@ -346,19 +380,20 @@ TEST_F(ComposeConsoleTextTest, CursorCoveredByALaterViewIsHidden) {
   const ViewRegistration watch_registration =
       set_.Add(&watch, {.area = ViewArea::kFloating});
   machine_.SetCursor(TextPosition{.column = 2, .row = 2});
+  set_.SetToolViewsShown(true);
   set_.SetShown(&machine_, true);
   set_.SetFocus(&machine_);
-  EXPECT_EQ(ComposeFocusCursor({.columns = 6, .rows = 5}),
-            (TextPosition{.column = 2, .row = 2}));
+  EXPECT_EQ(ComposeFocusCursor({.columns = 8, .rows = 7}),
+            (TextPosition{.column = 3, .row = 3}));
   set_.SetShown(&watch, true);
-  EXPECT_EQ(ComposeFocusCursor({.columns = 6, .rows = 5}), std::nullopt);
+  EXPECT_EQ(ComposeFocusCursor({.columns = 8, .rows = 7}), std::nullopt);
 
   // Its border covers the cell too.
   machine_.SetCursor(TextPosition{.column = 1, .row = 1});
-  EXPECT_EQ(ComposeFocusCursor({.columns = 6, .rows = 5}), std::nullopt);
+  EXPECT_EQ(ComposeFocusCursor({.columns = 8, .rows = 7}), std::nullopt);
   machine_.SetCursor(TextPosition{.column = 0, .row = 0});
-  EXPECT_EQ(ComposeFocusCursor({.columns = 6, .rows = 5}),
-            (TextPosition{.column = 0, .row = 0}));
+  EXPECT_EQ(ComposeFocusCursor({.columns = 8, .rows = 7}),
+            (TextPosition{.column = 1, .row = 1}));
 }
 
 TEST_F(ComposeConsoleTextTest, CustomCursorDrawnInEachStyle) {
@@ -381,6 +416,7 @@ TEST_F(ComposeConsoleTextTest, CustomCursorDrawnInEachStyle) {
       // The cursor's cell doesn't blink.
       {ScreenCursorStyle::kBlock, kTextBlink, kTextInverse},
   };
+  set_.SetToolViewsShown(true);
   set_.SetShown(&machine_, true);
   set_.SetShown(&log_, true);
   set_.SetFocus(&log_);
@@ -390,8 +426,8 @@ TEST_F(ComposeConsoleTextTest, CustomCursorDrawnInEachStyle) {
     machine_.SetCursor(TextPosition{.column = 1, .row = 2},
                        TextCursorMode::kCustom, test_case.style);
     const TextContent picture = Compose({.columns = 8, .rows = 8});
-    EXPECT_EQ(picture.cells[2 * 8 + 1].attributes, test_case.attributes);
-    EXPECT_EQ(picture.cells[2 * 8 + 2].attributes, test_case.fill_attributes);
+    EXPECT_EQ(picture.cells[3 * 8 + 2].attributes, test_case.attributes);
+    EXPECT_EQ(picture.cells[3 * 8 + 3].attributes, test_case.fill_attributes);
     EXPECT_EQ(picture.cursor_mode, TextCursorMode::kNone);
   }
 }
@@ -448,6 +484,196 @@ TEST_F(ComposeConsoleTextTest, HiddenFloatingViewRedrawsTheViewsBelowIt) {
   EXPECT_EQ(DrawConsoleText(without_error, &with_error),
             absl::StrCat(kHideCursor, Csi("2;1H"), "......", Csi("3;1H"),
                          "......", Csi("4;1H"), "......", kHideCursor));
+}
+
+//==============================================================================
+// Composing frames
+//==============================================================================
+
+// A main view and a view in each of the left, right, and bottom, each filled
+// with its first letter, in a console of 14 by 8. The left and right are 3
+// columns wide, and the bottom 1 row tall.
+class ComposeConsoleFramesTest : public ::testing::Test {
+ protected:
+  ComposeConsoleFramesTest() {
+    main_.SetFill(U'm');
+    left_.SetFill(U'l');
+    left_.SetPreferredSize(TextSize{.columns = 3, .rows = 100});
+    right_.SetFill(U'r');
+    right_.SetPreferredSize(TextSize{.columns = 3, .rows = 100});
+    bottom_.SetFill(U'b');
+    bottom_.SetPreferredSize(TextSize{.columns = 100, .rows = 1});
+    set_.SetToolViewsShown(true);
+  }
+
+  // Returns the console's picture with the shown views.
+  TextContent Compose() {
+    TextContent picture;
+    ComposeConsoleText(LayOutConsole(set_, kSize), set_.GetKeyFocus(), kSize,
+                       picture);
+    return picture;
+  }
+
+  // Returns the code point of `picture`'s cell at `column` and `row`.
+  static char32_t GetCodePoint(const TextContent& picture, int column,
+                               int row) {
+    return picture.cells[row * picture.size.columns + column].code_point;
+  }
+
+  // Shows `view` in the set at `placement`.
+  ViewRegistration AddShown(FakeView* view, ViewPlacement placement) {
+    ViewRegistration registration = set_.Add(view, std::move(placement));
+    set_.SetShown(view, true);
+    return registration;
+  }
+
+  static constexpr ConsoleSize kSize = {.columns = 14, .rows = 8};
+
+  FakeView main_{"main"};
+  FakeView left_{"left"};
+  FakeView right_{"right"};
+  FakeView bottom_{"bottom"};
+  ViewSet set_;
+  ViewRegistration main_registration_ =
+      AddShown(&main_, {.area = ViewArea::kMain});
+  ViewRegistration left_registration_ =
+      AddShown(&left_, {.area = ViewArea::kLeft, .tab = "L"});
+  ViewRegistration right_registration_ =
+      AddShown(&right_, {.area = ViewArea::kRight, .tab = "R"});
+  ViewRegistration bottom_registration_ =
+      AddShown(&bottom_, {.area = ViewArea::kBottom, .tab = "B"});
+};
+
+TEST_F(ComposeConsoleFramesTest, Full) {
+  // Areas side by side share their lines, which join where they meet, and
+  // the bottom's title covers a junction.
+  const TextContent picture = Compose();
+  EXPECT_THAT(GetArt(picture),
+              ElementsAre("+ L +----+ R +", "|lll|mmmm|rrr|", "|lll|mmmm|rrr|",
+                          "|lll|mmmm|rrr|", "|lll|mmmm|rrr|", "+ B +----+---+",
+                          "|bbbbbbbbbbbb|", "+------------+"));
+  EXPECT_EQ(GetCodePoint(picture, 4, 0), U'\u252C');
+  EXPECT_EQ(GetCodePoint(picture, 4, 5), U'\u2534');
+  EXPECT_EQ(GetCodePoint(picture, 0, 5), U'\u251C');
+  EXPECT_EQ(GetCodePoint(picture, 13, 5), U'\u2524');
+}
+
+TEST_F(ComposeConsoleFramesTest, Between) {
+  set_.SetBottomLayout(ViewBottomLayout::kBetween);
+  const TextContent picture = Compose();
+  EXPECT_THAT(GetArt(picture),
+              ElementsAre("+ L +----+ R +", "|lll|mmmm|rrr|", "|lll|mmmm|rrr|",
+                          "|lll|mmmm|rrr|", "|lll|mmmm|rrr|", "|lll+ B -+rrr|",
+                          "|lll|bbbb|rrr|", "+---+----+---+"));
+  EXPECT_EQ(GetCodePoint(picture, 4, 5), U'\u251C');
+  EXPECT_EQ(GetCodePoint(picture, 9, 5), U'\u2524');
+  EXPECT_EQ(GetCodePoint(picture, 4, 7), U'\u2534');
+}
+
+TEST_F(ComposeConsoleFramesTest, HiddenAreas) {
+  set_.SetAreaShown(ViewArea::kLeft, false);
+  set_.SetAreaShown(ViewArea::kBottom, false);
+  EXPECT_THAT(GetArt(Compose()),
+              ElementsAre("+--------+ R +", "|mmmmmmmm|rrr|", "|mmmmmmmm|rrr|",
+                          "|mmmmmmmm|rrr|", "|mmmmmmmm|rrr|", "|mmmmmmmm|rrr|",
+                          "|mmmmmmmm|rrr|", "+--------+---+"));
+}
+
+TEST_F(ComposeConsoleFramesTest, FocusedFrameIsADoubleBox) {
+  // The focused area's frame is a whole double box, the lines it shares
+  // included, and the single lines that reach it stop short of it.
+  set_.SetFocus(&main_);
+  TextContent picture = Compose();
+  EXPECT_THAT(GetArt(picture),
+              ElementsAre("+ L #====# R +", "|lllHmmmmHrrr|", "|lllHmmmmHrrr|",
+                          "|lllHmmmmHrrr|", "|lllHmmmmHrrr|", "+ B #====#---+",
+                          "|bbbbbbbbbbbb|", "+------------+"));
+  EXPECT_EQ(GetCodePoint(picture, 4, 0), U'\u2554');
+  EXPECT_EQ(GetCodePoint(picture, 9, 0), U'\u2557');
+  EXPECT_EQ(GetCodePoint(picture, 4, 5), U'\u255A');
+  EXPECT_EQ(GetCodePoint(picture, 9, 5), U'\u255D');
+  EXPECT_EQ(GetCodePoint(picture, 10, 5), U'\u2500');
+
+  set_.SetFocus(&left_);
+  picture = Compose();
+  EXPECT_THAT(GetArt(picture),
+              ElementsAre("# L #----+ R +", "HlllHmmmm|rrr|", "HlllHmmmm|rrr|",
+                          "HlllHmmmm|rrr|", "HlllHmmmm|rrr|", "# B #----+---+",
+                          "|bbbbbbbbbbbb|", "+------------+"));
+  EXPECT_EQ(GetCodePoint(picture, 4, 0), U'\u2557');
+  EXPECT_EQ(GetCodePoint(picture, 5, 0), U'\u2500');
+  EXPECT_EQ(GetCodePoint(picture, 0, 5), U'\u255A');
+  EXPECT_EQ(GetCodePoint(picture, 0, 6), U'\u2502');
+
+  set_.SetFocus(&bottom_);
+  picture = Compose();
+  EXPECT_THAT(GetArt(picture),
+              ElementsAre("+ L +----+ R +", "|lll|mmmm|rrr|", "|lll|mmmm|rrr|",
+                          "|lll|mmmm|rrr|", "|lll|mmmm|rrr|", "# B =========#",
+                          "HbbbbbbbbbbbbH", "#============#"));
+  EXPECT_EQ(GetCodePoint(picture, 0, 5), U'\u2554');
+  EXPECT_EQ(GetCodePoint(picture, 4, 4), U'\u2502');
+}
+
+TEST_F(ComposeConsoleFramesTest, Tabs) {
+  // With several tabs, the selected tab's name is inverse, and the others
+  // aren't.
+  FakeView memory("memory");
+  memory.SetFill(U'n');
+  memory.SetPreferredSize(TextSize{.columns = 100, .rows = 1});
+  const ViewRegistration registration =
+      AddShown(&memory, {.area = ViewArea::kBottom, .tab = "Mem", .order = 1});
+  set_.SelectTab(ViewArea::kBottom, "Mem");
+  const TextContent picture = Compose();
+  EXPECT_THAT(GetArt(picture),
+              ElementsAre("+ L +----+ R +", "|lll|mmmm|rrr|", "|lll|mmmm|rrr|",
+                          "|lll|mmmm|rrr|", "|lll|mmmm|rrr|", "+ B + Mem ---+",
+                          "|nnnnnnnnnnnn|", "+------------+"));
+  for (int column = 1; column < 4; ++column) {
+    EXPECT_EQ(picture.cells[5 * 14 + column].attributes, 0);
+  }
+  for (int column = 5; column < 10; ++column) {
+    EXPECT_EQ(picture.cells[5 * 14 + column].attributes, kTextInverse);
+  }
+  EXPECT_EQ(picture.cells[5 * 14 + 10].attributes, 0);
+
+  // A title is plain.
+  EXPECT_EQ(picture.cells[1].attributes, 0);
+}
+
+TEST_F(ComposeConsoleFramesTest, TabsCutAtTheCorner) {
+  FakeView other("other");
+  const ViewRegistration registration =
+      AddShown(&other, {.area = ViewArea::kRight, .tab = "Other", .order = 1});
+  set_.SetPlacement(&right_, {.area = ViewArea::kRight, .tab = "Registers"});
+  const TextContent picture = Compose();
+  EXPECT_EQ(GetArt(picture)[0], "+ L +----+ Re+");
+}
+
+TEST_F(ComposeConsoleFramesTest, Splits) {
+  // The lines between views stacked in the right, and side by side in the
+  // bottom, join a single frame, and stop short of a double one.
+  FakeView right_2("right 2");
+  right_2.SetFill(U's');
+  right_2.SetPreferredSize(TextSize{.columns = 3, .rows = 100});
+  FakeView bottom_2("bottom 2");
+  bottom_2.SetFill(U'c');
+  bottom_2.SetPreferredSize(TextSize{.columns = 100, .rows = 1});
+  const ViewRegistration right_registration =
+      AddShown(&right_2, {.area = ViewArea::kRight, .tab = "R", .order = 1});
+  const ViewRegistration bottom_registration =
+      AddShown(&bottom_2, {.area = ViewArea::kBottom, .tab = "B", .order = 1});
+  set_.SetFocus(&right_);
+  const TextContent picture = Compose();
+  EXPECT_THAT(GetArt(picture),
+              ElementsAre("+ L +----# R #", "|lll|mmmmHrrrH", "|lll|mmmmHrrrH",
+                          "|lll|mmmmH---H", "|lll|mmmmHsssH", "+ B +--+-#===#",
+                          "|bbbbbb|ccccc|", "+------+-----+"));
+  EXPECT_EQ(GetCodePoint(picture, 9, 3), U'\u2551');
+  EXPECT_EQ(GetCodePoint(picture, 10, 3), U'\u2500');
+  EXPECT_EQ(GetCodePoint(picture, 9, 5), U'\u255A');
+  EXPECT_EQ(GetCodePoint(picture, 7, 5), U'\u252C');
+  EXPECT_EQ(GetCodePoint(picture, 7, 7), U'\u2534');
 }
 
 }  // namespace

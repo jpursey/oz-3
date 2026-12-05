@@ -6,6 +6,7 @@
 #ifndef OZ3_OZZY_TERM_CONSOLE_LAYOUT_H_
 #define OZ3_OZZY_TERM_CONSOLE_LAYOUT_H_
 
+#include <string_view>
 #include <vector>
 
 #include "oz3/ozzy/term/console.h"
@@ -15,8 +16,8 @@
 
 namespace oz3 {
 
-// Where a view is in a console: the area its text is laid out in, with its
-// border, if it has one, in the cells around the area.
+// Where a view is in a console: the cells of its text, and for a floating
+// view, the border it draws around them.
 struct ConsoleViewPlace {
   bool operator==(const ConsoleViewPlace&) const = default;
 
@@ -26,22 +27,41 @@ struct ConsoleViewPlace {
   ViewBorder border = ViewBorder::kNone;
 };
 
-// Places the drawn views of `views` in a console of `size`, by their areas
-// (see ViewArea). Returns their places in the order they are drawn, the tiled
-// views first, leaving out a view with no room.
-//
-// The views are tiled above and below the main view, each as wide as the
-// console, less its border, and each area's views stacked in their order, the
-// first at the top. The footer's views take their preferred heights from the
-// bottom row up, then the views of the bottom, right, and left, each framed,
-// and then the header's views from the top row down, so the views furthest
-// from the main view are placed first. Each is offered the rows those placed
-// before it left, so in a console too short for them all, those placed last
-// get fewer rows, or none. The main view gets the rows left between them. A
-// floating view is centered at its preferred size, within the console less
-// its border.
-std::vector<ConsoleViewPlace> LayOutConsole(const ViewSet& views,
-                                            ConsoleSize size);
+// The frame of an area, in the cells around its inside (`position` and
+// `size`).
+struct ConsoleFrame {
+  bool operator==(const ConsoleFrame&) const = default;
+
+  ViewArea area = ViewArea::kMain;
+  TextPosition position;
+  TextSize size;
+
+  // The lines between the area's views: columns if they are side by side,
+  // or else rows.
+  bool side_by_side = false;
+  std::vector<int> splits;
+
+  // The area's tabs and the selected one, valid until the set changes.
+  std::vector<std::string_view> tabs;
+  std::string_view selected_tab;
+
+  // Whether the area has focus.
+  bool focused = false;
+};
+
+// A console's layout: its areas' frames, and its views' places in drawing
+// order.
+struct ConsoleLayout {
+  bool operator==(const ConsoleLayout&) const = default;
+
+  std::vector<ConsoleFrame> frames;
+  std::vector<ConsoleViewPlace> places;
+};
+
+// Lays out the drawn views of `views` by their areas in a console of `size`,
+// leaving out any view with no room. Only floating views, placed last, overlap
+// others.
+ConsoleLayout LayOutConsole(const ViewSet& views, ConsoleSize size);
 
 }  // namespace oz3
 
