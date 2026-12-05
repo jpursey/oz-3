@@ -25,10 +25,12 @@ namespace oz3 {
 
 namespace {
 
-// The marks, each a cell.
-constexpr std::string_view kNextMark = "→";
-constexpr std::string_view kBreakpointMark = "●";
-constexpr std::string_view kDisabledMark = "○";
+// The marks, each a cell, in UTF-8 bytes, so they don't depend on how a
+// compiler reads the source or encodes its strings: an arrow (U+2192), a
+// filled circle (U+25CF), and an empty circle (U+25CB).
+constexpr std::string_view kNextMark = "\xE2\x86\x92";
+constexpr std::string_view kBreakpointMark = "\xE2\x97\x8F";
+constexpr std::string_view kDisabledMark = "\xE2\x97\x8B";
 
 // The cells of an address, and the space after it.
 constexpr int kAddressCells = 5;
