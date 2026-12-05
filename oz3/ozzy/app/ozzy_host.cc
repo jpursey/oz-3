@@ -97,7 +97,7 @@ OzzyHost::OzzyHost(OzzySettings settings, gb::ValidatedContext context)
   if (gb::FileSystem* const file_system = context_.GetPtr<gb::FileSystem>()) {
     std::vector<std::string> folders;
     for (const std::string& path : settings_.debug.maps) {
-      if (file_system->IsValidFile(path)) {
+      if (absl::EndsWithIgnoreCase(path, ".oz3m")) {
         folders.emplace_back(gb::RemoveFilename(path));
       } else {
         folders.push_back(path);

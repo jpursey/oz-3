@@ -30,9 +30,6 @@ constexpr std::string_view kNextMark = "→";
 constexpr std::string_view kBreakpointMark = "●";
 constexpr std::string_view kDisabledMark = "○";
 
-// The cells before a line's address: the marks, and a space.
-constexpr int kMarkCells = 3;
-
 // The cells of an address, and the space after it.
 constexpr int kAddressCells = 5;
 
@@ -82,6 +79,7 @@ void CodeView::Show(const Debugger* debugger, const Processor* processor,
   core_ = core;
   core_address_ = GetCoreAddress(*processor->GetCore(core));
   breakpoints_.clear();
+  modules_.clear();
   ShowAddress(core_address_);
   Update();
 }
@@ -205,19 +203,30 @@ void CodeView::Update() {
     return;
   }
 
-  // The module shown may have gone, or have a new map, and its file may have
-  // been read again, from a command.
-  if (file_ >= 0) {
-    const DebugModule* const module = debugger_->GetModule(module_);
-    const int count = static_cast<int>(GetLines().size());
-    if (module == nullptr || module->map != map_ || count == 0) {
-      ShowAddress(core_address_);
-    } else if (count != static_cast<int>(line_code_.size())) {
-      ReadLineCode(*module);
-      selected_line_ = std::clamp(selected_line_, 0,
-                                  static_cast<int>(line_code_.size()) - 1);
-      Changed();
+  // A command may have changed the modules or their maps, which reads the
+  // source files again, as the host forgets them then.
+  std::vector<ModuleMap> modules;
+  for (const int id : debugger_->GetModuleIds()) {
+    modules.push_back({.id = id, .map = debugger_->GetModule(id)->map});
+  }
+  if (modules != modules_) {
+    modules_ = std::move(modules);
+    Changed();
+    if (file_ >= 0) {
+      const DebugModule* const module = debugger_->GetModule(module_);
+      if (module != nullptr && module->map == map_ && !GetLines().empty()) {
+        ReadLineCode(*module);
+        selected_line_ = std::clamp(selected_line_, 0,
+                                    static_cast<int>(line_code_.size()) - 1);
+      } else {
+        ShowAddress(core_address_);
+      }
     }
+  }
+
+  // The file may no longer read, once the host forgets it.
+  if (file_ >= 0 && GetLines().empty()) {
+    ShowAddress(core_address_);
   }
 
   std::vector<BreakpointMark> breakpoints;
@@ -239,6 +248,10 @@ bool CodeView::HandleKey(uint16_t key) {
   if (processor_ == nullptr) {
     return false;
   }
+
+  // Keys act on the code as it is now, which a command may have changed since
+  // the last Update.
+  Update();
 
   // Keys move through the code as it was last laid out, which is what was
   // shown, below its title.

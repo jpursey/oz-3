@@ -79,9 +79,9 @@ class CodeView final : public View {
   // address otherwise. Returns nullopt while the view shows nothing.
   std::optional<DebugLocation> GetSelectedLocation() const;
 
-  // Reads the breakpoints, the modules, and the core again, a change only if
-  // what the view shows differs. If its module is gone, or no longer has its
-  // file, it shows the core's next instruction.
+  // Reads the breakpoints and the modules again, a change only if they
+  // differ. If the module shown is gone, has a new map, or its file no longer
+  // reads, it shows the core's next instruction.
   void Update() override;
 
   bool TakesKeys() const override;
@@ -102,6 +102,14 @@ class CodeView final : public View {
     int begin = 0;
     int end = 0;  // Exclusive, so up to 64 Ki.
     bool starts = false;
+  };
+
+  // A module's id and map.
+  struct ModuleMap {
+    int id = 0;
+    std::shared_ptr<const ProgramMap> map;
+
+    bool operator==(const ModuleMap&) const = default;
   };
 
   // A breakpoint's address, and whether the breakpoint is enabled.
@@ -203,6 +211,7 @@ class CodeView final : public View {
   // What the view last read, to know when it changes.
   DebugAddress core_address_;
   std::vector<BreakpointMark> breakpoints_;
+  std::vector<ModuleMap> modules_;
 };
 
 }  // namespace oz3

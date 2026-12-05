@@ -147,9 +147,10 @@ class OzzyHost final {
 
   // Returns the source files of the debugger's modules' maps, read in the
   // context's file system, or null if it has none. A file that doesn't read at
-  // its path is looked for by name in the settings' debug maps' folders (each
-  // map file's own folder). Every file is read again once a module is given a
-  // new map, or the Ozzy powers on, as the files may have changed.
+  // its path is looked for by name in the settings' debug maps' folders (the
+  // folder of each that ends in .oz3m, as a map file). Every file is read
+  // again once a module is given a new map, or the Ozzy powers on, as the
+  // files may have changed.
   SourceFiles* GetSourceFiles() { return source_files_.get(); }
 
   //----------------------------------------------------------------------------

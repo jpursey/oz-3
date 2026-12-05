@@ -18,6 +18,7 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_replace.h"
 #include "gb/file/file_system.h"
 #include "gb/file/memory_file_protocol.h"
 #include "gb/parse/parse_error.h"
@@ -449,6 +450,50 @@ TEST_F(CodeViewTest, ModuleWithANewMapOrGoneShowsTheNextInstruction) {
   debugger_.RemoveModule(1);
   EXPECT_THAT(GetText(), ElementsAre("Disassembly", _, _,
                                      Utf8(U" → 1000 MVQ.LW R0, 1"), _, _, _));
+}
+
+TEST_F(CodeViewTest, ModuleGivenAMapShowsItsLabels) {
+  Start(/*with_map=*/false);
+  RunTo("\"TEST\"[0:0]");
+  GetText();
+  DebugModule module = *debugger_.GetModule(1);
+  module.map = std::make_shared<ProgramMap>(program_->GetMap());
+  ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
+  EXPECT_THAT(GetText(), Contains(Utf8(U" → 1000 MAIN: MVQ.LW R0, 1")));
+}
+
+TEST_F(CodeViewTest, SourceReadAgainWhenTheModulesChange) {
+  Start();
+  RunTo("[MAIN]");
+  GetText();
+
+  // The host forgets the files when a module is added with a map, which this
+  // stands in for.
+  ASSERT_TRUE(file_system_.WriteFile(
+      "mem:/main.oza", absl::StrReplaceAll(kMainSource, {{"forever", "on"}})));
+  source_files_.ForgetFiles();
+  ASSERT_TRUE(debugger_
+                  .AddModule(2, {.name = "OTHER",
+                                 .segments = {{.address = 0x8000, .size = 1}}})
+                  .ok());
+  EXPECT_THAT(GetText(), Contains("        ; Loops on."));
+}
+
+TEST_F(CodeViewTest, KeyAfterTheFileNoLongerReadsShowsTheDisassembly) {
+  Start();
+  RunTo("[MAIN]");
+  GetText();
+  ASSERT_TRUE(file_system_.DeleteFile("mem:/main.oza"));
+  source_files_.ForgetFiles();
+  EXPECT_TRUE(view_.HandleKey(kKeyUp));
+
+  // The disassembly is at the next instruction, and Up moved up from it.
+  EXPECT_THAT(view_.GetSelectedLocation(),
+              Optional(VariantWith<DebugAddress>(
+                  DebugAddress{.bank = 0, .address = 0x0FFF})));
+  EXPECT_THAT(GetText(),
+              ElementsAre("Disassembly", _, "   0FFF       NOP",
+                          Utf8(U" → 1000 MAIN: MVQ.LW R0, 1"), _, _, _));
 }
 
 TEST_F(CodeViewTest, ClearShowsNothing) {
