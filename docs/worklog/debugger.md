@@ -475,6 +475,16 @@ sets differ, so they go by what each instruction does to the stack:
   them. Not *region* or *pane*, which say less of where it is, nor *dock*,
   which is jargon. **Tab** and **split**, as editors name them. The bottom's
   layouts are **full** and **between**, for where it goes.
+- **`Panel`**: the class takes the name the manual already gives the host's
+  controls.
+- **`OffState`**, **`OnState`**, **`RunState`**, and **`BreakState`**: the
+  app's states, named for what is said of the Ozzy: it is off, on, running, or
+  at a break. *Break mode* stays the user's name for `BreakState`. Not
+  `StoppedState`, as a stop is the machine's and break mode the app's, nor
+  `PowerOnState` and `RunningState`, which say no more for their length.
+  **`RestartState`** is the moment between powering off and on again.
+- **`DebuggerViews`**: the debugger's four views together, and where each
+  goes.
 
 ### Stops (core)
 
@@ -929,6 +939,81 @@ class ViewSet {
   `view log`.
 - The fake frontend lays nothing out, so the app's tests only see the set.
 
+### The app's structure (ozzy/app)
+
+`OzzyApp` was one class holding everything: the command line, the panel, the
+Ozzy's power, and the frame. Its only state was whether the host was on, which
+it checked wherever that mattered. Break mode makes three states that differ
+in what a frame does, which commands there are, which views there are, and
+where keys go, so the app becomes these parts, each in its own files with its
+own tests:
+
+- **`Panel`** is the host's controls, and knows nothing of the Ozzy or of the
+  app's states. It owns the `ViewSet`, the `CommandRegistry`, and its own
+  views (the status, log, prompt, and error), and is given the main view to
+  add, which is the machine's. It takes each frame's keys and gives each to
+  the first that takes it (the quit and panel keys, a modal view, its hot
+  keys, then the view that has focus), runs a line entered at the prompt,
+  adds what a command says to the log and shows its error, opens and closes,
+  and registers its own commands: `view`, `area`, `layout`, `help`, and
+  `quit`. Whatever else adds a view, registers a command, or writes to the
+  log gets the `ViewSet`, the `CommandRegistry`, or the `LogView` from it.
+- **`DiskCommands`** registers `insert`, `eject`, and `drives`, on the
+  `OzzyHost` and the `CommandRegistry` alone, as they apply in every state.
+- **`OzzyHost`** is the Ozzy, its power, its disks, and its debugger, as now.
+- **The states** are `gb::GameState`s in a `gb::GameStateMachine`, each in its
+  own files. The machine's context holds what they share, each under its own
+  type: the `OzzyHost`, the `Panel`, its `ViewSet`, `CommandRegistry`, and
+  `LogView`, the `MachineView`, the stats, and the power on callback. Each
+  state's contract names only those it uses, and no state knows of `OzzyApp`.
+  - **`OffState`:** the Ozzy is off. It opens the panel as it enters, so a
+    shutdown, or a power on that failed, leaves the panel ready, and
+    registers `on`, which changes to `OnState`.
+  - **`OnState`:** the Ozzy is on. As it enters, it powers the host on; if
+    that fails, it shows the error and changes to `OffState`. Otherwise it
+    calls the power on callback, attaches the Ozzy to the machine view,
+    registers the commands that need an Ozzy (`off` and `restart`, and from
+    their CLs `break`, `bp`, `module`, and `mem`), and enters `RunState` as
+    its child. As it exits, it drops them, detaches the Ozzy, and powers the
+    host off. So everything that exists only while the Ozzy is on is paired
+    in one place, and `RunState` and `BreakState` hold only what differs
+    between them.
+  - **`RunState`**, a child of `OnState`: each update runs the host for the
+    frame's time, at most `kMaxRunTime`, and adds to the stats and the speed.
+    A program's shutdown logs its exit code and changes to `OffState`; its
+    restart changes to `RestartState`; and from CL9, a stop changes to
+    `BreakState`.
+  - **`RestartState`:** `OnState` can't change to itself, so a restart passes
+    through this state, which changes to `OnState` as it enters. `OnState`
+    exits and enters again on the way, which powers the host off and on, and
+    a power on that fails ends in `OffState` like any other.
+  - **`BreakState`**, a child of `OnState`, from CL9 (see The app's debugger).
+- **`OzzyApp`**, the `gb::Game`, is left with the command line and the config
+  file, building the parts above and the frontend, and the frame: it gives
+  the frontend's keys to the panel, updates the state machine, writes the
+  status, and shows the views. It still writes the error that stopped it and
+  the stats.
+
+What follows from it:
+
+- **Nothing asks which state is active.** A state changes what is registered
+  and what a frame does, as it enters and exits.
+- **A command exists while it applies**, as the debugger's do. So `on` is a
+  command only while the Ozzy is off, and `off` and `restart` only while it
+  is on, and `help` lists what can be run now. Today each is always there,
+  and fails with `The Ozzy is on already.` or `The Ozzy is off already.`,
+  and `restart` powers on an Ozzy that is off.
+- **State changes are the state machine's.** A command's handler asks for
+  one, and the machine makes it in the update that follows in the same
+  frame, exiting and entering in order. The app never forces one.
+- **The status** is the host's line, which the app writes (on or off, the
+  clock rate, and the drives), with a part the active state sets: the speed
+  while it runs, and the stop while it is stopped.
+- **The app's tests** (`ozzy_app_test.cc`, through the fake frontend) stay as
+  they are, as they test what the user sees, and show that the new structure
+  keeps it. `Panel` is tested alone with fake views, and each state on a
+  state machine whose context the test fills.
+
 ### The app's debugger (ozzy/app)
 
 - **`OzzyHost`** keeps one `Debugger` for its life, and attaches it to each
@@ -940,12 +1025,22 @@ class ViewSet {
   through the drive's disk while the Ozzy runs, and the config's `maps` with
   `FindMap`), and an unloaded record into removing it. A break record calls
   `Debugger::Break(core)`. `RunResult` says whether the machine stopped.
-- **Break mode** is a `gb::GameState` of `OzzyApp`: it adds and shows its views
-  and registers its commands and hot keys from `OnEnter`, through
-  `ViewRegistration` and `CommandRegistration`, and drops them at `OnExit`.
-  While it is the state, the app doesn't run the Ozzy. `continue` and the steps
-  arm the debugger and leave break mode, so the app runs the Ozzy until the next
-  stop.
+- **Break mode** is `BreakState`, a child of `OnState` (see The app's
+  structure), in its own files. Its contract is the host, for the debugger and
+  the processor, and the panel, view set, command registry, log, and machine
+  view. As it enters, it writes where each core that stopped is to the log,
+  without showing the log, pauses the machine view, opens the panel, and
+  registers its commands and hot keys through `CommandRegistration`; as it
+  exits, it drops them, and closes the panel if it opened it. `continue` and
+  the steps arm the debugger and change to `RunState`, which runs the Ozzy
+  until the next stop. `break` is `OnState`'s, as it applies while the Ozzy
+  runs.
+- **Hot keys while the panel is closed:** a hot key is the panel's while the
+  panel is open, or while the main view takes no keys, as when the Ozzy is
+  stopped. While the Ozzy has the keys, only a hot key marked for it
+  (`CommandHotKey::always`) is the panel's, which `break`'s is. A frame whose
+  typed keys ran such a hot key drops its key changes, so a program never sees
+  the key. So the panel knows of the main view, and not of break mode.
 - **Commands** turn their arguments into the debugger's actions, with the
   library's text functions for locations and what they print. A command with
   sub-commands (`bp`, `module`) is one registered command, whose grammar is a
@@ -961,18 +1056,26 @@ class ViewSet {
 - **The views** (`ModulesView`, `CodeView`, `RegistersView`, and
   `MemoryView`) only read the debugger and the processor, and source lines
   through `SourceFiles`. They are tool views, so the panel's key closes them
-  with the rest. Break mode adds them to the view set at `OnEnter`, shown as
-  `view` last left them, gives the code view focus, and drops them at
-  `OnExit`. While it is the state, the
-  machine view takes no keys, so F6 passes over it. `CodeView` keeps its
-  selected line's address, which `bp toggle` and `bp switch` read, and
-  `MemoryView` the address of its first row.
+  with the rest. `DebuggerViews` owns them, and adds them to the view set for
+  the app's life, disabled: a disabled view isn't drawn and takes no focus,
+  whatever `view` last set (`ViewSet::SetEnabled`, new). `BreakState` gives
+  `DebuggerViews` the debugger, the processor, and the current core as it
+  enters, which enables the views and gives the code view focus, and takes
+  them back as it exits, which disables them. So `view` shows and hides a
+  debugger view by its name in or out of break mode, as it does any view,
+  and nothing keeps a list of them but the view set. While the Ozzy is
+  stopped, the machine view takes no keys, so F6 passes over it. `CodeView`
+  keeps its selected line's address, which `bp toggle` and `bp switch` read,
+  and `MemoryView` the address of its first row.
 - **Placing them:** the modules view is on the left; the code and registers
   views in a `Debug` tab on the right; and the memory view on the bottom, in a
   `Memory` tab of its own in the full layout, or in the log's tab beside it in
-  the between layout, which the app sets again whenever the layout changes.
-- `break`, `bp`, `module`, and `mem` are registered while the Ozzy is on; the
-  others only in break mode.
+  the between layout. A `ViewPlacement` may name another placement for the
+  between layout, which the view set uses while that is the layout, so
+  nothing places a view again when the layout changes.
+- `break`, `bp`, `module`, and `mem` are registered by `OnState`, while the
+  Ozzy is on (`bp` and `module` as `DebugCommands`, which it creates); the
+  others by `BreakState`, only in break mode.
 
 ### To confirm
 
@@ -1002,6 +1105,13 @@ class ViewSet {
 - **CL11:** which box characters join a double frame to the single lines it
   meets, where Unicode has no mixed junction for a cell, and whether a line
   two areas share is drawn double when either has focus.
+- **CL19:** that a state which changes state as it enters (`OnState` after a
+  power on that fails, and `RestartState`) is exited and its sibling entered
+  within the same update, and whether a restart is better done inside
+  `OnState` than through `RestartState`.
+- **CL19:** that `on`, `off`, and `restart` being commands only in the states
+  where they apply reads well in the panel, where a command that isn't there
+  is reported as unknown.
 - **CL10:** that Ctrl+Alt with an arrow reaches the app from Windows' console
   and the common terminals (the terminal key reader decodes xterm's modified
   arrows), and isn't AltGr typing a character on some layout.
@@ -1159,22 +1269,70 @@ Depends on: CL5, CL7.
   OS set before power on stops it, and again after a restart; a program
   without a map.
 
+### CL18 [ ] ozzy/app: The panel
+
+Depends on: nothing.
+
+- `Panel`, taken out of `OzzyApp` with no change in behavior: the view set,
+  the command registry, the status, log, prompt, and error views, key
+  routing, running a line, the log and the error, opening and closing, and
+  `view`, `area`, `layout`, `help`, and `quit`.
+- `DiskCommands`: `insert`, `eject`, and `drives`.
+- CLAUDE.md, and the summaries in `app-structure.md` and `panel.md`, where
+  they describe `OzzyApp`.
+
+**Verify**
+- Standard checks.
+- The app's tests pass unchanged.
+- Unit tests of `Panel` alone, with fake views: each key's route (the quit
+  and panel keys, a modal view, hot keys only while it is open, focus and tab
+  keys, the focused view), a line run and logged, a command's error shown,
+  opening and closing with focus, and each of its commands. Unit tests of
+  `DiskCommands` on a host.
+
+### CL19 [ ] ozzy/app, manual: The app's states
+
+Depends on: CL18.
+
+- The state machine, with `OffState`, `OnState`, `RunState`, and
+  `RestartState`, each in its own files with its own contract. `OzzyApp` is
+  left with the command line, building the parts, and the frame.
+- `on` only while the Ozzy is off, and `off` and `restart` only while it is
+  on.
+- Manual: the panel's commands. `app-structure.md`'s summary, which says the
+  app has no state machine.
+
+**Verify**
+- Standard checks.
+- The app's tests pass, changed only where `on`, `off`, or `restart` is typed
+  in a state that no longer has it.
+- Unit tests of each state, on a state machine whose context the test fills:
+  what each registers and drops, a power on that fails, a program's shutdown
+  and restart, a restart whose power on fails, and the stats and speed of a
+  run.
+
 ### CL9 [ ] ozzy/ui, ozzy/app, manual: Break mode and stepping
 
-Depends on: CL8.
+Depends on: CL8, CL19.
 
-- Break mode as a `GameState`, and the status's stop. Without the views yet,
-  a stop shows where it is in the log.
-- `break`, `continue`, `step`, `over`, `out`, and `core`, with their hot keys.
+- `BreakState`, in its own files, and the status's stop. Without the views
+  yet, a stop shows where it is in the log.
+- `break`, registered by `OnState`, and `continue`, `step`, `over`, `out`, and
+  `core`, by `BreakState`, with their hot keys.
+- `CommandHotKey::always`, and the panel's rule for hot keys while it is
+  closed.
 - The `CommandRegistry`'s lexer gains the symbols locations use, so the
-  commands that take one (CL14's `mem`, and CL16's) need nothing more from it.
+  commands that take one (CL14's `mem`, and CL16's) need nothing more from it,
+  and reads decimal integers itself (`%int`, `CommandArgs::GetInt`).
 - Manual: a Debugging section in Ozzy Computer, with stops and stepping.
 
 **Verify**
 - Standard checks.
 - Unit tests, with the fake frontend: each command and hot key, break mode
   entered and left, the panel opened and closed with it, keys not reaching the
-  Ozzy while stopped, and the lexer's new symbols.
+  Ozzy while stopped, and the lexer's new symbols and integers. Unit tests of
+  `BreakState` on a state machine whose context the test fills, and of the
+  panel's hot keys with a main view that takes keys and one that doesn't.
 - By hand: stopping and stepping through the boot ROM and the default loader in
   `ozzyterm` (left for the user, and said so in the PR).
 
@@ -1185,7 +1343,8 @@ Depends on: CL9.
 - `bp`'s sub-commands (`set`, `clear`, `toggle`, `enable`, `disable`, `switch`,
   and `list`), and `module`'s (`list` and `map`). Without the code view yet,
   `bp toggle` and `bp switch` need their location. A location in several
-  places fails a command that needs one, listing them.
+  places fails a command that needs one, listing them. They are
+  `DebugCommands`, which `OnState` creates as it enters.
 - Manual: the commands, in the Debugging section.
 
 **Verify**
@@ -1248,10 +1407,10 @@ Depends on: CL10.
 
 Depends on: CL9, CL11.
 
-- `RegistersView`, and how break mode places the debugger's views: added to
-  the view set at `OnEnter`, shown as `view` last left them, and dropped at
-  `OnExit`, with the `Debug` tab on the right, and the machine view taking no
-  keys while stopped, so F6 passes over it.
+- `RegistersView`, in `DebuggerViews`, which holds the debugger's views and
+  where each goes: the `Debug` tab on the right. `ViewSet::SetEnabled`, which
+  `DebuggerViews` enables them with while `BreakState` has given it a stop.
+  The machine view takes no keys while stopped, so F6 passes over it.
 - Manual: the registers view, and the debugger's views in break mode, in the
   Debugging section.
 
@@ -1259,8 +1418,9 @@ Depends on: CL9, CL11.
 - Standard checks.
 - Unit tests, with `view_testing.h`: the registers view's text at a stop, with
   one core and with several, cores partway through an instruction, and each
-  core's state; the view added and dropped with break mode; F6 passing over the
-  machine view; `view` hiding the view through later stops.
+  core's state; the view drawn only in break mode; F6 passing over the machine
+  view; `view` hiding the view through later stops, in and out of break mode;
+  and a disabled view in the view set.
 - By hand: the registers at a stop in `ozzyterm` (left for the user).
 
 ### CL13 [ ] ozzy/app, manual: The code view
@@ -1286,8 +1446,9 @@ Depends on: CL12, CL16.
 
 Depends on: CL12.
 
-- `MemoryView` on the bottom, with its keys, `mem`, and the memory and log
-  views placed again whenever the layout changes.
+- `MemoryView` on the bottom, in `DebuggerViews`, with its keys, `mem`, which
+  `OnState` registers, and a `ViewPlacement`'s placement for the between
+  layout.
 - Manual: the memory view, in the Debugging section.
 
 **Verify**
