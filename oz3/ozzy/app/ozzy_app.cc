@@ -1101,9 +1101,19 @@ absl::StatusOr<std::string> OzzyApp::RunLayout(const CommandArgs& args) {
   }
   views_.SetBottomLayout(layout);
   if (IsInBreakMode()) {
+    // A view drawn before the move is still drawn after it, in its new tab,
+    // keeping focus if it had it.
+    const View* const focus = views_.GetFocus();
     for (const DebuggerView& debugger_view : debugger_views_) {
+      const bool drawn = views_.IsDrawn(debugger_view.view);
       views_.SetPlacement(debugger_view.view,
                           debugger_view.GetPlacement(layout));
+      if (drawn) {
+        views_.Reveal(debugger_view.view);
+      }
+      if (focus == debugger_view.view && drawn) {
+        views_.SetFocus(debugger_view.view);
+      }
     }
   }
   return std::string();

@@ -1778,20 +1778,23 @@ TEST_F(OzzyAppTest, MemoryViewIsBesideTheLogInTheBetweenLayout) {
   AddLine("layout between");
   AddFrame();
   AddLine("layout full");
-  AddLine("mem 0:1000");
+  AddLine("view log");
   AddLine("layout between");
+  AddLine("mem 0:1000");
   AddLine("layout full");
   EXPECT_EQ(RunAppForFrames({}), 0);
 
   // In the between layout, the memory is in the log's tab, before it, and in
-  // the full layout, in a tab of its own, which `mem` selected.
+  // the full layout, in a tab of its own, which a layout change selects if the
+  // memory was drawn, as `mem` does.
   EXPECT_THAT(GetShownNames(2), IsSupersetOf({"memory", "log"}));
   EXPECT_THAT(GetShownNames(3),
-              AllOf(Contains("log"), Not(Contains("memory"))));
-  EXPECT_THAT(GetShownNames(4),
               AllOf(Contains("memory"), Not(Contains("log"))));
+  EXPECT_THAT(GetShownNames(4),
+              AllOf(Contains("log"), Not(Contains("memory"))));
   EXPECT_THAT(GetShownNames(5), IsSupersetOf({"memory", "log"}));
-  EXPECT_THAT(GetShownNames(6),
+  EXPECT_THAT(GetShownNames(6), IsSupersetOf({"memory", "log"}));
+  EXPECT_THAT(GetShownNames(7),
               AllOf(Contains("memory"), Not(Contains("log"))));
 }
 
