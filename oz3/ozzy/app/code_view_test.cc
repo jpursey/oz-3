@@ -212,7 +212,7 @@ TEST_F(CodeViewTest, SourceAtAStop) {
   EXPECT_THAT(GetText(),
               ElementsAre("\"TEST\" main.oza",  //
                           "            .STACK 16",
-                          "        MAIN:", Utf8(U" → 1000     MVQ R0, 1"),
+                          "        MAIN:", Utf8(U" \u2192 1000     MVQ R0, 1"),
                           "   1001     CALL FUNC", "        ; Loops forever.",
                           "        STOP:"));
 
@@ -234,8 +234,9 @@ TEST_F(CodeViewTest, BreakpointsEnabledAndDisabled) {
       debugger_.AddBreakpoint(DebugLabel{.module = "TEST", .label = "MAIN"});
   ASSERT_TRUE(call.ok() && main.ok());
   debugger_.EnableBreakpoint(*call, false);
-  EXPECT_THAT(GetText(), ElementsAre(_, _, _, Utf8(U"●→ 1000     MVQ R0, 1"),
-                                     Utf8(U"○  1001     CALL FUNC"), _, _));
+  EXPECT_THAT(GetText(),
+              ElementsAre(_, _, _, Utf8(U"\u25CF\u2192 1000     MVQ R0, 1"),
+                          Utf8(U"\u25CB  1001     CALL FUNC"), _, _));
   EXPECT_TRUE(in_set_.Changed());
 
   // A line with an enabled and a disabled breakpoint shows the enabled one.
@@ -244,8 +245,9 @@ TEST_F(CodeViewTest, BreakpointsEnabledAndDisabled) {
                       DebugAddress{.bank = 0, .address = GetAddress("[MAIN]")})
                   .ok());
   debugger_.EnableBreakpoint(*main, false);
-  EXPECT_THAT(GetText(),
-              ElementsAre(_, _, _, Utf8(U"●→ 1000     MVQ R0, 1"), _, _, _));
+  EXPECT_THAT(
+      GetText(),
+      ElementsAre(_, _, _, Utf8(U"\u25CF\u2192 1000     MVQ R0, 1"), _, _, _));
 
   // Nothing changed since, so the view didn't.
   in_set_.Changed();
@@ -261,7 +263,7 @@ TEST_F(CodeViewTest, DisassemblyWithoutAMap) {
   EXPECT_THAT(
       GetText(),
       ElementsAre("\"TEST\" disassembly", "   0FFF NOP", "   1000 MVQ.LW R0, 1",
-                  Utf8(U" → 1001 CALL 0005h"), "   1003 JP 0003h",
+                  Utf8(U" \u2192 1001 CALL 0005h"), "   1003 JP 0003h",
                   "   1005 MOV.LW R1, 1234h", "   1007 RET"));
   EXPECT_THAT(GetSelected(), Optional(VariantWith<DebugAddress>(
                                  DebugAddress{.bank = 0, .address = 0x1001})));
@@ -273,7 +275,7 @@ TEST_F(CodeViewTest, DisassemblyWithAMapAndNoSource) {
   EXPECT_THAT(
       GetText(),
       ElementsAre("\"TEST\" disassembly", "   0FFE       NOP",
-                  "   0FFF       NOP", Utf8(U" → 1000 MAIN: MVQ.LW R0, 1"),
+                  "   0FFF       NOP", Utf8(U" \u2192 1000 MAIN: MVQ.LW R0, 1"),
                   "   1001       CALL 0005h", "   1003 STOP: JP 0003h",
                   "   1005 FUNC: MOV.LW R1, 1234h"));
   view_.HandleKey(kKeyDown);
@@ -312,8 +314,9 @@ TEST_F(CodeViewTest, KeysMoveThroughSource) {
   };
   EXPECT_EQ(selected_error(),
             "There is no code at or after the code view's selected line.");
-  EXPECT_THAT(GetText(), ElementsAre(_, Utf8(U" → 1000     MVQ R0, 1"), _, _, _,
-                                     _, "            .INCLUDE \"lib.oza\""));
+  EXPECT_THAT(GetText(),
+              ElementsAre(_, Utf8(U" \u2192 1000     MVQ R0, 1"), _, _, _, _,
+                          "            .INCLUDE \"lib.oza\""));
   EXPECT_EQ(GetAttributes()[6], kTextFaint | kTextInverse);
   Type({kKeyDown});
   EXPECT_EQ(GetAttributes()[6], kTextFaint | kTextInverse);
@@ -341,7 +344,7 @@ TEST_F(CodeViewTest, TabSwitchesBetweenSourceAndDisassembly) {
                   DebugLabel{.module = "TEST", .label = "MAIN", .offset = 1})));
   EXPECT_THAT(GetText(),
               ElementsAre("\"TEST\" disassembly", "   0FFF       NOP",
-                          Utf8(U" → 1000 MAIN: MVQ.LW R0, 1"),
+                          Utf8(U" \u2192 1000 MAIN: MVQ.LW R0, 1"),
                           "   1001       CALL 0005h", _, _, _));
   Type({kKeyTab});
   EXPECT_THAT(GetSelected(),
@@ -462,8 +465,9 @@ TEST_F(CodeViewTest, ModuleWithANewMapOrGoneShowsTheNextInstruction) {
 
   Type({kKeyRight | kKeyCtrl});
   debugger_.RemoveModule(1);
-  EXPECT_THAT(GetText(), ElementsAre("Disassembly", _, _,
-                                     Utf8(U" → 1000 MVQ.LW R0, 1"), _, _, _));
+  EXPECT_THAT(GetText(),
+              ElementsAre("Disassembly", _, _,
+                          Utf8(U" \u2192 1000 MVQ.LW R0, 1"), _, _, _));
 }
 
 TEST_F(CodeViewTest, ModuleGivenAMapShowsItsLabels) {
@@ -473,7 +477,7 @@ TEST_F(CodeViewTest, ModuleGivenAMapShowsItsLabels) {
   DebugModule module = *debugger_.GetModule(1);
   module.map = std::make_shared<ProgramMap>(program_->GetMap());
   ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
-  EXPECT_THAT(GetText(), Contains(Utf8(U" → 1000 MAIN: MVQ.LW R0, 1")));
+  EXPECT_THAT(GetText(), Contains(Utf8(U" \u2192 1000 MAIN: MVQ.LW R0, 1")));
 }
 
 TEST_F(CodeViewTest, SourceReadAgainWhenTheModulesChange) {
@@ -506,7 +510,7 @@ TEST_F(CodeViewTest, KeyAfterTheFileNoLongerReadsShowsTheDisassembly) {
                                  DebugAddress{.bank = 0, .address = 0x0FFF})));
   EXPECT_THAT(GetText(),
               ElementsAre("Disassembly", _, "   0FFF       NOP",
-                          Utf8(U" → 1000 MAIN: MVQ.LW R0, 1"), _, _, _));
+                          Utf8(U" \u2192 1000 MAIN: MVQ.LW R0, 1"), _, _, _));
 }
 
 TEST_F(CodeViewTest, SelectedLocationInSeveralPlacesIsItsAddress) {
