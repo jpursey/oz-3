@@ -89,6 +89,9 @@ std::vector<int64_t> FaultyFileProtocol::CollectWriteOffsets() {
 std::unique_ptr<gb::RawFile> FaultyFileProtocol::BasicOpenFile(
     std::string_view protocol_name, std::string_view path,
     gb::FileFlags flags) {
+  if (!Take(limits_.opens)) {
+    return nullptr;
+  }
   std::unique_ptr<gb::RawFile> file =
       MemoryFileProtocol::BasicOpenFile(protocol_name, path, flags);
   if (file == nullptr) {
