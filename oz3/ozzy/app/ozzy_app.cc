@@ -27,6 +27,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/time/time.h"
+#include "absl/types/span.h"
 #include "gb/cli/cli.h"
 #include "gb/cli/cli_writer.h"
 #include "gb/cli/run_command_line.h"
@@ -228,6 +229,9 @@ class OzzyApp::BreakMode final : public gb::GameState {
   // Registers `def` until OnExit.
   void AddCommand(CommandDef def);
 
+  // Makes `core` the current core, which steps run and the views show.
+  void SetCurrentCore(int core);
+
   // Adds the debugger's views to the app's view set until OnExit, each where
   // the app places it, and shown as `view` last left it.
   void AddViews();
@@ -258,10 +262,11 @@ void OzzyApp::BreakMode::OnEnter() {
   debugger_ = app_->host_->GetDebugger();
   processor_ = app_->host_->GetOzzy()->GetProcessor();
   const DebugStops& stops = debugger_->GetStops();
-  core_ = 0;
+  int core = 0;
   if (!stops.empty()) {
-    core_ = stops.front().core;
+    core = stops.front().core;
   }
+  SetCurrentCore(core);
 
   // The log keeps where each core that stopped is, as the views show only the
   // latest stop.
@@ -319,8 +324,12 @@ void OzzyApp::BreakMode::AddCommand(CommandDef def) {
       app_->commands_.Register(std::make_unique<CommandDef>(std::move(def))));
 }
 
-void OzzyApp::BreakMode::AddViews() {
+void OzzyApp::BreakMode::SetCurrentCore(int core) {
+  core_ = core;
   app_->registers_view_.Show(debugger_, processor_, core_);
+}
+
+void OzzyApp::BreakMode::AddViews() {
   for (const DebuggerView& debugger_view : app_->debugger_views_) {
     view_registrations_.push_back(
         app_->views_.Add(debugger_view.view, debugger_view.placement));
@@ -379,8 +388,7 @@ absl::StatusOr<std::string> OzzyApp::BreakMode::RunCore(
     return CommandError(absl::StrFormat(
         "\"%s\" isn't a core. The Ozzy's cores are 0 to %d.", text, count - 1));
   }
-  core_ = core;
-  app_->registers_view_.Show(debugger_, processor_, core_);
+  SetCurrentCore(core);
   return absl::StrCat("Core ", core, " is the current core, ",
                       DescribeCore(*debugger_, *processor_->GetCore(core)),
                       ".");
@@ -1009,30 +1017,39 @@ absl::StatusOr<std::string> OzzyApp::RunView(const CommandArgs& args) {
   std::vector<View*> views = {&status_view_, &log_view_};
   for (DebuggerView& debugger_view : debugger_views_) {
     views.push_back(debugger_view.view);
+  }
+  for (View* const view : views) {
+    if (view->GetName() == name) {
+      return ToggleView(view);
+    }
+  }
+  std::vector<std::string_view> names;
+  for (const View* const view : views) {
+    names.push_back(view->GetName());
+  }
+  return CommandError(absl::StrFormat(
+      "\"%s\" isn't a view. The views are %s, and %s.", name,
+      absl::StrJoin(absl::MakeConstSpan(names).first(names.size() - 1), ", "),
+      names.back()));
+}
 
-    // Outside break mode, a debugger's view is only set to be shown or hidden
-    // at the next stop.
-    if (debugger_view.view->GetName() == name && !IsInBreakMode()) {
+std::string OzzyApp::ToggleView(View* view) {
+  // Outside break mode, a debugger's view is only set to be shown or hidden at
+  // the next stop.
+  for (DebuggerView& debugger_view : debugger_views_) {
+    if (debugger_view.view == view && !IsInBreakMode()) {
       debugger_view.shown = !debugger_view.shown;
-      return absl::StrFormat("The %s view is %s in break mode.", name,
+      return absl::StrFormat("The %s view is %s in break mode.",
+                             view->GetName(),
                              debugger_view.shown ? "shown" : "hidden");
     }
   }
-  std::vector<std::string> names;
-  for (View* const view : views) {
-    if (view->GetName() == name) {
-      if (views_.IsDrawn(view)) {
-        views_.SetShown(view, false);
-      } else {
-        views_.Reveal(view);
-      }
-      return std::string();
-    }
-    names.emplace_back(view->GetName());
+  if (views_.IsDrawn(view)) {
+    views_.SetShown(view, false);
+  } else {
+    views_.Reveal(view);
   }
-  names.back() = absl::StrCat("and ", names.back());
-  return CommandError(absl::StrFormat("\"%s\" isn't a view. The views are %s.",
-                                      name, absl::StrJoin(names, ", ")));
+  return std::string();
 }
 
 absl::StatusOr<std::string> OzzyApp::RunArea(const CommandArgs& args) {

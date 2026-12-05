@@ -113,19 +113,16 @@ void RegistersView::Show(const Debugger* debugger, const Processor* processor,
   debugger_ = debugger;
   processor_ = processor;
   core_ = core;
-  UpdateLines();
+  Update();
 }
 
 void RegistersView::Clear() {
   debugger_ = nullptr;
   processor_ = nullptr;
-  core_ = 0;
-  UpdateLines();
+  Update();
 }
 
-void RegistersView::Update() { UpdateLines(); }
-
-void RegistersView::UpdateLines() {
+void RegistersView::Update() {
   std::vector<std::string> lines;
   if (processor_ != nullptr) {
     const CpuCore& core = *processor_->GetCore(core_);

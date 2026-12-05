@@ -69,9 +69,6 @@ class RegistersView final : public View {
   void LayOutText(TextContent& content) const override;
 
  private:
-  // Sets the lines from the processor, as Update does.
-  void UpdateLines();
-
   const Debugger* debugger_ = nullptr;
   const Processor* processor_ = nullptr;
   int core_ = 0;

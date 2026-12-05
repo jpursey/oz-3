@@ -78,8 +78,8 @@ constexpr std::string_view kCountProgram = R"---(
 class RegistersViewTest : public ::testing::Test {
  protected:
   // Creates an Ozzy of `cores` cores, with the debugger attached, and loads
-  // `source` as the module, starting each of `running` cores on it.
-  void Start(int cores, std::string_view source, uint8_t running) {
+  // `source` as the module, starting core 0 on it.
+  void Start(int cores, std::string_view source) {
     OzzySettings settings;
     settings.cores = cores;
     settings.banks = {0x7FFE, 0xFFFF};
@@ -101,16 +101,11 @@ class RegistersViewTest : public ::testing::Test {
                               std::make_shared<ProgramMap>(program_->GetMap()),
                               /*cores=*/0b01))
             .ok());
-    for (int core = 0; core < cores; ++core) {
-      if ((running & (1 << core)) == 0) {
-        continue;
-      }
-      CpuCore* const cpu_core = processor_->GetCore(core);
-      std::unique_ptr<Lock> lock = cpu_core->RequestLock();
-      ASSERT_TRUE(lock->IsLocked());
-      cpu_core->Reset(*lock, loader_->GetResetParams(handle));
-    }
     handle_ = handle;
+    CpuCore* const core = processor_->GetCore(0);
+    std::unique_ptr<Lock> lock = core->RequestLock();
+    ASSERT_TRUE(lock->IsLocked());
+    core->Reset(*lock, loader_->GetResetParams(handle));
   }
 
   // Copies the program's code to the same address in bank 1, and starts
@@ -177,7 +172,7 @@ TEST_F(RegistersViewTest, Properties) {
 }
 
 TEST_F(RegistersViewTest, OneCoreAtAStop) {
-  Start(1, kSetProgram, 0b1);
+  Start(1, kSetProgram);
   RunToLabel("STOP");
   RegistersView view;
   view.Show(&debugger_, processor_, 0);
@@ -208,7 +203,7 @@ TEST_F(RegistersViewTest, SeveralCores) {
   // Core 1 counts too, in bank 1, so it runs on while core 0 is stopped, and
   // it is partway through an instruction, as it runs ahead of the processor.
   // Core 2 never started.
-  Start(3, kCountProgram, 0b001);
+  Start(3, kCountProgram);
   StartInBank1(1);
   RunToLabel("LOOP");
   const CpuCore* const core_1 = processor_->GetCore(1);
@@ -246,7 +241,7 @@ TEST_F(RegistersViewTest, SeveralCores) {
 }
 
 TEST_F(RegistersViewTest, PreferredSizeIsTheLines) {
-  Start(2, kSetProgram, 0b01);
+  Start(2, kSetProgram);
   RunToLabel("STOP");
   RegistersView view;
   view.Show(&debugger_, processor_, 1);
@@ -264,7 +259,7 @@ TEST_F(RegistersViewTest, PreferredSizeIsTheLines) {
 }
 
 TEST_F(RegistersViewTest, ChangesOnlyWhenTheTextDiffers) {
-  Start(2, kCountProgram, 0b01);
+  Start(2, kCountProgram);
   RunToLabel("LOOP");
   RegistersView view;
   ViewInSet in_set(&view);

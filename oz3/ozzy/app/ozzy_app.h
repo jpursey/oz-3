@@ -273,6 +273,11 @@ class OzzyApp final : public gb::Game {
   // Registers the panel's commands.
   void RegisterCommands();
 
+  // Hides `view` if it is drawn, or else reveals it, returning what `view`
+  // says. Outside break mode, a debugger's view is set to be shown or hidden at
+  // the next stop instead.
+  std::string ToggleView(View* view);
+
   // Returns the drive the command's `drive` argument names, or the error for
   // the user if the Ozzy has no such drive.
   absl::StatusOr<int> GetDrive(const CommandArgs& args) const;
