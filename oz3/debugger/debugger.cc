@@ -608,12 +608,18 @@ void Debugger::StartStep(int core, CoreStep::Kind kind) {
   EndStop();
   steps_[core] = {.kind = kind};
 
-  // A stopped core fetches the instruction it stopped before without trapping
-  // again, so the step starts there now.
+  // A core at its fetch, stopped or waiting for its CODE lock, fetches without
+  // trapping (again), so the step starts there now, at BC + IP.
   const CpuCore* const cpu_core = processor_->GetCore(core);
-  if (cpu_core->GetState() == CpuCore::State::kTrap) {
+  const CpuCore::State state = cpu_core->GetState();
+  if (state == CpuCore::State::kTrap ||
+      state == CpuCore::State::kFetchInstruction) {
+    CpuCore::Registers registers;
+    cpu_core->GetRegisters(registers);
     RecordStepStart(core,
-                    {cpu_core->GetTrapBank(), cpu_core->GetTrapAddress()});
+                    {CpuCore::Banks::FromWord(registers[CpuCore::MB]).code,
+                     static_cast<uint16_t>(registers[CpuCore::BC] +
+                                           registers[CpuCore::IP])});
   }
   UpdateTraps();
 }

@@ -597,6 +597,20 @@ TEST_F(DebuggerStopTest, StepWaitingCore) {
   EXPECT_EQ(StoppedAt(0), Address("END"));
 }
 
+TEST_F(DebuggerStopTest, StepAfterResumingWithNoCycles) {
+  Attach();
+  RunTo(kCallProgram, "MAIN");
+
+  // Executing no cycles ends the stop, and leaves the core about to fetch
+  // without trapping, which is still where the step starts.
+  ASSERT_EQ(processor_->Execute(0), 0);
+  ASSERT_EQ(processor_->GetCore(0)->GetState(),
+            CpuCore::State::kFetchInstruction);
+  debugger_.Step(0);
+  EXPECT_THAT(Run(), ElementsAre(DebugStop{0, kStep}));
+  EXPECT_EQ(StoppedAt(0), Address("CALL_PLAIN"));
+}
+
 TEST_F(DebuggerStopTest, StepIntoInterrupt) {
   Attach();
   RunTo(kInterruptProgram, "LOOP");

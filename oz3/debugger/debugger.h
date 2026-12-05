@@ -314,13 +314,17 @@ class Debugger final : public TrapHandler {
   // that instruction, or whose SP is at or above where it was (as SP wraps,
   // within 32 Kiw above it). So it stops at a jump's target, and after a
   // return in the caller, but runs a call or an interrupt handler through
-  // until it returns.
+  // until it returns. A recursive call that reaches the following address
+  // deeper in the stack stops there too. Each instruction of a core without a
+  // syntax is taken to be one word.
   void StepOver(int core);
 
   // Runs `core` until the function its next instruction is in returns: it
   // stops after the first instruction that leaves SP above where it was before
   // the next instruction (as SP wraps, within 32 Kiw above it), and IP equal
-  // to the word just below SP, which the instruction popped.
+  // to the word just below SP, which the instruction popped. So it stops after
+  // a return, however the function used its stack, and not after an FEND or
+  // POP, unless the word one pops happens to equal the next IP.
   void StepOut(int core);
 
   // Ends the stop, clearing GetStops, so the host runs on.
