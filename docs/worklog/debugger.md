@@ -1159,25 +1159,42 @@ Depends on: CL5, CL7.
   OS set before power on stops it, and again after a restart; a program
   without a map.
 
-### CL9 [ ] ozzy/ui, ozzy/app, manual: Break mode and commands
+### CL9 [ ] ozzy/ui, ozzy/app, manual: Break mode and stepping
 
 Depends on: CL8.
 
-- Break mode as a `GameState`, the commands and hot keys, and the status's
-  stop. Without the views yet, a stop shows where it is in the log, and
-  `bp toggle` needs its location. A location in several places fails a command
-  that needs one, listing them.
-- The `CommandRegistry`'s lexer gains the symbols locations use.
-- Manual: a Debugging section in Ozzy Computer.
+- Break mode as a `GameState`, and the status's stop. Without the views yet,
+  a stop shows where it is in the log.
+- `break`, `continue`, `step`, `over`, `out`, and `core`, with their hot keys.
+- The `CommandRegistry`'s lexer gains the symbols locations use, so the
+  commands that take one (CL14's `mem`, and CL16's) need nothing more from it.
+- Manual: a Debugging section in Ozzy Computer, with stops and stepping.
 
 **Verify**
 - Standard checks.
-- Unit tests, with the fake frontend: each command, sub-command, and hot key,
-  break mode entered and left, the panel opened and closed with it, keys not
-  reaching the Ozzy while stopped, `bp toggle` setting and clearing, `bp switch`
-  disabling and enabling.
-- By hand: debugging the boot ROM and the default loader in `ozzyterm` (left
-  for the user, and said so in the PR).
+- Unit tests, with the fake frontend: each command and hot key, break mode
+  entered and left, the panel opened and closed with it, keys not reaching the
+  Ozzy while stopped, and the lexer's new symbols.
+- By hand: stopping and stepping through the boot ROM and the default loader in
+  `ozzyterm` (left for the user, and said so in the PR).
+
+### CL16 [ ] ozzy/app, manual: Breakpoint and module commands
+
+Depends on: CL9.
+
+- `bp`'s sub-commands (`set`, `clear`, `toggle`, `enable`, `disable`, `switch`,
+  and `list`), and `module`'s (`list` and `map`). Without the code view yet,
+  `bp toggle` and `bp switch` need their location. A location in several
+  places fails a command that needs one, listing them.
+- Manual: the commands, in the Debugging section.
+
+**Verify**
+- Standard checks.
+- Unit tests, with the fake frontend: each sub-command, `bp toggle` setting and
+  clearing, `bp switch` disabling and enabling, a location in several places,
+  and `module map` kept through a power cycle.
+- By hand: setting breakpoints in the boot ROM and the default loader in
+  `ozzyterm` (left for the user, and said so in the PR).
 
 ### CL10 [x] ozzy/ui, ozzy/app, ozzy/term, manual: Areas and tabs
 
@@ -1248,7 +1265,7 @@ Depends on: CL9, CL11.
 
 ### CL13 [ ] ozzy/app, manual: The code view
 
-Depends on: CL12.
+Depends on: CL12, CL16.
 
 - `CodeView` in the `Debug` tab, above the registers, with its keys, focus at
   each stop, `code`, and `bp toggle` (F9) and `bp switch` (Ctrl+F9) at its
