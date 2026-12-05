@@ -397,9 +397,9 @@ A command's name and a drive are written in any case, and a drive with or withou
 
 | Command                    | Hot key    | What                                                                                                                  |
 | -------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------- |
-| `on`                       |            | Powers the Ozzy on, and closes the panel                                                                              |
+| `on`                       |            | Powers the Ozzy on                                                                                                    |
 | `off`                      |            | Powers the Ozzy off, as at a clean shutdown                                                                           |
-| `restart`                  |            | Powers the Ozzy off if it is on, then on, and closes the panel                                                        |
+| `restart`                  |            | Powers the Ozzy off if it is on, then on                                                                              |
 | `insert <drive> "<image>"` |            | Puts a disk image in an empty drive, at once, whether the Ozzy is on or off, failing if it doesn't open as a disk, or is in another drive |
 | `eject <drive>`            |            | Takes the disk out of a drive, as a floppy pulled, losing what the Ozzy's file system hadn't written to it            |
 | `drives`                   |            | Lists each drive and the path of its disk                                                                             |
