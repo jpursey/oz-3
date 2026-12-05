@@ -608,8 +608,7 @@ absl::Status OzzyApp::PowerOn() {
       .description = "Ctrl+Alt+B stops it whether the panel is open or not.",
       .hot_keys = {{kBreakKey}},
       .run = std::bind_front(&OzzyApp::RunBreak, this)}));
-  debug_commands_ = std::make_unique<DebugCommands>(
-      host_.get(), &commands_, [this] { views_.Reveal(&log_view_); });
+  debug_commands_ = std::make_unique<DebugCommands>(host_.get(), &commands_);
   return absl::OkStatus();
 }
 

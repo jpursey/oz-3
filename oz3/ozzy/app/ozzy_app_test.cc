@@ -1394,7 +1394,7 @@ TEST_F(OzzyAppTest, StopIsInTheLog) {
 }
 
 TEST_F(OzzyAppTest, BreakpointCommandsWhileTheOzzyIsOn) {
-  AddFrame({kPanelKey});
+  AddFrame({kPanelKey, kLogKey});
   AddLine("bp set 0:0");
   AddLine("off");
   AddLine("bp list");

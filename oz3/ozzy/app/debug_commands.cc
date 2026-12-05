@@ -158,11 +158,8 @@ std::string DescribeSegment(const DebugSegment& segment) {
 // DebugCommands
 //==============================================================================
 
-DebugCommands::DebugCommands(OzzyHost* host, CommandRegistry* commands,
-                             absl::AnyInvocable<void()> show_log)
-    : host_(host),
-      debugger_(host->GetDebugger()),
-      show_log_(std::move(show_log)) {
+DebugCommands::DebugCommands(OzzyHost* host, CommandRegistry* commands)
+    : host_(host), debugger_(host->GetDebugger()) {
   registrations_.push_back(commands->Register(std::make_unique<CommandDef>(
       CommandDef{.name = "bp",
                  .args = std::string(kBpArgs),
@@ -413,7 +410,6 @@ absl::StatusOr<std::string> DebugCommands::RunBpList() {
   if (breakpoints.empty()) {
     return "There are no breakpoints.";
   }
-  show_log_();
   return absl::StrJoin(breakpoints, "\n",
                        [](std::string* out, const DebugBreakpoint& breakpoint) {
                          absl::StrAppend(out, DescribeBreakpoint(breakpoint));
@@ -447,7 +443,6 @@ absl::StatusOr<std::string> DebugCommands::RunModuleList() {
                       }),
         ", ", map));
   }
-  show_log_();
   return absl::StrJoin(lines, "\n");
 }
 
