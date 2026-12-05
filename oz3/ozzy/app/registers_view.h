@@ -11,11 +11,16 @@
 
 #include "oz3/core/cpu_core.h"
 #include "oz3/core/processor.h"
+#include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debugger.h"
 #include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
 
 namespace oz3 {
+
+// Returns the address of the instruction `core` runs next, while the processor
+// is stopped, or of the one it is partway through.
+DebugAddress GetCoreAddress(const CpuCore& core);
 
 // Returns where `core` of the processor `debugger` is attached to is, for the
 // user, while the processor is stopped: at an address while it is before an

@@ -26,6 +26,7 @@
 #include "gb/game/game_state_machine.h"
 #include "oz3/core/core_types.h"
 #include "oz3/devices/power_control/power_control.h"
+#include "oz3/ozzy/app/code_view.h"
 #include "oz3/ozzy/app/debug_commands.h"
 #include "oz3/ozzy/app/error_view.h"
 #include "oz3/ozzy/app/frontend.h"
@@ -88,8 +89,9 @@ using OzzyPowerOnCallback = absl::AnyInvocable<void(Ozzy& ozzy)>;
 // When the Ozzy stops in the host's debugger (see OzzyHost), the app is in
 // break mode until the user continues or steps, or powers the Ozzy off. Break
 // mode opens the panel, says why the Ozzy stopped and where in the status and
-// the log, adds the debugger's views to the panel (the registers, in a Debug
-// tab on the right), doesn't run the Ozzy, and gives it no keys. Its commands
+// the log, adds the debugger's views to the panel (the code and the registers,
+// in a Debug tab on the right), focuses the code, doesn't run the Ozzy, and
+// gives it no keys. Its commands
 // continue and step the Ozzy, and choose the core that steps run.
 //
 // While the Ozzy is on, in break mode or not, the panel also has the
@@ -325,6 +327,7 @@ class OzzyApp final : public gb::Game {
     ViewPlacement placement;
     bool shown = true;
   };
+  CodeView code_view_;
   RegistersView registers_view_;
   std::vector<DebuggerView> debugger_views_;
 

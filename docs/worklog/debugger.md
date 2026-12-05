@@ -1196,6 +1196,21 @@ Depends on: CL9.
 - By hand: setting breakpoints in the boot ROM and the default loader in
   `ozzyterm` (left for the user, and said so in the PR).
 
+### CL17 [ ] ozzy/app, manual: The code command and breakpoint keys
+
+Depends on: CL13.
+
+- `code <location>`, and `bp toggle` (F9) and `bp switch` (Ctrl+F9) with
+  their location optional: the code view's selected line when it is left out.
+- Manual: `code`, and the keys, in the Debugging section.
+
+**Verify**
+- Standard checks.
+- Unit tests: `code` at a file, a line, a label, and an address; F9 and
+  Ctrl+F9 at a source line, a label, and an address.
+- By hand: setting breakpoints from the code view in `ozzyterm` (left for the
+  user).
+
 ### CL10 [x] ozzy/ui, ozzy/app, ozzy/term, manual: Areas and tabs
 
 Depends on: nothing.
@@ -1263,13 +1278,14 @@ Depends on: CL9, CL11.
   machine view; `view` hiding the view through later stops.
 - By hand: the registers at a stop in `ozzyterm` (left for the user).
 
-### CL13 [ ] ozzy/app, manual: The code view
+### CL13 [x] ozzy/app, manual: The code view
 
 Depends on: CL12, CL16.
 
-- `CodeView` in the `Debug` tab, above the registers, with its keys, focus at
-  each stop, `code`, and `bp toggle` (F9) and `bp switch` (Ctrl+F9) at its
-  selected line.
+- `CodeView` in the `Debug` tab, above the registers, with its keys and focus
+  at each stop, a public way to show a file and line or an address (for
+  `code` and the modules view), and its selected line as a location (for
+  CL17). `OzzyHost` keeps the `SourceFiles` the view reads.
 - Manual: the code view, in the Debugging section.
 
 **Verify**
@@ -1277,8 +1293,7 @@ Depends on: CL12, CL16.
 - Unit tests, with `view_testing.h`: the code view's text at a stop, with
   source, without a map, and with breakpoints enabled and disabled; scrolling
   through source and disassembly, moving between a module's files, and
-  switching to disassembly; `code` at a file, a line, a label, and an address;
-  F9 and Ctrl+F9 at a source line, a label, and an address; focus at a stop.
+  switching to disassembly; focus at a stop.
 - By hand: stepping through the boot ROM and the loader in `ozzyterm` (left for
   the user).
 
