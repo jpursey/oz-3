@@ -68,6 +68,13 @@ void MachineView::Detach() {
   Changed();
 }
 
+void MachineView::SetPaused(bool paused) {
+  if (paused) {
+    ReleaseKeys();
+  }
+  paused_ = paused;
+}
+
 void MachineView::OnFocusChange(bool has_focus) {
   if (!has_focus) {
     ReleaseKeys();
@@ -117,7 +124,7 @@ void MachineView::Update() {
 }
 
 bool MachineView::TakesKeys() const {
-  return ozzy_ != nullptr && ozzy_->GetKeyboard() != nullptr;
+  return !paused_ && ozzy_ != nullptr && ozzy_->GetKeyboard() != nullptr;
 }
 
 bool MachineView::HandleKey(uint16_t key) {

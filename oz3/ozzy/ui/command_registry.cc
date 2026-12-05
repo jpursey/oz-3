@@ -18,6 +18,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
+#include "absl/types/span.h"
 #include "gb/parse/lexer.h"
 #include "gb/parse/lexer_config.h"
 #include "gb/parse/lexer_program.h"
@@ -33,15 +34,31 @@ namespace {
 // Grammar
 //==============================================================================
 
-constexpr gb::Symbol kSymbols[] = {':'};
+// A number starts with a digit, and may have letters, so a handler reads it in
+// the base it wants. An identifier never starts with a digit.
+constexpr gb::TokenType kTokenNumber = gb::kTokenUser + 0;
+
+constexpr gb::LexerConfig::UserToken kUserTokens[] = {
+    {.name = "number", .type = kTokenNumber, .regex = "([0-9][0-9A-Za-z]*)"},
+};
 
 constexpr gb::LexerConfig kLexerConfig = {
     .flags = {gb::LexerFlag::kIdentForceLower,
               gb::LexerFlag::kIdentNonLeadDigit,
-              gb::LexerFlag::kIdentNonLeadUnderscore,
-              gb::LexerFlag::kDoubleQuoteString},
-    .symbols = kSymbols,
+              gb::LexerFlag::kIdentUnderscore,
+              gb::LexerFlag::kDoubleQuoteString,
+              gb::LexerFlag::kQuoteQuoteEscape},
+    .symbols = gb::kCharSymbols,
+    .user_tokens = kUserTokens,
 };
+
+// Starts the program: the number token, and the rules any command may use.
+// Text is its first token, and the rest that touch it (see
+// CommandArgs::GetText).
+constexpr std::string_view kProgramStart = R"(
+  %number = 0;
+  Text { $first=!%end $rest=^!%end*; }
+)";
 
 // Ends every command's rule, after its arguments.
 constexpr std::string_view kEndItem =
@@ -67,9 +84,12 @@ std::string GetCommandRule(std::string_view name) {
   return absl::StrCat("command_", name);
 }
 
-// Returns whether `name` is a lower case identifier, which the lexer reads the
-// same in any case.
+// Returns whether `name` is a lower case identifier that starts with a letter,
+// which the lexer reads the same in any case.
 bool IsCommandName(std::string_view name) {
+  if (name.empty() || !absl::ascii_islower(name[0])) {
+    return false;
+  }
   std::unique_ptr<gb::Lexer> lexer = gb::Lexer::Create(GetLexerProgram());
   const gb::LexerContentId content = lexer->AddContent(std::string(name));
   if (content == gb::kNoLexerContent) {
@@ -96,6 +116,38 @@ std::string GetHotKeyNames(const CommandDef& def) {
 }
 
 }  // namespace
+
+//==============================================================================
+// CommandArgs
+//==============================================================================
+
+const gb::ParsedItem* CommandArgs::GetItem(std::string_view name) const {
+  if (item_ == nullptr) {
+    return nullptr;
+  }
+  return item_->GetItem(name);
+}
+
+std::string_view CommandArgs::GetString(std::string_view name) const {
+  if (item_ == nullptr) {
+    return {};
+  }
+  return item_->GetString(name);
+}
+
+std::string_view CommandArgs::GetText(std::string_view name) const {
+  const gb::ParsedItem* text = GetItem(name);
+  if (text == nullptr) {
+    return {};
+  }
+  const gb::Token first = text->GetToken("first");
+  const absl::Span<const gb::ParsedItem> rest = text->GetItems("rest");
+  gb::Token last = first;
+  if (!rest.empty()) {
+    last = rest.back().GetToken();
+  }
+  return lexer_->GetTokenRangeText(first, last);
+}
 
 //==============================================================================
 // CommandRegistration
@@ -205,7 +257,7 @@ std::shared_ptr<const gb::ParserProgram> CommandRegistry::GetProgram() {
   if (program_ != nullptr) {
     return program_;
   }
-  std::string text;
+  std::string text(kProgramStart);
   for (const auto& command : commands_) {
     const CommandDef& def = *command->def;
     absl::StrAppend(&text, GetCommandRule(def.name), " { \"", def.name, "\" ",
@@ -245,7 +297,7 @@ absl::StatusOr<std::string> CommandRegistry::Run(std::string_view line) {
     return absl::InvalidArgumentError(absl::StrCat(
         error.GetMessage(), " (column ", error.GetLocation().column + 1, ")"));
   }
-  return RunCommand(command, *result);
+  return RunCommand(command, CommandArgs(result.GetItem(), lexer.get()));
 }
 
 std::optional<absl::StatusOr<std::string>> CommandRegistry::RunHotKey(
@@ -258,11 +310,11 @@ std::optional<absl::StatusOr<std::string>> CommandRegistry::RunHotKey(
   if (!args.empty()) {
     return Run(absl::StrCat(command->def->name, " ", args));
   }
-  return RunCommand(command, gb::ParsedItem());
+  return RunCommand(command, CommandArgs());
 }
 
 absl::StatusOr<std::string> CommandRegistry::RunCommand(
-    Command* command, const gb::ParsedItem& args) {
+    Command* command, const CommandArgs& args) {
   // A command may run again within its own handler, so it is still running
   // once the inner run returns.
   const bool was_running = std::exchange(command->running, true);
