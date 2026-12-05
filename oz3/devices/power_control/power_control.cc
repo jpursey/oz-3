@@ -47,7 +47,7 @@ void PowerControl::Execute() {
     lock_ = LockPort(0);
   }
   if (!lock_->IsLocked()) {
-    AdvanceCycles(1);
+    Sleep();
     return;
   }
   Port& port = GetPort(0);

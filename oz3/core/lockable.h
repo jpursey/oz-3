@@ -65,6 +65,9 @@ class Lock final {
 
   Lockable* lockable_ = nullptr;
   LockPtr self_ptr_;
+
+  // The component woken when the lock is granted, if it was queued.
+  ExecutionComponent* component_ = nullptr;
 };
 
 //==============================================================================
@@ -100,7 +103,11 @@ class Lockable {
   // already locked, the returned lock remains unlocked, and is queued to become
   // locked when the Lockable is available. Requested locks are granted in the
   // order they are requested.
-  std::unique_ptr<Lock> RequestLock();
+  //
+  // A queued lock wakes `component`, if one is given, when it is granted (see
+  // ExecutionComponent::WakeForLock), so a component waiting for it can sleep
+  // rather than check for it every cycle. `component` must outlive the lock.
+  std::unique_ptr<Lock> RequestLock(ExecutionComponent* component = nullptr);
 
  protected:
   //----------------------------------------------------------------------------

@@ -20,7 +20,8 @@ them. A device:
   of them it was raised on, as the Interrupts section of `2-Specifications.md`
   promises.
 - Sleeps while it has nothing to do, costing the `Processor` one compare a
-  cycle, until its ports, its pages, the host, or a deadline wake it. Sleeping
+  cycle, until its ports, its pages, a lock it asked for, the host, or a
+  deadline wake it. Sleeping
   belongs to every `ExecutionComponent`, so coprocessors can use it too, and
   cores could later (the backlog's *Sleeping cores*).
 
@@ -176,14 +177,26 @@ What wakes a sleeping component:
   for a core but gives up, or paces itself (a teletype at a baud rate). A
   component that is only busy for a while still uses `AdvanceCycles`, which
   nothing interrupts.
+- **A lock it asked for:** a lock that names a component when it is requested
+  (`Lockable::RequestLock(component)`), and is queued, wakes it when it is
+  granted. `Device::LockPort` names the device, and a device locking a bank
+  names itself (`MemoryMap::RequestLock(this)`), so a device waiting for a
+  lock sleeps until it has it.
 
 A woken component runs at the cycle after the wake, whoever woke it: a core,
 a device before or after it in the order, or the host between `Execute()`
 calls. That is one cycle later than a component polling every cycle would
-see it, and it is the same rule for every source. The contract still holds: a
-core uses a port while it runs ahead of the clock, so the woken device finds
-the port locked, and waits its turn as for any lock. Locks still decide the
-order; waking only spares a component the cycles with nothing to do.
+see it, and it is the same rule for every source but one. The contract still
+holds: a core uses a port while it runs ahead of the clock, so the woken
+device finds the port locked, and waits its turn as for any lock. Locks still
+decide the order; waking only spares a component the cycles with nothing to
+do.
+
+The one exception is a lock's grant, which wakes a component the processor
+hasn't stepped yet in the cycle in time to run in it, and one it has for the
+next cycle. So a component uses a lock in the same cycle whether it slept or
+checked for it every cycle, and the handoff is as [Devices](#devices)
+describes.
 
 While a component sleeps, its `GetCycles()` stays where it fell asleep, and
 waking catches it up to the processor, so its cycles never go backward. Cores
@@ -542,10 +555,15 @@ class ExecutionComponent : public Component {
   // Wakes the component if it is asleep (see Behavior).
   void Wake();
 
-  // For the Processor: gives the component the processor's cycle count, which
-  // Wake() needs, and runs one step when the processor reaches GetDueCycle():
-  // catches a woken component's cycles up, then calls Execute().
-  void AttachClock(CoreInternal, const Cycles* processor_cycles);
+  // For a Lockable granting a queued lock the component asked for: wakes it
+  // in time to run in the current cycle, if it hasn't yet.
+  void WakeForLock(CoreInternal);
+
+  // For the Processor: gives the component the processor's clock, which
+  // waking needs, and its step order, and runs one step when the processor
+  // reaches GetDueCycle(): catches a woken component's cycles up, then calls
+  // Execute().
+  void AttachClock(CoreInternal, const ProcessorClock* clock, int step_order);
   Cycles GetDueCycle() const;
   void Step(CoreInternal);
 
@@ -562,7 +580,15 @@ class ExecutionComponent : public Component {
  private:
   Cycles cycles_ = 0;      // Cycles executed.
   Cycles due_cycle_ = 0;   // When to run next: cycles_, unless asleep.
-  const Cycles* clock_ = nullptr;
+  const ProcessorClock* clock_ = nullptr;
+  int step_order_ = 0;
+};
+
+// The processor's cycle count, and the step order of the component it is
+// stepping, or kStepsDone between Execute() calls.
+struct ProcessorClock {
+  Cycles cycles = 0;
+  int step = kStepsDone;
 };
 
 // port.h
@@ -592,6 +618,17 @@ void AddComponent(CoreInternal, ExecutionComponent* component);
   so no derived class has to remember to call a base version. The `Processor`
   calls both for each core and device. `Wake()` on a component that has no
   clock (not attached to a processor) does nothing.
+- A grant's wake needs to know whether the processor has stepped the
+  component yet in the current cycle. Each component's step order (cores by
+  index, then devices in the order added) is given to it with the clock, and
+  the `Processor` sets `ProcessorClock::step` before each step, one store a
+  step, and to `kStepsDone` when `Execute()` returns, so a grant from the host
+  wakes for the next cycle as `Wake()` does. `WakeForLock` wakes a component
+  whose step order is later than the clock's for the cycle before the
+  processor's count, so it runs in the current one.
+- A `Lock` keeps the component it names only if it is queued, and
+  `Lockable` wakes it as it grants it, before `OnLocked()`. A lock granted at
+  once wakes no one, as its component is the one running.
 - Each `Port` holds the `ExecutionComponent`s wired to it, which the
   `Processor` adds with `Port::AddComponent` as it creates each device (once
   per port, even for a device wired to it twice), and `LoadWord` and `StoreWord`

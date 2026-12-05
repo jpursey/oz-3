@@ -14,6 +14,7 @@
 #include "gb/base/validated_context.h"
 #include "gb/container/array.h"
 #include "oz3/core/core_types.h"
+#include "oz3/core/execution_component.h"
 #include "oz3/core/port.h"
 #include "oz3/core/processor_config.h"
 #include "oz3/core/trap_handler.h"
@@ -84,10 +85,12 @@ class Processor final {
   // The index must be in the range [0, GetNumPorts()-1].
   Port& GetPort(int port_index);
 
-  // Locks the port at the specified index.
+  // Locks the port at the specified index. A lock granted later wakes
+  // `component`, if one is given, as Lockable::RequestLock describes.
   //
   // The index must be in the range [0, GetNumPorts()-1].
-  std::unique_ptr<Lock> LockPort(int port_index);
+  std::unique_ptr<Lock> LockPort(int port_index,
+                                 ExecutionComponent* component = nullptr);
 
   // Returns the mailbox from core `from_core` to core `to_core`: a port that
   // only those two cores reach, on port numbers of their own (see
@@ -192,8 +195,17 @@ class Processor final {
   // `to_core`.
   int GetMailboxIndex(int from_core, int to_core) const;
 
-  // The devices are declared first, so they are destroyed after everything
-  // they use.
+  // Returns the step order (see ExecutionComponent::AttachClock) of the device
+  // at `index` in devices_. Each cycle steps the cores in index order, and
+  // then the devices in the order added.
+  int GetDeviceStepOrder(int index) const;
+
+  // The clock is declared first, so it is destroyed last: a component
+  // destroyed while it holds a lock grants it, which can wake a device.
+  ProcessorClock clock_;
+
+  // The devices are declared next, so they are destroyed after everything
+  // else they use.
   std::vector<std::unique_ptr<Device>> devices_;
 
   gb::Array<std::unique_ptr<MemoryBank>, kMaxMemoryBanks> banks_;
@@ -206,7 +218,6 @@ class Processor final {
   PortBank mailboxes_;
 
   const int64_t clock_hz_;
-  Cycles cycles_ = 0;
 
   TrapHandler* trap_handler_ = nullptr;
 
@@ -246,9 +257,14 @@ inline Port& Processor::GetPort(int port_index) {
   return ports_.GetPort(port_index);
 }
 
-inline std::unique_ptr<Lock> Processor::LockPort(int port_index) {
+inline std::unique_ptr<Lock> Processor::LockPort(
+    int port_index, ExecutionComponent* component) {
   DCHECK(port_index >= 0 && port_index < ports_.GetCount());
-  return ports_.LockPort(port_index);
+  return ports_.LockPort(port_index, component);
+}
+
+inline int Processor::GetDeviceStepOrder(int index) const {
+  return num_cores_ + index;
 }
 
 inline int Processor::GetMailboxIndex(int from_core, int to_core) const {
@@ -266,7 +282,7 @@ inline std::unique_ptr<Lock> Processor::LockMailbox(int from_core,
   return mailboxes_.LockPort(GetMailboxIndex(from_core, to_core));
 }
 
-inline Cycles Processor::GetCycles() const { return cycles_; }
+inline Cycles Processor::GetCycles() const { return clock_.cycles; }
 
 }  // namespace oz3
 

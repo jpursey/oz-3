@@ -12,9 +12,9 @@
 
 namespace oz3 {
 
-std::unique_ptr<Lock> MemoryMap::RequestLock() {
+std::unique_ptr<Lock> MemoryMap::RequestLock(ExecutionComponent* component) {
   DCHECK(bank_ != nullptr);
-  return bank_->RequestLock();
+  return bank_->RequestLock(component);
 }
 
 bool MemoryMap::IsLocked(const Lock& lock) const {

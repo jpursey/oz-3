@@ -273,6 +273,123 @@ TEST(DeviceTest, WaitsForPortHostHolds) {
   EXPECT_EQ(processor.GetPort(0).GetValue(0), 7);
 }
 
+TEST(DeviceTest, SleepsUntilGrantedPortHostHolds) {
+  auto factory = std::make_shared<FakeDeviceFactory>(
+      DeviceConfig{.name = "Fake", .ports = {0}});
+  Processor processor(ProcessorConfig().SetPortCount(1).AddDevice(factory));
+  FakeDevice* device = GetFakeDevice(processor, "Fake");
+  std::unique_ptr<Lock> device_lock;
+  std::vector<Cycles> locked_cycles;
+  device->SetStep([&](FakeDevice& device) {
+    if (device_lock == nullptr) {
+      device_lock = device.LockPort(0);
+    }
+    if (device_lock->IsLocked()) {
+      locked_cycles.push_back(device.GetCycles());
+      device_lock.reset();
+    }
+    device.Sleep();
+    return Cycles{0};
+  });
+
+  // The grant wakes the device, which then uses the port at the cycle it would
+  // by checking every cycle (see WaitsForPortHostHolds).
+  auto host_lock = processor.LockPort(0);
+  processor.Execute(3);
+  EXPECT_THAT(device->GetRunCycles(), ElementsAre(0));
+  host_lock.reset();
+  processor.Execute(3);
+  EXPECT_THAT(device->GetRunCycles(), ElementsAre(0, 3));
+  EXPECT_THAT(locked_cycles, ElementsAre(3));
+}
+
+// Returns the cycle a device waiting for a port that another device holds
+// gets it, when it runs before or after the holder, and sleeps or checks for
+// the lock every cycle while it waits. The holder locks the port at cycle 0,
+// and releases it at cycle 5, and the waiter asks for it at cycle 1.
+Cycles GetCycleWaiterGetsPort(bool waiter_first, bool sleeps) {
+  auto holder_factory = std::make_shared<FakeDeviceFactory>(
+      DeviceConfig{.name = "Holder", .ports = {0}});
+  auto waiter_factory = std::make_shared<FakeDeviceFactory>(
+      DeviceConfig{.name = "Waiter", .ports = {0}});
+  ProcessorConfig config;
+  config.SetPortCount(1);
+  if (waiter_first) {
+    config.AddDevice(waiter_factory).AddDevice(holder_factory);
+  } else {
+    config.AddDevice(holder_factory).AddDevice(waiter_factory);
+  }
+  Processor processor(config);
+  std::unique_ptr<Lock> holder_lock;
+  GetFakeDevice(processor, "Holder")->SetStep([&](FakeDevice& device) {
+    if (device.GetCycles() == 0) {
+      holder_lock = device.LockPort(0);
+      EXPECT_TRUE(holder_lock->IsLocked());
+    } else if (device.GetCycles() == 5) {
+      holder_lock.reset();
+    }
+    return 1;
+  });
+  std::unique_ptr<Lock> waiter_lock;
+  Cycles locked_cycle = -1;
+  GetFakeDevice(processor, "Waiter")->SetStep([&](FakeDevice& device) {
+    if (device.GetCycles() == 0) {
+      return Cycles{1};
+    }
+    if (waiter_lock == nullptr) {
+      waiter_lock = device.LockPort(0);
+    }
+    if (!waiter_lock->IsLocked()) {
+      if (sleeps) {
+        device.Sleep();
+        return Cycles{0};
+      }
+      return Cycles{1};
+    }
+    locked_cycle = device.GetCycles();
+    waiter_lock.reset();
+    device.Sleep();
+    return Cycles{0};
+  });
+  processor.Execute(10);
+  return locked_cycle;
+}
+
+TEST(DeviceTest, SleepingDeviceGetsPortWhenCheckingDeviceWould) {
+  // A waiter after the holder gets the port in the cycle the holder releases
+  // it, and one before it in the next cycle, as it has run in that cycle by
+  // then. Whether it slept or checked every cycle doesn't change either.
+  EXPECT_EQ(GetCycleWaiterGetsPort(/*waiter_first=*/false, /*sleeps=*/false),
+            5);
+  EXPECT_EQ(GetCycleWaiterGetsPort(/*waiter_first=*/false, /*sleeps=*/true), 5);
+  EXPECT_EQ(GetCycleWaiterGetsPort(/*waiter_first=*/true, /*sleeps=*/false), 6);
+  EXPECT_EQ(GetCycleWaiterGetsPort(/*waiter_first=*/true, /*sleeps=*/true), 6);
+}
+
+TEST(DeviceTest, GrantNeverMovesCyclesBackward) {
+  auto factory = std::make_shared<FakeDeviceFactory>(
+      DeviceConfig{.name = "Fake", .ports = {0}});
+  Processor processor(ProcessorConfig().SetPortCount(1).AddDevice(factory));
+  FakeDevice* device = GetFakeDevice(processor, "Fake");
+  std::unique_ptr<Lock> device_lock;
+  device->SetStep([&](FakeDevice& device) {
+    if (device_lock == nullptr) {
+      device_lock = device.LockPort(0);
+      device.AdvanceCycles(10);
+    }
+    device.Sleep();
+    return Cycles{0};
+  });
+
+  // The device asks for the port at cycle 0, and is busy until 10, so a grant
+  // before then runs it at 10.
+  auto host_lock = processor.LockPort(0);
+  processor.Execute(3);
+  host_lock.reset();
+  processor.Execute(20);
+  EXPECT_THAT(device->GetRunCycles(), ElementsAre(0, 10));
+}
+
 TEST(DeviceTest, UsesAnyBankAsSharedMemory) {
   auto factory =
       std::make_shared<FakeDeviceFactory>(DeviceConfig{.name = "Fake"});
@@ -610,6 +727,45 @@ TEST_F(DevicePagesTest, DeviceGetsPagesInCycleCoreReleasesThem) {
   EXPECT_EQ(reads[kLockCycle - 1],
             (LockedRead{.cycle = kLockCycle - 1, .word = 0}));
   EXPECT_EQ(reads.back(), (LockedRead{.cycle = kUnlockCycle, .word = 42}));
+}
+
+TEST_F(DevicePagesTest, SleepingDeviceGetsPagesInCycleCoreReleasesThem) {
+  CoreState& state = GetState();
+  state.SetRegisters({{CpuCore::R0, 42}});
+  const uint16_t end_ip = state.code.AddValue(Encode("STW")).AddNopGetAddress();
+
+  // Each cycle, the device locks its pages, reads the word the core stores, and
+  // releases them, or sleeps until it is granted the lock.
+  std::unique_ptr<Lock> lock;
+  Cycles read_cycle = 0;
+  uint16_t word = 0;
+  device_->SetStep([&](FakeDevice& device) {
+    if (lock == nullptr) {
+      lock = device.GetMemoryMap()->RequestLock(&device);
+    }
+    if (!lock->IsLocked()) {
+      device.Sleep();
+      return Cycles{0};
+    }
+    read_cycle = device.GetCycles();
+    word = device.GetMemoryMap()->GetMem()[kAddress];
+    lock.reset();
+    return Cycles{1};
+  });
+
+  // The device sleeps from the cycle it finds the core holding the bank, and
+  // the core's release wakes it in time to get the bank in the same cycle, as
+  // DeviceGetsPagesInCycleCoreReleasesThem does by checking every cycle.
+  constexpr Cycles kLockCycle = kCpuCoreFetchAndDecodeCycles;
+  constexpr Cycles kUnlockCycle =
+      kLockCycle + kCpuCoreCycles_ADR + kCpuCoreCycles_ST;
+  EXPECT_EQ(CyclesUntilIp(end_ip), kUnlockCycle);
+  const std::vector<Cycles>& run_cycles = device_->GetRunCycles();
+  ASSERT_EQ(static_cast<Cycles>(run_cycles.size()), kLockCycle + 2);
+  EXPECT_EQ(run_cycles[kLockCycle], kLockCycle);
+  EXPECT_EQ(run_cycles.back(), kUnlockCycle);
+  EXPECT_EQ(read_cycle, kUnlockCycle);
+  EXPECT_EQ(word, 42);
 }
 
 TEST_F(DevicePagesTest, CoreGetsPagesCycleAfterDeviceReleasesThem) {

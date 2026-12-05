@@ -76,12 +76,15 @@ class Device : public ExecutionComponent {
   int GetPortCount() const;
 
   // Returns or locks one of the device's ports, numbered as in its
-  // DeviceConfig. The port must be in the range [0, GetPortCount()).
+  // DeviceConfig. The port must be in the range [0, GetPortCount()). A lock
+  // granted later wakes the device, so it can sleep while it waits for it.
   Port& GetPort(int port);
   std::unique_ptr<Lock> LockPort(int port);
 
   // Returns any memory bank, to lock and use as shared memory. The bank must be
-  // in the range [0, kMaxMemoryBanks).
+  // in the range [0, kMaxMemoryBanks). A device that sleeps while it waits for
+  // a bank's lock (or its own pages', through its MemoryMap) names itself when
+  // it asks for it (`RequestLock(this)`), so the grant wakes it.
   MemoryBank* GetMemory(int bank);
 
   // Returns the number of interrupts the device is wired to.
@@ -132,7 +135,7 @@ inline Port& Device::GetPort(int port) {
 inline std::unique_ptr<Lock> Device::LockPort(int port) {
   DCHECK(processor_ != nullptr);
   DCHECK(port >= 0 && port < GetPortCount());
-  return processor_->LockPort(config_.ports[port]);
+  return processor_->LockPort(config_.ports[port], this);
 }
 
 inline MemoryBank* Device::GetMemory(int bank) {

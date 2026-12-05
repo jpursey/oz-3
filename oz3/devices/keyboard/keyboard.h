@@ -234,13 +234,12 @@ class Keyboard final : public Device {
   // `settings`.
   Keyboard(DeviceConfig config, const KeyboardSettings& settings);
 
-  // Puts the next typed key event in its port if it can. Returns whether the
-  // keyboard is waiting for the port's lock.
-  bool ExecuteTypedKeys();
+  // Puts the next typed key event in its port if it can, or waits for the
+  // port's lock.
+  void ExecuteTypedKeys();
 
-  // Writes the key state's ports that need it. Returns whether the keyboard is
-  // waiting for a port's lock.
-  bool ExecuteKeyState();
+  // Writes the key state's ports that need it, or waits for their locks.
+  void ExecuteKeyState();
 
   // Whether the keyboard has typed keys, whose port is the device's port 0,
   // and the device's port index of the first key state port, or -1 for none.

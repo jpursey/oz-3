@@ -125,7 +125,7 @@ void DebugPort::Execute() {
     port_lock_ = LockPort(0);
   }
   if (!port_lock_->IsLocked()) {
-    AdvanceCycles(1);
+    Sleep();
     return;
   }
   Port& port = GetPort(0);

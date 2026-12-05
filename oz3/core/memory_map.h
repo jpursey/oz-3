@@ -10,6 +10,7 @@
 #include <memory>
 
 #include "oz3/core/core_types.h"
+#include "oz3/core/execution_component.h"
 
 namespace oz3 {
 
@@ -44,8 +45,9 @@ class MemoryMap {
   // Operations
   //----------------------------------------------------------------------------
 
-  // Requests a lock on the bank this map is in. The map must be in a bank.
-  std::unique_ptr<Lock> RequestLock();
+  // Requests a lock on the bank this map is in, which wakes `component`, if one
+  // is given, as Lockable::RequestLock describes. The map must be in a bank.
+  std::unique_ptr<Lock> RequestLock(ExecutionComponent* component = nullptr);
 
   // Returns true if `lock` is a lock on the bank this map is in.
   bool IsLocked(const Lock& lock) const;

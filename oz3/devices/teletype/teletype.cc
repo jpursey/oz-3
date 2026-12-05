@@ -76,7 +76,7 @@ void Teletype::Execute() {
     lock_ = LockPort(0);
   }
   if (!lock_->IsLocked()) {
-    AdvanceCycles(1);
+    Sleep();
     return;
   }
   const int start_size = static_cast<int>(output_.size());

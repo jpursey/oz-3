@@ -176,6 +176,7 @@ class ProcessorConfig;
 GB_BEGIN_ACCESS_TOKEN(CoreInternal)
 friend class Processor;
 friend class CpuCore;
+friend class Lockable;
 GB_END_ACCESS_TOKEN()
 
 }  // namespace oz3
