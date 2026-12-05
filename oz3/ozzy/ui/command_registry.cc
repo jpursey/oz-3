@@ -34,16 +34,19 @@ namespace {
 // Grammar
 //==============================================================================
 
-// A number starts with a digit, and may have letters, so a handler reads it in
-// the base it wants. An identifier never starts with a digit.
-constexpr gb::TokenType kTokenNumber = gb::kTokenUser + 0;
+// A word that starts with a digit and has letters, such as 1A0, which isn't a
+// decimal integer or an identifier, so only a Text holds it (a location's
+// hexadecimal numbers). The lexer takes a decimal integer ahead of it, as user
+// tokens lose a tie, so it never appears in a command's grammar.
+constexpr gb::TokenType kTokenDigitWord = gb::kTokenUser + 0;
 
 constexpr gb::LexerConfig::UserToken kUserTokens[] = {
-    {.name = "number", .type = kTokenNumber, .regex = "([0-9][0-9A-Za-z]*)"},
+    {.name = "number", .type = kTokenDigitWord, .regex = "([0-9][0-9A-Za-z]*)"},
 };
 
 constexpr gb::LexerConfig kLexerConfig = {
-    .flags = {gb::LexerFlag::kIdentForceLower,
+    .flags = {gb::LexerFlag::kInt64, gb::LexerFlag::kDecimalIntegers,
+              gb::LexerFlag::kIdentForceLower,
               gb::LexerFlag::kIdentNonLeadDigit,
               gb::LexerFlag::kIdentUnderscore,
               gb::LexerFlag::kDoubleQuoteString,
@@ -52,11 +55,9 @@ constexpr gb::LexerConfig kLexerConfig = {
     .user_tokens = kUserTokens,
 };
 
-// Starts the program: the number token, and the rules any command may use.
-// Text is its first token, and the rest that touch it (see
-// CommandArgs::GetText).
+// Starts the program with the rules any command may use. Text is its first
+// token, and the rest that touch it (see CommandArgs::GetText).
 constexpr std::string_view kProgramStart = R"(
-  %number = 0;
   Text { $first=!%end $rest=^!%end*; }
 )";
 
@@ -133,6 +134,13 @@ std::string_view CommandArgs::GetString(std::string_view name) const {
     return {};
   }
   return item_->GetString(name);
+}
+
+int64_t CommandArgs::GetInt(std::string_view name) const {
+  if (item_ == nullptr) {
+    return 0;
+  }
+  return item_->GetInt(name);
 }
 
 std::string_view CommandArgs::GetText(std::string_view name) const {

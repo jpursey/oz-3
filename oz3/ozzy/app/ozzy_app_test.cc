@@ -1573,12 +1573,13 @@ TEST_F(OzzyAppTest, CoreCommand) {
   EXPECT_EQ(RunAppForFrames({kConfigPath}), 0);
   EXPECT_THAT(
       GetLogLines(),
-      ElementsAre(
-          _, _, "> core 1", "Core 1 is the current core, idle.", "> core 0",
-          "Core 0 is the current core, at 0:100B.", "> core 4",
-          "\"4\" isn't a core. The Ozzy's cores are 0 to 3.", "> core 1A",
-          "\"1A\" isn't a core. The Ozzy's cores are 0 to 3.", "> core x",
-          "Parse error at \"x\": Expected number (column 6)"));
+      ElementsAre(_, _, "> core 1", "Core 1 is the current core, idle.",
+                  "> core 0", "Core 0 is the current core, at 0:100B.",
+                  "> core 4", "4 isn't a core. The Ozzy's cores are 0 to 3.",
+                  "> core 1A",
+                  "Parse error at \"1A\": Expected integer value (column 6)",
+                  "> core x",
+                  "Parse error at \"x\": Expected integer value (column 6)"));
 }
 
 TEST_F(OzzyAppTest, StepsRunTheCurrentCore) {

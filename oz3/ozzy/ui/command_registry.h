@@ -47,6 +47,9 @@ class CommandArgs final {
   // it wasn't given.
   std::string_view GetString(std::string_view name) const;
 
+  // Returns the integer named `name`, or 0 if it wasn't given.
+  int64_t GetInt(std::string_view name) const;
+
   // Returns the text named `name` (a `Text`), as typed, or empty if it wasn't
   // given.
   std::string_view GetText(std::string_view name) const;
@@ -84,8 +87,8 @@ struct CommandHotKey {
 // parentheses, as there is no `;`. The tokens are:
 // - Identifiers (`%ident`): letters, digits, and underscores, not starting
 //   with a digit, read in lower case.
-// - Numbers (`%number`): a digit, then letters and digits, read as written,
-//   which the handler reads in the base it wants ("2", "1A0").
+// - Integers (`%int`): decimal and not negative, read with
+//   CommandArgs::GetInt.
 // - Strings (`%string`): in double quotes, read as written, with no escapes.
 // - Symbols: each ASCII punctuation character but the backtick, backslash, and
 //   quotes, alone (`":"`, `"["`).

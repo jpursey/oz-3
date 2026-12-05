@@ -23,7 +23,6 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
-#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
@@ -346,7 +345,7 @@ void OzzyApp::BreakMode::OnEnter() {
        .hot_keys = {{kOutKey}},
        .run = std::bind_front(&BreakMode::RunOut, this)});
   AddCommand({.name = "core",
-              .args = "$core=%number",
+              .args = "$core=%int",
               .usage = "core <n>",
               .summary = "Makes a core the current core, which steps run.",
               .run = std::bind_front(&BreakMode::RunCore, this)});
@@ -396,13 +395,13 @@ absl::StatusOr<std::string> OzzyApp::BreakMode::RunOut(const CommandArgs&) {
 
 absl::StatusOr<std::string> OzzyApp::BreakMode::RunCore(
     const CommandArgs& args) {
-  const std::string_view text = args.GetString("core");
+  const int64_t value = args.GetInt("core");
   const int count = processor_->GetNumCores();
-  int core = 0;
-  if (!absl::SimpleAtoi(text, &core) || core < 0 || core >= count) {
+  if (value >= count) {
     return CommandError(absl::StrFormat(
-        "\"%s\" isn't a core. The Ozzy's cores are 0 to %d.", text, count - 1));
+        "%d isn't a core. The Ozzy's cores are 0 to %d.", value, count - 1));
   }
+  const int core = static_cast<int>(value);
   core_ = core;
   return absl::StrCat("Core ", core, " is the current core, ",
                       DescribeCore(*debugger_, *processor_->GetCore(core)),
