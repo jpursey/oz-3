@@ -167,37 +167,65 @@ void AddLine(ConsoleSize size, TextPosition from, int length, bool across,
 }
 
 // The box characters for the sides a cell's lines go toward, by a mask of 1
-// for left, 2 for right, 4 for up, and 8 for down. Each has four: single
-// lines, double along the row only, double along the column only, and double
-// lines.
-constexpr char32_t kBoxCharacters[16][4] = {
-    {U' ', U' ', U' ', U' '},
-    {U'\u2500', U'\u2550', U'\u2500', U'\u2550'},  // Left.
-    {U'\u2500', U'\u2550', U'\u2500', U'\u2550'},  // Right.
-    {U'\u2500', U'\u2550', U'\u2500', U'\u2550'},  // Left and right.
-    {U'\u2502', U'\u2502', U'\u2551', U'\u2551'},  // Up.
-    {U'\u2518', U'\u255B', U'\u255C', U'\u255D'},  // Up and left.
-    {U'\u2514', U'\u2558', U'\u2559', U'\u255A'},  // Up and right.
-    {U'\u2534', U'\u2567', U'\u2568', U'\u2569'},  // Up and across.
-    {U'\u2502', U'\u2502', U'\u2551', U'\u2551'},  // Down.
-    {U'\u2510', U'\u2555', U'\u2556', U'\u2557'},  // Down and left.
-    {U'\u250C', U'\u2552', U'\u2553', U'\u2554'},  // Down and right.
-    {U'\u252C', U'\u2564', U'\u2565', U'\u2566'},  // Down and across.
-    {U'\u2502', U'\u2502', U'\u2551', U'\u2551'},  // Up and down.
-    {U'\u2524', U'\u2561', U'\u2562', U'\u2563'},  // Down, up, and left.
-    {U'\u251C', U'\u255E', U'\u255F', U'\u2560'},  // Down, up, and right.
-    {U'\u253C', U'\u256A', U'\u256B', U'\u256C'},  // All four.
+// for left, 2 for right, 4 for up, and 8 for down: single, and double.
+constexpr char32_t kBoxCharacters[16][2] = {
+    {U' ', U' '},           {U'\u2500', U'\u2550'},  // Left.
+    {U'\u2500', U'\u2550'},                          // Right.
+    {U'\u2500', U'\u2550'},                          // Left and right.
+    {U'\u2502', U'\u2551'},                          // Up.
+    {U'\u2518', U'\u255D'},                          // Up and left.
+    {U'\u2514', U'\u255A'},                          // Up and right.
+    {U'\u2534', U'\u2569'},                          // Up and across.
+    {U'\u2502', U'\u2551'},                          // Down.
+    {U'\u2510', U'\u2557'},                          // Down and left.
+    {U'\u250C', U'\u2554'},                          // Down and right.
+    {U'\u252C', U'\u2566'},                          // Down and across.
+    {U'\u2502', U'\u2551'},                          // Up and down.
+    {U'\u2524', U'\u2563'},                          // Down, up, and left.
+    {U'\u251C', U'\u2560'},                          // Down, up, and right.
+    {U'\u253C', U'\u256C'},                          // All four.
 };
 
-// Returns the box character that draws `lines`, which aren't none. Unicode has
-// no character whose line changes weight within a cell, so a line is double
-// across the cell if either side of it is.
-char32_t GetBoxCharacter(const CellLines& lines) {
-  const int sides = (lines[kLeft] > 0 ? 1 : 0) | (lines[kRight] > 0 ? 2 : 0) |
-                    (lines[kUp] > 0 ? 4 : 0) | (lines[kDown] > 0 ? 8 : 0);
-  const int weights = (std::max(lines[kLeft], lines[kRight]) == 2 ? 1 : 0) |
-                      (std::max(lines[kUp], lines[kDown]) == 2 ? 2 : 0);
-  return kBoxCharacters[sides][weights];
+// Returns whether the cell at `position` of `lines`, which is `size`, is on a
+// double line.
+bool IsDoubleCell(absl::Span<const CellLines> lines, ConsoleSize size,
+                  TextPosition position) {
+  if (position.column < 0 || position.column >= size.columns ||
+      position.row < 0 || position.row >= size.rows) {
+    return false;
+  }
+  for (const int weight :
+       lines[position.row * size.columns + position.column]) {
+    if (weight == 2) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Returns the box character for the cell at `position` of `lines`, which is
+// `size`, or a space for none. A cell on a double line draws only its double
+// lines, so a double box stays whole, and a single line stops short of a
+// double one rather than joining it, as Unicode's characters that mix them
+// don't join well.
+char32_t GetBoxCharacter(absl::Span<const CellLines> lines, ConsoleSize size,
+                         TextPosition position) {
+  const CellLines& cell = lines[position.row * size.columns + position.column];
+  const bool is_double = IsDoubleCell(lines, size, position);
+  const TextPosition neighbors[] = {
+      {.column = position.column - 1, .row = position.row},
+      {.column = position.column + 1, .row = position.row},
+      {.column = position.column, .row = position.row - 1},
+      {.column = position.column, .row = position.row + 1}};
+  int sides = 0;
+  for (const CellSide side : {kLeft, kRight, kUp, kDown}) {
+    if (is_double
+            ? cell[side] == 2
+            : cell[side] == 1 && !IsDoubleCell(lines, size, neighbors[side])) {
+      sides |= 1 << side;
+    }
+  }
+  return kBoxCharacters[sides][is_double ? 1 : 0];
 }
 
 // Writes `frame`'s tabs' names in its top line, each with a space either side
@@ -224,9 +252,9 @@ void WriteTabs(const ConsoleFrame& frame, TextContent& picture) {
   }
 }
 
-// Draws `frames` in `picture`, which is `size`: single lines, or double for
-// the focused area, joined where they meet, so a line shared with the focused
-// area is double. Splits are always single.
+// Draws `frames` in `picture`, which is `size`: single lines joined where they
+// meet, and the focused area's frame a whole double box, including the lines it
+// shares (see GetBoxCharacter). Splits are always single.
 void DrawFrames(absl::Span<const ConsoleFrame> frames, ConsoleSize size,
                 TextContent& picture) {
   std::vector<CellLines> lines(size.columns * size.rows);
@@ -252,9 +280,13 @@ void DrawFrames(absl::Span<const ConsoleFrame> frames, ConsoleSize size,
       }
     }
   }
-  for (int index = 0; index < static_cast<int>(lines.size()); ++index) {
-    if (lines[index] != CellLines{}) {
-      picture.cells[index] = {.code_point = GetBoxCharacter(lines[index])};
+  for (int row = 0; row < size.rows; ++row) {
+    for (int column = 0; column < size.columns; ++column) {
+      const char32_t code_point =
+          GetBoxCharacter(lines, size, {.column = column, .row = row});
+      if (code_point != U' ') {
+        picture.cells[row * size.columns + column] = {.code_point = code_point};
+      }
     }
   }
   for (const ConsoleFrame& frame : frames) {

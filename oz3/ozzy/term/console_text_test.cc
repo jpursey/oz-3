@@ -67,8 +67,7 @@ std::vector<std::string> GetRows(const TextContent& picture) {
 
 // Returns the text of each row of `picture`, with each box character as an
 // ASCII stand-in: '-' and '|' for single lines, '=' and 'H' for double lines,
-// and for the corners and junctions, '+' where every line is single, '#'
-// where every line is double, and '%' where they are mixed. Tests check the
+// and '+' and '#' for single and double corners and junctions. Tests check the
 // exact character of a corner or junction where it matters.
 std::vector<std::string> GetArt(const TextContent& picture) {
   std::vector<std::string> rows;
@@ -87,14 +86,8 @@ std::vector<std::string> GetArt(const TextContent& picture) {
         text += 'H';
       } else if (code_point >= U'\u250C' && code_point <= U'\u253C') {
         text += '+';
-      } else if (code_point == U'\u2554' || code_point == U'\u2557' ||
-                 code_point == U'\u255A' || code_point == U'\u255D' ||
-                 code_point == U'\u2560' || code_point == U'\u2563' ||
-                 code_point == U'\u2566' || code_point == U'\u2569' ||
-                 code_point == U'\u256C') {
-        text += '#';
       } else if (code_point >= U'\u2552' && code_point <= U'\u256C') {
-        text += '%';
+        text += '#';
       } else {
         gb::AppendUtf8(&text, code_point);
       }
@@ -586,17 +579,20 @@ TEST_F(ComposeConsoleFramesTest, HiddenAreas) {
                           "|mmmmmmmm|rrr|", "+--------+---+"));
 }
 
-TEST_F(ComposeConsoleFramesTest, FocusedFrameIsDouble) {
-  // The line the main view shares with each area beside it is double, and so
-  // is each line through a junction that its frame goes through.
+TEST_F(ComposeConsoleFramesTest, FocusedFrameIsADoubleBox) {
+  // The focused area's frame is a whole double box, the lines it shares
+  // included, and the single lines that reach it stop short of it.
   set_.SetFocus(&main_);
   TextContent picture = Compose();
   EXPECT_THAT(GetArt(picture),
               ElementsAre("+ L #====# R +", "|lllHmmmmHrrr|", "|lllHmmmmHrrr|",
                           "|lllHmmmmHrrr|", "|lllHmmmmHrrr|", "+ B #====#---+",
                           "|bbbbbbbbbbbb|", "+------------+"));
-  EXPECT_EQ(GetCodePoint(picture, 4, 0), U'\u2566');
-  EXPECT_EQ(GetCodePoint(picture, 4, 5), U'\u2569');
+  EXPECT_EQ(GetCodePoint(picture, 4, 0), U'\u2554');
+  EXPECT_EQ(GetCodePoint(picture, 9, 0), U'\u2557');
+  EXPECT_EQ(GetCodePoint(picture, 4, 5), U'\u255A');
+  EXPECT_EQ(GetCodePoint(picture, 9, 5), U'\u255D');
+  EXPECT_EQ(GetCodePoint(picture, 10, 5), U'\u2500');
 
   set_.SetFocus(&left_);
   picture = Compose();
@@ -604,18 +600,19 @@ TEST_F(ComposeConsoleFramesTest, FocusedFrameIsDouble) {
               ElementsAre("# L #----+ R +", "HlllHmmmm|rrr|", "HlllHmmmm|rrr|",
                           "HlllHmmmm|rrr|", "HlllHmmmm|rrr|", "# B #----+---+",
                           "|bbbbbbbbbbbb|", "+------------+"));
-  EXPECT_EQ(GetCodePoint(picture, 0, 5), U'\u2560');
+  EXPECT_EQ(GetCodePoint(picture, 4, 0), U'\u2557');
+  EXPECT_EQ(GetCodePoint(picture, 5, 0), U'\u2500');
+  EXPECT_EQ(GetCodePoint(picture, 0, 5), U'\u255A');
+  EXPECT_EQ(GetCodePoint(picture, 0, 6), U'\u2502');
 
-  // Where a single line crosses a double one, Unicode has a character for
-  // each.
   set_.SetFocus(&bottom_);
   picture = Compose();
   EXPECT_THAT(GetArt(picture),
               ElementsAre("+ L +----+ R +", "|lll|mmmm|rrr|", "|lll|mmmm|rrr|",
-                          "|lll|mmmm|rrr|", "|lll|mmmm|rrr|", "# B %====%===#",
+                          "|lll|mmmm|rrr|", "|lll|mmmm|rrr|", "# B =========#",
                           "HbbbbbbbbbbbbH", "#============#"));
-  EXPECT_EQ(GetCodePoint(picture, 4, 5), U'\u2567');
-  EXPECT_EQ(GetCodePoint(picture, 0, 5), U'\u2560');
+  EXPECT_EQ(GetCodePoint(picture, 0, 5), U'\u2554');
+  EXPECT_EQ(GetCodePoint(picture, 4, 4), U'\u2502');
 }
 
 TEST_F(ComposeConsoleFramesTest, Tabs) {
@@ -655,7 +652,7 @@ TEST_F(ComposeConsoleFramesTest, TabsCutAtTheCorner) {
 
 TEST_F(ComposeConsoleFramesTest, Splits) {
   // The lines between views stacked in the right, and side by side in the
-  // bottom, join the frame. They are single in a double frame.
+  // bottom, join a single frame, and stop short of a double one.
   FakeView right_2("right 2");
   right_2.SetFill(U's');
   right_2.SetPreferredSize(TextSize{.columns = 3, .rows = 100});
@@ -670,10 +667,11 @@ TEST_F(ComposeConsoleFramesTest, Splits) {
   const TextContent picture = Compose();
   EXPECT_THAT(GetArt(picture),
               ElementsAre("+ L +----# R #", "|lll|mmmmHrrrH", "|lll|mmmmHrrrH",
-                          "|lll|mmmm%---%", "|lll|mmmmHsssH", "+ B +--+-#===#",
+                          "|lll|mmmmH---H", "|lll|mmmmHsssH", "+ B +--+-#===#",
                           "|bbbbbb|ccccc|", "+------+-----+"));
-  EXPECT_EQ(GetCodePoint(picture, 9, 3), U'\u255F');
-  EXPECT_EQ(GetCodePoint(picture, 13, 3), U'\u2562');
+  EXPECT_EQ(GetCodePoint(picture, 9, 3), U'\u2551');
+  EXPECT_EQ(GetCodePoint(picture, 10, 3), U'\u2500');
+  EXPECT_EQ(GetCodePoint(picture, 9, 5), U'\u255A');
   EXPECT_EQ(GetCodePoint(picture, 7, 5), U'\u252C');
   EXPECT_EQ(GetCodePoint(picture, 7, 7), U'\u2534');
 }
