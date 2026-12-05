@@ -200,11 +200,9 @@ absl::StatusOr<std::optional<DebugAddress>> ResolveOneAddress(
 //==============================================================================
 
 DebugCommands::DebugCommands(OzzyHost* host, CommandRegistry* commands,
-                             absl::AnyInvocable<void()> show_log,
                              SelectedLocationCallback get_selected_location)
     : host_(host),
       debugger_(host->GetDebugger()),
-      show_log_(std::move(show_log)),
       get_selected_location_(std::move(get_selected_location)),
       commands_(commands) {
   RegisterBp(/*with_keys=*/false);
@@ -468,7 +466,6 @@ absl::StatusOr<std::string> DebugCommands::RunBpList() {
   if (breakpoints.empty()) {
     return "There are no breakpoints.";
   }
-  show_log_();
   return absl::StrJoin(breakpoints, "\n",
                        [](std::string* out, const DebugBreakpoint& breakpoint) {
                          absl::StrAppend(out, DescribeBreakpoint(breakpoint));
@@ -502,7 +499,6 @@ absl::StatusOr<std::string> DebugCommands::RunModuleList() {
                       }),
         ", ", map));
   }
-  show_log_();
   return absl::StrJoin(lines, "\n");
 }
 

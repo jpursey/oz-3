@@ -84,12 +84,11 @@ class DebugCommandsTest : public ::testing::Test {
     AddModule(2, "B", 0x2000);
   }
 
-  // Returns the commands, which add to logs_shown_ when they show the log,
-  // and have selected_ as the code view's selected line.
+  // Returns the commands, registered in registry_, which have selected_ as the
+  // code view's selected line.
   std::unique_ptr<DebugCommands> CreateCommands() {
-    return std::make_unique<DebugCommands>(
-        host_.get(), &registry_, [this] { ++logs_shown_; },
-        [this] { return selected_; });
+    return std::make_unique<DebugCommands>(host_.get(), &registry_,
+                                           [this] { return selected_; });
   }
 
   // Adds a module of kModuleSource named `name`, with its map, at `address`
@@ -138,7 +137,6 @@ class DebugCommandsTest : public ::testing::Test {
   CommandRegistry registry_;
   std::unique_ptr<DebugCommands> commands_;
   std::unique_ptr<AsmProgram> program_;
-  int logs_shown_ = 0;
   absl::StatusOr<DebugLocation> selected_ =
       absl::FailedPreconditionError("Nothing is selected.");
 };
@@ -360,12 +358,8 @@ TEST_F(DebugCommandsTest, HotKeysOnlyInBreakMode) {
   EXPECT_EQ(Run("bp list"), "1: 1:1001, disabled at 1:1001");
 }
 
-TEST_F(DebugCommandsTest, BpListShowsTheLog) {
+TEST_F(DebugCommandsTest, BpListWithNone) {
   EXPECT_EQ(Run("bp list"), "There are no breakpoints.");
-  EXPECT_EQ(logs_shown_, 0);
-  Run("bp set [MAIN]");
-  Run("bp list");
-  EXPECT_EQ(logs_shown_, 1);
 }
 
 TEST_F(DebugCommandsTest, BreakpointsStopTheOzzy) {
@@ -408,7 +402,6 @@ TEST_F(DebugCommandsTest, ModuleList) {
             "2: \"B\", all cores, at 1:2000-200F, with a map\n"
             "3: \"C\"\"D\", cores 0, 2, at 2:0000-FFFF, 3:0000-0000, no map\n"
             "4: \"E\", no cores, at 4:0000-0000, no map");
-  EXPECT_EQ(logs_shown_, 1);
 }
 
 TEST_F(DebugCommandsTest, ModuleMapIsKeptThroughAPowerCycle) {

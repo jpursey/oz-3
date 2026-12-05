@@ -1392,17 +1392,24 @@ TEST_F(OzzyAppTest, StopEntersBreakMode) {
   AddFrame();
   EXPECT_EQ(RunAppForFrames({}), 0);
 
-  // The panel opens, with the stop in the status and the log, and the code
-  // view focused, on the right.
+  // The panel opens, with the stop in the status, and the code view focused,
+  // on the right. The log, hidden before the stop, stays hidden.
   EXPECT_EQ(GetViewText("status"), "Stopped: core 0 at a break");
-  EXPECT_THAT(GetLogLines(), ElementsAre("Stopped: core 0 at a break",
-                                         "Core 0 is at 0:100B."));
-  EXPECT_THAT(GetShownNames(), Contains("prompt"));
+  EXPECT_THAT(GetShownNames(),
+              ElementsAre("machine", "status", "prompt", "code", "registers"));
   EXPECT_EQ(GetFrame(-1).focus_area, ViewArea::kRight);
 }
 
+TEST_F(OzzyAppTest, StopIsInTheLog) {
+  LoadAtFirstPowerOn(kBreakThenCall);
+  AddFrame({kPanelKey, kLogKey, kPanelKey});  // Shows the log, panel closed.
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_THAT(GetLogLines(), ElementsAre("Stopped: core 0 at a break",
+                                         "Core 0 is at 0:100B."));
+}
+
 TEST_F(OzzyAppTest, BreakpointCommandsWhileTheOzzyIsOn) {
-  AddFrame({kPanelKey});
+  AddFrame({kPanelKey, kLogKey});
   AddLine("bp set 0:0");
   AddLine("off");
   AddLine("bp list");
@@ -1423,7 +1430,7 @@ TEST_F(OzzyAppTest, BreakpointCommandsWhileTheOzzyIsOn) {
 
 TEST_F(OzzyAppTest, StepAndOverByHotKey) {
   LoadAtFirstPowerOn(kBreakThenCall);
-  AddFrame();
+  AddFrame({kPanelKey, kLogKey, kPanelKey});  // Shows the log, panel closed.
   AddFrame({kKeyF11});
   AddFrame({kKeyF11});  // To MVQ R0, 1.
   AddFrame({kKeyF11});  // To CALL function.
@@ -1443,7 +1450,7 @@ TEST_F(OzzyAppTest, StepAndOverByHotKey) {
 
 TEST_F(OzzyAppTest, StepIntoAndOut) {
   LoadAtFirstPowerOn(kBreakThenCall);
-  AddFrame();
+  AddFrame({kPanelKey, kLogKey, kPanelKey});  // Shows the log, panel closed.
   AddLineAtStop("step");
   AddLineAtStop("step");
   AddLineAtStop("step");
@@ -1511,7 +1518,7 @@ TEST_F(OzzyAppTest, KeysDontReachTheOzzyWhileStopped) {
 }
 
 TEST_F(OzzyAppTest, BreakKeyWorksWithThePanelClosed) {
-  AddFrame();
+  AddFrame({kPanelKey, kLogKey, kPanelKey});  // Shows the log, panel closed.
   AddFrame({CtrlKey('B') | kKeyAlt});
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(GetShownNames(0), ElementsAre("machine"));
@@ -1551,7 +1558,7 @@ TEST_F(OzzyAppTest, BreakModeCommandsGoAtPowerOff) {
 }
 
 TEST_F(OzzyAppTest, BreakCommand) {
-  AddFrame({kPanelKey});
+  AddFrame({kPanelKey, kLogKey});
   AddLine("break");
   AddLineAtStop("break");
   AddFrame({kKeyEscape});
@@ -1594,7 +1601,7 @@ TEST_F(OzzyAppTest, BreakModeCommandsOnlyInBreakMode) {
 TEST_F(OzzyAppTest, CoreCommand) {
   WriteConfig("cores: 4");
   LoadAtFirstPowerOn(kBreakThenCall);
-  AddFrame();
+  AddFrame({kPanelKey, kLogKey, kPanelKey});  // Shows the log, panel closed.
   AddLineAtStop("core 1");
   AddLine("core 0");
   AddLine("core 4");
@@ -1724,7 +1731,7 @@ TEST_F(OzzyAppTest, CodeCommandAndBreakpointKeys) {
       map.FindStatement(label->segment, label->offset);
   ASSERT_NE(statement, nullptr);
 
-  AddFrame({kPanelKey});
+  AddFrame({kPanelKey, kLogKey});
   AddLine("break");
   AddFrame();  // The boot ROM waits between polls, which runs no instruction.
   AddLineAtStop("code [\"program\":3]");
@@ -1771,7 +1778,7 @@ TEST_F(OzzyAppTest, CodeCommandAndBreakpointKeysOnlyInBreakMode) {
 
 TEST_F(OzzyAppTest, FocusPassesOverTheMachineWhileStopped) {
   LoadAtFirstPowerOn(kBreakThenCall);
-  AddFrame();
+  AddFrame({kPanelKey, kLogKey, kPanelKey});  // Shows the log, panel closed.
   AddFrame({kKeyF6});
   AddFrame({kKeyF6});
   AddFrame({kKeyF6 | kKeyShift});
@@ -1803,7 +1810,7 @@ TEST_F(OzzyAppTest, ViewHidesTheRegistersThroughLaterStops) {
 }
 
 TEST_F(OzzyAppTest, ViewSetsTheRegistersOutsideBreakMode) {
-  AddFrame({kPanelKey});
+  AddFrame({kPanelKey, kLogKey});
   AddLine("view registers");
   AddLine("view registers");
   AddLine("view registers");

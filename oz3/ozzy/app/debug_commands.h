@@ -12,7 +12,6 @@
 #include <string_view>
 #include <vector>
 
-#include "absl/functional/any_invocable.h"
 #include "absl/status/statusor.h"
 #include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debugger.h"
@@ -60,11 +59,9 @@ using SelectedLocationCallback =
 class DebugCommands final {
  public:
   // Registers the commands in `commands`. The host's Ozzy must be on, and
-  // `host` and `commands` must outlive this. `show_log` is called when a
-  // command lists something, so the log it is added to can be seen, and
-  // `get_selected_location` when one acts at the code view's selected line.
+  // `host` and `commands` must outlive this. `get_selected_location` is
+  // called when a command acts at the code view's selected line.
   DebugCommands(OzzyHost* host, CommandRegistry* commands,
-                absl::AnyInvocable<void()> show_log,
                 SelectedLocationCallback get_selected_location);
 
   DebugCommands(const DebugCommands&) = delete;
@@ -136,7 +133,6 @@ class DebugCommands final {
 
   OzzyHost* const host_;
   Debugger* const debugger_;
-  absl::AnyInvocable<void()> show_log_;
   SelectedLocationCallback get_selected_location_;
   CommandRegistry* const commands_;
   CommandRegistration bp_registration_;
