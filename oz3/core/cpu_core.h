@@ -577,7 +577,7 @@ class CpuCore final : public ExecutionComponent {
   // kRunInstruction.
   int GetInstructionBank() const {
     DCHECK(state_ == State::kRunInstruction);
-    return Banks::FromWord(r_[MB]).code;
+    return instruction_bank_;
   }
   uint16_t GetInstructionAddress() const {
     DCHECK(state_ == State::kRunInstruction);
@@ -656,7 +656,9 @@ class CpuCore final : public ExecutionComponent {
 
   Cycles fetch_start_ = 0;  // Cycle count when fetch started
 
-  // BC + IP of the instruction last fetched (see GetInstructionAddress).
+  // The CODE bank and BC + IP of the instruction last fetched (see
+  // GetInstructionAddress), as microcode may change MB and BC before it ends.
+  int instruction_bank_ = 0;
   uint16_t instruction_address_ = 0;
 
   // Wait state

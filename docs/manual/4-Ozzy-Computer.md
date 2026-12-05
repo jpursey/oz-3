@@ -438,7 +438,7 @@ Core 1: partway through the instruction at "OZOS.SYS"[MAIN@LOOP+2] (2:1012), ker
 Core 2: idle
 ```
 
-A core is at an address while it is before an instruction, or else partway through the instruction at an address, idle, waiting, starting an interrupt, or returning from one. A core partway through an instruction has run some of its microcode: its `IP` is already past the instruction, and its registers are as that microcode left them, but `ST` only changes at an instruction's end.
+A core is at an address while it is before an instruction, or else partway through the instruction at an address, idle, waiting, starting an interrupt, or returning from one. A core partway through an instruction has run some of its microcode: its `IP` is already past the instruction, and its registers, `ST` included, are as that microcode left them.
 
 While it is stopped, the Ozzy stays where it stopped, its view showing what it last drew, and gets no keys, with the panel open or not, so F6 passes over it. Every core but those that stopped is wherever it was in its own instruction, as a core may be partway through one. Continuing, or a step, leaves break mode, and closes the panel if break mode opened it, and the Ozzy runs on exactly as if it had never stopped. A stop ends every step in progress, so a core stepped over a call while another stops the Ozzy is left where it got to. Powering the Ozzy off, or restarting it, leaves break mode too.
 

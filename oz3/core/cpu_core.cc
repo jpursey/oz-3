@@ -541,6 +541,7 @@ void CpuCore::StartInstruction() {
 
 void CpuCore::FetchInstruction() {
   DCHECK(lock_ != nullptr && locked_bank_ == CODE);
+  instruction_bank_ = Banks::FromWord(r_[MB]).code;
   instruction_address_ = static_cast<uint16_t>(r_[BC] + r_[IP]);
   banks_[CODE]->SetAddress(*lock_, instruction_address_);
   uint16_t code;
