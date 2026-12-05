@@ -277,7 +277,9 @@
     ; Tell the debug port about the OS, as module 2, named by its file, from
     ; the boot drive, on core 0, in one segment of its contents and stack at b.
     ; The debug port takes each word the cycle after it is written, so each
-    ; write finds the port clear, and OUTR runs until R7 is 0, for BE.
+    ; write finds the port clear, and OUTR runs until R7 is 0, for BE. So too
+    ; it has taken the last word, and the host has the record, long before the
+    ; OS's first instruction, with no need to wait for it.
     MVQ R6, DEBUG_PORT
     OUT.RD R6, DEBUG_LOADED
     OUT.RW R6, OS_MODULE
@@ -294,9 +296,6 @@
     OUT.RW R6, R1                   ; Its bank
     OUT.RW R6, R4                   ; b
     OUT.RW R6, R5                   ; Its size
-@taken:
-    TSTP.R R6                       ; Wait for the debug port to take the last
-    JC S, @taken                    ; word, so the host has the record
 
     POP R1
     MOV R6, R4

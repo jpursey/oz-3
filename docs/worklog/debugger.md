@@ -828,8 +828,10 @@ class DebugPort final : public Device {
   writes the rest with `OUTR.IW` in a loop on `S`. `loader.oza` has no room for
   that (it fills its 222 words exactly), so it writes its record with `OUT` and
   `OUTR` without waiting for each word, which the debug port's timing allows:
-  the name from its words for `OPEN`, and the rest from registers. Both wait
-  with `TSTP` for the last word to be taken before starting the code.
+  the name from its words for `OPEN`, and the rest from registers. The boot ROM
+  waits with `TSTP` for the last word to be taken before starting the code;
+  the loader needs no wait, as the port takes the last word long before the OS
+  runs, which leaves it 3 words of slack.
 - `OzzySettings` reads the config's `debug` map, and keeps its `maps` as paths,
   resolved as an image's are. The machine doesn't use them.
 
