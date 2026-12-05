@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/log/check.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
@@ -31,6 +32,12 @@
 #include "gb/cli/run_command_line.h"
 #include "gb/file/file_system.h"
 #include "gb/file/path.h"
+#include "gb/game/game_state.h"
+#include "oz3/core/cpu_core.h"
+#include "oz3/core/processor.h"
+#include "oz3/debugger/debug_location.h"
+#include "oz3/debugger/debug_text.h"
+#include "oz3/debugger/debugger.h"
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/frontend_keys.h"
 #include "oz3/ozzy/machine/ozzy.h"
@@ -175,6 +182,11 @@ constexpr uint16_t kLeftAreaKey = kKeyLeft | kKeyCtrl | kKeyAlt;
 constexpr uint16_t kRightAreaKey = kKeyRight | kKeyCtrl | kKeyAlt;
 constexpr uint16_t kBottomAreaKey = kKeyDown | kKeyCtrl | kKeyAlt;
 constexpr uint16_t kLayoutKey = kKeyUp | kKeyCtrl | kKeyAlt;
+constexpr uint16_t kBreakKey = CtrlKey('B') | kKeyAlt;
+constexpr uint16_t kContinueKey = kKeyF5;
+constexpr uint16_t kStepKey = kKeyF11;
+constexpr uint16_t kOverKey = kKeyF10;
+constexpr uint16_t kOutKey = kKeyF11 | kKeyShift;
 
 // The areas `area` names, by their names.
 struct AreaName {
@@ -192,7 +204,209 @@ absl::Status CommandError(std::string_view message) {
   return absl::FailedPreconditionError(message);
 }
 
+//==============================================================================
+// Break mode
+//==============================================================================
+
+// Returns `address` for the user: where it is in its module, if it is in one,
+// and the address ("\"OZOS.SYS\"[MAIN+2] (2:1012)"), and the source line that
+// wrote it, if its module's map says (", main.oza:12").
+std::string DescribeAddress(const Debugger& debugger, DebugAddress address) {
+  std::string text = FormatAddress(debugger, address);
+  const std::string absolute = FormatLocation(address);
+  if (text != absolute) {
+    absl::StrAppend(&text, " (", absolute, ")");
+  }
+  const std::optional<DebugAddressInfo> info = debugger.FindAddress(address);
+  if (!info.has_value() || info->statement == nullptr) {
+    return text;
+  }
+  const ProgramMap* const map = debugger.GetModule(info->module)->map.get();
+  const ProgramMap::Location& location = info->statement->location;
+  absl::StrAppend(&text, ", ", gb::RemoveFolder(map->GetFiles()[location.file]),
+                  ":", location.line + 1);
+  return text;
+}
+
+// Returns where `core` is, for the user: at an address while it is stopped
+// before an instruction, or else idle, waiting, or running (partway through
+// an instruction or an interrupt's start).
+std::string DescribeCore(const Debugger& debugger, const CpuCore& core) {
+  const CpuCore::State state = core.GetState();
+  if (state == CpuCore::State::kTrap) {
+    return absl::StrCat(
+        "at ", DescribeAddress(debugger, {.bank = core.GetTrapBank(),
+                                          .address = core.GetTrapAddress()}));
+  }
+  if (state == CpuCore::State::kIdle) {
+    return "idle";
+  }
+  if (state == CpuCore::State::kWaiting) {
+    return "waiting";
+  }
+  return "running";
+}
+
 }  // namespace
+
+//==============================================================================
+// OzzyApp::BreakMode
+//==============================================================================
+
+// The app while the Ozzy is stopped in the debugger: it opens the panel, says
+// where each core that stopped is, pauses the machine view's keys, and
+// registers the commands that continue and step the Ozzy, from OnEnter until
+// OnExit. The first core that stopped is the current core, which steps run.
+class OzzyApp::BreakMode final : public gb::GameState {
+ public:
+  static GB_CONTEXT_CONSTRAINT(kConstraintApp, kInRequired, OzzyApp);
+  using Contract = gb::ContextContract<kConstraintApp>;
+
+  BreakMode() = default;
+
+ protected:
+  void OnEnter() override;
+  void OnExit() override;
+
+ private:
+  // Registers `def` until OnExit.
+  void AddCommand(CommandDef def);
+
+  // Closes the panel if break mode opened it, and leaves break mode, so the
+  // app runs the Ozzy to its next stop.
+  void Resume();
+
+  absl::StatusOr<std::string> RunContinue(const CommandArgs& args);
+  absl::StatusOr<std::string> RunStep(const CommandArgs& args);
+  absl::StatusOr<std::string> RunOver(const CommandArgs& args);
+  absl::StatusOr<std::string> RunOut(const CommandArgs& args);
+  absl::StatusOr<std::string> RunCore(const CommandArgs& args);
+
+  // Set at OnEnter.
+  OzzyApp* app_ = nullptr;
+  Debugger* debugger_ = nullptr;
+  const Processor* processor_ = nullptr;
+  int core_ = 0;
+  bool opened_panel_ = false;
+
+  std::vector<CommandRegistration> command_registrations_;
+};
+
+void OzzyApp::BreakMode::OnEnter() {
+  app_ = Context().GetPtr<OzzyApp>();
+  debugger_ = app_->host_->GetDebugger();
+  processor_ = app_->host_->GetOzzy()->GetProcessor();
+  const DebugStops& stops = debugger_->GetStops();
+  core_ = 0;
+  if (!stops.empty()) {
+    core_ = stops.front().core;
+  }
+
+  // The log says where each core that stopped is, until views show it. It
+  // isn't shown, so the stop moves no view but the panel.
+  std::vector<std::string> lines = {FormatStops(stops)};
+  for (const DebugStop& stop : stops) {
+    lines.push_back(absl::StrCat(
+        "Core ", stop.core, " is ",
+        DescribeCore(*debugger_, *processor_->GetCore(stop.core)), "."));
+  }
+  app_->log_view_.AddLines(absl::StrJoin(lines, "\n"));
+  app_->machine_view_.SetPaused(true);
+  opened_panel_ = !app_->views_.AreToolViewsShown();
+  app_->SetPanelOpen(true);
+
+  AddCommand({.name = "continue",
+              .usage = "continue",
+              .summary = "Runs the Ozzy from where it stopped.",
+              .hot_keys = {{kContinueKey}},
+              .run = std::bind_front(&BreakMode::RunContinue, this)});
+  AddCommand({.name = "step",
+              .usage = "step",
+              .summary = "Runs the current core's next instruction.",
+              .hot_keys = {{kStepKey}},
+              .run = std::bind_front(&BreakMode::RunStep, this)});
+  AddCommand(
+      {.name = "over",
+       .usage = "over",
+       .summary = "Steps the current core over calls and interrupts.",
+       .description =
+           "It stops at the next instruction after this one, or at the first "
+           "whose SP is at or above where it was, so it runs through what a "
+           "call or an interrupt runs until it returns.",
+       .hot_keys = {{kOverKey}},
+       .run = std::bind_front(&BreakMode::RunOver, this)});
+  AddCommand(
+      {.name = "out",
+       .usage = "out",
+       .summary = "Runs the current core until its function returns.",
+       .description =
+           "It stops after the first instruction that leaves SP above where "
+           "it was, and IP equal to the word it popped.",
+       .hot_keys = {{kOutKey}},
+       .run = std::bind_front(&BreakMode::RunOut, this)});
+  AddCommand({.name = "core",
+              .args = "$core=%int",
+              .usage = "core <n>",
+              .summary = "Makes a core the current core, which steps run.",
+              .run = std::bind_front(&BreakMode::RunCore, this)});
+}
+
+void OzzyApp::BreakMode::AddCommand(CommandDef def) {
+  command_registrations_.push_back(
+      app_->commands_.Register(std::make_unique<CommandDef>(std::move(def))));
+}
+
+void OzzyApp::BreakMode::OnExit() {
+  command_registrations_.clear();
+  app_->machine_view_.SetPaused(false);
+}
+
+void OzzyApp::BreakMode::Resume() {
+  if (opened_panel_) {
+    app_->SetPanelOpen(false);
+  }
+  ExitState();
+}
+
+absl::StatusOr<std::string> OzzyApp::BreakMode::RunContinue(
+    const CommandArgs&) {
+  debugger_->Continue();
+  Resume();
+  return std::string();
+}
+
+absl::StatusOr<std::string> OzzyApp::BreakMode::RunStep(const CommandArgs&) {
+  debugger_->Step(core_);
+  Resume();
+  return std::string();
+}
+
+absl::StatusOr<std::string> OzzyApp::BreakMode::RunOver(const CommandArgs&) {
+  debugger_->StepOver(core_);
+  Resume();
+  return std::string();
+}
+
+absl::StatusOr<std::string> OzzyApp::BreakMode::RunOut(const CommandArgs&) {
+  debugger_->StepOut(core_);
+  Resume();
+  return std::string();
+}
+
+absl::StatusOr<std::string> OzzyApp::BreakMode::RunCore(
+    const CommandArgs& args) {
+  const int64_t value = args.GetInt("core");
+  const int count = processor_->GetNumCores();
+  if (value >= count) {
+    return CommandError(absl::StrFormat(
+        "%d isn't a core. The Ozzy's cores are 0 to %d.", value, count - 1));
+  }
+  const int core = static_cast<int>(value);
+  core_ = core;
+  return absl::StrCat("Core ", core, " is the current core, ",
+                      DescribeCore(*debugger_, *processor_->GetCore(core)),
+                      ".");
+}
 
 //==============================================================================
 // OzzyApp
@@ -218,6 +432,11 @@ OzzyApp::OzzyApp() {
   views_.SetShown(&prompt_view_, true);
   views_.SetFocus(&machine_view_);
   RegisterCommands();
+
+  state_context_.SetPtr<OzzyApp>(this);
+  states_ = gb::GameStateMachine::Create(&state_context_);
+  CHECK(states_ != nullptr);
+  states_->Register<BreakMode>();
 }
 
 bool OzzyApp::Init(const std::vector<std::string_view>& args) {
@@ -262,7 +481,10 @@ bool OzzyApp::Update(absl::Duration delta_time) {
   if (quit_) {
     return false;
   }
-  if (!host_->IsOn()) {
+
+  // Commands leave break mode here, so the Ozzy runs this frame.
+  states_->Update(delta_time);
+  if (!host_->IsOn() || IsInBreakMode()) {
     ShowViews();
     return true;
   }
@@ -274,8 +496,12 @@ bool OzzyApp::Update(absl::Duration delta_time) {
   stats_.time += delta_time;
   stats_.cycles += result.cycles;
   UpdateSpeed();
+
+  // A power request changes the Ozzy, which ends a stop in the same run.
   if (result.power_request.has_value()) {
     DoPowerRequest(*result.power_request);
+  } else if (result.stopped) {
+    EnterBreakMode();
   }
   ShowViews();
   stats_.frame_time += clock_->Now() - frame_start;
@@ -385,10 +611,19 @@ absl::Status OzzyApp::PowerOn() {
   power_on_callback_(*ozzy);
   machine_view_.Attach(ozzy);
   speed_start_ = stats_;
+  break_command_ = commands_.Register(std::make_unique<CommandDef>(CommandDef{
+      .name = "break",
+      .usage = "break",
+      .summary = "Stops the Ozzy before the next instruction any core runs.",
+      .description = "Ctrl+Alt+B stops it whether the panel is open or not.",
+      .hot_keys = {{kBreakKey}},
+      .run = std::bind_front(&OzzyApp::RunBreak, this)}));
   return absl::OkStatus();
 }
 
 void OzzyApp::PowerOff() {
+  LeaveBreakMode();
+  break_command_.Reset();
   machine_view_.Detach();
   host_->PowerOff();
   speed_percent_.reset();
@@ -435,6 +670,24 @@ void OzzyApp::UpdateSpeed() {
 }
 
 //------------------------------------------------------------------------------
+// Break mode
+//------------------------------------------------------------------------------
+
+bool OzzyApp::IsInBreakMode() const { return states_->IsActive<BreakMode>(); }
+
+void OzzyApp::EnterBreakMode() {
+  states_->ChangeState(gb::kNoGameStateId, gb::GetGameStateId<BreakMode>());
+  states_->Update(absl::ZeroDuration());
+}
+
+void OzzyApp::LeaveBreakMode() {
+  if (IsInBreakMode()) {
+    states_->ChangeState(gb::kNoGameStateId, gb::kNoGameStateId);
+    states_->Update(absl::ZeroDuration());
+  }
+}
+
+//------------------------------------------------------------------------------
 // Keys and views
 //------------------------------------------------------------------------------
 
@@ -449,10 +702,12 @@ void OzzyApp::HandleKeys() {
     }
   }
 
-  // In a frame where the typed keys moved focus to another view, key changes
-  // are dropped, so the keys that moved it (such as the panel key's tap) don't
-  // reach that view.
-  if (views_.GetFocus() == focus) {
+  // In a frame where the typed keys moved focus to another view, or typed the
+  // break key, key changes are dropped, so the keys that moved it (such as the
+  // panel key's tap) don't reach that view, and a program never sees the break
+  // key.
+  if (views_.GetFocus() == focus &&
+      !absl::c_linear_search(keys.typed, kBreakKey)) {
     for (const KeyChange& change : keys.changes) {
       views_.HandleKeyChange(change);
     }
@@ -486,7 +741,10 @@ void OzzyApp::HandleKey(uint16_t key) {
 }
 
 bool OzzyApp::RunHotKey(uint16_t key) {
-  if (!views_.AreToolViewsShown()) {
+  // While the Ozzy runs with the whole console, only the break key is the
+  // panel's, so a program gets every other key. In break mode, the Ozzy gets
+  // none.
+  if (!views_.AreToolViewsShown() && !IsInBreakMode() && key != kBreakKey) {
     return false;
   }
   if (key == kFocusNextKey || key == kFocusPreviousKey) {
@@ -535,10 +793,15 @@ void OzzyApp::SetPanelOpen(bool open) {
 }
 
 std::string OzzyApp::GetStatusText() const {
-  std::string text = absl::StrCat("Ozzy: ", host_->IsOn() ? "on" : "off", ", ",
-                                  FormatClockRate(host_->GetClockHz()));
-  if (speed_percent_.has_value()) {
-    absl::StrAppend(&text, ", ", *speed_percent_, "%");
+  std::string text;
+  if (IsInBreakMode()) {
+    text = FormatStops(host_->GetDebugger()->GetStops());
+  } else {
+    text = absl::StrCat("Ozzy: ", host_->IsOn() ? "on" : "off", ", ",
+                        FormatClockRate(host_->GetClockHz()));
+    if (speed_percent_.has_value()) {
+      absl::StrAppend(&text, ", ", *speed_percent_, "%");
+    }
   }
   for (int drive = 0; drive < host_->GetDriveCount(); ++drive) {
     const std::string_view image = host_->GetDiskImage(drive);
@@ -664,7 +927,7 @@ void OzzyApp::RegisterCommands() {
        .run = std::bind_front(&OzzyApp::RunQuit, this)});
 }
 
-absl::StatusOr<int> OzzyApp::GetDrive(const gb::ParsedItem& args) const {
+absl::StatusOr<int> OzzyApp::GetDrive(const CommandArgs& args) const {
   const std::string_view name = args.GetString("drive");
   if (name.size() != 1 || !absl::ascii_isalpha(name[0])) {
     return CommandError(absl::StrFormat("\"%s\" isn't a drive.", name));
@@ -677,14 +940,14 @@ absl::StatusOr<int> OzzyApp::GetDrive(const gb::ParsedItem& args) const {
   return drive;
 }
 
-absl::StatusOr<std::string> OzzyApp::RunOn(const gb::ParsedItem& args) {
+absl::StatusOr<std::string> OzzyApp::RunOn(const CommandArgs& args) {
   if (host_->IsOn()) {
     return CommandError("The Ozzy is on already.");
   }
   return RunRestart(args);
 }
 
-absl::StatusOr<std::string> OzzyApp::RunOff(const gb::ParsedItem&) {
+absl::StatusOr<std::string> OzzyApp::RunOff(const CommandArgs&) {
   if (!host_->IsOn()) {
     return CommandError("The Ozzy is off already.");
   }
@@ -692,7 +955,7 @@ absl::StatusOr<std::string> OzzyApp::RunOff(const gb::ParsedItem&) {
   return "The Ozzy is off.";
 }
 
-absl::StatusOr<std::string> OzzyApp::RunRestart(const gb::ParsedItem&) {
+absl::StatusOr<std::string> OzzyApp::RunRestart(const CommandArgs&) {
   const bool was_on = host_->IsOn();
   if (was_on) {
     PowerOff();
@@ -704,7 +967,7 @@ absl::StatusOr<std::string> OzzyApp::RunRestart(const gb::ParsedItem&) {
   return was_on ? "The Ozzy restarted." : "The Ozzy is on.";
 }
 
-absl::StatusOr<std::string> OzzyApp::RunInsert(const gb::ParsedItem& args) {
+absl::StatusOr<std::string> OzzyApp::RunInsert(const CommandArgs& args) {
   const absl::StatusOr<int> drive = GetDrive(args);
   if (!drive.ok()) {
     return drive.status();
@@ -718,7 +981,7 @@ absl::StatusOr<std::string> OzzyApp::RunInsert(const gb::ParsedItem& args) {
                       host_->GetDiskImage(*drive), ".");
 }
 
-absl::StatusOr<std::string> OzzyApp::RunEject(const gb::ParsedItem& args) {
+absl::StatusOr<std::string> OzzyApp::RunEject(const CommandArgs& args) {
   const absl::StatusOr<int> drive = GetDrive(args);
   if (!drive.ok()) {
     return drive.status();
@@ -731,7 +994,7 @@ absl::StatusOr<std::string> OzzyApp::RunEject(const gb::ParsedItem& args) {
                       ".");
 }
 
-absl::StatusOr<std::string> OzzyApp::RunDrives(const gb::ParsedItem&) const {
+absl::StatusOr<std::string> OzzyApp::RunDrives(const CommandArgs&) const {
   if (host_->GetDriveCount() == 0) {
     return "The Ozzy has no drives.";
   }
@@ -744,7 +1007,7 @@ absl::StatusOr<std::string> OzzyApp::RunDrives(const gb::ParsedItem&) const {
   return absl::StrJoin(lines, "\n");
 }
 
-absl::StatusOr<std::string> OzzyApp::RunStats(const gb::ParsedItem&) const {
+absl::StatusOr<std::string> OzzyApp::RunStats(const CommandArgs&) const {
   std::string text =
       stats_.frames == 0 ? "The Ozzy hasn't run yet.\n" : FormatStats(stats_);
   absl::StrAppend(&text, "The clock rate is ",
@@ -758,7 +1021,7 @@ absl::StatusOr<std::string> OzzyApp::RunStats(const gb::ParsedItem&) const {
   return text;
 }
 
-absl::StatusOr<std::string> OzzyApp::RunView(const gb::ParsedItem& args) {
+absl::StatusOr<std::string> OzzyApp::RunView(const CommandArgs& args) {
   const std::string_view name = args.GetString("view");
   for (View* const view :
        std::initializer_list<View*>{&status_view_, &log_view_}) {
@@ -775,7 +1038,7 @@ absl::StatusOr<std::string> OzzyApp::RunView(const gb::ParsedItem& args) {
       "\"%s\" isn't a view. The views are status and log.", name));
 }
 
-absl::StatusOr<std::string> OzzyApp::RunArea(const gb::ParsedItem& args) {
+absl::StatusOr<std::string> OzzyApp::RunArea(const CommandArgs& args) {
   const std::string_view name = args.GetString("area");
   for (const AreaName& area : kAreaNames) {
     if (area.name == name) {
@@ -787,7 +1050,7 @@ absl::StatusOr<std::string> OzzyApp::RunArea(const gb::ParsedItem& args) {
       "\"%s\" isn't an area. The areas are left, right, and bottom.", name));
 }
 
-absl::StatusOr<std::string> OzzyApp::RunLayout(const gb::ParsedItem& args) {
+absl::StatusOr<std::string> OzzyApp::RunLayout(const CommandArgs& args) {
   const std::string_view name = args.GetString("layout");
   ViewBottomLayout layout = ViewBottomLayout::kFull;
   if (name.empty()) {
@@ -804,7 +1067,7 @@ absl::StatusOr<std::string> OzzyApp::RunLayout(const gb::ParsedItem& args) {
   return std::string();
 }
 
-absl::StatusOr<std::string> OzzyApp::RunHelp(const gb::ParsedItem& args) {
+absl::StatusOr<std::string> OzzyApp::RunHelp(const CommandArgs& args) {
   const std::string_view name = args.GetString("command");
   absl::StatusOr<std::string> help =
       name.empty() ? commands_.GetHelp() : commands_.GetHelp(name);
@@ -814,8 +1077,16 @@ absl::StatusOr<std::string> OzzyApp::RunHelp(const gb::ParsedItem& args) {
   return help;
 }
 
-absl::StatusOr<std::string> OzzyApp::RunQuit(const gb::ParsedItem&) {
+absl::StatusOr<std::string> OzzyApp::RunQuit(const CommandArgs&) {
   quit_ = true;
+  return std::string();
+}
+
+absl::StatusOr<std::string> OzzyApp::RunBreak(const CommandArgs&) {
+  if (IsInBreakMode()) {
+    return CommandError("The Ozzy is stopped already.");
+  }
+  host_->GetDebugger()->BreakAll();
   return std::string();
 }
 
