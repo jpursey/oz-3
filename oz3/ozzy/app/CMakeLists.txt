@@ -41,7 +41,6 @@ set(oz3_ozzy_app_DEPS
   oz3_devices_screen
   oz3_devices_teletype
   oz3_disk
-  oz3_instructions
   oz3_ozzy_machine
   oz3_ozzy_ui
   oz3_program

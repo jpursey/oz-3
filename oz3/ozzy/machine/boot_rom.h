@@ -11,8 +11,13 @@
 
 #include "oz3/asm/program_assembler.h"
 #include "oz3/disk/disk_superblock.h"
+#include "oz3/syntax/instruction_set_syntax.h"
 
 namespace oz3 {
+
+// Returns the syntax of the default instruction set, which every core of an
+// Ozzy runs, made the first time it is called.
+const InstructionSetSyntax& GetDefaultSyntax();
 
 // Returns the boot ROM, and its map, assembled from boot_rom.oza the first
 // time it is called. The boot ROM's code is a ROM segment at page 0 of bank 0,

@@ -26,18 +26,14 @@ namespace oz3 {
 
 namespace {
 
-// Returns the boot ROM assembled from its source. It is a bug for it not to
-// assemble, which it doesn't if its code reaches the machine table.
-// Assembles `source`, the Ozzy's own program named `name`, which must assemble.
+// Assembles `source`, the Ozzy's own program named `name`. It is a bug for it
+// not to assemble, which the boot ROM doesn't if its code reaches the machine
+// table.
 std::unique_ptr<AsmProgram> AssembleOzzyProgram(std::string_view name,
                                                 std::string_view source) {
-  InstructionError error;
-  std::unique_ptr<InstructionSetSyntax> syntax = InstructionSetSyntax::Create(
-      GetDefaultInstructionSetDef(), GetDefaultInstructionSet().get(), &error);
-  CHECK(syntax != nullptr) << error.message;
   std::vector<gb::ParseError> errors;
   std::unique_ptr<AsmProgram> program =
-      AssembleProgram(*syntax, std::string(source), &errors);
+      AssembleProgram(GetDefaultSyntax(), std::string(source), &errors);
   std::string messages;
   for (const gb::ParseError& parse_error : errors) {
     absl::StrAppend(&messages, "\n", parse_error.FormatMessage());
@@ -61,6 +57,18 @@ DiskSuperblock::BootArea MakeDefaultLoaderBootArea() {
 }
 
 }  // namespace
+
+const InstructionSetSyntax& GetDefaultSyntax() {
+  static const InstructionSetSyntax* const s_syntax = [] {
+    InstructionError error;
+    std::unique_ptr<InstructionSetSyntax> syntax =
+        InstructionSetSyntax::Create(GetDefaultInstructionSetDef(),
+                                     GetDefaultInstructionSet().get(), &error);
+    CHECK(syntax != nullptr) << error.message;
+    return syntax.release();
+  }();
+  return *s_syntax;
+}
 
 const AsmProgram& GetBootRom() {
   static const AsmProgram* const s_boot_rom =

@@ -25,7 +25,6 @@
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
 #include "oz3/program/program_map.h"
-#include "oz3/syntax/instruction_set_syntax.h"
 
 namespace oz3 {
 
@@ -261,10 +260,6 @@ class OzzyHost final {
 
   // The first power request of the current Run.
   std::optional<PowerRequest> power_request_;
-
-  // The default instruction set's syntax, which every core of every Ozzy has,
-  // for the debugger, which it outlives.
-  const std::unique_ptr<InstructionSetSyntax> syntax_;
 
   Debugger debugger_;
 

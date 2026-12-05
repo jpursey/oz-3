@@ -23,15 +23,14 @@
 #include "absl/types/span.h"
 #include "gb/file/file_system.h"
 #include "gb/file/path.h"
-#include "oz3/core/instruction_compiler.h"
 #include "oz3/core/memory_bank.h"
 #include "oz3/debugger/debug_files.h"
 #include "oz3/devices/disk_drive/disk_drive.h"
 #include "oz3/disk/disk_file_protocol.h"
+#include "oz3/disk/disk_filename.h"
 #include "oz3/disk/disk_image.h"
 #include "oz3/disk/disk_status.h"
 #include "oz3/disk/disk_superblock.h"
-#include "oz3/instructions/default_instruction_set.h"
 #include "oz3/ozzy/machine/boot_rom.h"
 #include "oz3/program/program_map_file.h"
 
@@ -48,29 +47,10 @@ absl::Status NoDriveError(int drive) {
                                           "."));
 }
 
-// Returns the default instruction set's syntax.
-std::unique_ptr<InstructionSetSyntax> CreateDefaultSyntax() {
-  InstructionError error;
-  std::unique_ptr<InstructionSetSyntax> syntax = InstructionSetSyntax::Create(
-      GetDefaultInstructionSetDef(), GetDefaultInstructionSet().get(), &error);
-  CHECK(syntax != nullptr) << error.message;
-  return syntax;
-}
-
-// Returns the boot ROM's map, made once, as it never changes.
-const std::shared_ptr<const ProgramMap>& GetBootRomMap() {
-  static const std::shared_ptr<const ProgramMap>* const s_map =
-      new std::shared_ptr<const ProgramMap>(
-          std::make_shared<ProgramMap>(GetBootRom().GetMap()));
-  return *s_map;
-}
-
-// Returns the default loader's map, made once, as it never changes.
-const std::shared_ptr<const ProgramMap>& GetDefaultLoaderMap() {
-  static const std::shared_ptr<const ProgramMap>* const s_map =
-      new std::shared_ptr<const ProgramMap>(
-          std::make_shared<ProgramMap>(GetDefaultLoader().GetMap()));
-  return *s_map;
+// Returns `map`, which outlives every use, as a module's map, which owns
+// nothing.
+std::shared_ptr<const ProgramMap> GetUnownedMap(const ProgramMap& map) {
+  return std::shared_ptr<const ProgramMap>(std::shared_ptr<void>(), &map);
 }
 
 // Returns the boot ROM's module: its code in page 0 of bank 0, and its stack,
@@ -109,9 +89,7 @@ absl::StatusOr<std::unique_ptr<OzzyHost>> OzzyHost::Create(
 }
 
 OzzyHost::OzzyHost(OzzySettings settings, gb::ValidatedContext context)
-    : settings_(std::move(settings)),
-      context_(std::move(context)),
-      syntax_(CreateDefaultSyntax()) {
+    : settings_(std::move(settings)), context_(std::move(context)) {
   context_.SetNew<PowerRequestCallback>(
       [this](PowerRequest request) { OnPowerRequest(request); });
   context_.SetNew<DebugPortCallback>(
@@ -130,12 +108,13 @@ absl::Status OzzyHost::PowerOn() {
     return ozzy.status();
   }
   ozzy_ = *std::move(ozzy);
-  const DebugSyntax syntax = {.cores = kAllCores, .syntax = syntax_.get()};
+  const DebugSyntax syntax = {.cores = kAllCores,
+                              .syntax = &GetDefaultSyntax()};
   debugger_.Attach(ozzy_->GetProcessor(), {syntax});
   DebugModule boot_rom = GetBootRomModule();
   boot_rom.map = FindGivenMap(boot_rom);
   if (boot_rom.map == nullptr) {
-    boot_rom.map = GetBootRomMap();
+    boot_rom.map = GetUnownedMap(GetBootRom().GetMap());
   }
   const absl::Status status =
       debugger_.AddModule(kBootRomModuleId, std::move(boot_rom));
@@ -344,7 +323,7 @@ std::shared_ptr<const ProgramMap> OzzyHost::FindModuleMap(
   }
   if (absl::EqualsIgnoreCase(module.name, "<LOADER>") &&
       IsDefaultLoader(module)) {
-    return GetDefaultLoaderMap();
+    return GetUnownedMap(GetDefaultLoader().GetMap());
   }
   return nullptr;
 }
@@ -353,7 +332,7 @@ std::optional<ProgramMap> OzzyHost::ReadDiskMap(int drive,
                                                 std::string_view name) {
   gb::FileSystem* const file_system = context_.GetPtr<gb::FileSystem>();
   if (!HasDrive(drive) || settings_.drives[drive].image.empty() ||
-      file_system == nullptr) {
+      file_system == nullptr || !DiskFilename::Parse(name).has_value()) {
     return std::nullopt;
   }
 
