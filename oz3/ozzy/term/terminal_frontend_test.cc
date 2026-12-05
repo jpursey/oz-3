@@ -147,12 +147,14 @@ TEST_F(TerminalFrontendTest, DrawnWholeWhenTheConsoleResizes) {
   BootOzzy();
   Update();
 
-  // A console larger than the screen shows it centered, in a frame.
+  // A console larger than the screen shows it centered, in its surround.
   console_->SetSize({.columns = kDefaultScreenSize.columns + 2,
                      .rows = kDefaultScreenSize.rows + 2});
   std::string text = Update();
   EXPECT_EQ(text, DrawMachineWhole());
-  EXPECT_THAT(text, HasSubstr(gb::ToUtf8(U"\u250C\u2500")));
+  EXPECT_THAT(
+      text, HasSubstr(gb::ToUtf8(std::u32string(kDefaultScreenSize.columns + 2,
+                                                MachineView::kSurround))));
   EXPECT_EQ(Update(), "");
 
   // A console smaller than the screen says so.
@@ -262,7 +264,7 @@ class TerminalFrontendPanelTest : public TerminalFrontendTest {
 TEST_F(TerminalFrontendPanelTest, PanelFramedAroundTheScreen) {
   // The log's 11 rows are a quarter of the console's, below the machine view,
   // whose frame it shares, and the machine view has the rows between it and
-  // the status, for the screen and its own frame.
+  // the status, for the screen centered in its surround.
   const int columns = kDefaultScreenSize.columns + 4;
   console_->SetSize({.columns = columns, .rows = 45});
   BootOzzy();
@@ -271,10 +273,13 @@ TEST_F(TerminalFrontendPanelTest, PanelFramedAroundTheScreen) {
   EXPECT_EQ(text, DrawMachineWhole());
   EXPECT_THAT(GetPictureRow(0), StartsWith("Ozzy: on, 1 MHz"));
   EXPECT_THAT(GetPictureRow(1), StartsWith(Utf8(U"\u250C\u2500")));
-  EXPECT_THAT(GetPictureRow(3), StartsWith(Utf8(U"\u2502\u250C\u2500")));
+  const std::string surround_row =
+      Utf8(U"\u2502") +
+      Utf8(std::u32string(columns - 2, MachineView::kSurround)) +
+      Utf8(U"\u2502");
+  EXPECT_EQ(GetPictureRow(3), surround_row);
   EXPECT_THAT(GetPictureRow(4), HasSubstr(kBootVersion));
-  EXPECT_THAT(GetPictureRow(kDefaultScreenSize.rows + 4),
-              StartsWith(Utf8(U"\u2502\u2514\u2500")));
+  EXPECT_EQ(GetPictureRow(kDefaultScreenSize.rows + 4), surround_row);
   EXPECT_THAT(GetPictureRow(31), StartsWith(Utf8(U"\u251C Log \u2500")));
   EXPECT_THAT(GetPictureRow(42), StartsWith(Utf8(U"\u2502The Ozzy has no")));
   EXPECT_THAT(GetPictureRow(43), StartsWith(Utf8(U"\u2514\u2500")));

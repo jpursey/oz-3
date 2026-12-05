@@ -27,14 +27,17 @@ namespace oz3 {
 //
 // With a screen, the text is the screen's cells as of its last refresh, each
 // character as its code point (see GetCharacterCodePoint) with its attributes,
-// and the screen's cursor, centered in the view, with a single-line frame
-// around it where there is room. Where the screen doesn't fit, the text says
-// so. Without a screen, the text is the teletype's lines (see TeletypeView).
-// With neither, the text says so.
+// and the screen's cursor, centered in the view, with every cell around it
+// kSurround, faint. Where the screen doesn't fit, the text says so. Without a
+// screen, the text is the teletype's lines (see TeletypeView). With neither,
+// the text says so.
 class MachineView final : public View {
  public:
   // The view's name in its set.
   static constexpr std::string_view kName = "machine";
+
+  // The character in every cell around the screen, drawn faint.
+  static constexpr char32_t kSurround = U'\u2591';
 
   //----------------------------------------------------------------------------
   // Construction / Destruction
