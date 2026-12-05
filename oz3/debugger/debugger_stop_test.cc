@@ -3,8 +3,6 @@
 // Use of this source code is governed by an MIT-style License that can be found
 // in the LICENSE file or at https://opensource.org/licenses/MIT.
 
-#include "oz3/debugger/debugger.h"
-
 #include <memory>
 #include <optional>
 #include <string>
@@ -20,6 +18,7 @@
 #include "oz3/core/cpu_core.h"
 #include "oz3/core/processor.h"
 #include "oz3/core/processor_config.h"
+#include "oz3/debugger/debugger.h"
 #include "oz3/instructions/default_instruction_set.h"
 #include "oz3/program/program_loader.h"
 #include "oz3/syntax/instruction_set_syntax.h"
