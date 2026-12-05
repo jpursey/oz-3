@@ -200,8 +200,12 @@ class Processor final {
   // then the devices in the order added.
   int GetDeviceStepOrder(int index) const;
 
-  // The devices are declared first, so they are destroyed after everything
-  // they use.
+  // The clock is declared first, so it is destroyed last: a component
+  // destroyed while it holds a lock grants it, which can wake a device.
+  ProcessorClock clock_;
+
+  // The devices are declared next, so they are destroyed after everything
+  // else they use.
   std::vector<std::unique_ptr<Device>> devices_;
 
   gb::Array<std::unique_ptr<MemoryBank>, kMaxMemoryBanks> banks_;
@@ -214,7 +218,6 @@ class Processor final {
   PortBank mailboxes_;
 
   const int64_t clock_hz_;
-  ProcessorClock clock_;
 
   TrapHandler* trap_handler_ = nullptr;
 
