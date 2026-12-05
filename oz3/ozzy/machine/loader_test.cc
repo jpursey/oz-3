@@ -174,18 +174,6 @@ bool IsWaitingAfterError(Ozzy& ozzy) {
          GetWord(ozzy, kLoaderErrorAddress) != 0;
 }
 
-// Returns the debug port's module for the loader, as the boot ROM announces
-// it: the boot area's words in page 1, from drive A:.
-DebugPortModule GetLoaderModule() {
-  return {.id = 1,
-          .drive = 0,
-          .name = "<LOADER>",
-          .cores = 0x01,
-          .segments = {{.bank = 0,
-                        .address = kLoaderStart,
-                        .size = DiskSuperblock::kBootAreaWords}}};
-}
-
 // Returns the debug port's module for the OS, as the loader announces it: its
 // contents and stack of `size` words at `start` in `bank`, from drive A:.
 DebugPortModule GetOsModule(int bank, int start, int size) {

@@ -266,18 +266,6 @@ DiskSuperblock::BootArea GetFailingBootArea(int code) {
 // Expects the test loader to have run and halted, started as the boot ROM
 // starts every loader: in bank 0 at 1000h, with the boot ROM's stack, and no
 // key from the keyboard.
-// Returns the debug port's module for the loader, as the boot ROM announces
-// it: the boot area's words in page 1, from drive A:, on core 0.
-DebugPortModule GetLoaderModule() {
-  return {.id = 1,
-          .drive = 0,
-          .name = "<LOADER>",
-          .cores = 0x01,
-          .segments = {{.bank = 0,
-                        .address = kLoaderStart,
-                        .size = DiskSuperblock::kBootAreaWords}}};
-}
-
 void ExpectLoaderRan(Ozzy& ozzy) {
   ASSERT_TRUE(IsHalted(ozzy));
   EXPECT_THAT(

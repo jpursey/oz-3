@@ -56,6 +56,13 @@ static_assert(kOzzyKeyboardKeyStatePort + Keyboard::kKeyStatePorts <=
                       OzzySettings::kMinPorts,
               "The drives' ports must be after the keyboard's, and ports "
               "every Ozzy has");
+static_assert(kOzzyPowerPort < kOzzyKeyboardPort &&
+                  kOzzyKeyboardPort < kOzzyTeletypePort &&
+                  kOzzyTeletypePort < kOzzyTimerPort &&
+                  kOzzyTimerPort + Timer::kPorts <= kOzzyDebugPort &&
+                  kOzzyDebugPort < kOzzyKeyboardKeyStatePort,
+              "The power control's and debug port's ports must be apart from "
+              "the other devices' ports");
 static_assert(kOzzyScreenInterrupt < CpuCore::kInterruptCount &&
                   kOzzyKeyboardInterrupt < CpuCore::kInterruptCount &&
                   kOzzyTimerInterrupt < CpuCore::kInterruptCount,

@@ -10,9 +10,9 @@
 ; table, clears the screen, and shows the banner on the screen (or, without
 ; one, on the teletype). With a keyboard, it then prompts, and waits for Enter
 ; to boot from A:, reading the disk's boot area into page 1, telling the debug
-; port about the loader there, and starting it. Without one, it halts. A loader that fails runs exit, which
-; starts the boot ROM again from its start, with the loader's error code in R0,
-; to show it and prompt again.
+; port about the loader there, and starting it. Without one, it halts. A loader
+; that fails runs exit, which starts the boot ROM again from its start, with
+; the loader's error code in R0, to show it and prompt again.
 ;
 ; The code and its strings are one ROM segment, which is also the DATA segment,
 ; so the machine table is read with D(n). The screen's page is the EXTRA bank.

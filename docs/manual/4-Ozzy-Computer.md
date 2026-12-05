@@ -336,7 +336,7 @@ Code that loads other code tells the [debug port](3.7-Debug-Port.md) what it loa
 | 1  | `<LOADER>` | The boot ROM, before it starts the loader     | `A:` (0)       | Core 0 | The boot area's 224 words at 1000h of bank 0                            |
 | 2  | `OZOS.SYS` | The default loader, before it starts the OS   | The boot drive | Core 0 | The OS's contents and stack, at `b` in its bank (see [The default loader](#the-default-loader)) |
 
-Each waits for the debug port to take the record's last word before it starts the code, so the host knows of it before it runs. A disk's own loader may announce what it loads too, as module 2. So the operating system picks the ids of the programs it loads from 3.
+Each waits for the debug port to take the record's last word before it starts the code, so the host knows of it before it runs. An operating system with no contents or stack has no words to announce, so the debug port ignores the default loader's record of it, as a segment of size 0 is 64 Kiw, which doesn't fit after 1200h. A disk's own loader may announce what it loads too, as module 2. So the operating system picks the ids of the programs it loads from 3.
 
 ### Running Ozzy
 

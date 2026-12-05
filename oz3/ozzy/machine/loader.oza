@@ -14,8 +14,8 @@
 ; the loader and its stack, through as many of the pages after it as it needs,
 ; or if they aren't all RAM, from the start of another bank, tells the debug
 ; port about it, and starts it (see "Starting the OS" below for what the OS is
-; given). If it can't, it hands back
-; to the boot ROM with an error code, and the boot ROM shows it.
+; given). If it can't, it hands back to the boot ROM with an error code, and
+; the boot ROM shows it.
 ;
 ; The loader must fit in the 222 words before the boot signature, so it reads
 ; the whole file with one READ PACKED, sending each data block straight to
@@ -288,8 +288,8 @@
     MVQ R1, 1
     OUT.RW R6, R1                   ; Core 0
     OUT.RW R6, R1                   ; One segment
-    SHR R3, 4                       ; EXTRA is bank 0, and the rest its bank
-    MOV R1, R3
+    SHR R3, 4                       ; EXTRA is bank 0, and the rest its bank,
+    MOV R1, R3                      ; as every field of R3 was its bank
     SHR R1, 8
     OUT.RW R6, R1                   ; Its bank
     OUT.RW R6, R4                   ; b
