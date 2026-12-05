@@ -5,13 +5,16 @@
 
 #include "oz3/core/cpu_core.h"
 
+#include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "gmock/gmock.h"
 #include "gtest/gtest-spi.h"
 #include "gtest/gtest.h"
 #include "oz3/core/base_core_test.h"
+#include "oz3/core/fake_device.h"
 #include "oz3/core/fake_trap_handler.h"
 #include "oz3/core/instruction_compiler.h"
 #include "oz3/core/memory_bank.h"
@@ -5959,6 +5962,48 @@ class CpuCoreTrapTest : public CpuCoreTest {
     return result;
   }
 
+  // Runs a core looping in bank 0 while a device asks for the bank's lock and
+  // sleeps until it is granted, again each time it has used it, for `cycles`
+  // cycles, stopping before every instruction with `stops`. Returns the cycles
+  // the device got the lock at, and the core's registers at the end.
+  std::pair<std::vector<Cycles>, CpuCore::Registers> RunWithLockSleeper(
+      bool stops, Cycles cycles) {
+    auto factory =
+        std::make_shared<FakeDeviceFactory>(DeviceConfig{.name = "Sleeper"});
+    Processor processor(ProcessorConfig::OneCore(GetMicroTestInstructionSet())
+                            .AddDevice(factory));
+    MemAccessor code(processor.GetMemory(0));
+    const uint16_t loop = code.GetAddress();
+    code.AddValue(Encode(kTestOp_ADDI, CpuCore::R0));
+    code.AddValue(Encode(kTestOp_NOP));
+    code.AddValue(Encode(kTestOp_JMP));
+    code.AddValue(static_cast<uint16_t>(loop - (code.GetAddress() + 1)));
+    CoreState state(*processor.GetCore(0));
+    state.ResetCore();
+
+    std::vector<Cycles> locked_cycles;
+    std::unique_ptr<Lock> lock;
+    GetFakeDevice(processor, "Sleeper")->SetStep([&](FakeDevice& device) {
+      if (lock == nullptr) {
+        lock = device.GetMemory(0)->RequestLock(&device);
+      }
+      if (!lock->IsLocked()) {
+        device.Sleep();
+        return Cycles{0};
+      }
+      locked_cycles.push_back(device.GetCycles());
+      lock.reset();
+      return Cycles{3};
+    });
+    if (stops) {
+      processor.SetTrap(0b1, true);
+    }
+    EXPECT_EQ(ExecuteThroughStops(processor, cycles) > 0, stops);
+    CpuCore::Registers registers;
+    processor.GetCore(0)->GetRegisters(registers);
+    return {locked_cycles, registers};
+  }
+
   // A trap handler for the fixture's processor.
   FakeTrapHandler handler_;
 };
@@ -6258,6 +6303,21 @@ TEST_F(CpuCoreTrapTest, RunsCycleForCycleAsWithoutStops) {
     EXPECT_TRUE(with.checkpoints.back().has_value());
     EXPECT_GE(compared, 20) << "Mode " << static_cast<int>(mode);
   }
+}
+
+TEST_F(CpuCoreTrapTest, DeviceSleepingForLockOfStoppedCore) {
+  ASSERT_TRUE(Init());  // For Encode.
+
+  // A stopped core holds its CODE bank's lock, so a device asleep for it stays
+  // asleep through the stop, and is woken when the core releases it after
+  // resuming, at the cycle it would be without stops.
+  const auto [without_cycles, without_registers] =
+      RunWithLockSleeper(/*stops=*/false, 500);
+  const auto [with_cycles, with_registers] =
+      RunWithLockSleeper(/*stops=*/true, 500);
+  EXPECT_GT(without_cycles.size(), 10);
+  EXPECT_EQ(with_cycles, without_cycles);
+  EXPECT_EQ(with_registers, without_registers);
 }
 
 TEST_F(CpuCoreTrapTest, ResumingWithNoCyclesEndsTheTrap) {
