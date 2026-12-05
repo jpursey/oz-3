@@ -26,6 +26,7 @@
 #include "gb/game/game_state_machine.h"
 #include "oz3/core/core_types.h"
 #include "oz3/devices/power_control/power_control.h"
+#include "oz3/ozzy/app/debug_commands.h"
 #include "oz3/ozzy/app/error_view.h"
 #include "oz3/ozzy/app/frontend.h"
 #include "oz3/ozzy/app/log_view.h"
@@ -90,6 +91,10 @@ using OzzyPowerOnCallback = absl::AnyInvocable<void(Ozzy& ozzy)>;
 // the log, adds the debugger's views to the panel (the registers, in a Debug
 // tab on the right), doesn't run the Ozzy, and gives it no keys. Its commands
 // continue and step the Ozzy, and choose the core that steps run.
+//
+// While the Ozzy is on, in break mode or not, the panel also has the
+// debugger's commands (see DebugCommands), which set breakpoints and list the
+// modules.
 //
 // Each frame runs the Ozzy for the time since the last, at most kMaxRunTime,
 // so a host that falls behind slows the Ozzy rather than racing to catch up.
@@ -193,12 +198,12 @@ class OzzyApp final : public gb::Game {
   //----------------------------------------------------------------------------
 
   // Powers the Ozzy on, attaches it to the machine view, and registers the
-  // break command. Returns the error for the user if it didn't power on,
-  // leaving it off.
+  // break command and the debugger's. Returns the error for the user if it
+  // didn't power on, leaving it off.
   absl::Status PowerOn();
 
-  // Leaves break mode, unregisters the break command, detaches the Ozzy from
-  // the machine view, and powers it off.
+  // Leaves break mode, unregisters the break command and the debugger's,
+  // detaches the Ozzy from the machine view, and powers it off.
   void PowerOff();
 
   // Shows the error of a power on that failed, and opens the panel.
@@ -324,10 +329,11 @@ class OzzyApp final : public gb::Game {
   std::vector<DebuggerView> debugger_views_;
 
   // The panel's commands, registered while the app lives, and the break
-  // command, registered while the Ozzy is on.
+  // command and the debugger's, registered while the Ozzy is on.
   CommandRegistry commands_;
   std::vector<CommandRegistration> command_registrations_;
   CommandRegistration break_command_;
+  std::unique_ptr<DebugCommands> debug_commands_;
 
   // Set by the quit key and the quit command, which end the app once the
   // frame's keys are handled.

@@ -396,10 +396,10 @@ debugger's commands stay grouped as more come.
 | `out`                                    | Shift+F11  | Runs until the current function returns (see below)                        |
 | `core <n>`                               |            | Makes core `n` the current core, which the views show and steps run        |
 | `bp set <location> [core <n> \| all]`    |            | Sets a breakpoint, on its module's cores, one core, or all                 |
-| `bp clear <n> \| all`                    |            | Clears a breakpoint, by its number, or all of them                         |
+| `bp clear <id> \| all`                   |            | Clears a breakpoint, by its id, or all of them                             |
 | `bp toggle [<location>]`                 | F9         | Sets a breakpoint, or clears those there: at a location, or the code view's selected line |
-| `bp enable <n> \| all`                   |            | Enables a breakpoint, or all of them                                       |
-| `bp disable <n> \| all`                  |            | Disables a breakpoint, or all of them, keeping it to enable again          |
+| `bp enable <id> \| all`                  |            | Enables a breakpoint, or all of them                                       |
+| `bp disable <id> \| all`                 |            | Disables a breakpoint, or all of them, keeping it to enable again          |
 | `bp switch [<location>]`                 | Ctrl+F9    | Disables the breakpoints there, or enables them if all are disabled        |
 | `bp list`                                |            | Lists the breakpoints, and whether each is set, pending, or disabled       |
 | `code <location>`                        |            | Shows a location in the code view: a file, a line, a label, or an address  |
@@ -1178,7 +1178,7 @@ Depends on: CL8.
 - By hand: stopping and stepping through the boot ROM and the default loader in
   `ozzyterm` (left for the user, and said so in the PR).
 
-### CL16 [ ] ozzy/app, manual: Breakpoint and module commands
+### CL16 [x] ozzy/app, manual: Breakpoint and module commands
 
 Depends on: CL9.
 

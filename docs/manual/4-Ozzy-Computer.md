@@ -455,3 +455,28 @@ These commands, and their hot keys, are only there in break mode. A step stops t
 `over` and `out` don't know which instructions call or return, as instruction sets differ, so they go by what each instruction does to the stack:
 * `over` stops at the first instruction the core is about to run whose address is the one after the current instruction, or whose `SP` is at or above where it was. A call pushes its return address, so what it calls, and what an interrupt runs, is below where it was, and runs through until it returns. So it stops at a jump's target, and in the caller after a return, and a recursive call that reaches the same address deeper in the stack stops there too.
 * `out` stops after the first instruction that leaves `SP` above where it was, and `IP` the word just below the new `SP`, which it popped. So it stops in the caller after [RET](2.2-Default-Instruction-Set.md#ret), [RETC](2.2-Default-Instruction-Set.md#retc), or [IRT](2.2-Default-Instruction-Set.md#irt), however the function used its stack, and not after [FEND](2.2-Default-Instruction-Set.md#fend), which pops `FP`.
+
+A **location**, in the debugger's commands, is absolute or relative to a module. A relative one is always in brackets, after its module's name if it gives one, so it is never read as an address, and a label is never read as a module's name:
+* **Absolute:** an address, `<bank>:<address>` in hexadecimal (`0:1200`).
+* **Relative:** `["<module>"] "[" <place> "]"`, where the module's name is a string, as a name can hold any printable character (`"<LOADER>"`), matched in any case. The place is one of:
+  * a source line, `"<file>":<line>`, the line in decimal, matched against the end of each module's source file paths (`["loader.oza":42]`), which is the first line at or after it that wrote code;
+  * a label, `<label>` or `<label>+<n>`, the offset in hexadecimal (`[MAIN@LOOP+2]`), matched in any case;
+  * an offset in a segment, `<segment>:<offset>`, the segment's index from 0 in decimal, and the offset in hexadecimal (`"OZOS.SYS"[0:1A0]`).
+
+Without a module, a place is in every module that has it (`[MAIN@LOOP]`), and with one, only in that module (`"OZOS.SYS"[MAIN@LOOP+2]`), or in each module of that name. In a module's name or a file, `""` is a `"`, as in program source, so any name can be written.
+
+A **breakpoint** stops the Ozzy before a core runs the instruction at its location, wherever that is in each place it is. Each has an id, which never changes, and the next one set gets the next id. A breakpoint is kept as it was written, and found again whenever a module of its name loads, is replaced, or gets a map, so it follows a program that is rebuilt and loaded somewhere else: one on a label follows the label, one on a source line the line, one on a segment's offset stays at that offset, and an absolute one at its address. One on a module, label, or line that isn't loaded is **pending**, until one that has it loads. They are kept through restarts and power cycles, so one set in the operating system stops it on every boot. A relative breakpoint stops only the cores its module runs on, an absolute one any core, and either can be given a core of its own, or all. A disabled breakpoint stops nothing, but is kept, and found again as the others are.
+
+| Command                             | What                                                                                          |
+| ----------------------------------- | --------------------------------------------------------------------------------------------- |
+| `bp set <location> [core <n> \| all]` | Sets a breakpoint, on its module's cores, on core `n`, or on all, and says its id and where it is |
+| `bp clear <id> \| all`              | Clears a breakpoint, or all of them                                                           |
+| `bp toggle <location>`              | Clears every breakpoint at the location's address, or sets one there if there are none        |
+| `bp enable <id> \| all`             | Enables a breakpoint, or all of them                                                          |
+| `bp disable <id> \| all`            | Disables a breakpoint, or all of them, keeping it to enable again                             |
+| `bp switch <location>`              | Disables every breakpoint at the location's address, or enables them if all are disabled      |
+| `bp list`                           | Lists the breakpoints, in the log, which it shows: each one's id, location, cores if it was given them, and where it is set (`2: "OZOS.SYS"[MAIN@LOOP], set at 2:1012`), or that it is pending, or disabled |
+| `module list`                       | Lists the modules, in the log, which it shows: each one's id, name, cores, the words its segments cover, and whether it has a map (`2: "OZOS.SYS", core 0, at 2:1000-11FF, with a map`) |
+| `module map "<name>" "<map>"`       | Gives the modules of that name the map file `map` on the host, now and whenever one loads, through restarts and power cycles, before the places it would be found |
+
+These commands are there whenever the Ozzy is on, in break mode or not. `bp toggle` and `bp switch` act on the breakpoints at one address, however they were written, so a location in several places fails them, listing where it is, to name its module or give an address. At a location that isn't loaded, they act on the pending breakpoints written as it is, in any case, so `bp toggle` sets one there, and clears it again. `bp switch` keeps the breakpoints, so one given a core of its own isn't lost. In `module map`, the name is written as in a location, with `""` for a `"`, and the map as an image is.

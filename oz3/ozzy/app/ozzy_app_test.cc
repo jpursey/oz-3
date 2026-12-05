@@ -930,10 +930,10 @@ TEST_F(OzzyAppTest, FocusMovesToTheLogWhichScrolls) {
   AddFrame({kKeyF6, 'x'});
   EXPECT_EQ(RunAppForFrames({}), 0);
   const std::string newest = GetViewText("log", 0);
-  EXPECT_THAT(newest, HasSubstr("quit"));
+  EXPECT_THAT(newest, HasSubstr("module"));
   const std::string scrolled = GetViewText("log", 1);
   EXPECT_NE(scrolled, newest);
-  EXPECT_THAT(scrolled, Not(HasSubstr("quit")));
+  EXPECT_THAT(scrolled, Not(HasSubstr("module")));
 
   // F6 from the log went to the prompt, past the machine.
   EXPECT_EQ(GetViewText("log", 2), scrolled);
@@ -1384,6 +1384,26 @@ TEST_F(OzzyAppTest, StopEntersBreakMode) {
                                          "Core 0 is at 0:100B."));
   EXPECT_THAT(GetShownNames(), Contains("prompt"));
   EXPECT_EQ(GetFrame(-1).focus_area, ViewArea::kFooter);
+}
+
+TEST_F(OzzyAppTest, BreakpointCommandsWhileTheOzzyIsOn) {
+  AddFrame({kPanelKey});
+  AddLine("bp set 0:0");
+  AddLine("off");
+  AddLine("bp list");
+  AddFrame({kKeyEscape});
+  AddLine("on");  // Stops at once, at the breakpoint.
+  AddLine("bp list");
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_THAT(GetViewText("error", 3), HasSubstr("Unknown command \"bp\""));
+  EXPECT_EQ(GetViewText("status"), "Stopped: core 0 at breakpoint 1");
+  EXPECT_THAT(
+      GetLogLines(),
+      ElementsAre("> bp set 0:0", "Breakpoint 1: 0:0000, set at 0:0000.",
+                  "> off", "The Ozzy is off.", "> bp list",
+                  HasSubstr("Unknown command"), "> on", "The Ozzy is on.",
+                  "Stopped: core 0 at breakpoint 1", HasSubstr("Core 0 is at"),
+                  "> bp list", "1: 0:0000, set at 0:0000"));
 }
 
 TEST_F(OzzyAppTest, StepAndOverByHotKey) {
