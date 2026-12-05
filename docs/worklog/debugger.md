@@ -1227,33 +1227,64 @@ Depends on: CL10.
 - By hand: `ozzyterm`'s panel, switching layouts and areas (left for the
   user).
 
-### CL12 [ ] ozzy/app, manual: The debugger's views
+### CL12 [ ] ozzy/app, manual: The registers view
 
 Depends on: CL9, CL11.
 
-- `CodeView`, `RegistersView`, and `MemoryView`, placed in break mode, with
-  their keys and focus, `code`, the memory and log views placed again with the
-  layout, and `bp toggle` (F9) and `bp switch` (Ctrl+F9) at the code view's
-  selected line.
-- Manual: the views, in the Debugging section.
+- `RegistersView`, and how break mode places the debugger's views: added to
+  the view set at `OnEnter`, shown as `view` last left them, and dropped at
+  `OnExit`, with the `Debug` tab on the right, and the machine view taking no
+  keys while stopped, so F6 passes over it.
+- Manual: the registers view, and the debugger's views in break mode, in the
+  Debugging section.
 
 **Verify**
 - Standard checks.
-- Unit tests, with `view_testing.h`: each view's text at a stop, with source,
-  without a map, with several cores, with breakpoints enabled and disabled,
-  and with memory across a module's end, with words of single and packed
-  characters; the code view scrolling through source and disassembly, moving
-  between a module's files, and switching to disassembly; the memory view
-  scrolling by rows, pages, memory pages, and banks; F9 and Ctrl+F9 at a
-  source line, a label, and an address; F6 passing over the machine view;
-  `view` hiding a view through later stops; the memory view in its own tab in
-  the full layout and beside the log in the between layout.
+- Unit tests, with `view_testing.h`: the registers view's text at a stop, with
+  one core and with several, cores partway through an instruction, and each
+  core's state; the view added and dropped with break mode; F6 passing over the
+  machine view; `view` hiding the view through later stops.
+- By hand: the registers at a stop in `ozzyterm` (left for the user).
+
+### CL13 [ ] ozzy/app, manual: The code view
+
+Depends on: CL12.
+
+- `CodeView` in the `Debug` tab, above the registers, with its keys, focus at
+  each stop, `code`, and `bp toggle` (F9) and `bp switch` (Ctrl+F9) at its
+  selected line.
+- Manual: the code view, in the Debugging section.
+
+**Verify**
+- Standard checks.
+- Unit tests, with `view_testing.h`: the code view's text at a stop, with
+  source, without a map, and with breakpoints enabled and disabled; scrolling
+  through source and disassembly, moving between a module's files, and
+  switching to disassembly; `code` at a file, a line, a label, and an address;
+  F9 and Ctrl+F9 at a source line, a label, and an address; focus at a stop.
 - By hand: stepping through the boot ROM and the loader in `ozzyterm` (left for
   the user).
 
-### CL13 [ ] ozzy/app, manual: The modules view
+### CL14 [ ] ozzy/app, manual: The memory view
 
 Depends on: CL12.
+
+- `MemoryView` on the bottom, with its keys, `mem`, and the memory and log
+  views placed again whenever the layout changes.
+- Manual: the memory view, in the Debugging section.
+
+**Verify**
+- Standard checks.
+- Unit tests, with `view_testing.h`: the memory view's text at a stop, with
+  memory across a module's end, labels, and words of single and packed
+  characters; scrolling by rows, pages, memory pages, and banks, and Home;
+  `mem` moving it and selecting its tab; the view in its own tab in the full
+  layout and beside the log in the between layout, following layout changes.
+- By hand: the memory view in `ozzyterm`'s layouts (left for the user).
+
+### CL15 [ ] ozzy/app, manual: The modules view
+
+Depends on: CL13.
 
 - `ModulesView` on the left, opening and closing modules, and showing a file
   or a module's start in the code view.
