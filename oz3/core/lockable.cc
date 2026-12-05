@@ -56,7 +56,7 @@ void Lockable::Unlock() {
     if (lock_.Exists()) {
       lock_->lockable_ = this;
       if (lock_->component_ != nullptr) {
-        lock_->component_->WakeForLock({});
+        lock_->component_->WakeInCycle({});
       }
       OnLocked();
       break;

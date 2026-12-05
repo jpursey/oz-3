@@ -23,7 +23,7 @@ them. A device:
   cycle, until its ports, its pages, a lock it asked for, the host, or a
   deadline wake it. Sleeping
   belongs to every `ExecutionComponent`, so coprocessors can use it too, and
-  cores could later (the backlog's *Sleeping cores*).
+  idle and waiting cores now do (see `CpuCore` in `oz3/core/cpu_core.h`).
 
 No real device exists yet: the screen, keyboard, and teletype are the
 backlog's *Console devices*, in a new `devices` library. Core's own tests use a
@@ -192,16 +192,20 @@ device finds the port locked, and waits its turn as for any lock. Locks still
 decide the order; waking only spares a component the cycles with nothing to
 do.
 
-The one exception is a lock's grant, which wakes a component the processor
+The one exception is a lock's grant (and, since, a core changed by another
+core), which wakes a component the processor
 hasn't stepped yet in the cycle in time to run in it, and one it has for the
 next cycle. So a component uses a lock in the same cycle whether it slept or
 checked for it every cycle, and the handoff is as [Devices](#devices)
 describes.
 
 While a component sleeps, its `GetCycles()` stays where it fell asleep, and
-waking catches it up to the processor, so its cycles never go backward. Cores
-never sleep yet: an idle or waiting core still runs every cycle (see the
-backlog's *Sleeping cores*).
+waking catches it up to the processor, so its cycles never go backward. Idle
+and waiting cores sleep too (see `CpuCore` in `oz3/core/cpu_core.h`), waking at
+the cycle they would have reached by checking every cycle: a core changes
+another, or raises an interrupt on it, with `WakeInCycle`, as a lock's grant
+wakes, so a core woken by a core before it in the order runs in the same
+cycle.
 
 ### Wiki
 
@@ -557,7 +561,7 @@ class ExecutionComponent : public Component {
 
   // For a Lockable granting a queued lock the component asked for: wakes it
   // in time to run in the current cycle, if it hasn't yet.
-  void WakeForLock(CoreInternal);
+  void WakeInCycle(CoreInternal);
 
   // For the Processor: gives the component the processor's clock, which
   // waking needs, and its step order, and runs one step when the processor
@@ -623,7 +627,7 @@ void AddComponent(CoreInternal, ExecutionComponent* component);
   index, then devices in the order added) is given to it with the clock, and
   the `Processor` sets `ProcessorClock::step` before each step, one store a
   step, and to `kStepsDone` when `Execute()` returns, so a grant from the host
-  wakes for the next cycle as `Wake()` does. `WakeForLock` wakes a component
+  wakes for the next cycle as `Wake()` does. `WakeInCycle` wakes a component
   whose step order is later than the clock's for the cycle before the
   processor's count, so it runs in the current one.
 - A `Lock` keeps the component it names only if it is queued, and

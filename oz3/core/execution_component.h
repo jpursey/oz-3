@@ -45,9 +45,9 @@ struct ProcessorClock {
 // A component with nothing to do can end an Execute() asleep, and isn't run
 // again until it is woken: by Wake(), from anywhere, or by the deadline it gave
 // Sleep(). A woken component runs at the cycle after the wake, whoever woke it,
-// but for a lock it asked for being granted (see WakeForLock). While it sleeps,
-// its cycles stay where it fell asleep, and waking catches them up to the
-// processor's, so they never go backward.
+// but for a lock it asked for being granted, and a core changed by another core
+// (see WakeInCycle). While it sleeps, its cycles stay where it fell asleep, and
+// waking catches them up to the processor's, so they never go backward.
 class ExecutionComponent : public Component {
  public:
   //----------------------------------------------------------------------------
@@ -85,12 +85,13 @@ class ExecutionComponent : public Component {
     }
   }
 
+  // Wakes the component if it is asleep, in time to run in the current cycle if
+  // the processor hasn't stepped it yet in it, and otherwise as Wake() does. So
+  // it sees what woke it in the same cycle as if it had checked every cycle.
   // Called by a Lockable when it grants a queued lock the component asked for
-  // (see Lockable::RequestLock). Wakes the component if it is asleep, in time
-  // to run in the current cycle if the processor hasn't stepped it yet in it,
-  // and otherwise as Wake() does. So it uses the lock in the same cycle as if
-  // it had checked for it every cycle.
-  void WakeForLock(CoreInternal) {
+  // (see Lockable::RequestLock), and by a CpuCore for whatever changes another
+  // core.
+  void WakeInCycle(CoreInternal) {
     // Due at the cycle before the processor's count, the component runs in the
     // current cycle, if the processor's steps haven't passed it yet.
     if (clock_ != nullptr) {

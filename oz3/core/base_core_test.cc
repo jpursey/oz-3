@@ -5,6 +5,7 @@
 
 #include "oz3/core/base_core_test.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "oz3/core/instruction_compiler.h"
@@ -12,6 +13,10 @@
 namespace oz3 {
 
 bool BaseCoreTest::Init(InitConfig config) {
+  DestroyProcessor();
+  instructions_by_op_.clear();
+  instructions_by_name_.clear();
+  macros_.clear();
   if (instruction_set_ == nullptr) {
     InstructionError error;
     instruction_set_ = CompileInstructionSet(def_, &error);
@@ -207,8 +212,11 @@ bool BaseCoreTest::ExecuteUntil(int core, absl::FunctionRef<bool()> condition) {
 
 Cycles BaseCoreTest::CyclesUntilIp(uint16_t ip,
                                    absl::FunctionRef<void()> each_cycle) {
+  // A core's cycles stay where it fell asleep, and catch up to the processor's
+  // once it runs again, so a core that slept starts at the processor's.
   const CoreState& state = states_[0];
-  const Cycles start_cycles = state.core.GetCycles();
+  const Cycles start_cycles =
+      std::max(state.core.GetCycles(), processor_->GetCycles());
   if (!ExecuteUntil([&] {
         each_cycle();
         return state.ip == ip;

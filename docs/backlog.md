@@ -364,23 +364,6 @@ Ask the file system whether two paths are the same file instead, once Game
 Bits' canonical paths resolve case and links, and `gb::FileSystem` lets a
 caller ask for one.
 
-## Sleeping cores
-
-- **Layers:** core
-- **Size:** small
-- **Feature workflow:** no
-- **Depends on:** nothing
-- **Background:** [devices-in-core.md](worklog/devices-in-core.md) (Sleeping);
-  `CpuCore::State` in `oz3/core/cpu_core.h`
-
-An idle core (`HALT`, or never started) still runs every cycle, only to find
-it has nothing to do, as does a core in `WAIT`. Let them sleep as devices do:
-an idle core until an interrupt, `CRUN`, or `Reset` wakes it, and a waiting
-core also until its wait ends (a deadline), so a machine of mostly idle cores,
-as an Ozzy usually is, costs little to run. Cycle counts don't change: a
-woken core must run at the same cycle it would have by polling, which the
-existing core and instruction set tests check.
-
 ## Order-independent lock handoff
 
 - **Layers:** core
@@ -401,7 +384,7 @@ nothing measurable, as the run order was kept for speed. It changes cycle
 counts where components contend for a lock, so the tests that pin the
 handoff down change with it, as does the wake of a component asleep waiting
 for a lock, which keeps it to the same handoff
-(`ExecutionComponent::WakeForLock`).
+(`ExecutionComponent::WakeInCycle`).
 
 ## Coprocessors
 
