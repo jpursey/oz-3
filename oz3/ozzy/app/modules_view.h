@@ -22,9 +22,9 @@ namespace oz3 {
 
 // The modules of a stopped processor ("modules"), in memory order, each with
 // its name and id, and under it, while it is open, the source files its map
-// names, in the map's order. A module opens with a "▾", and closes with a "▸".
-// One without a map has no files, and no mark. A file that doesn't read is
-// faint.
+// names, in the map's order. An open module is marked "▾", and a closed one
+// "▸". One without a map has no files, and no mark. A file that doesn't read
+// is faint.
 //
 // ```
 // ▾ <BOOTROM> 0
