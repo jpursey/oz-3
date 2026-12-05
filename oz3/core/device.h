@@ -82,7 +82,9 @@ class Device : public ExecutionComponent {
   std::unique_ptr<Lock> LockPort(int port);
 
   // Returns any memory bank, to lock and use as shared memory. The bank must be
-  // in the range [0, kMaxMemoryBanks).
+  // in the range [0, kMaxMemoryBanks). A device that sleeps while it waits for
+  // a bank's lock (or its own pages', through its MemoryMap) names itself when
+  // it asks for it (`RequestLock(this)`), so the grant wakes it.
   MemoryBank* GetMemory(int bank);
 
   // Returns the number of interrupts the device is wired to.

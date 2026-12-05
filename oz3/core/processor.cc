@@ -112,13 +112,13 @@ Cycles Processor::Execute(Cycles cycles) {
             << "Core " << i << " ended a step without a cycle, not at a trap";
       }
     }
-    const int device_count = static_cast<int>(devices_.size());
-    for (int i = 0; i < device_count; ++i) {
-      Device* const device = devices_[i].get();
+    int step = GetDeviceStepOrder(0);
+    for (const std::unique_ptr<Device>& device : devices_) {
       if (device->GetDueCycle() < cycle) {
-        clock_.step = GetDeviceStepOrder(i);
+        clock_.step = step;
         device->Step({});
       }
+      ++step;
     }
   }
   clock_.step = ProcessorClock::kStepsDone;
