@@ -60,7 +60,7 @@ constexpr std::string_view kImagePath = "temp:/a.ozd";
 constexpr std::string_view kMapFolder = "temp:/maps";
 constexpr std::string_view kOsMapPath = "temp:/os.oz3m";
 
-// An image in memory, whose protocol doesn't open a file that is open.
+// An image in memory, as most tests of the app have.
 constexpr std::string_view kMemoryImagePath = "mem:/a.ozd";
 
 // The most time a test runs the Ozzy for, in steps of kRunStep.
@@ -175,7 +175,7 @@ void ExpectMap(const DebugModule* module, const ProgramMap& map) {
 
 // Tests of the host's debugger, which boot a system disk in drive A:. The host
 // reads a map on a disk from its image while the drive has it open, so the
-// images are files in a new temporary folder, which open as a host's do.
+// images are files in a new temporary folder, as a host's are, and in memory.
 class OzzyHostDebuggerTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -371,17 +371,16 @@ TEST_F(OzzyHostDebuggerTest, BootGivesTheModulesTheirMaps) {
   EXPECT_TRUE(image_after == image_before);
 }
 
-TEST_F(OzzyHostDebuggerTest, NoMapOnADiskWhoseImageDoesntOpenTwice) {
-  ASSERT_NE(MakeSystemDisk(GetDefaultLoaderBootArea(), kOsSource,
-                           /*os_map=*/true, kMemoryImagePath),
-            nullptr);
+TEST_F(OzzyHostDebuggerTest, MapOnADiskWhoseImageIsInMemory) {
+  std::unique_ptr<AsmProgram> os =
+      MakeSystemDisk(GetDefaultLoaderBootArea(), kOsSource,
+                     /*os_map=*/true, kMemoryImagePath);
+  ASSERT_NE(os, nullptr);
   std::unique_ptr<OzzyHost> host = CreateHost({}, kMemoryImagePath);
   ASSERT_NE(host, nullptr);
 
   EXPECT_TRUE(Boot(*host).halted);
-  const DebugModule* const os = host->GetDebugger()->GetModule(kOsId);
-  ASSERT_NE(os, nullptr);
-  EXPECT_EQ(os->map, nullptr);
+  ExpectMap(host->GetDebugger()->GetModule(kOsId), os->GetMap());
 }
 
 TEST_F(OzzyHostDebuggerTest, MapFoundInTheSettingsMaps) {
