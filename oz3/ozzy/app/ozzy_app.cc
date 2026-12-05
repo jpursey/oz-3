@@ -269,6 +269,7 @@ void OzzyApp::BreakMode::OnEnter() {
     core = stops.front().core;
   }
   SetCurrentCore(core);
+  app_->modules_view_.Show(debugger_, app_->host_->GetSourceFiles());
 
   // The log keeps where each core that stopped is, as the views show only the
   // latest stop. It isn't shown, so the stop moves no view but the panel's.
@@ -348,6 +349,7 @@ void OzzyApp::BreakMode::OnExit() {
     debugger_view.shown = app_->views_.IsShown(debugger_view.view);
   }
   view_registrations_.clear();
+  app_->modules_view_.Clear();
   app_->code_view_.Clear();
   app_->registers_view_.Clear();
   command_registrations_.clear();
@@ -426,7 +428,12 @@ OzzyApp::OzzyApp() {
   views_.SetFocus(&machine_view_);
   RegisterCommands();
 
-  // The debugger's views, which break mode adds, shown at first.
+  // The debugger's views, which break mode adds, shown at first, but for the
+  // modules, which `view modules` shows.
+  debugger_views_.push_back(
+      {.view = &modules_view_,
+       .placement = {.area = ViewArea::kLeft, .tab = "Modules"},
+       .shown = false});
   debugger_views_.push_back(
       {.view = &code_view_,
        .placement = {.area = ViewArea::kRight, .tab = "Debug", .order = 0}});
@@ -793,6 +800,13 @@ void OzzyApp::SetPanelOpen(bool open) {
   // have focus.
   views_.SetToolViewsShown(open);
   views_.SetFocus(open ? static_cast<View*>(&prompt_view_) : &machine_view_);
+}
+
+void OzzyApp::RevealCodeView() {
+  views_.Reveal(&code_view_);
+  if (views_.IsDrawn(&code_view_)) {
+    views_.SetFocus(&code_view_);
+  }
 }
 
 std::string OzzyApp::GetStatusText() const {
