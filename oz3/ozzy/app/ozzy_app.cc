@@ -428,10 +428,12 @@ OzzyApp::OzzyApp() {
   views_.SetFocus(&machine_view_);
   RegisterCommands();
 
-  // The debugger's views, which break mode adds, shown at first.
+  // The debugger's views, which break mode adds, shown at first, but for the
+  // modules, which `view modules` shows.
   debugger_views_.push_back(
       {.view = &modules_view_,
-       .placement = {.area = ViewArea::kLeft, .tab = "Modules"}});
+       .placement = {.area = ViewArea::kLeft, .tab = "Modules"},
+       .shown = false});
   debugger_views_.push_back(
       {.view = &code_view_,
        .placement = {.area = ViewArea::kRight, .tab = "Debug", .order = 0}});

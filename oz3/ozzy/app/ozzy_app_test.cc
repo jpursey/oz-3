@@ -279,9 +279,10 @@ class OzzyAppTest : public ::testing::Test {
   }
 
   // Returns the keys that move focus from the code view, which has it at a
-  // stop, back past the modules view to the prompt.
+  // stop, back to the prompt, with the modules view and the log hidden, as
+  // they are at first.
   static std::vector<uint16_t> GetKeysToPromptAtStop() {
-    return {kKeyF6 | kKeyShift, kKeyF6 | kKeyShift};
+    return {kKeyF6 | kKeyShift};
   }
 
   // Adds a frame that moves focus to the prompt at a stop, and types `line`
@@ -1706,17 +1707,23 @@ TEST_F(OzzyAppTest, CodeViewIsFocusedAtEachStopAndFollowsTheSteps) {
 TEST_F(OzzyAppTest, ModulesViewShowsAModuleInTheCodeView) {
   LoadAtFirstPowerOn(kBreakThenCall);
   AddFrame();
-  AddFrame({kKeyF6 | kKeyShift});
+  AddLineAtStop("view modules");
+  AddFrame({kKeyF6});
   AddFrame({kKeyEnter});
   AddFrame({kKeyF5});
   EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_THAT(GetViewText("modules", 0),
+
+  // It is hidden until `view modules` shows it, and the log stays hidden.
+  EXPECT_THAT(GetShownNames(0), Not(Contains("modules")));
+  EXPECT_THAT(GetShownNames(1),
+              AllOf(Contains("modules"), Not(Contains("log"))));
+  EXPECT_THAT(GetViewText("modules", 1),
               StartsWith(Utf8(U"\u25BE <BOOTROM> 0\n")));
-  EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kLeft);
+  EXPECT_EQ(GetFrame(2).focus_area, ViewArea::kLeft);
 
   // Enter shows the boot ROM's start, and focuses the code view.
-  EXPECT_THAT(GetViewText("code", 2), StartsWith("\"<BOOTROM>\" "));
-  EXPECT_EQ(GetFrame(2).focus_area, ViewArea::kRight);
+  EXPECT_THAT(GetViewText("code", 3), StartsWith("\"<BOOTROM>\" "));
+  EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kRight);
   EXPECT_THAT(GetShownNames(), Not(Contains("modules")));
 }
 
@@ -1739,18 +1746,16 @@ TEST_F(OzzyAppTest, FocusPassesOverTheMachineWhileStopped) {
   AddFrame({kKeyF6 | kKeyShift});
   AddFrame({kKeyF6 | kKeyShift});
   AddFrame({kKeyF6 | kKeyShift});
-  AddFrame({kKeyF6 | kKeyShift});
   EXPECT_EQ(RunAppForFrames({}), 0);
 
-  // The modules, the code view, the log, and the prompt take keys, and the
-  // machine and the registers don't.
+  // The code view, the log, and the prompt take keys, and the machine and the
+  // registers don't. The modules view is hidden at first.
   EXPECT_EQ(GetFrame(0).focus_area, ViewArea::kRight);
   EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kBottom);
   EXPECT_EQ(GetFrame(2).focus_area, ViewArea::kFooter);
   EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kBottom);
   EXPECT_EQ(GetFrame(4).focus_area, ViewArea::kRight);
-  EXPECT_EQ(GetFrame(5).focus_area, ViewArea::kLeft);
-  EXPECT_EQ(GetFrame(6).focus_area, ViewArea::kFooter);
+  EXPECT_EQ(GetFrame(5).focus_area, ViewArea::kFooter);
 }
 
 TEST_F(OzzyAppTest, ViewHidesTheRegistersThroughLaterStops) {
