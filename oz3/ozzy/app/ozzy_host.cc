@@ -108,12 +108,6 @@ OzzyHost::OzzyHost(OzzySettings settings, gb::ValidatedContext context)
   }
 }
 
-void OzzyHost::ForgetSourceFiles() {
-  if (source_files_ != nullptr) {
-    source_files_->ForgetFiles();
-  }
-}
-
 OzzyHost::~OzzyHost() { PowerOff(); }
 
 absl::Status OzzyHost::PowerOn() {
@@ -282,6 +276,12 @@ absl::Status OzzyHost::SetModuleMap(std::string_view name,
   module_maps_[absl::AsciiStrToUpper(name)] = std::move(map);
   ForgetSourceFiles();
   return absl::OkStatus();
+}
+
+void OzzyHost::ForgetSourceFiles() {
+  if (source_files_ != nullptr) {
+    source_files_->ForgetFiles();
+  }
 }
 
 void OzzyHost::OnPowerRequest(PowerRequest request) {

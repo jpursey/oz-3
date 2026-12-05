@@ -136,6 +136,15 @@ class CodeView final : public View {
   // Returns the address after the instruction at `address`.
   DebugAddress GetNextAddress(DebugAddress address) const;
 
+  // Returns the address `count` instructions after `address`, or before it if
+  // negative, as GetNextAddress and GetPreviousAddress step.
+  DebugAddress StepAddress(DebugAddress address, int count) const;
+
+  // Returns whether the selected instruction is in `rows` rows from `top`, or
+  // is one of `instructions`.
+  bool IsSelectedShown(DebugAddress top, int rows) const;
+  bool IsSelectedIn(absl::Span<const DebugInstruction> instructions) const;
+
   // Moves the selected line by `lines`, back if negative, and the top line
   // with it by `scroll`, as laid out in `rows` rows.
   void MoveSource(int lines, int scroll, int rows);

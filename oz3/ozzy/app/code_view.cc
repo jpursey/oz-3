@@ -209,11 +209,14 @@ void CodeView::Update() {
   // been read again, from a command.
   if (file_ >= 0) {
     const DebugModule* const module = debugger_->GetModule(module_);
-    if (module == nullptr || module->map != map_ || GetLines().empty()) {
+    const int count = static_cast<int>(GetLines().size());
+    if (module == nullptr || module->map != map_ || count == 0) {
       ShowAddress(core_address_);
-    } else if (GetLines().size() != line_code_.size()) {
+    } else if (count != static_cast<int>(line_code_.size())) {
       ReadLineCode(*module);
-      ShowFile(module_, file_, selected_line_);
+      selected_line_ = std::clamp(selected_line_, 0,
+                                  static_cast<int>(line_code_.size()) - 1);
+      Changed();
     }
   }
 
@@ -310,37 +313,18 @@ void CodeView::MoveSource(int lines, int scroll, int rows) {
 }
 
 void CodeView::MoveDisassembly(int lines, int scroll, int rows) {
-  const bool down = lines > 0;
-  DebugAddress top = GetTopAddress(rows);
-  for (; lines < 0; ++lines) {
-    selected_address_ = GetPreviousAddress(selected_address_);
-  }
-  for (; lines > 0; --lines) {
-    selected_address_ = GetNextAddress(selected_address_);
-  }
-  for (; scroll < 0; ++scroll) {
-    top = GetPreviousAddress(top);
-  }
-  for (; scroll > 0; --scroll) {
-    top = GetNextAddress(top);
-  }
+  const DebugAddress top = StepAddress(GetTopAddress(rows), scroll);
+  selected_address_ = StepAddress(selected_address_, lines);
 
   // The selected instruction is kept in view, at the top if it moved above
   // it, or at the bottom if below.
-  const std::vector<DebugInstruction> shown =
-      debugger_->Disassemble(core_, top, rows);
-  const auto in_view = [this](const DebugInstruction& instruction) {
-    return instruction.address == selected_address_;
-  };
-  if (std::none_of(shown.begin(), shown.end(), in_view)) {
-    top = selected_address_;
-    if (down) {
-      for (int row = 1; row < rows; ++row) {
-        top = GetPreviousAddress(top);
-      }
-    }
+  if (IsSelectedShown(top, rows)) {
+    top_address_ = top;
+  } else if (lines > 0) {
+    top_address_ = StepAddress(selected_address_, -(rows - 1));
+  } else {
+    top_address_ = selected_address_;
   }
-  top_address_ = top;
   Changed();
 }
 
@@ -351,20 +335,21 @@ void CodeView::GoToEnd(bool end) {
     Changed();
     return;
   }
-  DebugAddress address = {.bank = selected_address_.bank, .address = 0};
-  if (const std::optional<DebugAddressInfo> info =
-          debugger_->FindAddress(selected_address_);
-      info.has_value()) {
-    const DebugSegment& segment =
-        debugger_->GetModule(info->module)->segments[info->segment];
-    address = GetSegmentAddress(segment, 0);
-    if (end) {
-      address = GetPreviousAddress(GetSegmentAddress(segment, segment.size));
-    }
-  } else if (end) {
-    address.address = 0xFFFF;
+  const std::optional<DebugAddressInfo> info =
+      debugger_->FindAddress(selected_address_);
+  if (!info.has_value()) {
+    const uint16_t address = end ? 0xFFFF : 0;
+    ShowDisassembly({.bank = selected_address_.bank, .address = address});
+    return;
   }
-  ShowDisassembly(address);
+  const DebugSegment& segment =
+      debugger_->GetModule(info->module)->segments[info->segment];
+  if (end) {
+    ShowDisassembly(
+        GetPreviousAddress(GetSegmentAddress(segment, segment.size)));
+  } else {
+    ShowDisassembly(GetSegmentAddress(segment, 0));
+  }
 }
 
 void CodeView::GoToFile(bool next) {
@@ -417,17 +402,34 @@ int CodeView::GetTopLine(int rows) const {
 }
 
 DebugAddress CodeView::GetTopAddress(int rows) const {
-  for (const DebugInstruction& instruction :
-       debugger_->Disassemble(core_, top_address_, rows)) {
+  if (IsSelectedShown(top_address_, rows)) {
+    return top_address_;
+  }
+  return StepAddress(selected_address_, -(rows / 3));
+}
+
+bool CodeView::IsSelectedShown(DebugAddress top, int rows) const {
+  return IsSelectedIn(debugger_->Disassemble(core_, top, rows));
+}
+
+bool CodeView::IsSelectedIn(
+    absl::Span<const DebugInstruction> instructions) const {
+  for (const DebugInstruction& instruction : instructions) {
     if (instruction.address == selected_address_) {
-      return top_address_;
+      return true;
     }
   }
-  DebugAddress top = selected_address_;
-  for (int row = 0; row < rows / 3; ++row) {
-    top = GetPreviousAddress(top);
+  return false;
+}
+
+DebugAddress CodeView::StepAddress(DebugAddress address, int count) const {
+  for (; count < 0; ++count) {
+    address = GetPreviousAddress(address);
   }
-  return top;
+  for (; count > 0; --count) {
+    address = GetNextAddress(address);
+  }
+  return address;
 }
 
 DebugAddress CodeView::GetPreviousAddress(DebugAddress address) const {
@@ -535,8 +537,11 @@ void CodeView::LayOutSource(TextContent& content) const {
 
 void CodeView::LayOutDisassembly(TextContent& content) const {
   const int rows = content.size.rows - 1;
-  const std::vector<DebugInstruction> instructions =
-      debugger_->Disassemble(core_, GetTopAddress(rows), rows);
+  std::vector<DebugInstruction> instructions =
+      debugger_->Disassemble(core_, top_address_, rows);
+  if (!IsSelectedIn(instructions)) {
+    instructions = debugger_->Disassemble(core_, GetTopAddress(rows), rows);
+  }
 
   // Labels are written in a column as wide as the widest shown.
   std::vector<std::string> labels;
