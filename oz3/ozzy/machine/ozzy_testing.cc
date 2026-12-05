@@ -191,6 +191,16 @@ std::string GetLoaderErrorStatus(int code) {
   return absl::StrFormat("ERROR: Loader error %02Xh", code);
 }
 
+DebugPortModule GetLoaderModule() {
+  return {.id = 1,
+          .drive = 0,
+          .name = "<LOADER>",
+          .cores = 0x01,
+          .segments = {{.bank = 0,
+                        .address = kLoaderStart,
+                        .size = DiskSuperblock::kBootAreaWords}}};
+}
+
 CpuCore::State GetState(Ozzy& ozzy) {
   return ozzy.GetProcessor()->GetCore(0)->GetState();
 }

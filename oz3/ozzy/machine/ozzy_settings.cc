@@ -56,6 +56,13 @@ static_assert(kOzzyKeyboardKeyStatePort + Keyboard::kKeyStatePorts <=
                       OzzySettings::kMinPorts,
               "The drives' ports must be after the keyboard's, and ports "
               "every Ozzy has");
+static_assert(kOzzyPowerPort < kOzzyKeyboardPort &&
+                  kOzzyKeyboardPort < kOzzyTeletypePort &&
+                  kOzzyTeletypePort < kOzzyTimerPort &&
+                  kOzzyTimerPort + Timer::kPorts <= kOzzyDebugPort &&
+                  kOzzyDebugPort < kOzzyKeyboardKeyStatePort,
+              "The power control's and debug port's ports must be apart from "
+              "the other devices' ports");
 static_assert(kOzzyScreenInterrupt < CpuCore::kInterruptCount &&
                   kOzzyKeyboardInterrupt < CpuCore::kInterruptCount &&
                   kOzzyTimerInterrupt < CpuCore::kInterruptCount,
@@ -73,8 +80,8 @@ static_assert(kOzzyKeyboardInterrupt < kOzzyDriveInterrupt &&
 // Keys
 //==============================================================================
 
-constexpr std::string_view kMachineKeys[] = {"clock_hz", "cores",   "ports",
-                                             "banks",    "devices", "drives"};
+constexpr std::string_view kMachineKeys[] = {
+    "clock_hz", "cores", "ports", "banks", "devices", "drives", "debug"};
 constexpr std::string_view kBankKeys[] = {"ram"};
 constexpr std::string_view kScreenKeys[] = {
     "type",          "columns",       "rows",      "refresh_hz",
@@ -90,6 +97,7 @@ constexpr std::string_view kDriveKeys[] = {"preset",
                                            "latency_ms",
                                            "slots",
                                            "image"};
+constexpr std::string_view kDebugKeys[] = {"maps"};
 
 //==============================================================================
 // Drive presets
@@ -144,8 +152,8 @@ std::string GetIndexPath(std::string_view path, int index) {
 // Errors are left in the reader's status.
 class OzzySettingsReader final {
  public:
-  // Relative image paths are from `folder`, which is normalized, and stay
-  // relative if it is empty.
+  // Relative paths are from `folder`, which is normalized, and stay relative if
+  // it is empty.
   explicit OzzySettingsReader(std::string_view folder) : folder_(folder) {}
 
   OzzySettings Read(const gb::ConfigReader& reader);
@@ -160,7 +168,8 @@ class OzzySettingsReader final {
   void ReadTimer(const gb::ConfigReader& device);
   void ReadDrives(const gb::ConfigReader& drives);
   void ReadDrive(const gb::ConfigReader& reader, OzzyDriveSettings* drive);
-  void ReadImage(const gb::ConfigReader& image, std::string* path);
+  void ReadDebug(const gb::ConfigReader& debug);
+  void ReadPath(const gb::ConfigReader& reader, std::string* path);
 
   const std::string folder_;
   OzzySettings settings_;
@@ -174,6 +183,7 @@ OzzySettings OzzySettingsReader::Read(const gb::ConfigReader& reader) {
     ReadBanks(reader.Get("banks"));
     ReadDevices(reader.Get("devices"));
     ReadDrives(reader.Get("drives"));
+    ReadDebug(reader.Get("debug"));
   }
   return std::move(settings_);
 }
@@ -331,23 +341,38 @@ void OzzySettingsReader::ReadDrive(const gb::ConfigReader& reader,
     hardware.latency = absl::Milliseconds(latency_ms);
   }
   reader.Get("slots").ReadInt(&drive->slots);
-  ReadImage(reader.Get("image"), &drive->image);
+  ReadPath(reader.Get("image"), &drive->image);
 }
 
-void OzzySettingsReader::ReadImage(const gb::ConfigReader& image,
-                                   std::string* path) {
-  if (image.IsMissing()) {
+void OzzySettingsReader::ReadDebug(const gb::ConfigReader& debug) {
+  if (!debug.ValidateMap(kDebugKeys)) {
+    return;
+  }
+  const gb::ConfigReader maps = debug.Get("maps");
+  if (!maps.ValidateArray()) {
+    return;
+  }
+  const int map_count = maps.GetArraySize();
+  settings_.debug.maps.assign(map_count, std::string());
+  for (int i = 0; i < map_count; ++i) {
+    ReadPath(maps.Get(i), &settings_.debug.maps[i]);
+  }
+}
+
+void OzzySettingsReader::ReadPath(const gb::ConfigReader& reader,
+                                  std::string* path) {
+  if (reader.IsMissing()) {
     return;
   }
   std::string text;
-  image.ReadString(&text);
+  reader.ReadString(&text);
   if (text.empty()) {
-    image.Reject("must be a path");
+    reader.Reject("must be a path");
     return;
   }
   *path = gb::NormalizePath(text);
   if (path->empty()) {
-    image.Reject(absl::StrCat("isn't a valid path: ", text));
+    reader.Reject(absl::StrCat("isn't a valid path: ", text));
     return;
   }
 
@@ -358,7 +383,8 @@ void OzzySettingsReader::ReadImage(const gb::ConfigReader& image,
   if (protocol.empty() && !gb::IsPathAbsolute(*path)) {
     *path = gb::NormalizePath(gb::JoinPath(folder_, *path));
     if (path->empty()) {
-      image.Reject(absl::StrCat("isn't a path in the config's folder: ", text));
+      reader.Reject(
+          absl::StrCat("isn't a path in the config's folder: ", text));
     }
   }
 }

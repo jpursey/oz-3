@@ -24,6 +24,7 @@ set(oz3_ozzy_machine_DEPS
   gb_parse
   oz3_asm
   oz3_core
+  oz3_devices_debug_port
   oz3_devices_disk_drive
   oz3_devices_keyboard
   oz3_devices_power_control
@@ -84,6 +85,7 @@ set(oz3_ozzy_testing_DEPS
   gmock
   oz3_asm
   oz3_core
+  oz3_devices_debug_port
   oz3_devices_power_control
   oz3_devices_screen
   oz3_disk

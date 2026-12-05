@@ -824,10 +824,14 @@ class DebugPort final : public Device {
 - `Ozzy` creates a `DebugPort` on port 5, and its machine table entry.
 - `Ozzy::Run` returns the cycles run when the processor stops early, and drops
   the time left over.
-- `boot_rom.oza` and `loader.oza` lay their records out in a few words of their
-  own memory, start each with `OUTS.ID` and write the rest with `OUTR.IW` in a
-  loop on `S`, and wait with `TSTP` for the last word to be taken before
-  starting the code.
+- `boot_rom.oza` lays its record out in its ROM, starts it with `OUTS.ID`, and
+  writes the rest with `OUTR.IW` in a loop on `S`. `loader.oza` has no room for
+  that (it fills its 222 words exactly), so it writes its record with `OUT` and
+  `OUTR` without waiting for each word, which the debug port's timing allows:
+  the name from its words for `OPEN`, and the rest from registers. The boot ROM
+  waits with `TSTP` for the last word to be taken before starting the code;
+  the loader needs no wait, as the port takes the last word long before the OS
+  runs, which leaves it 3 words of slack.
 - `OzzySettings` reads the config's `debug` map, and keeps its `maps` as paths,
   resolved as an image's are. The machine doesn't use them.
 
@@ -1102,7 +1106,7 @@ Depends on: nothing.
   word, a start dropping a record in progress, the table, and no
   callback in the context.
 
-### CL7 [ ] ozzy/machine, manual: The debug port in the Ozzy
+### CL7 [x] ozzy/machine, manual: The debug port in the Ozzy
 
 Depends on: CL1, CL6.
 

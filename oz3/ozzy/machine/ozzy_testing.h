@@ -20,6 +20,7 @@
 #include "gb/file/file_system.h"
 #include "oz3/asm/program_assembler.h"
 #include "oz3/core/cpu_core.h"
+#include "oz3/devices/debug_port/debug_port.h"
 #include "oz3/devices/power_control/power_control.h"
 #include "oz3/devices/screen/screen.h"
 #include "oz3/disk/disk_dir_entry.h"
@@ -241,6 +242,11 @@ inline constexpr int kLoaderErrorAddress = kBootRomStackEnd - 9;
 
 // Returns the status the boot ROM shows after a loader fails with `code`.
 std::string GetLoaderErrorStatus(int code);
+
+// Returns the debug port's module for the loader, as the boot ROM announces it
+// before starting it: the boot area's words in page 1, from drive A:, on core
+// 0.
+DebugPortModule GetLoaderModule();
 
 //==============================================================================
 // Core 0 and the screen

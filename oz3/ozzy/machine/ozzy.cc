@@ -103,6 +103,9 @@ std::array<uint16_t, kMachineTableSize> GetMachineTable(
     if (device_config.name == Ozzy::kPowerName) {
       WriteDeviceEntry(MachineDeviceType::kPower, device_config, settings.cores,
                        entries);
+    } else if (device_config.name == Ozzy::kDebugPortName) {
+      WriteDeviceEntry(MachineDeviceType::kDebugPort, device_config,
+                       settings.cores, entries);
     } else if (device_config.name == Ozzy::kScreenName) {
       WriteDeviceEntry(MachineDeviceType::kScreen, device_config,
                        settings.cores, entries);
@@ -174,6 +177,8 @@ absl::StatusOr<ProcessorConfig> GetProcessorConfig(
   }
   config.AddDevice(std::make_shared<PowerControlFactory>(
       Ozzy::kPowerName, PowerControlSettings{.port = kOzzyPowerPort}));
+  config.AddDevice(std::make_shared<DebugPortFactory>(
+      Ozzy::kDebugPortName, DebugPortSettings{.port = kOzzyDebugPort}));
   if (settings.screen.has_value()) {
     absl::StatusOr<std::unique_ptr<ScreenFactory>> screen =
         ScreenFactory::Create(Ozzy::kScreenName,
@@ -329,6 +334,8 @@ absl::StatusOr<std::unique_ptr<Ozzy>> Ozzy::Create(const OzzySettings& settings,
 
 Ozzy::Ozzy(std::unique_ptr<Processor> processor)
     : processor_(std::move(processor)),
+      debug_port_(
+          static_cast<DebugPort*>(processor_->GetDevice(kDebugPortName))),
       screen_(static_cast<Screen*>(processor_->GetDevice(kScreenName))),
       keyboard_(static_cast<Keyboard*>(processor_->GetDevice(kKeyboardName))),
       teletype_(static_cast<Teletype*>(processor_->GetDevice(kTeletypeName))),
@@ -356,8 +363,11 @@ Cycles Ozzy::Run(absl::Duration time) {
   const Cycles cycles =
       absl::IDivDuration(time * processor_->GetClockHz() + run_remainder_,
                          absl::Seconds(1), &run_remainder_);
-  processor_->Execute(cycles);
-  return cycles;
+  const Cycles ran = processor_->Execute(cycles);
+  if (processor_->GetStoppedCores() != 0) {
+    run_remainder_ = absl::ZeroDuration();
+  }
+  return ran;
 }
 
 }  // namespace oz3

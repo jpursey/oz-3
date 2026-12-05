@@ -43,15 +43,16 @@ inline constexpr int kOzzyBootRamPage = 1;
 //==============================================================================
 
 // The wiring of each device, which is the same in every Ozzy, so programs know
-// it: the power control's port, the screen's page and interrupt, the keyboard's
-// typed keys' port and interrupt and its first key state port, the teletype's
-// port, the timer's first port and interrupt, and the drives'. Interrupt cores
-// have bit n for core n. The keyboard's interrupt is shared, so each key is
-// handled by one core, while the screen's refresh and the timer's tick are news
-// for every core with a handler. A drive's completion is for core 0 alone, the
-// OS's, which issues the drives' commands, as a completion can be read only
-// once.
+// it: the power control's and the debug port's ports, the screen's page and
+// interrupt, the keyboard's typed keys' port and interrupt and its first key
+// state port, the teletype's port, the timer's first port and interrupt, and
+// the drives'. Interrupt cores have bit n for core n. The keyboard's interrupt
+// is shared, so each key is handled by one core, while the screen's refresh and
+// the timer's tick are news for every core with a handler. A drive's completion
+// is for core 0 alone, the OS's, which issues the drives' commands, as a
+// completion can be read only once.
 inline constexpr int kOzzyPowerPort = 0;
+inline constexpr int kOzzyDebugPort = 5;
 inline constexpr int kOzzyScreenBank = 0;
 inline constexpr int kOzzyScreenPage = 15;
 inline constexpr int kOzzyScreenInterrupt = 6;
@@ -143,6 +144,16 @@ DiskDriveSettings GetOzzyDriveSettings(int drive,
 // OzzySettings
 //==============================================================================
 
+// The settings for debugging an Ozzy's programs, which the host's debugger
+// uses, and the machine doesn't.
+struct OzzyDebugSettings {
+  bool operator==(const OzzyDebugSettings&) const = default;
+
+  // The folders and map files to look in for the maps of the modules the
+  // programs load, in the order to look.
+  std::vector<std::string> maps;
+};
+
 // Everything a host sets about an Ozzy: the processor, its memory, and which
 // devices it has, with their own settings. The defaults are the default Ozzy:
 // one core at 1 MHz, one bank, a screen, a keyboard, and a timer, with no
@@ -184,6 +195,9 @@ struct OzzySettings {
   // two with the same image. A drive with no image keeps its place, so a disk
   // in B: has an empty A: before it.
   std::vector<OzzyDriveSettings> drives;
+
+  // The settings for debugging its programs.
+  OzzyDebugSettings debug;
 };
 
 //==============================================================================
@@ -204,19 +218,20 @@ absl::Status ValidateOzzySettings(const OzzySettings& settings);
 // first thing to say about it.
 //
 // `path` is the config file's path, which errors begin with, if it isn't
-// empty. Drives' image paths are normalized, and relative ones with no
-// protocol are made from its folder, so a config and its disks move together.
-// Without a folder (an empty path, or a file name alone), they are kept
-// relative. One with a protocol (`file:disks/a.ozd`) is kept as written, so it
-// is relative to its protocol's current folder when it is opened.
+// empty. Drives' image paths and the debug settings' map paths are normalized,
+// and relative ones with no protocol are made from its folder, so a config and
+// its disks and maps move together. Without a folder (an empty path, or a file
+// name alone), they are kept relative. One with a protocol (`file:disks/a.ozd`)
+// is kept as written, so it is relative to its protocol's current folder when
+// it is opened.
 //
 // Returns an error naming where the first problem in the text is, by its line
 // and column and its setting, such as `hello.ozzy(12:5): devices[1].port:
 // unknown key`: a syntax error, an unknown key, a value of the wrong type, a
 // value that doesn't fit its setting, a second device of a type, a drive
-// with no preset, or an image that isn't a path. Then the settings must be
-// valid (see ValidateOzzySettings), which names the setting but not its place
-// in the text: `hello.ozzy: screen: page 15 of bank 0 is RAM`.
+// with no preset, or an image or map that isn't a path. Then the settings must
+// be valid (see ValidateOzzySettings), which names the setting but not its
+// place in the text: `hello.ozzy: screen: page 15 of bank 0 is RAM`.
 absl::StatusOr<OzzySettings> ReadOzzySettings(std::string text,
                                               std::string_view path = {});
 

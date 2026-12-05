@@ -29,6 +29,7 @@
 #include "oz3/core/cpu_core.h"
 #include "oz3/core/date_time.h"
 #include "oz3/core/processor.h"
+#include "oz3/devices/debug_port/debug_port.h"
 #include "oz3/devices/disk_drive/disk_drive.h"
 #include "oz3/devices/disk_drive/disk_drive_command.h"
 #include "oz3/devices/keyboard/keyboard.h"
@@ -267,6 +268,9 @@ DiskSuperblock::BootArea GetFailingBootArea(int code) {
 // key from the keyboard.
 void ExpectLoaderRan(Ozzy& ozzy) {
   ASSERT_TRUE(IsHalted(ozzy));
+  EXPECT_THAT(
+      ozzy.GetDebugPort()->GetModules(),
+      ::testing::UnorderedElementsAre(::testing::Pair(1, GetLoaderModule())));
   const CpuCore::Registers registers = GetRegisters(ozzy);
   EXPECT_EQ(registers[CpuCore::MB], 0);
   EXPECT_EQ(registers[CpuCore::BC], kLoaderStart);
@@ -482,6 +486,14 @@ TEST_F(BootRomTest, SourceKnowsTheLoader) {
        static_cast<uint32_t>(kLoaderErrorAddress - kBootRomStackEnd)},
       {"SIGNATURE_LOW", kBootSignature[0]},
       {"SIGNATURE_HIGH", kBootSignature[1]},
+  });
+}
+
+TEST_F(BootRomTest, SourceKnowsTheDebugPort) {
+  ExpectSourceConstants({
+      {"DEBUG_PORT", kOzzyDebugPort},
+      {"DEBUG_LOADED",
+       0x00010000 | static_cast<uint32_t>(DebugPortKind::kLoaded)},
   });
 }
 
@@ -818,6 +830,32 @@ TEST_F(BootRomTest, BootsTheLoader) {
   // Keys typed while it boots are thrown away, so none reach the loader.
   PressKeys(*ozzy, {kKeyEnter, 'x', kKeyEnter});
   ExpectLoaderRan(*ozzy);
+}
+
+TEST_F(BootRomTest, AnnouncesTheLoaderBeforeItRuns) {
+  // The host has the loader's record while core 0 is still in the boot ROM.
+  Ozzy* ozzy_ptr = nullptr;
+  std::vector<DebugPortRecord> records;
+  std::vector<uint16_t> record_bcs;
+  gb::Context context;
+  context.SetNew<DebugPortCallback>([&](const DebugPortRecord& record) {
+    records.push_back(record);
+    record_bcs.push_back(GetRegisters(*ozzy_ptr)[CpuCore::BC]);
+  });
+  OzzySettings settings;
+  settings.drives.resize(1);
+  absl::StatusOr<std::unique_ptr<Ozzy>> ozzy =
+      Ozzy::Create(settings, WithPowerCallback(std::move(context)));
+  ASSERT_TRUE(ozzy.ok()) << ozzy.status();
+  ozzy_ptr = ozzy->get();
+  (*ozzy)->GetDrive('A')->AttachImage(MakeSystemImage());
+  Settle(**ozzy);
+  EXPECT_THAT(records, ::testing::IsEmpty());
+  PressEnter(**ozzy);
+  ExpectLoaderRan(**ozzy);
+  EXPECT_THAT(records,
+              ::testing::ElementsAre(DebugPortRecord(GetLoaderModule())));
+  EXPECT_THAT(record_bcs, ::testing::ElementsAre(0));
 }
 
 TEST_F(BootRomTest, BootsTheLoaderWithLeastRam) {

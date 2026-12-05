@@ -625,6 +625,52 @@ TEST(OzzySettingsTest, ReadDrivesAreValidated) {
 }
 
 //==============================================================================
+// Debugging
+//==============================================================================
+
+TEST(OzzySettingsTest, NoDebugMaps) {
+  absl::StatusOr<OzzySettings> settings = ReadOzzySettings("");
+  ASSERT_TRUE(settings.ok()) << settings.status();
+  EXPECT_THAT(settings->debug.maps, IsEmpty());
+  settings = ReadOzzySettings("debug: {}");
+  ASSERT_TRUE(settings.ok()) << settings.status();
+  EXPECT_THAT(settings->debug.maps, IsEmpty());
+}
+
+TEST(OzzySettingsTest, DebugMapsAreFromTheConfigsFolder) {
+  // Maps' paths are read as images' are.
+  constexpr std::string_view kText = R"(
+    debug: { maps: ["build", "tools/./ozos.oz3m", "/abs/maps", "file:maps"] }
+  )";
+  absl::StatusOr<OzzySettings> settings =
+      ReadOzzySettings(std::string(kText), "configs/work.ozzy");
+  ASSERT_TRUE(settings.ok()) << settings.status();
+  EXPECT_THAT(settings->debug.maps,
+              ElementsAre("configs/build", "configs/tools/ozos.oz3m",
+                          "/abs/maps", "file:maps"));
+
+  // Without a folder, they stay relative.
+  settings = ReadOzzySettings(std::string(kText));
+  ASSERT_TRUE(settings.ok()) << settings.status();
+  EXPECT_THAT(settings->debug.maps, ElementsAre("build", "tools/ozos.oz3m",
+                                                "/abs/maps", "file:maps"));
+}
+
+TEST(OzzySettingsTest, DebugErrors) {
+  EXPECT_THAT(ReadError("debug: { map: ['a'] }"),
+              EndsWith("debug.map: unknown key"));
+  EXPECT_THAT(ReadError("debug: ['a']"), EndsWith("debug: must be a map"));
+  EXPECT_THAT(ReadError("debug: { maps: 'a' }"),
+              EndsWith("debug.maps: must be an array"));
+  EXPECT_THAT(ReadError("debug: { maps: ['a', ''] }"),
+              EndsWith("debug.maps[1]: must be a path"));
+  EXPECT_THAT(ReadError("debug: { maps: [':a'] }"),
+              EndsWith("debug.maps[0]: isn't a valid path: :a"));
+  EXPECT_THAT(ReadError("debug: { maps: [5] }"),
+              EndsWith("debug.maps[0]: must be a string"));
+}
+
+//==============================================================================
 // Validating settings built in code
 //==============================================================================
 

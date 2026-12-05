@@ -9,10 +9,10 @@
 ; Core 0 runs this at power on, from page 0 of bank 0. It reads the machine
 ; table, clears the screen, and shows the banner on the screen (or, without
 ; one, on the teletype). With a keyboard, it then prompts, and waits for Enter
-; to boot from A:, reading the disk's boot area into page 1 and starting the
-; loader there. Without one, it halts. A loader that fails runs exit, which
-; starts the boot ROM again from its start, with the loader's error code in R0,
-; to show it and prompt again.
+; to boot from A:, reading the disk's boot area into page 1, telling the debug
+; port about the loader there, and starting it. Without one, it halts. A loader
+; that fails runs exit, which starts the boot ROM again from its start, with
+; the loader's error code in R0, to show it and prompt again.
 ;
 ; The code and its strings are one ROM segment, which is also the DATA segment,
 ; so the machine table is read with D(n). The screen's page is the EXTRA bank.
@@ -110,6 +110,15 @@
 ; The drive it boots from, by letter and number.
 .CONST BOOT_LETTER = 'A'
 .CONST BOOT_DRIVE = 0
+
+;-------------------------------------------------------------------------------
+; The debug port (see the manual's Debug Port page), which is the same in every
+; Ozzy, and the loader's module id
+;-------------------------------------------------------------------------------
+
+.CONST DEBUG_PORT = 5
+.CONST DEBUG_LOADED = 00010001h     ; Starts a loaded record
+.CONST LOADER_MODULE = 1
 
 ;-------------------------------------------------------------------------------
 ; The loader
@@ -708,6 +717,10 @@ read_status:
 ; ROM's own, and BE is 0, for the machine table. R0 is the boot drive's command
 ; port, and R1 its drive number.
 ;
+; Before it starts the loader, it tells the debug port about it (see
+; loader_record), and waits for the debug port to take the record's last word,
+; so the host has it before the loader runs.
+;
 ; First it throws away the keys typed while booting. RST keeps pending
 ; interrupts, so it then drops those the boot ROM's work left, such as the
 ; drive's for READ BOOT's completion, which the loader would otherwise take for
@@ -720,6 +733,13 @@ start_loader:
     CALL discard_keys
     EI
     DI
+    RETRY OUTS.ID, DEBUG_PORT, DEBUG_LOADED
+    MOV R0, loader_record
+    MOV R7, LOADER_RECORD_SIZE
+    RETRY OUTR.IW, DEBUG_PORT, (R0)
+@taken:
+    TSTP.I DEBUG_PORT
+    JC S, @taken
     MVQ R3, 0
     MOV R4, LOADER_START
     MOV R5, STACK_END
@@ -728,6 +748,16 @@ start_loader:
     MOV R0, S(V_DRIVE)
     MVQ R1, BOOT_DRIVE
     RST SELF, CODE | STACK | DATA | EXTRA
+
+; The loader's record for the debug port, after its kind: module 1, from the
+; boot drive, named <LOADER>, which may run on core 0, in one segment, the boot
+; area's words at LOADER_START in bank 0.
+loader_record:
+    .DW LOADER_MODULE, BOOT_DRIVE
+    .DW SIZE(8) "<LOADER>"
+    .DW 1, 1
+    .DW 0, LOADER_START, 2 * BOOT_AREA_DWORDS
+.CONST LOADER_RECORD_SIZE = $ - loader_record
 
 ;-------------------------------------------------------------------------------
 ; discard_keys: Throws away the keys typed while booting, so they neither count
