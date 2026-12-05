@@ -97,18 +97,6 @@ constexpr std::string_view kDwordRegNamesCompressed[] = {
     "D0", "D1", "D2", "D3", "CD",
 };
 
-// Sets the interrupt's bit in `pending`, returning false if it was already set
-// (a duplicate).
-bool RaisePending(uint32_t& pending, int interrupt) {
-  DCHECK(interrupt >= 0 && interrupt < CpuCore::kInterruptCount);
-  const uint32_t bit = uint32_t{1} << interrupt;
-  if ((pending & bit) != 0) {
-    return false;
-  }
-  pending |= bit;
-  return true;
-}
-
 }  // namespace
 
 absl::Span<const std::string_view> CpuCore::GetWordRegisterNames() {
@@ -300,12 +288,14 @@ void CpuCore::Reset(const Lock& lock, const ResetParams& params) {
   }
   r_[ST] &= ~(W | N);
   state_ = State::kStartInstruction;
+  WakeInCycle({});
 }
 
 void CpuCore::SetWordRegister(const Lock& lock, int reg, uint16_t value) {
   DCHECK(lock.IsLocked(*this));
   DCHECK(reg >= 0 && reg < kRegisterCount);
   r_[reg] = value;
+  WakeInCycle({});
 }
 
 void CpuCore::SetDwordRegister(const Lock& lock, int reg, uint32_t value) {
@@ -313,6 +303,7 @@ void CpuCore::SetDwordRegister(const Lock& lock, int reg, uint32_t value) {
   DCHECK(IsDwordReg(reg));
   r_[reg] = static_cast<uint16_t>(value & 0xFFFF);
   r_[reg + 1] = static_cast<uint16_t>(value >> 16);
+  WakeInCycle({});
 }
 
 bool CpuCore::RaiseInterrupt(int interrupt) {
@@ -321,6 +312,19 @@ bool CpuCore::RaiseInterrupt(int interrupt) {
 
 bool CpuCore::RaiseSharedInterrupt(CoreInternal, int interrupt) {
   return RaisePending(shared_it_, interrupt);
+}
+
+bool CpuCore::RaisePending(uint32_t& pending, int interrupt) {
+  DCHECK(interrupt >= 0 && interrupt < kInterruptCount);
+  const uint32_t bit = uint32_t{1} << interrupt;
+  if ((pending & bit) != 0) {
+    return false;
+  }
+  pending |= bit;
+  if ((r_[ST] & I) != 0) {
+    WakeInCycle({});
+  }
+  return true;
 }
 
 void CpuCore::InitBanks() {
@@ -337,6 +341,7 @@ void CpuCore::GetRegisters(Registers& registers) const {
 
 void CpuCore::Execute() {
   exec_cycles_ = 0;
+  sleep_cycles_ = 0;
   do {
     if (lock_ != nullptr && !lock_->IsLocked()) {
       exec_cycles_ += 1;
@@ -383,6 +388,9 @@ void CpuCore::Execute() {
     }
   } while (exec_cycles_ == 0);
   AdvanceCycles(exec_cycles_);
+  if (sleep_cycles_ > 0) {
+    Sleep(sleep_cycles_);
+  }
 }
 
 void CpuCore::Idle() {
@@ -391,7 +399,10 @@ void CpuCore::Idle() {
     state_ = State::kHandleInterrupt;
     return;
   }
+
+  // Only what wakes the core can give it something to do.
   exec_cycles_ += 1;
+  sleep_cycles_ = kSleepForever;
 }
 
 void CpuCore::Waiting() {
@@ -408,7 +419,12 @@ void CpuCore::Waiting() {
     r_[wait_reg_] =
         static_cast<uint16_t>((current_cycles - wait_end_) & 0xFFFF);
     state_ = State::kStartInstruction;
+    return;
   }
+
+  // The wait ends in the step that starts a cycle before wait_end_, so the core
+  // sleeps until then (none, if that is its next step anyway).
+  sleep_cycles_ = wait_end_ - 1 - current_cycles;
 }
 
 void CpuCore::HandleInterrupt() {
@@ -1134,6 +1150,7 @@ void CpuCore::RunInstructionLoop() {
           // this core, they are the flags the instruction ends with.
           uint16_t& st = (locked_core_ == this ? msr_ : locked_core_->r_[ST]);
           st = (st & 0xFF00) | (r_[reg2] & 0x00FF);
+          locked_core_->WakeInCycle({});
         } else if (reg1 != MB) {
           locked_core_->r_[reg1] = r_[reg2];
         }
@@ -1169,6 +1186,7 @@ void CpuCore::RunInstructionLoop() {
         }
         if (core->state_ == State::kIdle || core->state_ == State::kWaiting) {
           core->state_ = State::kStartInstruction;
+          core->WakeInCycle({});
         } else if (core->state_ == State::kHandleInterrupt) {
           core->resume_state_ = State::kStartInstruction;
         }

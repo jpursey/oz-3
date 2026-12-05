@@ -210,9 +210,9 @@ TEST(DeviceTest, RunsAfterCoresInOrderAdded) {
   processor.Execute(2);
   EXPECT_THAT(order, ElementsAre("A", "B", "A", "B"));
 
-  // The idle core runs a cycle at a time, and each cycle it has already run
-  // before the device does.
-  EXPECT_THAT(core_cycles, ElementsAre(1, 2));
+  // The idle core has already run in the first cycle before the device does,
+  // and found nothing to do, so it sleeps through the second.
+  EXPECT_THAT(core_cycles, ElementsAre(1, 1));
 }
 
 TEST(DeviceTest, UsesItsPorts) {

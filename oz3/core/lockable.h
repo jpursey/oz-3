@@ -105,7 +105,7 @@ class Lockable {
   // order they are requested.
   //
   // A queued lock wakes `component`, if one is given, when it is granted (see
-  // ExecutionComponent::WakeForLock), so a component waiting for it can sleep
+  // ExecutionComponent::WakeInCycle), so a component waiting for it can sleep
   // rather than check for it every cycle. `component` must outlive the lock.
   std::unique_ptr<Lock> RequestLock(ExecutionComponent* component = nullptr);
 

@@ -10,6 +10,7 @@
 
 #include "absl/types/span.h"
 #include "gtest/gtest.h"
+#include "oz3/core/core_types.h"
 #include "oz3/core/cpu_core.h"
 #include "oz3/core/fake_trap_handler.h"
 #include "oz3/core/instruction_compiler.h"
@@ -95,8 +96,14 @@ TEST(ProcessorTest, Execute) {
   Processor processor(config);
   processor.Execute(10);
   EXPECT_EQ(processor.GetCycles(), 10);
-  EXPECT_GE(processor.GetCore(0)->GetCycles(), 10);
-  EXPECT_GE(processor.GetCore(1)->GetCycles(), 10);
+
+  // Neither core was started, so each runs in the first cycle, finds nothing
+  // to do, and sleeps.
+  for (int i = 0; i < 2; ++i) {
+    EXPECT_EQ(processor.GetCore(i)->GetCycles(), 1) << "Core " << i;
+    EXPECT_EQ(processor.GetCore(i)->GetDueCycle(), kSleepForever)
+        << "Core " << i;
+  }
 }
 
 TEST(ProcessorTest, RaiseInterrupt) {

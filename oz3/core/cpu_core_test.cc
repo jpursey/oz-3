@@ -5,15 +5,22 @@
 
 #include "oz3/core/cpu_core.h"
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
 
+#include "absl/functional/function_ref.h"
+#include "absl/log/check.h"
+#include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest-spi.h"
 #include "gtest/gtest.h"
 #include "oz3/core/base_core_test.h"
+#include "oz3/core/core_types.h"
+#include "oz3/core/device_config.h"
+#include "oz3/core/device_factory.h"
 #include "oz3/core/fake_device.h"
 #include "oz3/core/fake_trap_handler.h"
 #include "oz3/core/instruction_compiler.h"
@@ -1382,10 +1389,11 @@ TEST_F(CpuCoreTest, HaltOp) {
   EXPECT_EQ(state.core.GetCycles(), kCpuCoreFetchAndDecodeCycles + 1);
   EXPECT_EQ(state.ip, 1);
 
-  // The core should not execute any more instructions.
+  // The core should not execute any more instructions. It found it had nothing
+  // to do in the cycle it halted in, so it sleeps.
   Execute(100);
   EXPECT_EQ(state.core.GetState(), CpuCore::State::kIdle);
-  EXPECT_EQ(state.core.GetCycles(), kCpuCoreFetchAndDecodeCycles + 101);
+  EXPECT_EQ(state.core.GetCycles(), kCpuCoreFetchAndDecodeCycles + 1);
   EXPECT_EQ(state.ip, 1);
 }
 
@@ -5827,6 +5835,327 @@ TEST_F(CpuCoreTest, ReadOnlyRegisters) {
   ASSERT_TRUE(ExecuteUntilIp(ip1));
   EXPECT_EQ(state.st, 0x0000);
   EXPECT_EQ(state.mb, 0x0000);
+}
+
+//==============================================================================
+// Sleeping
+//==============================================================================
+
+// A program's run, one entry for each cycle: the registers, state, and pending
+// interrupts of each core, which is everything a program can see of them. A
+// sleeping core's cycles stay where it fell asleep, so they aren't here.
+struct CoreTrace {
+  struct Core {
+    bool operator==(const Core&) const = default;
+
+    CpuCore::Registers registers;
+    CpuCore::State state;
+    uint32_t interrupts;
+    uint32_t shared_interrupts;
+  };
+
+  std::vector<std::vector<Core>> cycles;
+
+  // The number of times a core began a cycle asleep, so the processor only ran
+  // it in that cycle if something woke it first.
+  int asleep = 0;
+};
+
+class CpuCoreSleepTest : public CpuCoreTest {
+ protected:
+  using Devices = std::vector<std::shared_ptr<const DeviceFactory>>;
+
+  // Runs a program for `cycles` cycles twice, each time on a new machine of two
+  // cores and two banks, with `devices`: first with the host waking every core
+  // before each cycle, so each runs every cycle and none sleeps through one,
+  // then as it is. `setup` loads the program and starts the cores, and
+  // `before_cycle` is called before each cycle with the processor's cycles,
+  // for the host to act on the machine. Expects both runs to match cycle for
+  // cycle (see CoreTrace), and the cores to have slept in the second.
+  void ExpectSameAsRunningEveryCycle(
+      Cycles cycles, absl::FunctionRef<void()> setup,
+      absl::FunctionRef<void(Cycles)> before_cycle = [](Cycles) {},
+      const Devices& devices = {}) {
+    const CoreTrace awake =
+        Run(cycles, /*keep_awake=*/true, setup, before_cycle, devices);
+    const CoreTrace asleep =
+        Run(cycles, /*keep_awake=*/false, setup, before_cycle, devices);
+    EXPECT_EQ(awake.asleep, 0);
+    EXPECT_GT(asleep.asleep, 0);
+    for (int i = 0; i < static_cast<int>(awake.cycles.size()); ++i) {
+      if (awake.cycles[i] != asleep.cycles[i]) {
+        ADD_FAILURE() << "The cores differ after cycle " << i + 1;
+        break;
+      }
+    }
+  }
+
+ private:
+  CoreTrace Run(Cycles cycles, bool keep_awake, absl::FunctionRef<void()> setup,
+                absl::FunctionRef<void(Cycles)> before_cycle,
+                const Devices& devices) {
+    CoreTrace trace;
+    CHECK(Init({.num_cores = 2, .num_memory_banks = 2, .devices = devices}));
+    setup();
+    Processor& processor = GetProcessor();
+    for (Cycles cycle = 0; cycle < cycles; ++cycle) {
+      before_cycle(processor.GetCycles());
+      for (int i = 0; i < processor.GetNumCores(); ++i) {
+        CpuCore* const core = processor.GetCore(i);
+        if (keep_awake) {
+          core->Wake();
+        }
+        if (core->GetDueCycle() > core->GetCycles()) {
+          ++trace.asleep;
+        }
+      }
+      Execute(1);
+      std::vector<CoreTrace::Core>& cores = trace.cycles.emplace_back();
+      for (int i = 0; i < processor.GetNumCores(); ++i) {
+        const CpuCore* const core = processor.GetCore(i);
+        CoreTrace::Core& traced = cores.emplace_back();
+        traced.registers = GetState(i).r;
+        traced.state = core->GetState();
+        traced.interrupts = core->GetInterrupts();
+        traced.shared_interrupts = core->GetSharedInterrupts();
+      }
+    }
+    return trace;
+  }
+};
+
+TEST_F(CpuCoreSleepTest, IdleCoreSleeps) {
+  ASSERT_TRUE(Init());
+  CoreState& state = GetState();
+
+  // A core that never started checks once, and sleeps.
+  Execute(10);
+  EXPECT_EQ(state.core.GetState(), CpuCore::State::kIdle);
+  EXPECT_EQ(state.core.GetCycles(), 1);
+  EXPECT_EQ(state.core.GetDueCycle(), kSleepForever);
+
+  // A reset wakes it, and it runs the next cycle. HALT ends its instruction
+  // without a cycle, so the core checks in the cycle it halts in, and sleeps.
+  state.code.AddValue(Encode(kTestOp_HALT));
+  state.ResetCore();
+  EXPECT_EQ(state.core.GetDueCycle(), 10);
+  Execute(kCpuCoreFetchAndDecodeCycles + 10);
+  EXPECT_EQ(state.core.GetState(), CpuCore::State::kIdle);
+  EXPECT_EQ(state.ip, 1);
+  EXPECT_EQ(state.core.GetCycles(), 10 + kCpuCoreFetchAndDecodeCycles + 1);
+  EXPECT_EQ(state.core.GetDueCycle(), kSleepForever);
+}
+
+TEST_F(CpuCoreSleepTest, WaitingCoreSleepsUntilItsWaitEnds) {
+  ASSERT_TRUE(Init());
+  CoreState& state = GetState();
+  state.ResetCore();
+  state.SetRegisters({{CpuCore::R0, 1000}});
+  state.code.AddValue(Encode(kTestOp_WAIT, CpuCore::R0));
+  state.code.AddValue(Encode(kTestOp_HALT));
+
+  // The WAIT starts at the fetch, and takes its first cycle of waiting in the
+  // same step. The core checks the next cycle, and sleeps until the step that
+  // ends the wait.
+  Execute(kCpuCoreFetchAndDecodeCycles + 2);
+  EXPECT_EQ(state.core.GetState(), CpuCore::State::kWaiting);
+  EXPECT_EQ(state.core.GetDueCycle(), 999);
+  Execute(999 - GetCycles());
+  EXPECT_EQ(state.core.GetState(), CpuCore::State::kWaiting);
+  Execute(1);
+  EXPECT_EQ(state.core.GetState(), CpuCore::State::kStartInstruction);
+  EXPECT_EQ(state.r0, 0);
+}
+
+// An interrupt changes what a core does only while its interrupts are enabled,
+// so only then does raising one wake it.
+TEST_F(CpuCoreSleepTest, RaiseInterruptWakesIdleCoreWithInterruptsEnabled) {
+  ASSERT_TRUE(Init());
+  CoreState& state = GetState();
+  Execute(10);
+  EXPECT_EQ(state.core.GetDueCycle(), kSleepForever);
+  EXPECT_TRUE(state.core.RaiseInterrupt(1));
+  EXPECT_EQ(state.core.GetDueCycle(), kSleepForever);
+
+  // Enabling interrupts wakes it, and it drops the interrupt, which has no
+  // handler, and sleeps again.
+  state.SetRegisters({{CpuCore::ST, CpuCore::I}});
+  EXPECT_EQ(state.core.GetDueCycle(), 10);
+  Execute(10);
+  EXPECT_EQ(state.core.GetInterrupts(), 0);
+  EXPECT_EQ(state.core.GetDueCycle(), kSleepForever);
+  EXPECT_TRUE(state.core.RaiseInterrupt(2));
+  EXPECT_EQ(state.core.GetDueCycle(), GetCycles());
+}
+
+TEST_F(CpuCoreSleepTest, SetRegisterWakesIdleCore) {
+  ASSERT_TRUE(Init());
+  CoreState& state = GetState();
+  Execute(10);
+  EXPECT_EQ(state.core.GetDueCycle(), kSleepForever);
+  state.SetRegisters({{CpuCore::R0, 1}});
+  EXPECT_EQ(state.core.GetDueCycle(), 10);
+}
+
+TEST_F(CpuCoreSleepTest, WaitsOfEveryLengthEndOnTime) {
+  ExpectSameAsRunningEveryCycle(200, [&] {
+    CoreState& state = GetState();
+    state.ResetCore();
+    for (int i = 0; i < 8; ++i) {
+      state.SetRegisters({{i, kCpuCoreFetchAndDecodeCycles + i - 2}});
+      state.code.AddValue(Encode(kTestOp_WAIT, i));
+    }
+    state.code.AddValue(Encode(kTestOp_HALT));
+  });
+}
+
+// Core `sleeper` is idle, never having been reset, or waits, and core `waker`
+// starts it, or ends its WAIT, with CRUN, from bank 1.
+TEST_F(CpuCoreSleepTest, CrunWakesSleepingCoreOnTime) {
+  for (const bool wait : {false, true}) {
+    for (const int sleeper : {0, 1}) {
+      SCOPED_TRACE(absl::StrCat(wait ? "Waiting" : "Idle", " sleeper is core ",
+                                sleeper));
+      const int waker = 1 - sleeper;
+      ExpectSameAsRunningEveryCycle(100, [&] {
+        MemAccessor mem0 = GetMemory(0);
+        MemAccessor mem1 = GetMemory(1);
+        if (wait) {
+          mem0.AddValue(Encode(kTestOp_WAIT, CpuCore::R0));
+        }
+        mem0.AddValue(Encode(kTestOp_LV, CpuCore::R1)).AddValue(42);
+        mem0.AddValue(Encode(kTestOp_HALT));
+        mem1.AddValue(Encode(kTestOp_NOP));
+        mem1.AddValue(Encode(kTestOp_NOP));
+        mem1.AddValue(Encode(kTestOp_CRUN));
+        mem1.AddValue(Encode(kTestOp_HALT));
+        if (wait) {
+          GetState(sleeper).ResetCore();
+          GetState(sleeper).SetRegisters({{CpuCore::R0, 1000}});
+        }
+        GetState(waker).ResetCore({.mb = CpuCore::Banks().SetCode(1).ToWord()});
+        GetState(waker).SetRegisters({{CpuCore::R6, sleeper}});
+      });
+    }
+  }
+}
+
+// Core `sleeper` enables interrupts, and is idle or waiting, and core `waker`
+// sets a handler on it and raises the interrupt (CINT). The handler halts.
+TEST_F(CpuCoreSleepTest, InterruptFromOtherCoreWakesSleepingCoreOnTime) {
+  for (const bool wait : {false, true}) {
+    for (const int sleeper : {0, 1}) {
+      SCOPED_TRACE(absl::StrCat(wait ? "Waiting" : "Idle", " sleeper is core ",
+                                sleeper));
+      const int waker = 1 - sleeper;
+      ExpectSameAsRunningEveryCycle(200, [&] {
+        MemAccessor mem0 = GetMemory(0);
+        MemAccessor mem1 = GetMemory(1);
+        mem0.AddValue(Encode(kTestOp_EI));
+        if (wait) {
+          mem0.AddValue(Encode(kTestOp_WAIT, CpuCore::R0));
+        }
+        mem0.AddValue(Encode(kTestOp_HALT));
+        mem0.SetAddress(100);
+        mem0.AddValue(Encode(kTestOp_LV, CpuCore::R1)).AddValue(42);
+        mem0.AddValue(Encode(kTestOp_HALT));
+        mem1.AddValue(Encode(kTestOp_NOP));
+        mem1.AddValue(Encode(kTestOp_LV, CpuCore::R0)).AddValue(100);
+        mem1.AddValue(Encode(kTestOp_CINT, CpuCore::R0, CpuCore::R1))
+            .AddValue(sleeper)
+            .AddValue(7);
+        mem1.AddValue(Encode(kTestOp_HALT));
+        GetState(sleeper).ResetCore();
+        GetState(sleeper).SetRegisters({{CpuCore::R0, 1000}});
+        GetState(waker).ResetCore({.mb = CpuCore::Banks().SetCode(1).ToWord()});
+      });
+    }
+  }
+}
+
+// Core `sleeper` has a handler for interrupt 1, which the host raises while
+// its interrupts are disabled, so it sleeps on. Core `waker` enables them on
+// it (CST of ST).
+TEST_F(CpuCoreSleepTest, EnablingInterruptsWakesSleepingCoreOnTime) {
+  for (const int sleeper : {0, 1}) {
+    SCOPED_TRACE(absl::StrCat("Sleeper is core ", sleeper));
+    const int waker = 1 - sleeper;
+    ExpectSameAsRunningEveryCycle(
+        200,
+        [&] {
+          MemAccessor mem0 = GetMemory(0);
+          MemAccessor mem1 = GetMemory(1);
+          mem0.AddValue(Encode(kTestOp_IST, CpuCore::R0, CpuCore::R1));
+          mem0.AddValue(Encode(kTestOp_HALT));
+          mem0.SetAddress(100);
+          mem0.AddValue(Encode(kTestOp_LV, CpuCore::R1)).AddValue(42);
+          mem0.AddValue(Encode(kTestOp_HALT));
+          for (int i = 0; i < 6; ++i) {
+            mem1.AddValue(Encode(kTestOp_NOP));
+          }
+          mem1.AddValue(Encode(kTestOp_CSTST, CpuCore::R1));
+          mem1.AddValue(Encode(kTestOp_HALT));
+          GetState(sleeper).ResetCore();
+          GetState(sleeper).SetRegisters(
+              {{CpuCore::R0, 1}, {CpuCore::R1, 100}});
+          GetState(waker).ResetCore(
+              {.mb = CpuCore::Banks().SetCode(1).ToWord()});
+          GetState(waker).SetRegisters(
+              {{CpuCore::R6, sleeper}, {CpuCore::R1, CpuCore::I}});
+        },
+        [&](Cycles cycle) {
+          if (cycle == 20) {
+            GetProcessor().RaiseInterrupt(1, 1 << sleeper);
+          }
+        });
+  }
+}
+
+// Both cores are idle, with interrupts enabled and a handler that counts in R7,
+// after which they halt again. A device raises a shared interrupt on both, and
+// then one on core 1 alone. The host also raises one on core 0 between cycles,
+// and then resets core 1.
+TEST_F(CpuCoreSleepTest, DeviceAndHostWakeSleepingCoresOnTime) {
+  auto factory = std::make_shared<FakeDeviceFactory>(
+      DeviceConfig{.name = "Fake",
+                   .interrupts = {{.interrupt = 2, .shared = true},
+                                  {.interrupt = 3, .cores = 0b10}}});
+  ExpectSameAsRunningEveryCycle(
+      300,
+      [&] {
+        MemAccessor mem0 = GetMemory(0);
+        mem0.AddValue(Encode(kTestOp_LV, CpuCore::R0)).AddValue(100);
+        mem0.AddValue(Encode(kTestOp_IST, CpuCore::R1, CpuCore::R0));
+        mem0.AddValue(Encode(kTestOp_IST, CpuCore::R2, CpuCore::R0));
+        mem0.AddValue(Encode(kTestOp_IST, CpuCore::R3, CpuCore::R0));
+        mem0.AddValue(Encode(kTestOp_EI));
+        mem0.AddValue(Encode(kTestOp_HALT));
+        mem0.AddValue(Encode(kTestOp_JMP)).AddValue(static_cast<uint16_t>(-3));
+        mem0.SetAddress(100);
+        mem0.AddValue(Encode(kTestOp_ADDI, CpuCore::R7));
+        mem0.AddValue(Encode(kTestOp_IRET));
+        for (int i = 0; i < 2; ++i) {
+          GetState(i).ResetCore({.bs = static_cast<uint16_t>(i * 0x8000)});
+          GetState(i).SetRegisters(
+              {{CpuCore::R1, 1}, {CpuCore::R2, 2}, {CpuCore::R3, 3}});
+        }
+        GetFakeDevice(GetProcessor(), "Fake")->SetStep([](FakeDevice& device) {
+          if (device.GetCycles() == 60) {
+            device.RaiseInterrupt(0);
+          } else if (device.GetCycles() == 120) {
+            device.RaiseInterrupt(1);
+          }
+          return Cycles{1};
+        });
+      },
+      [&](Cycles cycle) {
+        if (cycle == 180) {
+          GetProcessor().RaiseInterrupt(1, 0b01);
+        } else if (cycle == 240) {
+          GetState(1).ResetCore({.bs = 0x8000});
+        }
+      },
+      {factory});
 }
 
 //==============================================================================

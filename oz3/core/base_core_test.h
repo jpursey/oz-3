@@ -199,7 +199,8 @@ class BaseCoreTest : public testing::Test {
   ~BaseCoreTest() = default;
 
   // Initializes the processor and cores. This must be called first before any
-  // other calls can be made.
+  // other calls can be made. Calling it again replaces the processor and its
+  // cores with new ones.
   bool Init() { return Init(InitConfig()); }
   bool Init(InitConfig config);
 

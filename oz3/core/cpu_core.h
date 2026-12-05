@@ -25,6 +25,16 @@ namespace oz3 {
 //==============================================================================
 
 // This class for a single OZ-3 CPU core in the system.
+//
+// An idle or waiting core (State::kIdle or kWaiting) with no interrupt to
+// handle sleeps (see ExecutionComponent), so it costs the Processor nothing
+// while it has nothing to do. A waiting core wakes on its own when its wait
+// ends, and anything that can change what an idle or waiting core does wakes
+// it: an interrupt raised on it while its interrupts are enabled, Reset(),
+// setting a register, and another core's INT, CST of ST, or CRUN on it. Each
+// wakes it with ExecutionComponent::WakeInCycle, so it runs at the same cycle
+// it would have if it checked every cycle, and sleeping never changes a
+// program's timing.
 class CpuCore final : public ExecutionComponent {
  public:
   //----------------------------------------------------------------------------
@@ -588,6 +598,11 @@ class CpuCore final : public ExecutionComponent {
 
   void InitBanks();
 
+  // Sets the interrupt's bit in `pending` (it_ or shared_it_), returning false
+  // if it was already set (a duplicate). A new one wakes the core if its
+  // interrupts are enabled, as only then can it change what the core does.
+  bool RaisePending(uint32_t& pending, int interrupt);
+
   // Requests a lock on the port that `port_number` names for this core,
   // setting lock_ and locked_port_, or leaves them null if the number names no
   // port the processor has.
@@ -616,6 +631,11 @@ class CpuCore final : public ExecutionComponent {
   // Current execution state.
   State state_ = State::kIdle;
   Cycles exec_cycles_ = 0;  // Cycles accumulated during Execute.
+
+  // Cycles to sleep for at the end of Execute (see ExecutionComponent::Sleep),
+  // or 0 to stay awake. Only Idle and Waiting set it, when they find nothing to
+  // do.
+  Cycles sleep_cycles_ = 0;
 
   // State to return to from kHandleInterrupt if no raised interrupt has a
   // handler.
