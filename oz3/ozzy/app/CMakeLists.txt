@@ -13,6 +13,7 @@ set(oz3_ozzy_app_SOURCE
   ozzy_app.cc ozzy_app.h
   ozzy_host.cc ozzy_host.h
   prompt_view.cc prompt_view.h
+  registers_view.cc registers_view.h
   status_view.cc status_view.h
   teletype_view.cc teletype_view.h
 )
@@ -61,6 +62,7 @@ set(oz3_ozzy_app_TEST_SOURCE
   ozzy_host_debugger_test.cc
   ozzy_host_test.cc
   prompt_view_test.cc
+  registers_view_test.cc
   status_view_test.cc
   teletype_view_test.cc
 )
