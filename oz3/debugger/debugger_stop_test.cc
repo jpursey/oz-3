@@ -570,8 +570,10 @@ TEST_F(DebuggerStopTest, RunningOnWithoutContinueEndsTheStop) {
 TEST_F(DebuggerStopTest, StepRunsOneInstruction) {
   Attach();
   RunTo(kCallProgram, "MAIN");
+
+  // The stop's reasons stay until the processor runs again.
   debugger_.Step(0);
-  EXPECT_THAT(debugger_.GetStops(), IsEmpty());
+  EXPECT_THAT(debugger_.GetStops(), Not(IsEmpty()));
   EXPECT_THAT(Run(), ElementsAre(DebugStop{0, kStep}));
   EXPECT_EQ(StoppedAt(0), Address("CALL_PLAIN"));
   debugger_.Step(0);

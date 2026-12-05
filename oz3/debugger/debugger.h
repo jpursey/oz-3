@@ -284,26 +284,23 @@ class Debugger final : public TrapHandler {
   // Execution
   //----------------------------------------------------------------------------
 
-  // Each of these arms a stop, or ends one. The host runs the processor as it
-  // always does, and Processor::Execute returns early when a core stops it,
-  // with why each did in GetStops. A stop ends every step and break that was
-  // armed before it, leaving the breakpoints. Running the processor again
-  // resumes from the stop, and ends it, whether or not the host called Continue
-  // or a step first.
+  // Each of these arms a stop. The host runs the processor as it always does,
+  // and Processor::Execute returns early when a core stops it, with why each
+  // did in GetStops until the processor runs again. A stop ends every step and
+  // break armed before it or in its cycle, leaving the breakpoints, so each is
+  // armed again from the stop.
   //
   // A step arms a stop for one core, which may be anywhere: stopped, partway
   // through an instruction, idle, or waiting. The instruction it steps is the
   // one the core fetches next, which is the one it stopped before if it is
-  // stopped. Stepping a core ends the stop, as Continue does, so the other
-  // cores' steps end too.
+  // stopped.
 
   // Stops the processor before the next instruction any core fetches. It
   // requires the debugger to be attached.
   void BreakAll();
 
   // Stops `core` before its next instruction. This may be asked for at any
-  // time, even within Processor::Execute (such as by a device), and a break
-  // asked for while stopped stops the core after the stop ends.
+  // time, even within Processor::Execute (such as by a device).
   void Break(int core);
 
   // Stops `core` before the instruction after the one it fetches next.
@@ -327,12 +324,12 @@ class Debugger final : public TrapHandler {
   // POP, unless the word one pops happens to equal the next IP.
   void StepOut(int core);
 
-  // Ends the stop, clearing GetStops, so the host runs on.
+  // Clears GetStops, before the host runs on, which clears them anyway.
   void Continue();
 
   // Returns why each core stopped the processor in the last Execute, or none
-  // if it didn't stop.
-  DebugStops GetStops() const;
+  // if it didn't stop or has run again since.
+  const DebugStops& GetStops() const { return stops_; }
 
   //----------------------------------------------------------------------------
   // Disassembly
@@ -355,6 +352,12 @@ class Debugger final : public TrapHandler {
   bool ShouldStop(int core, int bank, uint16_t address) override;
 
  protected:
+  // Ends every step and break.
+  void OnStopped(uint8_t cores) override;
+
+  // Clears the stops.
+  void OnResumed() override;
+
   void OnProcessorDestroyed() override;
 
  private:
@@ -411,9 +414,6 @@ class Debugger final : public TrapHandler {
   // Returns the breakpoint numbered `number`, or null if there is none.
   DebugBreakpoint* FindBreakpoint(int number);
 
-  // Ends the stop, if there is one, with every step and break armed before it.
-  void EndStop();
-
   // Arms a step of `kind` on `core`.
   void StartStep(int core, CoreStep::Kind kind);
 
@@ -448,10 +448,8 @@ class Debugger final : public TrapHandler {
   std::array<CoreStep, kMaxCores> steps_;
   uint8_t break_cores_ = 0;
 
-  // Breaks asked for while stopped, which are armed once the stop ends.
-  uint8_t next_break_cores_ = 0;
-
-  // Why each core stopped, from the cycle it stopped in until the stop ends.
+  // Why each core stopped, from the cycle it stopped in until the processor
+  // runs again.
   DebugStops stops_;
 };
 

@@ -26,6 +26,7 @@ std::vector<uint16_t> FakeTrapHandler::GetTrapAddresses(int core) const {
 
 bool FakeTrapHandler::ShouldStop(int core, int bank, uint16_t address) {
   traps_.push_back({core, bank, address});
+  events_.push_back({.kind = Event::Kind::kTrap, .core = core});
   if (stop_always_) {
     return true;
   }
@@ -35,6 +36,14 @@ bool FakeTrapHandler::ShouldStop(int core, int bank, uint16_t address) {
     }
   }
   return false;
+}
+
+void FakeTrapHandler::OnStopped(uint8_t cores) {
+  events_.push_back({.kind = Event::Kind::kStopped, .cores = cores});
+}
+
+void FakeTrapHandler::OnResumed() {
+  events_.push_back({.kind = Event::Kind::kResumed});
 }
 
 }  // namespace oz3

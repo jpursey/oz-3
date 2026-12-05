@@ -251,7 +251,6 @@ void Debugger::ForgetProcessor() {
   segments_.clear();
   steps_ = {};
   break_cores_ = 0;
-  next_break_cores_ = 0;
   stops_.clear();
   UpdateBreakpoints();
 }
@@ -542,7 +541,7 @@ void Debugger::UpdateTraps() {
   if (processor_ == nullptr) {
     return;
   }
-  uint8_t cores = break_cores_ | next_break_cores_;
+  uint8_t cores = break_cores_;
   for (int core = 0; core < kMaxCores; ++core) {
     if (!core_breakpoints_[core].empty() ||
         steps_[core].kind != CoreStep::Kind::kNone) {
@@ -567,12 +566,7 @@ void Debugger::BreakAll() {
 void Debugger::Break(int core) {
   CHECK(processor_ != nullptr) << "The debugger isn't attached";
   CHECK(core >= 0 && core < processor_->GetNumCores());
-  const uint8_t bit = static_cast<uint8_t>(1 << core);
-  if (stops_.empty()) {
-    break_cores_ |= bit;
-  } else {
-    next_break_cores_ |= bit;
-  }
+  break_cores_ |= static_cast<uint8_t>(1 << core);
   UpdateTraps();
 }
 
@@ -582,30 +576,19 @@ void Debugger::StepOver(int core) { StartStep(core, CoreStep::Kind::kOver); }
 
 void Debugger::StepOut(int core) { StartStep(core, CoreStep::Kind::kOut); }
 
-void Debugger::Continue() { EndStop(); }
+void Debugger::Continue() { stops_.clear(); }
 
-DebugStops Debugger::GetStops() const {
-  if (processor_ == nullptr || processor_->GetStoppedCores() == 0) {
-    return {};
-  }
-  return stops_;
-}
-
-void Debugger::EndStop() {
-  if (stops_.empty()) {
-    return;
-  }
-  stops_.clear();
+void Debugger::OnStopped(uint8_t cores) {
   steps_ = {};
-  break_cores_ = next_break_cores_;
-  next_break_cores_ = 0;
+  break_cores_ = 0;
   UpdateTraps();
 }
+
+void Debugger::OnResumed() { stops_.clear(); }
 
 void Debugger::StartStep(int core, CoreStep::Kind kind) {
   CHECK(processor_ != nullptr) << "The debugger isn't attached";
   CHECK(core >= 0 && core < processor_->GetNumCores());
-  EndStop();
   steps_[core] = {.kind = kind};
 
   // A core at its fetch, stopped or waiting for its CODE lock, fetches without
@@ -635,11 +618,6 @@ void Debugger::RecordStepStart(int core, DebugAddress address) {
 }
 
 bool Debugger::ShouldStop(int core, int bank, uint16_t address) {
-  // The processor was run again since it stopped, without a call that ends the
-  // stop, so the stop ends now, before anything armed before it can stop it.
-  if (!stops_.empty() && processor_->GetStoppedCores() == 0) {
-    EndStop();
-  }
   std::optional<DebugStop> stop = FindStop(core, {bank, address});
   if (!stop.has_value()) {
     return false;

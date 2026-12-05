@@ -48,6 +48,20 @@ class FakeTrapHandler : public TrapHandler {
   // Returns the addresses `core` trapped at, in order.
   std::vector<uint16_t> GetTrapAddresses(int core) const;
 
+  // An event the handler was told of: a trap (ShouldStop), a stop (OnStopped),
+  // or resuming after one (OnResumed).
+  struct Event {
+    enum class Kind { kTrap, kStopped, kResumed };
+    Kind kind;
+    int core = 0;       // For kTrap.
+    uint8_t cores = 0;  // For kStopped.
+
+    auto operator<=>(const Event&) const = default;
+  };
+
+  // Returns every event so far, in order.
+  const std::vector<Event>& GetEvents() const { return events_; }
+
   // Returns true once the processor this is the handler of is destroyed.
   bool IsProcessorDestroyed() const { return processor_destroyed_; }
 
@@ -55,12 +69,15 @@ class FakeTrapHandler : public TrapHandler {
   bool ShouldStop(int core, int bank, uint16_t address) override;
 
  protected:
+  void OnStopped(uint8_t cores) override;
+  void OnResumed() override;
   void OnProcessorDestroyed() override { processor_destroyed_ = true; }
 
  private:
   bool stop_always_ = false;
   std::vector<std::pair<int, uint16_t>> stop_at_;
   std::vector<Trap> traps_;
+  std::vector<Event> events_;
   bool processor_destroyed_ = false;
 };
 

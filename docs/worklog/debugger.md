@@ -495,6 +495,12 @@ class TrapHandler {
   // Called when the processor this is the handler of is destroyed, after
   // which it is never called again.
   virtual void OnProcessorDestroyed() {}
+
+  // Called as Execute returns from a stop, after every core that trapped in
+  // its cycle was asked, with the cores that stopped; and when the next
+  // Execute resumes from it. Either may call SetTrap, but not Execute.
+  virtual void OnStopped(uint8_t cores) {}
+  virtual void OnResumed() {}
 };
 
 class Processor {
@@ -537,8 +543,11 @@ class CpuCore {
 - **The processor decides.** A core that ends its step in `kTrap` has
   trapped. The processor asks the handler (a virtual call per instruction on
   that core), and either ends the trap and steps the core again in the same
-  cycle, or records the stop. The next `Execute` ends each stopped core's
-  trap, and the core's step is still due, so the first cycle runs it.
+  cycle, or records the stop. It tells the handler of the stop as `Execute`
+  returns (`OnStopped`), once every core has run through the cycle. The next
+  `Execute` ends each stopped core's trap and tells the handler
+  (`OnResumed`), and the core's step is still due, so the first cycle runs
+  it.
 - **Setting a trap takes no lock.** The core keeps the value it was given, and
   reads it only as it starts an instruction, as it takes a raised interrupt
   between instructions. So the debugger can set it on many cores at once
@@ -743,8 +752,9 @@ class SourceFiles { ... };  // Reads and keeps a map's source files, at their
   cores that can stop are asked.
 - **Stops** are gathered through the cycle: the handler records why each core
   it stops stopped, and the processor's stopped cores say which did. A stop
-  ends every step and break, and leaves the trap set only on cores with
-  breakpoints.
+  ends every step and break (at `OnStopped`, so none armed before it lingers),
+  and leaves the trap set only on cores with breakpoints. Its reasons are
+  cleared when the processor resumes (`OnResumed`).
 - **Steps** set the trap on the core until the stop. `over` and `out` let the core
   run on at each trap until they reach where they stop, so they cost a call
   per instruction on that core. `out` keeps the core's `SP` and `IP` at each

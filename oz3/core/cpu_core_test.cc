@@ -6108,6 +6108,41 @@ TEST_F(CpuCoreTrapTest, CoresStopInTheSameCycle) {
   }
 }
 
+TEST_F(CpuCoreTrapTest, HandlerToldOfStopsAndResuming) {
+  ASSERT_TRUE(InitAndReset({.num_cores = 3, .num_memory_banks = 3}));
+  Processor& processor = GetProcessor();
+  processor.SetTrapHandler(&handler_);
+  handler_.StopAt(0, 0);
+  handler_.StopAt(2, 0);
+  processor.SetTrap(0b101, true);
+  using Event = FakeTrapHandler::Event;
+  const Event trap_0 = {.kind = Event::Kind::kTrap, .core = 0};
+  const Event trap_2 = {.kind = Event::Kind::kTrap, .core = 2};
+  const Event resumed = {.kind = Event::Kind::kResumed};
+
+  // The handler is told of the stop once, after both cores trapped in its
+  // cycle, with both cores.
+  EXPECT_EQ(processor.Execute(100), 1);
+  EXPECT_THAT(
+      handler_.GetEvents(),
+      ElementsAre(trap_0, trap_2,
+                  Event{.kind = Event::Kind::kStopped, .cores = 0b101}));
+
+  // Resuming tells it, even with no cycles to run, and only once.
+  EXPECT_EQ(processor.Execute(0), 0);
+  EXPECT_EQ(handler_.GetEvents().size(), 4);
+  EXPECT_EQ(handler_.GetEvents().back(), resumed);
+  EXPECT_EQ(processor.Execute(0), 0);
+  EXPECT_EQ(handler_.GetEvents().size(), 4);
+
+  // A run that doesn't stop tells it nothing but its traps.
+  processor.SetTrap(0b101, false);
+  EXPECT_EQ(processor.Execute(100), 100);
+  for (int i = 4; i < static_cast<int>(handler_.GetEvents().size()); ++i) {
+    EXPECT_EQ(handler_.GetEvents()[i].kind, Event::Kind::kTrap);
+  }
+}
+
 TEST_F(CpuCoreTrapTest, WaitsForCodeLockBeforeTrapping) {
   ASSERT_TRUE(InitAndReset({.num_cores = 2}));
   Processor& processor = GetProcessor();
