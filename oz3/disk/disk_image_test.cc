@@ -125,13 +125,11 @@ TEST_F(DiskImageTest, CreateFailsForBadSectorCounts) {
   EXPECT_FALSE(file_system_.IsValidFile(kPath));
 }
 
-TEST_F(DiskImageTest, CreateFailsForAnOpenFile) {
+TEST_F(DiskImageTest, CreateFailsForAFileThatDoesntOpen) {
+  protocol_->SetLimits({.opens = 0});
   absl::StatusOr<std::unique_ptr<DiskImage>> image =
       DiskImage::Create(&file_system_, kPath, 1);
-  ASSERT_TRUE(image.ok()) << image.status();
-  absl::StatusOr<std::unique_ptr<DiskImage>> other =
-      DiskImage::Create(&file_system_, kPath, 1);
-  EXPECT_EQ(other.status().code(), absl::StatusCode::kFailedPrecondition);
+  EXPECT_EQ(image.status().code(), absl::StatusCode::kFailedPrecondition);
 }
 
 TEST_F(DiskImageTest, OpenReadsWhatWasWritten) {
@@ -249,14 +247,13 @@ TEST_F(DiskImageTest, OpenFailsForAMissingFile) {
   EXPECT_THAT(image.status().message(), HasSubstr("doesn't exist"));
 }
 
-TEST_F(DiskImageTest, OpenFailsForAFileAlreadyOpen) {
+TEST_F(DiskImageTest, OpenFailsForAFileThatDoesntOpen) {
+  WriteImageFile({0x5A4F, 0x4B44, 1, 256, 1, 0, 0, 0}, 1);
+  protocol_->SetLimits({.opens = 0});
   absl::StatusOr<std::unique_ptr<DiskImage>> image =
-      DiskImage::Create(&file_system_, kPath, 1);
-  ASSERT_TRUE(image.ok()) << image.status();
-  absl::StatusOr<std::unique_ptr<DiskImage>> other =
       DiskImage::Open(&file_system_, kPath);
-  EXPECT_EQ(other.status().code(), absl::StatusCode::kFailedPrecondition);
-  EXPECT_THAT(other.status().message(),
+  EXPECT_EQ(image.status().code(), absl::StatusCode::kFailedPrecondition);
+  EXPECT_THAT(image.status().message(),
               HasSubstr("can't be opened for reading and writing"));
 }
 
@@ -477,17 +474,16 @@ TEST_F(DiskImageTest, AReadOnlyFileCantBeUnprotected) {
   EXPECT_EQ(sector, Sector(kDiskSectorWords, 0));
 }
 
-TEST_F(DiskImageTest, OpenFailsForAReadOnlyFileAlreadyOpen) {
-  absl::StatusOr<std::unique_ptr<DiskImage>> image =
-      DiskImage::Create(&file_system_, kPath, 1);
-  ASSERT_TRUE(image.ok()) << image.status();
+TEST_F(DiskImageTest, OpenFailsForAReadOnlyFileThatDoesntOpen) {
+  WriteImageFile({0x5A4F, 0x4B44, 1, 256, 1, 0, 0, 0}, 1);
   ASSERT_TRUE(file_system_.SetAttributes(kPath, gb::FileAttribute::kReadOnly));
-  absl::StatusOr<std::unique_ptr<DiskImage>> other =
+  protocol_->SetLimits({.opens = 0});
+  absl::StatusOr<std::unique_ptr<DiskImage>> image =
       DiskImage::Open(&file_system_, kPath);
-  EXPECT_EQ(other.status().code(), absl::StatusCode::kFailedPrecondition);
-  EXPECT_THAT(other.status().message(),
+  EXPECT_EQ(image.status().code(), absl::StatusCode::kFailedPrecondition);
+  EXPECT_THAT(image.status().message(),
               HasSubstr("can't be opened for reading"));
-  EXPECT_THAT(other.status().message(), Not(HasSubstr("writing")));
+  EXPECT_THAT(image.status().message(), Not(HasSubstr("writing")));
 }
 
 TEST_F(DiskImageTest, CreateFailsForAReadOnlyFile) {

@@ -28,7 +28,9 @@ class FaultyFileProtocol final : public gb::MemoryFileProtocol {
 
   // How many more of each kind of operation on the protocol's files succeed,
   // counted across all of them, before every later one fails. -1 is no limit.
+  // An open that fails returns no file.
   struct Limits {
+    int64_t opens = -1;
     int64_t reads = -1;
     int64_t writes = -1;
     int64_t flushes = -1;
