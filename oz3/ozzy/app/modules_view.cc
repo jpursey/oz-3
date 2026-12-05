@@ -39,6 +39,7 @@ ModulesView::ModulesView(CodeView* code_view,
 void ModulesView::Show(const Debugger* debugger, SourceFiles* source_files) {
   debugger_ = debugger;
   source_files_ = source_files;
+  Changed();
   Update();
 }
 
@@ -97,7 +98,7 @@ void ModulesView::Update() {
       if (lines[line].module != old.module) {
         continue;
       }
-      if (lines[line].file == old.file) {
+      if (lines[line].file == old.file && lines[line].text == old.text) {
         selected = line;
         break;
       }
@@ -175,7 +176,12 @@ void ModulesView::SetOpen(bool open) {
     }
     return;
   }
-  const std::string& name = debugger_->GetModule(lines_[line].module)->name;
+  // A module without files neither opens nor closes.
+  const DebugModule* const module = debugger_->GetModule(lines_[line].module);
+  if (module->map == nullptr || module->map->GetFiles().empty()) {
+    return;
+  }
+  const std::string& name = module->name;
   if (open) {
     closed_.erase(name);
   } else {

@@ -207,6 +207,7 @@ TEST_F(ModulesViewTest, SelectionIsKeptThroughClearAndShow) {
   Type({kKeyDown, kKeyDown});
   view_.Clear();
   AddMapless(4, "LOW", 0x0000);
+  EXPECT_THAT(GetText(), ElementsAre("", "", "", "", "", ""));
   view_.Show(&debugger_, &source_files_);
   EXPECT_THAT(GetText(),
               ElementsAre("  LOW 4", Utf8(U"▾ TEST 1"), "    main.oza",
@@ -274,12 +275,23 @@ TEST_F(ModulesViewTest, RightAndLeftOpenAndClose) {
                                      "    lib.oza", "  DATA 2", "", ""));
   EXPECT_THAT(GetAttributes(), ElementsAre(0, 0, 0, kTextInverse, 0, 0));
 
+  // Left on a module without files doesn't close it, for when it has some.
+  DebugModule data = module_;
+  data.name = "DATA";
+  for (DebugSegment& segment : data.segments) {
+    segment.bank = 1;
+  }
+  ASSERT_TRUE(debugger_.AddModule(kDataId, std::move(data)).ok());
+  EXPECT_THAT(GetText(),
+              ElementsAre(Utf8(U"▾ TEST 1"), "    main.oza", "    lib.oza",
+                          Utf8(U"▾ DATA 2"), "    main.oza", "    lib.oza"));
+
   // A module stays closed by name, when loaded again with another id.
   Type({kKeyUp, kKeyUp, kKeyUp, kKeyLeft});
   debugger_.RemoveModule(kTestId);
   ASSERT_TRUE(debugger_.AddModule(kCopyId, module_).ok());
-  EXPECT_THAT(GetText(),
-              ElementsAre(Utf8(U"▸ TEST 3"), "  DATA 2", "", "", "", ""));
+  EXPECT_THAT(GetText(), ElementsAre(Utf8(U"▸ TEST 3"), Utf8(U"▾ DATA 2"),
+                                     "    main.oza", "    lib.oza", "", ""));
 }
 
 TEST_F(ModulesViewTest, FollowsModulesAddedAndRemoved) {
