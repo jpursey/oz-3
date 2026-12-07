@@ -1328,28 +1328,42 @@ Depends on: CL18.
   and restart, a restart whose power on fails, and the stats and speed of a
   run.
 
-### CL9 [ ] ozzy/ui, ozzy/app, manual: Break mode and stepping
+### CL21 [x] ozzy/ui, ozzy/app, manual: Command arguments, and hot keys while the panel is closed
 
-Depends on: CL8, CL19.
+Depends on: CL18.
+
+- `CommandArgs`, which every command's handler takes: its parsed items, with
+  `GetInt`, and `GetText` for the `Text` rule, a run of tokens with nothing
+  between them read as typed, which a command hands a location in.
+- The `CommandRegistry`'s lexer gains the symbols locations use, so the
+  commands that take one (CL14's `mem`, and CL16's) need nothing more from it,
+  and reads decimal integers itself (`%int`, `CommandArgs::GetInt`).
+- `CommandHotKey::always`, and the panel's rule for hot keys while it is
+  closed.
+- Manual: what a command's line may hold, and when the panel's hot keys are
+  its own.
+
+**Verify**
+- Standard checks.
+- Unit tests: the lexer's new symbols and integers, `Text`, and the panel's
+  hot keys with a main view that takes keys and one that doesn't.
+
+### CL9 [ ] ozzy/app, manual: Break mode and stepping
+
+Depends on: CL8, CL19, CL21.
 
 - `BreakState`, in its own files, and the status's stop. Without the views
   yet, a stop shows where it is in the log.
 - `break`, registered by `OnState`, and `continue`, `step`, `over`, `out`, and
   `core`, by `BreakState`, with their hot keys.
-- `CommandHotKey::always`, and the panel's rule for hot keys while it is
-  closed.
-- The `CommandRegistry`'s lexer gains the symbols locations use, so the
-  commands that take one (CL14's `mem`, and CL16's) need nothing more from it,
-  and reads decimal integers itself (`%int`, `CommandArgs::GetInt`).
 - Manual: a Debugging section in Ozzy Computer, with stops and stepping.
 
 **Verify**
 - Standard checks.
 - Unit tests, with the fake frontend: each command and hot key, break mode
-  entered and left, the panel opened and closed with it, keys not reaching the
-  Ozzy while stopped, and the lexer's new symbols and integers. Unit tests of
-  `BreakState` on a state machine whose context the test fills, and of the
-  panel's hot keys with a main view that takes keys and one that doesn't.
+  entered and left, the panel opened and closed with it, and keys not reaching
+  the Ozzy while stopped. Unit tests of `BreakState` on a state machine whose
+  context the test fills.
 - By hand: stopping and stepping through the boot ROM and the default loader in
   `ozzyterm` (left for the user, and said so in the PR).
 

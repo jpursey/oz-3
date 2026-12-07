@@ -10,7 +10,6 @@
 #include <vector>
 
 #include "absl/status/statusor.h"
-#include "gb/parse/parse_result.h"
 #include "oz3/ozzy/app/ozzy_host.h"
 #include "oz3/ozzy/ui/command_registry.h"
 
@@ -34,12 +33,12 @@ class DiskCommands final {
 
   // Returns the drive the command's `drive` argument names, or the error for
   // the user if the Ozzy has no such drive.
-  absl::StatusOr<int> GetDrive(const gb::ParsedItem& args) const;
+  absl::StatusOr<int> GetDrive(const CommandArgs& args) const;
 
   // The handlers of the commands, which return what each says.
-  absl::StatusOr<std::string> RunInsert(const gb::ParsedItem& args);
-  absl::StatusOr<std::string> RunEject(const gb::ParsedItem& args);
-  absl::StatusOr<std::string> RunDrives(const gb::ParsedItem& args) const;
+  absl::StatusOr<std::string> RunInsert(const CommandArgs& args);
+  absl::StatusOr<std::string> RunEject(const CommandArgs& args);
+  absl::StatusOr<std::string> RunDrives(const CommandArgs& args) const;
 
   OzzyHost* const host_;
   CommandRegistry* const commands_;

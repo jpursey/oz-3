@@ -379,7 +379,7 @@ void OzzyApp::WriteResults() {
 // Commands
 //------------------------------------------------------------------------------
 
-absl::StatusOr<std::string> OzzyApp::RunStats(const gb::ParsedItem&) const {
+absl::StatusOr<std::string> OzzyApp::RunStats(const CommandArgs&) const {
   std::string text =
       stats_.frames == 0 ? "The Ozzy hasn't run yet.\n" : FormatStats(stats_);
   absl::StrAppend(&text, "The clock rate is ",

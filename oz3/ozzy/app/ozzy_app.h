@@ -19,7 +19,6 @@
 #include "gb/cli/cli_path.h"
 #include "gb/game/game.h"
 #include "gb/game/game_state_machine.h"
-#include "gb/parse/parse_result.h"
 #include "oz3/ozzy/app/app_state_context.h"
 #include "oz3/ozzy/app/disk_commands.h"
 #include "oz3/ozzy/app/frontend.h"
@@ -159,7 +158,7 @@ class OzzyApp final : public gb::Game {
   //----------------------------------------------------------------------------
 
   // The handler of `stats`, which returns what it says.
-  absl::StatusOr<std::string> RunStats(const gb::ParsedItem& args) const;
+  absl::StatusOr<std::string> RunStats(const CommandArgs& args) const;
 
   gb::ValidatedContext context_;
   gb::Clock* clock_ = nullptr;

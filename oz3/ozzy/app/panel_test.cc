@@ -17,7 +17,6 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
-#include "gb/parse/parse_result.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/devices/keyboard/keyboard.h"
@@ -54,15 +53,16 @@ constexpr uint16_t kNextTabKey = kKeyPageDown | kKeyCtrl;
 // A key no view or command of the panel takes.
 constexpr uint16_t kPlainKey = 'x';
 
-// A main view that takes every key, and keeps them.
+// A main view that takes every key while `takes_keys`, and keeps them.
 class KeyView final : public View {
  public:
   KeyView() : View("main") {}
 
+  bool takes_keys = true;
   std::vector<uint16_t> keys;
   std::vector<KeyChange> changes;
 
-  bool TakesKeys() const override { return true; }
+  bool TakesKeys() const override { return takes_keys; }
   bool HandleKey(uint16_t key) override {
     keys.push_back(key);
     return true;
@@ -129,7 +129,7 @@ class PanelTest : public ::testing::Test {
                    .usage = std::string(name),
                    .summary = "A test command.",
                    .hot_keys = std::move(hot_keys),
-                   .run = [result](const gb::ParsedItem&) { return result; }}));
+                   .run = [result](const CommandArgs&) { return result; }}));
   }
 
   KeyView main_view_;
@@ -209,7 +209,7 @@ TEST_F(PanelTest, KeyChangesAreDroppedWhenFocusMoves) {
   EXPECT_THAT(main_view_.changes, ElementsAre(KeyChange{'P', true}));
 }
 
-TEST_F(PanelTest, HotKeysRunOnlyWhileOpen) {
+TEST_F(PanelTest, HotKeysAreTheMainViewsWhileItHasTheKeys) {
   Press({kLogKey, kKeyF6});
   EXPECT_THAT(main_view_.keys, ElementsAre(kLogKey, kKeyF6));
   EXPECT_FALSE(IsDrawn("log"));
@@ -218,6 +218,37 @@ TEST_F(PanelTest, HotKeysRunOnlyWhileOpen) {
   Press({kLogKey});
   EXPECT_TRUE(IsDrawn("log"));
   EXPECT_THAT(main_view_.keys, ElementsAre(kLogKey, kKeyF6));
+}
+
+TEST_F(PanelTest, AlwaysHotKeyRunsWhileTheMainViewHasTheKeys) {
+  CommandRegistration stop =
+      RegisterCommand("stop", "Stopped.", {{.key = kKeyF5, .always = true}});
+  CommandRegistration other = RegisterCommand("other", "Other.", {{kKeyF7}});
+
+  // The always hot key runs, and its frame's key changes are dropped, so the
+  // main view sees none of the keys that typed it. Other hot keys are the
+  // main view's.
+  Press({kKeyF5, kKeyF7}, {{.key = kPlainKey, .held = true}});
+  EXPECT_THAT(GetLog(), ElementsAre("Stopped."));
+  EXPECT_THAT(main_view_.keys, ElementsAre(kKeyF7));
+  EXPECT_THAT(main_view_.changes, IsEmpty());
+
+  // A frame without it keeps its key changes.
+  Press({kKeyF7}, {{.key = kPlainKey, .held = false}});
+  EXPECT_THAT(main_view_.changes,
+              ElementsAre(KeyChange{.key = kPlainKey, .held = false}));
+}
+
+TEST_F(PanelTest, HotKeysRunWhileTheMainViewTakesNoKeys) {
+  CommandRegistration other = RegisterCommand("other", "Other.", {{kKeyF7}});
+  main_view_.takes_keys = false;
+
+  Press({kKeyF7, kLogKey});
+  EXPECT_FALSE(panel_.IsOpen());
+  EXPECT_THAT(GetLog(), ElementsAre("Other."));
+  panel_.SetOpen(true);
+  EXPECT_TRUE(IsDrawn("log"));
+  EXPECT_THAT(main_view_.keys, IsEmpty());
 }
 
 TEST_F(PanelTest, AModalViewTakesKeysAheadOfHotKeys) {
