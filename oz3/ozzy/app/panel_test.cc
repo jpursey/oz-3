@@ -120,13 +120,15 @@ class PanelTest : public ::testing::Test {
     return focus == nullptr ? std::string_view() : focus->GetName();
   }
 
-  // Registers a command, `name`, that returns `result`.
-  CommandRegistration RegisterCommand(std::string_view name,
-                                      absl::StatusOr<std::string> result) {
+  // Registers a command, `name`, with `hot_keys`, that returns `result`.
+  CommandRegistration RegisterCommand(
+      std::string_view name, absl::StatusOr<std::string> result,
+      std::vector<CommandHotKey> hot_keys = {}) {
     return panel_.GetCommands()->Register(std::make_unique<CommandDef>(
         CommandDef{.name = std::string(name),
                    .usage = std::string(name),
                    .summary = "A test command.",
+                   .hot_keys = std::move(hot_keys),
                    .run = [result](const gb::ParsedItem&) { return result; }}));
   }
 
@@ -321,15 +323,8 @@ TEST_F(PanelTest, CommandErrorIsShownAndLogged) {
 }
 
 TEST_F(PanelTest, HotKeyErrorIsShown) {
-  CommandRegistration fails =
-      panel_.GetCommands()->Register(std::make_unique<CommandDef>(CommandDef{
-          .name = "fails",
-          .usage = "fails",
-          .summary = "Fails.",
-          .hot_keys = {{kKeyF2}},
-          .run = [](const gb::ParsedItem&) -> absl::StatusOr<std::string> {
-            return absl::FailedPreconditionError("It failed.");
-          }}));
+  CommandRegistration fails = RegisterCommand(
+      "fails", absl::FailedPreconditionError("It failed."), {{kKeyF2}});
   panel_.SetOpen(true);
   Press({kKeyF2});
   EXPECT_THAT(GetLog(), ElementsAre("It failed."));
