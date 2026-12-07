@@ -29,6 +29,9 @@ class DiskCommands final {
   ~DiskCommands();
 
  private:
+  // Registers `def`, keeping its registration while this lives.
+  void AddCommand(CommandDef def);
+
   // Returns the drive the command's `drive` argument names, or the error for
   // the user if the Ozzy has no such drive.
   absl::StatusOr<int> GetDrive(const gb::ParsedItem& args) const;
@@ -39,6 +42,7 @@ class DiskCommands final {
   absl::StatusOr<std::string> RunDrives(const gb::ParsedItem& args) const;
 
   OzzyHost* const host_;
+  CommandRegistry* const commands_;
   std::vector<CommandRegistration> registrations_;
 };
 

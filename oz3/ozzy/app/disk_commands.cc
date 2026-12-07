@@ -32,12 +32,9 @@ absl::Status CommandError(std::string_view message) {
 }  // namespace
 
 DiskCommands::DiskCommands(OzzyHost* host, CommandRegistry* commands)
-    : host_(host) {
-  const auto add = [this, commands](CommandDef def) {
-    registrations_.push_back(
-        commands->Register(std::make_unique<CommandDef>(std::move(def))));
-  };
-  add({.name = "insert",
+    : host_(host), commands_(commands) {
+  AddCommand(
+      {.name = "insert",
        .args = R"($drive=%ident [^":"] $image=%string)",
        .usage = "insert <drive> \"<image>\"",
        .summary = "Puts a disk image in an empty drive.",
@@ -47,20 +44,26 @@ DiskCommands::DiskCommands(OzzyHost* host, CommandRegistry* commands)
            "config file's folder as config:/. The disk stays in its drive "
            "through restarts until it is ejected.",
        .run = std::bind_front(&DiskCommands::RunInsert, this)});
-  add({.name = "eject",
+  AddCommand(
+      {.name = "eject",
        .args = R"($drive=%ident [^":"])",
        .usage = "eject <drive>",
        .summary = "Takes the disk out of a drive, as a floppy pulled.",
        .description =
            "What the Ozzy's file system hadn't written to the disk is lost.",
        .run = std::bind_front(&DiskCommands::RunEject, this)});
-  add({.name = "drives",
-       .usage = "drives",
-       .summary = "Lists each drive and the path of its disk image.",
-       .run = std::bind_front(&DiskCommands::RunDrives, this)});
+  AddCommand({.name = "drives",
+              .usage = "drives",
+              .summary = "Lists each drive and the path of its disk image.",
+              .run = std::bind_front(&DiskCommands::RunDrives, this)});
 }
 
 DiskCommands::~DiskCommands() = default;
+
+void DiskCommands::AddCommand(CommandDef def) {
+  registrations_.push_back(
+      commands_->Register(std::make_unique<CommandDef>(std::move(def))));
+}
 
 absl::StatusOr<int> DiskCommands::GetDrive(const gb::ParsedItem& args) const {
   const std::string_view name = args.GetString("drive");

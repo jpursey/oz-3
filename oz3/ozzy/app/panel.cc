@@ -196,37 +196,36 @@ void Panel::SetOpen(bool open) {
 //------------------------------------------------------------------------------
 
 void Panel::RegisterCommands() {
-  const auto add = [this](CommandDef def) {
-    command_registrations_.push_back(
-        commands_.Register(std::make_unique<CommandDef>(std::move(def))));
-  };
-  add({.name = "view",
-       .args = "$view=%ident",
-       .usage = "view <name>",
-       .summary = "Shows or hides a view: status or log.",
-       .description = "While the log has focus (F6), Up, Down, PageUp, "
-                      "PageDown, Home, and End scroll it.",
-       .hot_keys = {{kLogKey, "log"}},
-       .run = std::bind_front(&Panel::RunView, this)});
-  add({.name = "area",
-       .args = "$area=%ident",
-       .usage = "area left | right | bottom",
-       .summary = "Shows or hides an area of the panel.",
-       .description = "Each area keeps what it was set to while the panel "
-                      "is closed.",
-       .hot_keys = {{kLeftAreaKey, "left"},
-                    {kRightAreaKey, "right"},
-                    {kBottomAreaKey, "bottom"}},
-       .run = std::bind_front(&Panel::RunArea, this)});
-  add({.name = "layout",
-       .args = "[$layout=%ident]",
-       .usage = "layout [full | between]",
-       .summary = "Lays out the bottom area, or switches its layout.",
-       .description = "The bottom area is full across the whole width, or "
-                      "between the left and right areas.",
-       .hot_keys = {{kLayoutKey}},
-       .run = std::bind_front(&Panel::RunLayout, this)});
-  add({.name = "help",
+  AddCommand({.name = "view",
+              .args = "$view=%ident",
+              .usage = "view <name>",
+              .summary = "Shows or hides a view: status or log.",
+              .description = "While the log has focus (F6), Up, Down, PageUp, "
+                             "PageDown, Home, and End scroll it.",
+              .hot_keys = {{kLogKey, "log"}},
+              .run = std::bind_front(&Panel::RunView, this)});
+  AddCommand({.name = "area",
+              .args = "$area=%ident",
+              .usage = "area left | right | bottom",
+              .summary = "Shows or hides an area of the panel.",
+              .description =
+                  "Each area keeps what it was set to while the panel "
+                  "is closed.",
+              .hot_keys = {{kLeftAreaKey, "left"},
+                           {kRightAreaKey, "right"},
+                           {kBottomAreaKey, "bottom"}},
+              .run = std::bind_front(&Panel::RunArea, this)});
+  AddCommand({.name = "layout",
+              .args = "[$layout=%ident]",
+              .usage = "layout [full | between]",
+              .summary = "Lays out the bottom area, or switches its layout.",
+              .description =
+                  "The bottom area is full across the whole width, or "
+                  "between the left and right areas.",
+              .hot_keys = {{kLayoutKey}},
+              .run = std::bind_front(&Panel::RunLayout, this)});
+  AddCommand(
+      {.name = "help",
        .args = "[$command=%ident]",
        .usage = "help [<command>]",
        .summary = "Lists the commands, or describes one.",
@@ -237,10 +236,15 @@ void Panel::RegisterCommands() {
            "has focus.",
        .hot_keys = {{kHelpKey}, {kKeyF1}},
        .run = std::bind_front(&Panel::RunHelp, this)});
-  add({.name = "quit",
-       .usage = "quit",
-       .summary = "Powers the Ozzy off, and quits.",
-       .run = std::bind_front(&Panel::RunQuit, this)});
+  AddCommand({.name = "quit",
+              .usage = "quit",
+              .summary = "Powers the Ozzy off, and quits.",
+              .run = std::bind_front(&Panel::RunQuit, this)});
+}
+
+void Panel::AddCommand(CommandDef def) {
+  command_registrations_.push_back(
+      commands_.Register(std::make_unique<CommandDef>(std::move(def))));
 }
 
 absl::StatusOr<std::string> Panel::RunView(const gb::ParsedItem& args) {
@@ -291,8 +295,12 @@ absl::StatusOr<std::string> Panel::RunLayout(const gb::ParsedItem& args) {
 
 absl::StatusOr<std::string> Panel::RunHelp(const gb::ParsedItem& args) {
   const std::string_view name = args.GetString("command");
-  absl::StatusOr<std::string> help =
-      name.empty() ? commands_.GetHelp() : commands_.GetHelp(name);
+  absl::StatusOr<std::string> help;
+  if (name.empty()) {
+    help = commands_.GetHelp();
+  } else {
+    help = commands_.GetHelp(name);
+  }
   if (help.ok()) {
     views_.Reveal(&log_view_);
   }

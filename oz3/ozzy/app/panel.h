@@ -120,6 +120,9 @@ class Panel final {
   // Registers the panel's commands.
   void RegisterCommands();
 
+  // Registers `def`, keeping its registration while the panel lives.
+  void AddCommand(CommandDef def);
+
   // The handlers of the commands, which return what each says.
   absl::StatusOr<std::string> RunView(const gb::ParsedItem& args);
   absl::StatusOr<std::string> RunArea(const gb::ParsedItem& args);
