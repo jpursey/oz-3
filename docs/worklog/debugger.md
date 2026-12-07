@@ -486,7 +486,6 @@ sets differ, so they go by what each instruction does to the stack:
   at a break. *Break mode* stays the user's name for `BreakState`. Not
   `StoppedState`, as a stop is the machine's and break mode the app's, nor
   `PowerOnState` and `RunningState`, which say no more for their length.
-  **`RestartState`** is the moment between powering off and on again.
 - **`DebuggerViews`**: the debugger's four views together, and where each
   goes.
 
@@ -977,9 +976,10 @@ own tests:
   - **`OffState`:** the Ozzy is off. It opens the panel as it enters, so a
     shutdown, or a power on that failed, leaves the panel ready, and
     registers `on`, which changes to `OnState`.
-  - **`OnState`:** the Ozzy is on. As it enters, it powers the host on; if
-    that fails, it shows the error and changes to `OffState`. Otherwise it
-    calls the power on callback, attaches the Ozzy to the machine view,
+  - **`OnState`:** the Ozzy is on. As it enters, it powers the host on,
+    unless `on` did, to say whether it could; if that fails, it shows the
+    error and changes to `OffState`. Otherwise it calls the power on
+    callback, attaches the Ozzy to the machine view,
     registers the commands that need an Ozzy (`off` and `restart`, and from
     their CLs `break`, `bp`, `module`, and `mem`), and enters `RunState` as
     its child. As it exits, it drops them, detaches the Ozzy, and powers the
@@ -989,12 +989,14 @@ own tests:
   - **`RunState`**, a child of `OnState`: each update runs the host for the
     frame's time, at most `kMaxRunTime`, and adds to the stats and the speed.
     A program's shutdown logs its exit code and changes to `OffState`; its
-    restart changes to `RestartState`; and from CL9, a stop changes to
-    `BreakState`.
-  - **`RestartState`:** `OnState` can't change to itself, so a restart passes
-    through this state, which changes to `OnState` as it enters. `OnState`
-    exits and enters again on the way, which powers the host off and on, and
-    a power on that fails ends in `OffState` like any other.
+    restart restarts `OnState` (`OnState::Restart`), as `restart` does; and
+    from CL9, a stop changes to `BreakState`.
+  - **A restart** stays in `OnState` and its child: it powers the host off
+    and on, calls the power on callback, and attaches the new Ozzy, and a
+    power on that fails changes to `OffState`. A state that passes through
+    another to enter `OnState` again would have `RunState` entered again in
+    the same update, which `gb::GameStateMachine` updates again, running a
+    second Ozzy in the frame.
   - **`BreakState`**, a child of `OnState`, from CL9 (see The app's debugger).
 - **`OzzyApp`**, the `gb::Game`, is left with the command line and the config
   file, building the parts above and the frontend, and the frame: it gives
@@ -1305,13 +1307,13 @@ Depends on: nothing.
   opening and closing with focus, and each of its commands. Unit tests of
   `DiskCommands` on a host.
 
-### CL19 [ ] ozzy/app, manual: The app's states
+### CL19 [x] ozzy/app, manual: The app's states
 
 Depends on: CL18.
 
-- The state machine, with `OffState`, `OnState`, `RunState`, and
-  `RestartState`, each in its own files with its own contract. `OzzyApp` is
-  left with the command line, building the parts, and the frame.
+- The state machine, with `OffState`, `OnState`, and `RunState`, each in its
+  own files with its own contract, and a restart inside `OnState`. `OzzyApp`
+  is left with the command line, building the parts, and the frame.
 - `on` only while the Ozzy is off, and `off` and `restart` only while it is
   on.
 - Manual: the panel's commands. `app-structure.md`'s summary, which says the

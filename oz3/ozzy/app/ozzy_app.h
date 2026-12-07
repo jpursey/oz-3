@@ -6,15 +6,11 @@
 #ifndef OZ3_OZZY_APP_OZZY_APP_H_
 #define OZ3_OZZY_APP_OZZY_APP_H_
 
-#include <cstdint>
 #include <memory>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "absl/functional/any_invocable.h"
-#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "gb/base/clock.h"
@@ -22,9 +18,9 @@
 #include "gb/cli/cli_command_line.h"
 #include "gb/cli/cli_path.h"
 #include "gb/game/game.h"
+#include "gb/game/game_state_machine.h"
 #include "gb/parse/parse_result.h"
-#include "oz3/core/core_types.h"
-#include "oz3/devices/power_control/power_control.h"
+#include "oz3/ozzy/app/app_state_context.h"
 #include "oz3/ozzy/app/disk_commands.h"
 #include "oz3/ozzy/app/frontend.h"
 #include "oz3/ozzy/app/machine_view.h"
@@ -36,60 +32,27 @@
 namespace oz3 {
 
 //==============================================================================
-// OzzyAppStats
-//==============================================================================
-
-// How an app's Ozzy ran, from its first power on, through each restart, to its
-// last power off (what --stats writes).
-struct OzzyAppStats {
-  // The frames that ran the Ozzy.
-  int64_t frames = 0;
-
-  // The time from the frame before each of those frames to it, even where it
-  // ran the Ozzy for less (at most OzzyApp::kMaxRunTime). So the rates show how
-  // fast the Ozzy ran in real time.
-  absl::Duration time;
-
-  // The time those frames took, without waiting for the next.
-  absl::Duration frame_time;
-
-  // The cycles those frames ran.
-  Cycles cycles = 0;
-};
-
-//==============================================================================
 // OzzyApp
 //==============================================================================
-
-// Called with each Ozzy an app powers on, before it first runs.
-using OzzyPowerOnCallback = absl::AnyInvocable<void(Ozzy& ozzy)>;
 
 // Runs an Ozzy until the user quits, presented by the frontend of its
 // context's frontend type. It is the whole of an Ozzy app's logic, whichever
 // frontend presents it: its command line, reading the config, the OzzyHost,
-// what a program's power requests do, the panel, the frame loop, and the
-// stats. It shows the Ozzy as a MachineView, which takes the keys while the
-// Ozzy is on.
+// the panel, the states the app is in, the frame loop, and the stats. It shows
+// the Ozzy as a MachineView, which takes the keys while the Ozzy is on.
 //
 // The quit key (see IsQuitKey) quits. The panel (see Panel) is the host's
 // controls for the Ozzy, which the panel key (see IsPanelKey) opens and
 // closes: the views around the machine view, and the commands, which power the
 // Ozzy on and off, change disks (see DiskCommands), show and hide views and
-// areas, and quit. A program's shutdown, or a power on that fails, leaves the
-// Ozzy off with the panel open.
+// areas, and quit. What the Ozzy does, and which commands there are, is up to
+// the state the app is in: OffState, or OnState and its RunState. A program's
+// shutdown, or a power on that fails, leaves the Ozzy off with the panel open.
 //
-// Each frame runs the Ozzy for the time since the last, at most kMaxRunTime,
-// so a host that falls behind slows the Ozzy rather than racing to catch up.
-// The frame rate is gb::Game's (kConstraintMaxFps).
+// The frame rate is gb::Game's (kConstraintMaxFps). Each frame gives the keys
+// to the panel, updates the states, and shows the views.
 class OzzyApp final : public gb::Game {
  public:
-  //----------------------------------------------------------------------------
-  // Constants
-  //----------------------------------------------------------------------------
-
-  // The most time a frame runs the Ozzy for.
-  static constexpr absl::Duration kMaxRunTime = absl::Milliseconds(100);
-
   //----------------------------------------------------------------------------
   // Contract constraints
   //----------------------------------------------------------------------------
@@ -163,35 +126,18 @@ class OzzyApp final : public gb::Game {
 
   // Starts the app as `command_line` asks: reads the config, registers the
   // config protocol (see Contract), sets up the frontend, creates the host,
-  // creates the frontend, and powers the Ozzy on. Returns whether it started,
-  // failing (see Fail) if it didn't. A power on that fails doesn't fail it:
-  // the app starts with the Ozzy off, showing the error.
+  // the frontend, and the state machine, and powers the Ozzy on. Returns
+  // whether it started, failing (see Fail) if it didn't. A power on that fails
+  // doesn't fail it: the app starts with the Ozzy off, showing the error.
   bool Start(const gb::CliCommandLine& command_line);
+
+  // Creates the state machine, with what the states share in its context, and
+  // enters OnState.
+  void StartStates();
 
   // Stops the app with exit code 1, keeping `message` for CleanUp to write
   // once the frontend is gone. Returns false.
   bool Fail(std::string_view message);
-
-  //----------------------------------------------------------------------------
-  // Power
-  //----------------------------------------------------------------------------
-
-  // Powers the Ozzy on and attaches it to the machine view. Returns the error
-  // for the user if it didn't power on, leaving it off.
-  absl::Status PowerOn();
-
-  // Detaches the Ozzy from the machine view, and powers it off.
-  void PowerOff();
-
-  // Shows the error of a power on that failed, and opens the panel.
-  void ShowPowerOnError(const absl::Status& status);
-
-  // Does what a program's power request asks.
-  void DoPowerRequest(const PowerRequest& request);
-
-  // Measures the speed again once a second has run since it was last
-  // measured.
-  void UpdateSpeed();
 
   //----------------------------------------------------------------------------
   // Views
@@ -212,13 +158,7 @@ class OzzyApp final : public gb::Game {
   // Commands
   //----------------------------------------------------------------------------
 
-  // Registers the app's commands.
-  void RegisterCommands();
-
-  // The handlers of the commands, which return what each says.
-  absl::StatusOr<std::string> RunOn(const gb::ParsedItem& args);
-  absl::StatusOr<std::string> RunOff(const gb::ParsedItem& args);
-  absl::StatusOr<std::string> RunRestart(const gb::ParsedItem& args);
+  // The handler of `stats`, which returns what it says.
   absl::StatusOr<std::string> RunStats(const gb::ParsedItem& args) const;
 
   gb::ValidatedContext context_;
@@ -226,29 +166,27 @@ class OzzyApp final : public gb::Game {
   // Calls the context's power-on callback, or does nothing if it has none.
   OzzyPowerOnCallback power_on_callback_ = [](Ozzy&) {};
 
-  // The panel, around the machine view, with the app's commands registered
-  // in it while the app lives.
+  // The panel, around the machine view, with `stats` registered in it while
+  // the app lives.
   MachineView machine_view_;
   Panel panel_{&machine_view_};
-  std::vector<CommandRegistration> command_registrations_;
+  CommandRegistration stats_registration_;
 
-  // Set by Start, once it has created them. The disk commands use the host,
-  // so they are reset before it.
+  // What the states write, which the app reads.
+  OzzyAppStats stats_;
+  OzzySpeed speed_;
+  OzzyStatusPart status_part_;
+
+  // Set by Start, once it has created them. The disk commands and the states
+  // use the host, so they are reset before it.
   std::unique_ptr<OzzyHost> host_;
   std::unique_ptr<DiskCommands> disk_commands_;
   std::unique_ptr<Frontend> frontend_;
+  std::unique_ptr<gb::GameStateMachine> states_;
   bool write_stats_ = false;
 
   // Why the app failed, if it did (see Fail).
   std::string error_;
-
-  OzzyAppStats stats_;
-
-  // The stats when the speed was last measured (or the Ozzy powered on), and
-  // the speed, as the cycles of the last second as a percent of the clock
-  // rate, while the Ozzy is on and once a second has run since power on.
-  OzzyAppStats speed_start_;
-  std::optional<int> speed_percent_;
 };
 
 }  // namespace oz3

@@ -385,7 +385,7 @@ Each of the left, right, and bottom is as big as its views want, up to a quarter
 | View    | Where                     | What                                                                                                      |
 | ------- | ------------------------- | --------------------------------------------------------------------------------------------------------- |
 | status  | The header, in inverse    | Whether the Ozzy is on, its clock rate, its speed over the last second (once one has run), and each drive's disk |
-| log     | The bottom, in a Log tab  | What commands said and what the Ozzy did, the last 1000 lines, newest at the bottom; hidden until `view log` or `help` shows it, or a program shuts the Ozzy down, each of which shows the bottom and selects the log's tab too |
+| log     | The bottom, in a Log tab  | What commands said and what the Ozzy did, the last 1000 lines, newest at the bottom; hidden until `view log` or `help` shows it, each of which shows the bottom and selects the log's tab too |
 | prompt  | The footer                | `> ` and the command being typed                                                                          |
 | error   | Over everything, framed   | A command's error, or why a power on failed, until Enter or Escape dismisses it, open panel or not        |
 
@@ -395,11 +395,13 @@ Each typed key goes to the first that takes it: Ctrl+Alt+Q, which quits; Ctrl+Al
 
 A command's name and a drive are written in any case, and a drive with or without its colon (`a`, `B:`). An image is a path in double quotes, read as written with no escapes, so `"C:\disks\a.ozd"` needs no doubled backslashes, and is a path as on the command line (see above). What a command says is added to the log, and its error is shown in the error.
 
+A command is there only while it applies: `on` while the Ozzy is off, and `off` and `restart` while it is on. One typed where it isn't there is an unknown command, as any other is, and `help` lists only those there now. Powering the Ozzy on, or restarting it, leaves the panel as it was.
+
 | Command                    | Hot key    | What                                                                                                                  |
 | -------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------- |
-| `on`                       |            | Powers the Ozzy on                                                                                                    |
-| `off`                      |            | Powers the Ozzy off, as at a clean shutdown                                                                           |
-| `restart`                  |            | Powers the Ozzy off if it is on, then on                                                                              |
+| `on`                       |            | Powers the Ozzy on, while it is off                                                                                   |
+| `off`                      |            | Powers the Ozzy off, as at a clean shutdown, while it is on                                                           |
+| `restart`                  |            | Powers the Ozzy off, then on, while it is on                                                                          |
 | `insert <drive> "<image>"` |            | Puts a disk image in an empty drive, at once, whether the Ozzy is on or off, failing if it doesn't open as a disk, or is in another drive |
 | `eject <drive>`            |            | Takes the disk out of a drive, as a floppy pulled, losing what the Ozzy's file system hadn't written to it            |
 | `drives`                   |            | Lists each drive and the path of its disk                                                                             |

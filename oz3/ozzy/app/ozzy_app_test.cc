@@ -973,18 +973,21 @@ TEST_F(OzzyAppTest, OnAndOff) {
   AddLine("on");
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(state().calls, Contains("PowerOn").Times(2));
-  EXPECT_THAT(GetViewText("error", 1), HasSubstr("The Ozzy is on already."));
+
+  // On and off are commands only while the Ozzy is off and on.
+  EXPECT_THAT(GetViewText("error", 1), HasSubstr("Unknown command \"on\""));
   EXPECT_THAT(GetViewText("machine", 3), HasSubstr("The Ozzy is off."));
-  EXPECT_THAT(GetViewText("error", 4), HasSubstr("The Ozzy is off already."));
+  EXPECT_THAT(GetViewText("error", 4), HasSubstr("Unknown command \"OFF\""));
 
   // On leaves the panel open.
   EXPECT_THAT(GetShownNames(6),
               ElementsAre("machine", "status", "log", "prompt"));
   EXPECT_THAT(GetViewText("machine", 6), Not(HasSubstr("The Ozzy is off.")));
-  EXPECT_THAT(GetLogLines(), ElementsAre("> on", "The Ozzy is on already.",
-                                         "> off", "The Ozzy is off.", "> OFF",
-                                         "The Ozzy is off already.", "> on",
-                                         "The Ozzy is on."));
+  EXPECT_THAT(GetLogLines(),
+              ElementsAre("> on", HasSubstr("Unknown command \"on\""), "> off",
+                          "The Ozzy is off.", "> OFF",
+                          HasSubstr("Unknown command \"OFF\""), "> on",
+                          "The Ozzy is on."));
 }
 
 TEST_F(OzzyAppTest, Restart) {
@@ -993,16 +996,16 @@ TEST_F(OzzyAppTest, Restart) {
   AddLine("off");
   AddLine("restart");
   EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_THAT(state().calls, Contains("PowerOn").Times(3));
+  EXPECT_THAT(state().calls, Contains("PowerOn").Times(2));
 
-  // Restart leaves the panel open.
+  // Restart leaves the panel open, and is a command only while the Ozzy is
+  // on.
   EXPECT_THAT(GetShownNames(1),
-              ElementsAre("machine", "status", "log", "prompt"));
-  EXPECT_THAT(GetShownNames(3),
               ElementsAre("machine", "status", "log", "prompt"));
   EXPECT_THAT(GetLogLines(),
               ElementsAre("> restart", "The Ozzy restarted.", "> off",
-                          "The Ozzy is off.", "> restart", "The Ozzy is on."));
+                          "The Ozzy is off.", "> restart",
+                          HasSubstr("Unknown command \"restart\"")));
 }
 
 TEST_F(OzzyAppTest, InsertEjectAndDrives) {
@@ -1283,7 +1286,7 @@ TEST_F(OzzyAppTest, HelpShowsTheLog) {
                 ElementsAre("machine", "status", "log", "prompt"));
     const std::string log = GetViewText("log");
     EXPECT_THAT(log,
-                AllOf(HasSubstr("on "), HasSubstr("insert <drive>"),
+                AllOf(HasSubstr("off "), HasSubstr("insert <drive>"),
                       HasSubstr("help [<command>]"), HasSubstr("(Ctrl+H, F1)"),
                       HasSubstr("(Ctrl+L: view log)"),
                       HasSubstr("(Ctrl+Alt+Left: area left, Ctrl+Alt+Right: "
