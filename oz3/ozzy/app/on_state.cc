@@ -8,7 +8,6 @@
 #include <functional>
 #include <memory>
 #include <string>
-#include <utility>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -31,7 +30,8 @@ void OnState::OnEnter() {
   panel_ = Context().GetPtr<Panel>();
   machine_view_ = Context().GetPtr<MachineView>();
   power_on_callback_ = Context().GetPtr<OzzyPowerOnCallback>();
-  if (!PowerOn()) {
+  if (const absl::Status status = PowerOn(); !status.ok()) {
+    panel_->ShowError(status.message());
     return;
   }
 
@@ -58,21 +58,20 @@ void OnState::OnExit() {
   PowerOff();
 }
 
-bool OnState::Restart() {
+absl::Status OnState::Restart() {
   PowerOff();
   return PowerOn();
 }
 
-bool OnState::PowerOn() {
-  if (const absl::Status status = PowerOnHost(host_); !status.ok()) {
-    panel_->ShowError(status.message());
+absl::Status OnState::PowerOn() {
+  if (absl::Status status = PowerOnHost(host_); !status.ok()) {
     ChangeState<OffState>();
-    return false;
+    return status;
   }
   Ozzy* const ozzy = host_->GetOzzy();
   (*power_on_callback_)(*ozzy);
   machine_view_->Attach(ozzy);
-  return true;
+  return absl::OkStatus();
 }
 
 void OnState::PowerOff() {
@@ -89,9 +88,8 @@ absl::StatusOr<std::string> OnState::RunOff(const gb::ParsedItem&) {
 }
 
 absl::StatusOr<std::string> OnState::RunRestart(const gb::ParsedItem&) {
-  // A restart that fails has shown its error.
-  if (!Restart()) {
-    return std::string();
+  if (absl::Status status = Restart(); !status.ok()) {
+    return status;
   }
   return "The Ozzy restarted.";
 }

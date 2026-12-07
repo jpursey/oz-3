@@ -14,6 +14,7 @@
 #include "oz3/ozzy/app/log_view.h"
 #include "oz3/ozzy/app/on_state.h"
 #include "oz3/ozzy/app/ozzy_host.h"
+#include "oz3/ozzy/app/panel.h"
 
 namespace oz3 {
 
@@ -32,9 +33,9 @@ class RunState final : public gb::GameState {
   // The most time an update runs the Ozzy for.
   static constexpr absl::Duration kMaxRunTime = absl::Milliseconds(100);
 
-  using Contract = gb::ContextContract<kConstraintOzzyHost, kConstraintLogView,
-                                       kConstraintAppStats, kConstraintSpeed,
-                                       kConstraintStatusPart>;
+  using Contract = gb::ContextContract<kConstraintOzzyHost, kConstraintPanel,
+                                       kConstraintLogView, kConstraintAppStats,
+                                       kConstraintSpeed, kConstraintStatusPart>;
   using ParentStates = gb::GameStates<OnState>;
   using Lifetime = gb::ActiveGameStateLifetime;
 
@@ -54,6 +55,7 @@ class RunState final : public gb::GameState {
   void DoPowerRequest(const PowerRequest& request);
 
   OzzyHost* host_ = nullptr;
+  Panel* panel_ = nullptr;
   LogView* log_ = nullptr;
   OzzyAppStats* stats_ = nullptr;
   OzzySpeed* speed_ = nullptr;

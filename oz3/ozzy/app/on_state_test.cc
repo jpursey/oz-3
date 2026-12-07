@@ -117,11 +117,9 @@ TEST_F(OnStateTest, RestartThatFailsChangesToOffState) {
 
   // The image can't be read by the time the Ozzy restarts.
   protocol_->SetLimits({.reads = 0});
-  EXPECT_EQ(Run("restart"), "");
+  EXPECT_THAT(RunError("restart"), HasSubstr("Failed to power on the Ozzy: "));
   EXPECT_FALSE(host_->IsOn());
   EXPECT_EQ(power_on_count_, 1);
-  EXPECT_THAT(GetLog(),
-              ElementsAre(HasSubstr("Failed to power on the Ozzy: ")));
   states_->Update(absl::Milliseconds(10));
   EXPECT_TRUE(IsActive<OffState>());
   EXPECT_FALSE(IsActive<OnState>());

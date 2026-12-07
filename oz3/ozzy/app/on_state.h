@@ -47,9 +47,9 @@ class OnState final : public gb::GameState {
   OnState() = default;
 
   // Powers the Ozzy off and on again, staying in this state and its child, so
-  // its commands stay registered. Returns whether it powered on. If it didn't,
-  // it shows the error and changes to OffState.
-  bool Restart();
+  // its commands stay registered. If it doesn't power on, it changes to
+  // OffState, and returns the error for the user, which the caller shows.
+  absl::Status Restart();
 
  protected:
   void OnEnter() override;
@@ -57,9 +57,9 @@ class OnState final : public gb::GameState {
 
  private:
   // Powers the Ozzy on, unless it is on, then calls the power on callback and
-  // attaches it to the machine view. Returns whether it powered on, showing
-  // the error and changing to OffState if it didn't.
-  bool PowerOn();
+  // attaches it to the machine view. If it doesn't power on, it changes to
+  // OffState, and returns the error for the user.
+  absl::Status PowerOn();
 
   // Detaches the Ozzy from the machine view, and powers it off, if it is on.
   void PowerOff();

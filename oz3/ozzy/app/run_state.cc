@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
 #include "oz3/ozzy/app/off_state.h"
 
@@ -15,6 +16,7 @@ namespace oz3 {
 
 void RunState::OnEnter() {
   host_ = Context().GetPtr<OzzyHost>();
+  panel_ = Context().GetPtr<Panel>();
   log_ = Context().GetPtr<LogView>();
   stats_ = Context().GetPtr<OzzyAppStats>();
   speed_ = Context().GetPtr<OzzySpeed>();
@@ -67,10 +69,14 @@ void RunState::DoPowerRequest(const PowerRequest& request) {
     case PowerCommand::kRestart:
       // The parent is always an OnState (see ParentStates). It restarts the
       // Ozzy without leaving this state, so the new Ozzy first runs in the
-      // next update, and a power on that fails shows its error.
-      if (static_cast<OnState*>(GetParent())->Restart()) {
-        log_->AddLines("The Ozzy restarted.");
+      // next update.
+      if (const absl::Status status =
+              static_cast<OnState*>(GetParent())->Restart();
+          !status.ok()) {
+        panel_->ShowError(status.message());
+        return;
       }
+      log_->AddLines("The Ozzy restarted.");
       return;
   }
 }
