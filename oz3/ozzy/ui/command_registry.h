@@ -222,9 +222,10 @@ class CommandRegistry final {
   };
 
   Command* FindCommand(std::string_view name) const;
-  // Returns the command with `hot_key`, and sets `args` to the hot key's
-  // arguments, or returns null if no command has it.
-  Command* FindHotKey(uint16_t hot_key, std::string_view* args = nullptr) const;
+  // Returns the command with `hot_key`, and sets `found` to the hot key, or
+  // returns null if no command has it.
+  Command* FindHotKey(uint16_t hot_key,
+                      const CommandHotKey** found = nullptr) const;
   void Unregister(const CommandDef* def);
   std::shared_ptr<const gb::ParserProgram> GetProgram();
 
