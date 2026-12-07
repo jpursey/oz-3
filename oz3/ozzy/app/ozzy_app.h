@@ -25,16 +25,13 @@
 #include "gb/parse/parse_result.h"
 #include "oz3/core/core_types.h"
 #include "oz3/devices/power_control/power_control.h"
-#include "oz3/ozzy/app/error_view.h"
+#include "oz3/ozzy/app/disk_commands.h"
 #include "oz3/ozzy/app/frontend.h"
-#include "oz3/ozzy/app/log_view.h"
 #include "oz3/ozzy/app/machine_view.h"
 #include "oz3/ozzy/app/ozzy_host.h"
-#include "oz3/ozzy/app/prompt_view.h"
-#include "oz3/ozzy/app/status_view.h"
+#include "oz3/ozzy/app/panel.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/ui/command_registry.h"
-#include "oz3/ozzy/ui/view_set.h"
 
 namespace oz3 {
 
@@ -74,13 +71,12 @@ using OzzyPowerOnCallback = absl::AnyInvocable<void(Ozzy& ozzy)>;
 // stats. It shows the Ozzy as a MachineView, which takes the keys while the
 // Ozzy is on.
 //
-// The quit key (see IsQuitKey) quits. The panel is the host's controls for the
-// Ozzy, which the panel key (see IsPanelKey) opens and closes: the views
-// around the machine view, in the areas of its layout (see ViewArea): a status
-// in the header, a log in the bottom, a command prompt in the footer, and an
-// error over them all until it is dismissed. Its commands power the Ozzy on
-// and off, change disks, show and hide views and areas, and quit. A program's
-// shutdown, or a power on that fails, leaves the Ozzy off with the panel open.
+// The quit key (see IsQuitKey) quits. The panel (see Panel) is the host's
+// controls for the Ozzy, which the panel key (see IsPanelKey) opens and
+// closes: the views around the machine view, and the commands, which power the
+// Ozzy on and off, change disks (see DiskCommands), show and hide views and
+// areas, and quit. A program's shutdown, or a power on that fails, leaves the
+// Ozzy off with the panel open.
 //
 // Each frame runs the Ozzy for the time since the last, at most kMaxRunTime,
 // so a host that falls behind slows the Ozzy rather than racing to catch up.
@@ -198,33 +194,8 @@ class OzzyApp final : public gb::Game {
   void UpdateSpeed();
 
   //----------------------------------------------------------------------------
-  // Keys and views
+  // Views
   //----------------------------------------------------------------------------
-
-  // Gives the frontend's typed keys to the first that takes each: the quit
-  // key, the panel key, a shown modal view, the panel's hot keys while it is
-  // open (its commands', and those that move focus and select tabs), then the
-  // focused view. Key changes go to the focused view, unless
-  // the typed keys moved focus to another view.
-  void HandleKeys();
-  void HandleKey(uint16_t key);
-
-  // Runs the panel's hot key `key`, if it is one and the panel is open.
-  // Returns whether it ran.
-  bool RunHotKey(uint16_t key);
-
-  // Runs the line entered at the prompt, adding it to the log.
-  void RunLine(std::string_view line);
-
-  // Adds what a command said to the log, or shows its error.
-  void ShowResult(absl::StatusOr<std::string> result);
-
-  // Shows `message` in the error, and adds it to the log.
-  void ShowError(std::string_view message);
-
-  // Opens or closes the panel, its views being the set's tool views (see
-  // ViewSet::SetToolViewsShown), focusing the prompt or the machine view.
-  void SetPanelOpen(bool open);
 
   // Returns the status's text.
   std::string GetStatusText() const;
@@ -241,52 +212,30 @@ class OzzyApp final : public gb::Game {
   // Commands
   //----------------------------------------------------------------------------
 
-  // Registers the panel's commands.
+  // Registers the app's commands.
   void RegisterCommands();
-
-  // Returns the drive the command's `drive` argument names, or the error for
-  // the user if the Ozzy has no such drive.
-  absl::StatusOr<int> GetDrive(const gb::ParsedItem& args) const;
 
   // The handlers of the commands, which return what each says.
   absl::StatusOr<std::string> RunOn(const gb::ParsedItem& args);
   absl::StatusOr<std::string> RunOff(const gb::ParsedItem& args);
   absl::StatusOr<std::string> RunRestart(const gb::ParsedItem& args);
-  absl::StatusOr<std::string> RunInsert(const gb::ParsedItem& args);
-  absl::StatusOr<std::string> RunEject(const gb::ParsedItem& args);
-  absl::StatusOr<std::string> RunDrives(const gb::ParsedItem& args) const;
   absl::StatusOr<std::string> RunStats(const gb::ParsedItem& args) const;
-  absl::StatusOr<std::string> RunView(const gb::ParsedItem& args);
-  absl::StatusOr<std::string> RunArea(const gb::ParsedItem& args);
-  absl::StatusOr<std::string> RunLayout(const gb::ParsedItem& args);
-  absl::StatusOr<std::string> RunHelp(const gb::ParsedItem& args);
-  absl::StatusOr<std::string> RunQuit(const gb::ParsedItem& args);
 
   gb::ValidatedContext context_;
   gb::Clock* clock_ = nullptr;
   // Calls the context's power-on callback, or does nothing if it has none.
   OzzyPowerOnCallback power_on_callback_ = [](Ozzy&) {};
 
-  // The views, each registered in the set while the app lives, in drawing
-  // order, so the log is between the machine view and the prompt.
-  ViewSet views_;
+  // The panel, around the machine view, with the app's commands registered
+  // in it while the app lives.
   MachineView machine_view_;
-  StatusView status_view_;
-  LogView log_view_;
-  PromptView prompt_view_;
-  ErrorView error_view_;
-  std::vector<ViewRegistration> view_registrations_;
-
-  // The panel's commands, registered while the app lives.
-  CommandRegistry commands_;
+  Panel panel_{&machine_view_};
   std::vector<CommandRegistration> command_registrations_;
 
-  // Set by the quit key and the quit command, which end the app once the
-  // frame's keys are handled.
-  bool quit_ = false;
-
-  // Set by Start, once it has created them.
+  // Set by Start, once it has created them. The disk commands use the host,
+  // so they are reset before it.
   std::unique_ptr<OzzyHost> host_;
+  std::unique_ptr<DiskCommands> disk_commands_;
   std::unique_ptr<Frontend> frontend_;
   bool write_stats_ = false;
 
