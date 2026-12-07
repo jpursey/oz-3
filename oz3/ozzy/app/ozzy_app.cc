@@ -5,8 +5,6 @@
 
 #include "oz3/ozzy/app/ozzy_app.h"
 
-#include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -23,11 +21,15 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/time/time.h"
+#include "gb/base/context_builder.h"
 #include "gb/cli/cli.h"
 #include "gb/cli/cli_writer.h"
 #include "gb/cli/run_command_line.h"
 #include "gb/file/file_system.h"
 #include "gb/file/path.h"
+#include "oz3/ozzy/app/off_state.h"
+#include "oz3/ozzy/app/on_state.h"
+#include "oz3/ozzy/app/run_state.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
 #include "oz3/ozzy/ui/view_set.h"
@@ -149,18 +151,21 @@ std::string FormatClockRate(int64_t hz) {
   return absl::StrCat(hz, " Hz");
 }
 
-// The error a command returns for the user.
-absl::Status CommandError(std::string_view message) {
-  return absl::FailedPreconditionError(message);
-}
-
 }  // namespace
 
 //==============================================================================
 // OzzyApp
 //==============================================================================
 
-OzzyApp::OzzyApp() { RegisterCommands(); }
+OzzyApp::OzzyApp() {
+  stats_registration_ =
+      panel_.GetCommands()->Register(std::make_unique<CommandDef>(CommandDef{
+          .name = "stats",
+          .usage = "stats",
+          .summary = "Says how the Ozzy has run so far, as --stats does.",
+          .run = std::bind_front(&OzzyApp::RunStats, this),
+      }));
+}
 
 bool OzzyApp::Init(const std::vector<std::string_view>& args) {
   context_ = Contract(gb::Game::Context());
@@ -205,23 +210,15 @@ bool OzzyApp::Update(absl::Duration delta_time) {
   if (panel_.IsQuitRequested()) {
     return false;
   }
-  if (!host_->IsOn()) {
-    ShowViews();
-    return true;
-  }
 
+  // A frame's time is counted in the stats if it ran the Ozzy.
   const absl::Time frame_start = clock_->Now();
-  const OzzyHost::RunResult result =
-      host_->Run(std::min(delta_time, kMaxRunTime));
-  ++stats_.frames;
-  stats_.time += delta_time;
-  stats_.cycles += result.cycles;
-  UpdateSpeed();
-  if (result.power_request.has_value()) {
-    DoPowerRequest(*result.power_request);
-  }
+  const int64_t frames = stats_.frames;
+  states_->Update(delta_time);
   ShowViews();
-  stats_.frame_time += clock_->Now() - frame_start;
+  if (stats_.frames != frames) {
+    stats_.frame_time += clock_->Now() - frame_start;
+  }
   return true;
 }
 
@@ -229,14 +226,9 @@ void OzzyApp::CleanUp() {
   if (!context_.IsValid()) {
     return;
   }
-  // The Ozzy is detached from the machine view before it powers off, even
-  // where creating the frontend failed.
-  if (host_ != nullptr && host_->IsOn()) {
-    PowerOff();
-  }
-
-  // The frontend gives the console back first, so the results are in the
-  // console's own buffer.
+  // The states exit first, which powers the Ozzy off. The frontend gives the
+  // console back next, so the results are in the console's own buffer.
+  states_.reset();
   frontend_.reset();
   disk_commands_.reset();
   host_.reset();
@@ -306,10 +298,31 @@ bool OzzyApp::Start(const gb::CliCommandLine& command_line) {
   }
   frontend_ = *std::move(frontend);
   write_stats_ = command_line.Get(kStats);
-  if (const absl::Status status = PowerOn(); !status.ok()) {
-    ShowPowerOnError(status);
-  }
+  StartStates();
   return true;
+}
+
+void OzzyApp::StartStates() {
+  states_ = gb::GameStateMachine::Create(
+      gb::ContextBuilder()
+          .SetPtr<OzzyHost>(host_.get())
+          .SetPtr<Panel>(&panel_)
+          .SetPtr<CommandRegistry>(panel_.GetCommands())
+          .SetPtr<LogView>(panel_.GetLog())
+          .SetPtr<MachineView>(&machine_view_)
+          .SetPtr<OzzyAppStats>(&stats_)
+          .SetPtr<OzzySpeed>(&speed_)
+          .SetPtr<OzzyStatusPart>(&status_part_)
+          .SetPtr<OzzyPowerOnCallback>(&power_on_callback_)
+          .Build());
+  states_->Register<OffState>();
+  states_->Register<OnState>();
+  states_->Register<RunState>();
+
+  // The Ozzy powers on as the app starts, in an update of no time, which runs
+  // nothing.
+  states_->ChangeState(gb::kNoGameStateId, gb::GetGameStateId<OnState>());
+  states_->Update(absl::ZeroDuration());
 }
 
 bool OzzyApp::Fail(std::string_view message) {
@@ -319,76 +332,13 @@ bool OzzyApp::Fail(std::string_view message) {
 }
 
 //------------------------------------------------------------------------------
-// Power
-//------------------------------------------------------------------------------
-
-absl::Status OzzyApp::PowerOn() {
-  if (const absl::Status status = host_->PowerOn(); !status.ok()) {
-    return CommandError(
-        absl::StrCat("Failed to power on the Ozzy: ", status.message()));
-  }
-  Ozzy* const ozzy = host_->GetOzzy();
-  power_on_callback_(*ozzy);
-  machine_view_.Attach(ozzy);
-  speed_start_ = stats_;
-  return absl::OkStatus();
-}
-
-void OzzyApp::PowerOff() {
-  machine_view_.Detach();
-  host_->PowerOff();
-  speed_percent_.reset();
-}
-
-void OzzyApp::ShowPowerOnError(const absl::Status& status) {
-  panel_.ShowError(status.message());
-  panel_.SetOpen(true);
-}
-
-void OzzyApp::DoPowerRequest(const PowerRequest& request) {
-  switch (request.command) {
-    case PowerCommand::kShutDown:
-      // The app stays open, with the Ozzy off and the panel ready for `on`,
-      // until the user quits.
-      PowerOff();
-      panel_.GetLog()->AddLines(absl::StrCat("The Ozzy shut down, exit code ",
-                                             request.exit_code, "."));
-      panel_.SetOpen(true);
-      return;
-    case PowerCommand::kRestart:
-      PowerOff();
-      if (const absl::Status status = PowerOn(); !status.ok()) {
-        ShowPowerOnError(status);
-        return;
-      }
-      panel_.GetLog()->AddLines("The Ozzy restarted.");
-      return;
-  }
-}
-
-void OzzyApp::UpdateSpeed() {
-  const absl::Duration time = stats_.time - speed_start_.time;
-  if (time < absl::Seconds(1)) {
-    return;
-  }
-  const double expected_cycles =
-      static_cast<double>(host_->GetClockHz()) * absl::ToDoubleSeconds(time);
-  const Cycles cycles = stats_.cycles - speed_start_.cycles;
-  speed_percent_ = static_cast<int>(
-      std::lround(100.0 * static_cast<double>(cycles) / expected_cycles));
-  speed_start_ = stats_;
-}
-
-//------------------------------------------------------------------------------
 // Views
 //------------------------------------------------------------------------------
 
 std::string OzzyApp::GetStatusText() const {
-  std::string text = absl::StrCat("Ozzy: ", host_->IsOn() ? "on" : "off", ", ",
-                                  FormatClockRate(host_->GetClockHz()));
-  if (speed_percent_.has_value()) {
-    absl::StrAppend(&text, ", ", *speed_percent_, "%");
-  }
+  std::string text =
+      absl::StrCat("Ozzy: ", host_->IsOn() ? "on" : "off", ", ",
+                   FormatClockRate(host_->GetClockHz()), status_part_.text);
   for (int drive = 0; drive < host_->GetDriveCount(); ++drive) {
     const std::string_view image = host_->GetDiskImage(drive);
     absl::StrAppend(&text, "   ", Ozzy::kDriveNames[drive], " ",
@@ -429,62 +379,13 @@ void OzzyApp::WriteResults() {
 // Commands
 //------------------------------------------------------------------------------
 
-void OzzyApp::RegisterCommands() {
-  const auto add = [this](CommandDef def) {
-    command_registrations_.push_back(panel_.GetCommands()->Register(
-        std::make_unique<CommandDef>(std::move(def))));
-  };
-  add({.name = "on",
-       .usage = "on",
-       .summary = "Powers the Ozzy on, and closes the panel.",
-       .run = std::bind_front(&OzzyApp::RunOn, this)});
-  add({.name = "off",
-       .usage = "off",
-       .summary = "Powers the Ozzy off, as at a clean shutdown.",
-       .run = std::bind_front(&OzzyApp::RunOff, this)});
-  add({.name = "restart",
-       .usage = "restart",
-       .summary = "Powers the Ozzy off if it is on, then on as on does.",
-       .run = std::bind_front(&OzzyApp::RunRestart, this)});
-  add({.name = "stats",
-       .usage = "stats",
-       .summary = "Says how the Ozzy has run so far, as --stats does.",
-       .run = std::bind_front(&OzzyApp::RunStats, this)});
-}
-
-absl::StatusOr<std::string> OzzyApp::RunOn(const gb::ParsedItem& args) {
-  if (host_->IsOn()) {
-    return CommandError("The Ozzy is on already.");
-  }
-  return RunRestart(args);
-}
-
-absl::StatusOr<std::string> OzzyApp::RunOff(const gb::ParsedItem&) {
-  if (!host_->IsOn()) {
-    return CommandError("The Ozzy is off already.");
-  }
-  PowerOff();
-  return "The Ozzy is off.";
-}
-
-absl::StatusOr<std::string> OzzyApp::RunRestart(const gb::ParsedItem&) {
-  const bool was_on = host_->IsOn();
-  if (was_on) {
-    PowerOff();
-  }
-  if (const absl::Status status = PowerOn(); !status.ok()) {
-    return status;
-  }
-  return was_on ? "The Ozzy restarted." : "The Ozzy is on.";
-}
-
 absl::StatusOr<std::string> OzzyApp::RunStats(const gb::ParsedItem&) const {
   std::string text =
       stats_.frames == 0 ? "The Ozzy hasn't run yet.\n" : FormatStats(stats_);
   absl::StrAppend(&text, "The clock rate is ",
                   FormatClockRate(host_->GetClockHz()));
-  if (speed_percent_.has_value()) {
-    absl::StrAppend(&text, ", and the Ozzy ran at ", *speed_percent_,
+  if (speed_.percent.has_value()) {
+    absl::StrAppend(&text, ", and the Ozzy ran at ", *speed_.percent,
                     "% of it over the last second.");
   } else {
     absl::StrAppend(&text, ".");

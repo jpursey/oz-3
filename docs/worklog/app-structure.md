@@ -10,10 +10,12 @@ state, and the panel), shared by both apps and tested:
   settings, the context the Ozzy is created in, and whether it is on.
 - **The app** is an `OzzyApp`, a `gb::Game`, which is the whole of an app's
   logic, whichever app it is: its command line, reading the config, the
-  `OzzyHost`, what powering off does, the frame loop, and the stats. The
-  *Panel* gave it a `Panel` (the host's controls, its views and commands) and
-  `DiskCommands`, each in its own files. It is the same harness for
-  `ozzyterm` and `ozzy`.
+  `OzzyHost`, the frame loop, and the stats. The *Panel* gave it a `Panel`
+  (the host's controls, its views and commands) and `DiskCommands`, and the
+  *Debugger* its states (`OffState`, `OnState`, and `RunState`, in a
+  `gb::GameStateMachine`), which power the Ozzy on and off, run it, and do
+  what a program's power requests ask, each in its own files. It is the same
+  harness for `ozzyterm` and `ozzy`.
 - **How it is presented** is a `Frontend`, which the app creates through the
   `FrontendType` in its context: what the user sees of the machine, and the
   keys and quit the user gives it. `ozzyterm`'s is a `TerminalFrontend`, built
@@ -393,8 +395,11 @@ struct OzzyAppStats {
   goes through a private `Fail`, which keeps the error and sets exit code 1.
   So both go to the console's own buffer, as before, and tests read them from
   a writer of their own.
-- The app's states are only on and off, so it has no `gb::GameStateMachine`.
-  The *Panel* may need one, and adds it then.
+- The app's states were only on and off, so it had no
+  `gb::GameStateMachine`. The *Debugger*'s break mode made one: `OffState`,
+  `OnState`, and `RunState`, its child, each a `gb::GameState` in its own
+  files, which `Update` updates each frame (see The app's structure in
+  [debugger.md](debugger.md)).
 - `oz3_ozzy_app` links `gb_game` and `gb_cli`. `gb_game` uses `gb_base` and
   `gb_pilot`, which uses `gb_image` (and `stb` through it), and no SDL or
   Vulkan. `gb_game` is a new dependency, as the backlog item planned.
