@@ -109,10 +109,6 @@ std::unique_ptr<AsmProgram> AssembleProgram(
 std::unique_ptr<AsmProgram> AssembleProgram(
     const InstructionSetSyntax& syntax, std::string_view path, std::string text,
     std::vector<gb::ParseError>* errors = nullptr);
-std::unique_ptr<AsmProgram> AssembleProgram(
-    const InstructionSetSyntax& syntax, std::string_view path, std::string text,
-    absl::Span<const AsmConstant> constants,
-    std::vector<gb::ParseError>* errors = nullptr);
 
 }  // namespace oz3
 

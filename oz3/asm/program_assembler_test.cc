@@ -232,19 +232,12 @@ TEST_F(ProgramAssemblerTest, ErrorsAreReplaced) {
 }
 
 TEST_F(ProgramAssemblerTest, TextErrorsAreInItsFile) {
-  // Text given no path is the file "program", and text given one is that file,
-  // with or without constants.
+  // Errors are in "program" for text with no path, or in the path given.
   std::vector<gb::ParseError> errors;
   EXPECT_EQ(AssembleProgram(*syntax_, ".STACK 1\nFOO\n", &errors), nullptr);
   ASSERT_THAT(errors, SizeIs(1));
   EXPECT_EQ(errors[0].GetLocation().filename, "program");
   EXPECT_EQ(AssembleProgram(*syntax_, "<main.oza>", ".STACK 1\nFOO\n", &errors),
-            nullptr);
-  ASSERT_THAT(errors, SizeIs(1));
-  EXPECT_EQ(errors[0].GetLocation().filename, "<main.oza>");
-  const AsmConstant constants[] = {{.name = "N", .value = 1}};
-  EXPECT_EQ(AssembleProgram(*syntax_, "<main.oza>", ".STACK 1\nFOO N\n",
-                            constants, &errors),
             nullptr);
   ASSERT_THAT(errors, SizeIs(1));
   EXPECT_EQ(errors[0].GetLocation().filename, "<main.oza>");

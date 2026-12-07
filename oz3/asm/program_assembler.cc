@@ -2652,28 +2652,22 @@ std::unique_ptr<AsmProgram> AssembleProgramFile(
 std::unique_ptr<AsmProgram> AssembleProgram(
     const InstructionSetSyntax& syntax, std::string text,
     std::vector<gb::ParseError>* errors) {
-  return AssembleProgram(syntax, kTextPath, std::move(text), {}, errors);
+  return AssembleProgram(syntax, std::move(text), {}, errors);
 }
 
 std::unique_ptr<AsmProgram> AssembleProgram(
     const InstructionSetSyntax& syntax, std::string text,
     absl::Span<const AsmConstant> constants,
     std::vector<gb::ParseError>* errors) {
-  return AssembleProgram(syntax, kTextPath, std::move(text), constants, errors);
+  return ProgramAssembler(&syntax, nullptr)
+      .AssembleText(kTextPath, std::move(text), constants, errors);
 }
 
 std::unique_ptr<AsmProgram> AssembleProgram(
     const InstructionSetSyntax& syntax, std::string_view path, std::string text,
-    std::vector<gb::ParseError>* errors) {
-  return AssembleProgram(syntax, path, std::move(text), {}, errors);
-}
-
-std::unique_ptr<AsmProgram> AssembleProgram(
-    const InstructionSetSyntax& syntax, std::string_view path, std::string text,
-    absl::Span<const AsmConstant> constants,
     std::vector<gb::ParseError>* errors) {
   return ProgramAssembler(&syntax, nullptr)
-      .AssembleText(path, std::move(text), constants, errors);
+      .AssembleText(path, std::move(text), {}, errors);
 }
 
 }  // namespace oz3

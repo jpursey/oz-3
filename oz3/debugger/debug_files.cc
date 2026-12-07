@@ -15,10 +15,9 @@
 #include "absl/status/status.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_replace.h"
-#include "absl/strings/str_split.h"
 #include "gb/file/file.h"
 #include "gb/file/path.h"
+#include "oz3/program/program_map.h"
 #include "oz3/program/program_map_file.h"
 
 namespace oz3 {
@@ -51,20 +50,10 @@ std::optional<std::string> FindFile(gb::FileSystem& file_system,
   return std::nullopt;
 }
 
-// Returns the lines of `text`, without their line breaks, which are "\r\n",
-// "\n", or "\r". A break at the end of the text ends the last line, rather
-// than starting an empty one.
+// Returns the lines of source text `text`, as the map numbers them.
 std::vector<std::string> SplitLines(std::string_view text) {
-  if (text.empty()) {
-    return {};
-  }
-  const std::string unix_text =
-      absl::StrReplaceAll(text, {{"\r\n", "\n"}, {"\r", "\n"}});
-  std::vector<std::string> lines = absl::StrSplit(unix_text, '\n');
-  if (unix_text.back() == '\n') {
-    lines.pop_back();
-  }
-  return lines;
+  const std::vector<std::string_view> lines = SplitSourceLines(text);
+  return std::vector<std::string>(lines.begin(), lines.end());
 }
 
 }  // namespace
