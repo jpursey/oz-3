@@ -96,9 +96,9 @@ std::unique_ptr<AsmProgram> AssembleProgramFile(
     std::vector<gb::ParseError>* errors = nullptr);
 
 // Assembles a program from source text, as AssembleProgramFile does, except
-// that an .INCLUDE is an error. `path` names the text's file, which its errors
-// and its map give, as it is (it isn't normalized or read), or "program" if it
-// isn't given.
+// that an .INCLUDE is an error. `path`, which isn't empty, names the text's
+// file, which its errors and its map give, as it is (it isn't normalized or
+// read), or "program" if it isn't given.
 std::unique_ptr<AsmProgram> AssembleProgram(
     const InstructionSetSyntax& syntax, std::string text,
     std::vector<gb::ParseError>* errors = nullptr);
