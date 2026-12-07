@@ -353,7 +353,6 @@ void OzzyApp::DoPowerRequest(const PowerRequest& request) {
       PowerOff();
       panel_.GetLog()->AddLines(absl::StrCat("The Ozzy shut down, exit code ",
                                              request.exit_code, "."));
-      panel_.GetViews()->Reveal(panel_.GetLog());
       panel_.SetOpen(true);
       return;
     case PowerCommand::kRestart:
@@ -476,7 +475,6 @@ absl::StatusOr<std::string> OzzyApp::RunRestart(const gb::ParsedItem&) {
   if (const absl::Status status = PowerOn(); !status.ok()) {
     return status;
   }
-  panel_.SetOpen(false);
   return was_on ? "The Ozzy restarted." : "The Ozzy is on.";
 }
 
