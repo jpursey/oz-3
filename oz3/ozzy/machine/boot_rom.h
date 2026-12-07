@@ -11,8 +11,14 @@
 #include <string_view>
 
 #include "oz3/asm/program_assembler.h"
+#include "oz3/disk/disk_superblock.h"
+#include "oz3/syntax/instruction_set_syntax.h"
 
 namespace oz3 {
+
+// Returns the syntax of the default instruction set, which every core of an
+// Ozzy runs, made the first time it is called.
+const InstructionSetSyntax& GetDefaultSyntax();
 
 // Returns the boot ROM, and its map, assembled from boot_rom.oza the first
 // time it is called. The boot ROM's code is a ROM segment at page 0 of bank 0,
@@ -41,6 +47,22 @@ inline constexpr uint16_t kBootRomExit = 0x0002;
 // The boot signature, "BOOT" packed, which the last two words of a disk's boot
 // area must be for the boot ROM to start the loader in it.
 inline constexpr std::array<uint16_t, 2> kBootSignature = {0x4F42, 0x544F};
+
+// Returns the default loader, and its map, assembled from loader.oza the first
+// time it is called. It is a bare program that fills a disk's boot area, ending
+// with the boot signature.
+const AsmProgram& GetDefaultLoader();
+
+// The file the default loader's map names for its source, which is built in,
+// as the boot ROM's is (see kBootRomFile).
+inline constexpr std::string_view kDefaultLoaderFile = "<loader.oza>";
+
+// Returns the default loader's source, as GetDefaultLoader assembles it.
+std::string_view GetDefaultLoaderSource();
+
+// Returns the default loader's words, as a system disk's boot area holds them,
+// and the boot ROM reads them to kLoaderStart.
+const DiskSuperblock::BootArea& GetDefaultLoaderBootArea();
 
 }  // namespace oz3
 
