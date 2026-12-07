@@ -1440,7 +1440,7 @@ Depends on: CL9, CL11.
 
 ### CL20 [~] asm, debugger, ozzy/machine: Built-in source
 
-Depends on: CL4.
+Depends on: CL4, CL8.
 
 - `AssembleProgram` takes the name of its text's file, which its errors and
   its map give it ("program" when it is given none).
