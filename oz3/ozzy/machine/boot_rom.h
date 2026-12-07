@@ -20,14 +20,14 @@ namespace oz3 {
 // Ozzy runs, made the first time it is called.
 const InstructionSetSyntax& GetDefaultSyntax();
 
-// Returns the boot ROM, and its map, assembled from boot_rom.oza the first
-// time it is called. The boot ROM's code is a ROM segment at page 0 of bank 0,
-// which ends before the machine table, and its stack a RAM segment at page 1
-// of bank 0.
+// Returns the boot ROM, and its map, assembled from its built-in source (see
+// kBootRomFile) the first time it is called. The boot ROM's code is a ROM
+// segment at page 0 of bank 0, which ends before the machine table, and its
+// stack a RAM segment at page 1 of bank 0.
 const AsmProgram& GetBootRom();
 
-// The file the boot ROM's map names for its source. The source is built in, so
-// no file on the host has this name: a host shows it from GetBootRomSource.
+// The file the boot ROM's map names for its source, boot_rom.oza built in. No
+// file on the host has this name: GetBootRomSource gives its text.
 inline constexpr std::string_view kBootRomFile = "<boot_rom.oza>";
 
 // Returns the boot ROM's source, as GetBootRom assembles it.
@@ -48,13 +48,13 @@ inline constexpr uint16_t kBootRomExit = 0x0002;
 // area must be for the boot ROM to start the loader in it.
 inline constexpr std::array<uint16_t, 2> kBootSignature = {0x4F42, 0x544F};
 
-// Returns the default loader, and its map, assembled from loader.oza the first
-// time it is called. It is a bare program that fills a disk's boot area, ending
-// with the boot signature.
+// Returns the default loader, and its map, assembled from its built-in source
+// (see kDefaultLoaderFile) the first time it is called. It is a bare program
+// that fills a disk's boot area, ending with the boot signature.
 const AsmProgram& GetDefaultLoader();
 
-// The file the default loader's map names for its source, which is built in,
-// as the boot ROM's is (see kBootRomFile).
+// The file the default loader's map names for its source, loader.oza built in.
+// No file on the host has this name: GetDefaultLoaderSource gives its text.
 inline constexpr std::string_view kDefaultLoaderFile = "<loader.oza>";
 
 // Returns the default loader's source, as GetDefaultLoader assembles it.

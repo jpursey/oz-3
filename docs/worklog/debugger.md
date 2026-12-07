@@ -1438,7 +1438,7 @@ Depends on: CL9, CL11.
   and a disabled view in the view set.
 - By hand: the registers at a stop in `ozzyterm` (left for the user).
 
-### CL20 [~] program, asm, debugger, ozzy/machine: Built-in source
+### CL20 [x] program, asm, debugger, ozzy/machine: Built-in source
 
 Depends on: CL4, CL8.
 
