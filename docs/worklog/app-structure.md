@@ -10,8 +10,10 @@ state, and the panel), shared by both apps and tested:
   settings, the context the Ozzy is created in, and whether it is on.
 - **The app** is an `OzzyApp`, a `gb::Game`, which is the whole of an app's
   logic, whichever app it is: its command line, reading the config, the
-  `OzzyHost`, what powering off does, the frame loop, and the stats, and later
-  the *Panel*'s commands. It is the same harness for `ozzyterm` and `ozzy`.
+  `OzzyHost`, what powering off does, the frame loop, and the stats. The
+  *Panel* gave it a `Panel` (the host's controls, its views and commands) and
+  `DiskCommands`, each in its own files. It is the same harness for
+  `ozzyterm` and `ozzy`.
 - **How it is presented** is a `Frontend`, which the app creates through the
   `FrontendType` in its context: what the user sees of the machine, and the
   keys and quit the user gives it. `ozzyterm`'s is a `TerminalFrontend`, built
@@ -65,7 +67,7 @@ each depends only on the ones before it:
 | Directory          | Library            | What                                      |
 | ------------------ | ------------------ | ----------------------------------------- |
 | `oz3/ozzy/machine` | `oz3_ozzy_machine` | The machine: `Ozzy`, its settings, the machine table, the boot ROM, and the loader |
-| `oz3/ozzy/app`     | `oz3_ozzy_app`     | What both apps share: `OzzyHost`, `OzzyApp`, `Frontend`, and later the *Panel*'s commands |
+| `oz3/ozzy/app`     | `oz3_ozzy_app`     | What both apps share: `OzzyHost`, `OzzyApp`, `Frontend`, and the *Panel*'s `Panel` and `DiskCommands` |
 | `oz3/ozzy/term`    | `oz3_ozzy_term`    | `ozzyterm`'s frontend: `Console` (per platform), the terminal's keys, the console's text, `ConsoleDisplay`, and `TerminalFrontend` |
 
 The machine is the part a host other than the two apps would embed, such as

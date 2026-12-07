@@ -903,10 +903,15 @@ TEST_F(OzzyAppTest, FocusMovesToTheLogWhichScrolls) {
   AddFrame({kKeyF6, 'x'});
   EXPECT_EQ(RunAppForFrames({}), 0);
   const std::string newest = GetViewText("log", 0);
-  EXPECT_THAT(newest, HasSubstr("quit"));
+  ASSERT_NE(newest, kNotShown);
+
+  // The bottom row is the newest line, the end of help's list, which
+  // scrolling a page up moves out of the view.
+  const std::string newest_row = newest.substr(newest.rfind('\n') + 1);
+  ASSERT_THAT(newest_row, Not(IsEmpty()));
   const std::string scrolled = GetViewText("log", 1);
   EXPECT_NE(scrolled, newest);
-  EXPECT_THAT(scrolled, Not(HasSubstr("quit")));
+  EXPECT_THAT(scrolled, Not(HasSubstr(newest_row)));
 
   // F6 from the log went to the prompt, past the machine.
   EXPECT_EQ(GetViewText("log", 2), scrolled);

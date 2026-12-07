@@ -1284,7 +1284,7 @@ Depends on: CL5, CL7.
   OS set before power on stops it, and again after a restart; a program
   without a map; a map for the boot ROM's name refused.
 
-### CL18 [ ] ozzy/app: The panel
+### CL18 [~] ozzy/app: The panel
 
 Depends on: nothing.
 

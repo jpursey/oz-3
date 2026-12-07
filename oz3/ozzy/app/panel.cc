@@ -1,0 +1,307 @@
+// Copyright (c) 2026 John Pursey
+//
+// Use of this source code is governed by an MIT-style License that can be found
+// in the LICENSE file or at https://opensource.org/licenses/MIT.
+
+#include "oz3/ozzy/app/panel.h"
+
+#include <cstdint>
+#include <functional>
+#include <initializer_list>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
+#include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/ui/keys.h"
+
+namespace oz3 {
+
+namespace {
+
+// The panel's hot keys of its own, which move focus to the next or previous
+// shown view that takes keys.
+constexpr uint16_t kFocusNextKey = kKeyF6;
+constexpr uint16_t kFocusPreviousKey = kKeyF6 | kKeyShift;
+
+// The panel's hot keys of its own, which select the previous or next tab of
+// the area that has focus.
+constexpr uint16_t kPreviousTabKey = kKeyPageUp | kKeyCtrl;
+constexpr uint16_t kNextTabKey = kKeyPageDown | kKeyCtrl;
+
+// The hot keys of the commands.
+constexpr uint16_t kLogKey = CtrlKey('L');
+constexpr uint16_t kHelpKey = CtrlKey('H');
+constexpr uint16_t kLeftAreaKey = kKeyLeft | kKeyCtrl | kKeyAlt;
+constexpr uint16_t kRightAreaKey = kKeyRight | kKeyCtrl | kKeyAlt;
+constexpr uint16_t kBottomAreaKey = kKeyDown | kKeyCtrl | kKeyAlt;
+constexpr uint16_t kLayoutKey = kKeyUp | kKeyCtrl | kKeyAlt;
+
+// The areas `area` names, by their names.
+struct AreaName {
+  std::string_view name;
+  ViewArea area;
+};
+constexpr AreaName kAreaNames[] = {
+    {"left", ViewArea::kLeft},
+    {"right", ViewArea::kRight},
+    {"bottom", ViewArea::kBottom},
+};
+
+// The error a command returns for the user.
+absl::Status CommandError(std::string_view message) {
+  return absl::FailedPreconditionError(message);
+}
+
+}  // namespace
+
+Panel::Panel(View* main_view) : main_view_(main_view) {
+  view_registrations_.push_back(
+      views_.Add(main_view_, {.area = ViewArea::kMain}));
+  view_registrations_.push_back(
+      views_.Add(&status_view_, {.area = ViewArea::kHeader}));
+  view_registrations_.push_back(
+      views_.Add(&log_view_, {.area = ViewArea::kBottom, .tab = "Log"}));
+  view_registrations_.push_back(
+      views_.Add(&prompt_view_, {.area = ViewArea::kFooter}));
+  view_registrations_.push_back(
+      views_.Add(&error_view_, {.area = ViewArea::kFloating}));
+
+  // The panel's views are the tool views, so they are drawn while it is open.
+  // The log is shown once something asks for it, and the error while it has a
+  // message.
+  views_.SetShown(main_view_, true);
+  views_.SetShown(&status_view_, true);
+  views_.SetShown(&prompt_view_, true);
+  views_.SetFocus(main_view_);
+  RegisterCommands();
+}
+
+Panel::~Panel() = default;
+
+//------------------------------------------------------------------------------
+// Keys
+//------------------------------------------------------------------------------
+
+void Panel::HandleKeys(const FrontendKeys& keys) {
+  const View* const focus = views_.GetFocus();
+  for (const uint16_t key : keys.typed) {
+    HandleKey(key);
+    if (quit_) {
+      return;
+    }
+  }
+
+  // In a frame where the typed keys moved focus to another view, key changes
+  // are dropped, so the keys that moved it (such as the panel key's tap) don't
+  // reach that view.
+  if (views_.GetFocus() == focus) {
+    for (const KeyChange& change : keys.changes) {
+      views_.HandleKeyChange(change);
+    }
+  }
+}
+
+void Panel::HandleKey(uint16_t key) {
+  if (IsQuitKey(key)) {
+    quit_ = true;
+    return;
+  }
+  if (IsPanelKey(key)) {
+    SetOpen(!views_.AreToolViewsShown());
+    return;
+  }
+
+  // A modal view takes every key, ahead of the panel's hot keys.
+  const View* const focus = views_.GetFocus();
+  if (focus != nullptr && focus->IsModal()) {
+    views_.HandleKey(key);
+    return;
+  }
+  if (RunHotKey(key)) {
+    return;
+  }
+  views_.HandleKey(key);
+  if (std::optional<std::string> line = prompt_view_.TakeLine();
+      line.has_value()) {
+    RunLine(*line);
+  }
+}
+
+bool Panel::RunHotKey(uint16_t key) {
+  if (!views_.AreToolViewsShown()) {
+    return false;
+  }
+  if (key == kFocusNextKey || key == kFocusPreviousKey) {
+    views_.FocusNext(/*backward=*/key == kFocusPreviousKey);
+    return true;
+  }
+  if (key == kNextTabKey || key == kPreviousTabKey) {
+    const std::optional<ViewArea> area = views_.GetFocusArea();
+    if (area.has_value() && IsTabbedArea(*area)) {
+      views_.SelectNextTab(*area, /*backward=*/key == kPreviousTabKey);
+      return true;
+    }
+  }
+  std::optional<absl::StatusOr<std::string>> result = commands_.RunHotKey(key);
+  if (!result.has_value()) {
+    return false;
+  }
+  ShowResult(*std::move(result));
+  return true;
+}
+
+void Panel::RunLine(std::string_view line) {
+  log_view_.AddLines(absl::StrCat("> ", line));
+  ShowResult(commands_.Run(line));
+}
+
+void Panel::ShowResult(absl::StatusOr<std::string> result) {
+  if (!result.ok()) {
+    ShowError(result.status().message());
+  } else if (!result->empty()) {
+    log_view_.AddLines(*result);
+  }
+}
+
+//------------------------------------------------------------------------------
+// Messages
+//------------------------------------------------------------------------------
+
+void Panel::ShowError(std::string_view message) {
+  error_view_.SetMessage(message);
+  log_view_.AddLines(message);
+  views_.SetShown(&error_view_, true);
+}
+
+//------------------------------------------------------------------------------
+// Opening and closing
+//------------------------------------------------------------------------------
+
+void Panel::SetOpen(bool open) {
+  // Opening an open panel still focuses the prompt, as the main view may have
+  // focus.
+  views_.SetToolViewsShown(open);
+  views_.SetFocus(open ? &prompt_view_ : main_view_);
+}
+
+//------------------------------------------------------------------------------
+// Commands
+//------------------------------------------------------------------------------
+
+void Panel::RegisterCommands() {
+  const auto add = [this](CommandDef def) {
+    command_registrations_.push_back(
+        commands_.Register(std::make_unique<CommandDef>(std::move(def))));
+  };
+  add({.name = "view",
+       .args = "$view=%ident",
+       .usage = "view <name>",
+       .summary = "Shows or hides a view: status or log.",
+       .description = "While the log has focus (F6), Up, Down, PageUp, "
+                      "PageDown, Home, and End scroll it.",
+       .hot_keys = {{kLogKey, "log"}},
+       .run = std::bind_front(&Panel::RunView, this)});
+  add({.name = "area",
+       .args = "$area=%ident",
+       .usage = "area left | right | bottom",
+       .summary = "Shows or hides an area of the panel.",
+       .description = "Each area keeps what it was set to while the panel "
+                      "is closed.",
+       .hot_keys = {{kLeftAreaKey, "left"},
+                    {kRightAreaKey, "right"},
+                    {kBottomAreaKey, "bottom"}},
+       .run = std::bind_front(&Panel::RunArea, this)});
+  add({.name = "layout",
+       .args = "[$layout=%ident]",
+       .usage = "layout [full | between]",
+       .summary = "Lays out the bottom area, or switches its layout.",
+       .description = "The bottom area is full across the whole width, or "
+                      "between the left and right areas.",
+       .hot_keys = {{kLayoutKey}},
+       .run = std::bind_front(&Panel::RunLayout, this)});
+  add({.name = "help",
+       .args = "[$command=%ident]",
+       .usage = "help [<command>]",
+       .summary = "Lists the commands, or describes one.",
+       .description =
+           "Ctrl+Alt+P closes the panel, F6 and Shift+F6 move focus between "
+           "the machine, the log, and the prompt, and Ctrl+PageUp and "
+           "Ctrl+PageDown select the previous and next tab of the area that "
+           "has focus.",
+       .hot_keys = {{kHelpKey}, {kKeyF1}},
+       .run = std::bind_front(&Panel::RunHelp, this)});
+  add({.name = "quit",
+       .usage = "quit",
+       .summary = "Powers the Ozzy off, and quits.",
+       .run = std::bind_front(&Panel::RunQuit, this)});
+}
+
+absl::StatusOr<std::string> Panel::RunView(const gb::ParsedItem& args) {
+  const std::string_view name = args.GetString("view");
+  for (View* const view :
+       std::initializer_list<View*>{&status_view_, &log_view_}) {
+    if (view->GetName() == name) {
+      if (views_.IsDrawn(view)) {
+        views_.SetShown(view, false);
+      } else {
+        views_.Reveal(view);
+      }
+      return std::string();
+    }
+  }
+  return CommandError(absl::StrFormat(
+      "\"%s\" isn't a view. The views are status and log.", name));
+}
+
+absl::StatusOr<std::string> Panel::RunArea(const gb::ParsedItem& args) {
+  const std::string_view name = args.GetString("area");
+  for (const AreaName& area : kAreaNames) {
+    if (area.name == name) {
+      views_.SetAreaShown(area.area, !views_.IsAreaShown(area.area));
+      return std::string();
+    }
+  }
+  return CommandError(absl::StrFormat(
+      "\"%s\" isn't an area. The areas are left, right, and bottom.", name));
+}
+
+absl::StatusOr<std::string> Panel::RunLayout(const gb::ParsedItem& args) {
+  const std::string_view name = args.GetString("layout");
+  ViewBottomLayout layout = ViewBottomLayout::kFull;
+  if (name.empty()) {
+    if (views_.GetBottomLayout() == ViewBottomLayout::kFull) {
+      layout = ViewBottomLayout::kBetween;
+    }
+  } else if (name == "between") {
+    layout = ViewBottomLayout::kBetween;
+  } else if (name != "full") {
+    return CommandError(absl::StrFormat(
+        "\"%s\" isn't a layout. The layouts are full and between.", name));
+  }
+  views_.SetBottomLayout(layout);
+  return std::string();
+}
+
+absl::StatusOr<std::string> Panel::RunHelp(const gb::ParsedItem& args) {
+  const std::string_view name = args.GetString("command");
+  absl::StatusOr<std::string> help =
+      name.empty() ? commands_.GetHelp() : commands_.GetHelp(name);
+  if (help.ok()) {
+    views_.Reveal(&log_view_);
+  }
+  return help;
+}
+
+absl::StatusOr<std::string> Panel::RunQuit(const gb::ParsedItem&) {
+  quit_ = true;
+  return std::string();
+}
+
+}  // namespace oz3
