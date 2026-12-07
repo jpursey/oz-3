@@ -20,7 +20,6 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/core/date_time.h"
-#include "oz3/core/instruction_compiler.h"
 #include "oz3/core/lockable.h"
 #include "oz3/core/processor.h"
 #include "oz3/disk/disk_dir_entry.h"
@@ -29,7 +28,6 @@
 #include "oz3/disk/disk_image.h"
 #include "oz3/disk/disk_label.h"
 #include "oz3/disk/disk_status.h"
-#include "oz3/instructions/default_instruction_set.h"
 #include "oz3/program/bare_program.h"
 #include "oz3/program/program_loader.h"
 #include "oz3/syntax/instruction_set_syntax.h"
@@ -37,20 +35,6 @@
 namespace oz3 {
 
 namespace {
-
-// Returns the default instruction set's syntax, created once, as it is slow to
-// create and never changes. Null if it can't be created.
-const InstructionSetSyntax* GetDefaultSyntax() {
-  static const InstructionSetSyntax* const s_syntax = [] {
-    InstructionError error;
-    std::unique_ptr<InstructionSetSyntax> syntax =
-        InstructionSetSyntax::Create(GetDefaultInstructionSetDef(),
-                                     GetDefaultInstructionSet().get(), &error);
-    EXPECT_NE(syntax, nullptr) << error.message;
-    return syntax.release();
-  }();
-  return s_syntax;
-}
 
 // The sectors of the images MakeTestImage makes: a 360K floppy's.
 constexpr int kTestImageSectors = 720;
@@ -84,14 +68,9 @@ OzzySettings GetTeletypeSettings(int baud) {
 }
 
 std::unique_ptr<AsmProgram> AssembleTestProgram(std::string_view source) {
-  const InstructionSetSyntax* syntax = GetDefaultSyntax();
-  if (syntax == nullptr) {
-    ADD_FAILURE() << "No default instruction set syntax";
-    return nullptr;
-  }
   std::vector<gb::ParseError> errors;
   std::unique_ptr<AsmProgram> program =
-      AssembleProgram(*syntax, std::string(source), &errors);
+      AssembleProgram(GetDefaultSyntax(), std::string(source), &errors);
   for (const gb::ParseError& parse_error : errors) {
     ADD_FAILURE() << parse_error.FormatMessage();
   }
