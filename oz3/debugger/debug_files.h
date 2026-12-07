@@ -46,27 +46,35 @@ absl::StatusOr<ProgramMap> FindMap(gb::FileSystem& file_system,
 // included file's joined to the folder of the file that includes it. So a file
 // is read at its path first, which reads while the host runs where the
 // assembler did, and otherwise is looked for by its name in the folders the
-// host gives.
+// host gives. The host can also add the text of a file it holds itself, such
+// as source built into it, which is never read.
 class SourceFiles final {
  public:
   // Reads files in `file_system`, which must outlive this. A file that doesn't
   // read at its path is looked for by name, in any case, in each of `folders`,
-  // in order.
+  // in order. With a null `file_system`, only added files have lines.
   SourceFiles(gb::FileSystem* file_system, std::vector<std::string> folders);
 
   SourceFiles(const SourceFiles&) = delete;
   SourceFiles& operator=(const SourceFiles&) = delete;
   ~SourceFiles() = default;
 
+  // Adds `text` as the source file maps name `path`, split into lines as a
+  // file that is read is. GetLines returns them for `path`, ahead of any file
+  // of that path, and they are kept through ForgetFiles. Adding a path again
+  // replaces its lines, and invalidates any span GetLines returned for it.
+  void AddFile(std::string_view path, std::string_view text);
+
   // Returns the lines of the source file a map names as `path`, without their
   // line breaks, or no lines if it can't be read. The first call for a path
-  // reads it, and later calls return what it read, until ForgetFiles. The lines
-  // are valid until then.
+  // that wasn't added reads it, and later calls return what it read, until
+  // ForgetFiles. The lines are valid until then.
   absl::Span<const std::string> GetLines(std::string_view path);
 
-  // Forgets every file, so each is read again when next asked for, and every
-  // span GetLines returned is invalid. A host calls this when it gives a module
-  // a new map, as a rebuild may have changed its source files.
+  // Forgets every file that was read, so each is read again when next asked
+  // for, and every span GetLines returned for one is invalid. A host calls this
+  // when it gives a module a new map, as a rebuild may have changed its source
+  // files.
   void ForgetFiles();
 
  private:
@@ -77,9 +85,11 @@ class SourceFiles final {
   gb::FileSystem* const file_system_;
   const std::vector<std::string> folders_;
 
-  // The lines of each file asked for, by its path in the map, with no lines for
-  // one that couldn't be read. A rehash moves each vector, which keeps its
-  // lines where they are, so GetLines' spans stay valid.
+  // The lines of each file added, and of each other file asked for, by its path
+  // in the map, with no lines for one that couldn't be read. A rehash moves
+  // each vector, which keeps its lines where they are, so GetLines' spans stay
+  // valid.
+  absl::flat_hash_map<std::string, std::vector<std::string>> added_files_;
   absl::flat_hash_map<std::string, std::vector<std::string>> files_;
 };
 
