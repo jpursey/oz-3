@@ -232,7 +232,8 @@ class OzzyApp final : public gb::Game {
   Panel panel_{&machine_view_};
   std::vector<CommandRegistration> command_registrations_;
 
-  // Set by Start, once it has created them.
+  // Set by Start, once it has created them. The disk commands use the host,
+  // so they are reset before it.
   std::unique_ptr<OzzyHost> host_;
   std::unique_ptr<DiskCommands> disk_commands_;
   std::unique_ptr<Frontend> frontend_;

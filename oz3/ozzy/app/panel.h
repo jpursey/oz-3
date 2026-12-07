@@ -76,8 +76,8 @@ class Panel final {
   // another view. A line entered at the prompt is run, and added to the log.
   void HandleKeys(const FrontendKeys& keys);
 
-  // Returns whether the quit key or the quit command asked to quit, after
-  // which the panel takes no more keys.
+  // Returns whether the quit key or the quit command asked to quit, which
+  // drops the rest of that frame's keys.
   bool IsQuitRequested() const { return quit_; }
 
   //----------------------------------------------------------------------------
