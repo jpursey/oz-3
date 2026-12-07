@@ -483,25 +483,6 @@ repeat a held key itself, after a delay and at a rate in real time turned into
 cycles, so it repeats the same on every run. The cost is the layout: on any
 other, keys type the US characters, so AZERTY's `A` types `q`.
 
-## Reading a drive's disk from the host
-
-- **Layers:** disk, devices/disk_drive, ozzy
-- **Size:** small
-- **Feature workflow:** no
-- **Depends on:** *Debugger* (its CL8)
-- **Background:** [debugger.md](worklog/debugger.md) (Debugging in the Ozzy
-  app), `OzzyHost::ReadDiskMap()` in `oz3/ozzy/app/ozzy_host.cc`
-
-The Ozzy app finds a module's map on the disk it was loaded from. Reading the
-disk through the drive would go through the drive's read cache and add to its
-busy time, which changes the program's timing, so the host opens the drive's
-image a second time and only reads it. That needs a file system that opens a
-file twice: local files do, but Game Bits' memory protocol refuses, so with it
-no map on a disk is found. Let the host read the drive's own image instead,
-untouched by the drive's cache and timing: a `DiskFileProtocol` mounted over a
-borrowed, read-only `DiskImage`, or a read in `DiskDrive` for the host that
-skips its cache and busy time.
-
 ## Disk tool failure reasons
 
 - **Layers:** disk, cli/disk
