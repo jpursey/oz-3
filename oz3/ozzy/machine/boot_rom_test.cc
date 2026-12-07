@@ -48,6 +48,8 @@
 namespace oz3 {
 namespace {
 
+using ::testing::ElementsAre;
+
 //==============================================================================
 // Constants
 //==============================================================================
@@ -393,6 +395,15 @@ constexpr std::string_view kEveryDrive = "Drives: A, B, C, D";
 //==============================================================================
 // The source
 //==============================================================================
+
+TEST_F(BootRomTest, MapNamesBuiltInSource) {
+  // The map names the boot ROM's source as its built-in file, and the source
+  // given for it is what was assembled.
+  EXPECT_THAT(GetBootRom().GetMap().GetFiles(), ElementsAre(kBootRomFile));
+  std::unique_ptr<AsmProgram> program = AssembleTestProgram(GetBootRomSource());
+  ASSERT_NE(program, nullptr);
+  EXPECT_EQ(program->GetProgram().segments, GetBootRom().GetProgram().segments);
+}
 
 TEST_F(BootRomTest, SourceKnowsTheMachineTable) {
   // The source's own copy of the table's layout matches machine_table.h.

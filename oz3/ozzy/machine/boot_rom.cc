@@ -7,6 +7,7 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/log/check.h"
@@ -29,8 +30,8 @@ std::unique_ptr<AsmProgram> AssembleBootRom() {
       GetDefaultInstructionSetDef(), GetDefaultInstructionSet().get(), &error);
   CHECK(syntax != nullptr) << error.message;
   std::vector<gb::ParseError> errors;
-  std::unique_ptr<AsmProgram> boot_rom =
-      AssembleProgram(*syntax, std::string(kBootRomSource.GetText()), &errors);
+  std::unique_ptr<AsmProgram> boot_rom = AssembleProgram(
+      *syntax, kBootRomFile, std::string(GetBootRomSource()), &errors);
   std::string messages;
   for (const gb::ParseError& parse_error : errors) {
     absl::StrAppend(&messages, "\n", parse_error.FormatMessage());
@@ -40,6 +41,8 @@ std::unique_ptr<AsmProgram> AssembleBootRom() {
 }
 
 }  // namespace
+
+std::string_view GetBootRomSource() { return kBootRomSource.GetText(); }
 
 const AsmProgram& GetBootRom() {
   static const AsmProgram* const boot_rom = AssembleBootRom().release();

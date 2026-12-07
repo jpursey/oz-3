@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string_view>
 
 #include "oz3/asm/program_assembler.h"
 
@@ -18,6 +19,13 @@ namespace oz3 {
 // which ends before the machine table, and its stack a RAM segment at page 1
 // of bank 0.
 const AsmProgram& GetBootRom();
+
+// The file the boot ROM's map names for its source. The source is built in, so
+// no file on the host has this name: a host shows it from GetBootRomSource.
+inline constexpr std::string_view kBootRomFile = "<boot_rom.oza>";
+
+// Returns the boot ROM's source, as GetBootRom assembles it.
+std::string_view GetBootRomSource();
 
 // Where the boot ROM's stack ends, in page 1 of bank 0, which the host starts
 // it with as BS.
