@@ -239,8 +239,9 @@ The debugger is always attached while the Ozzy is on, so there is nothing to
 turn on.
 
 **Modules.** At power on, the boot ROM is a module, named `<BOOTROM>`, on core
-0, with its map. Each module the debug port announces is added with its map,
-the first found of:
+0, with its map, which is always its own: `module map` for its name is an
+error. Each module the debug port announces is added with its map, the first
+found of:
 1. The map the `module map` command gave for its name.
 2. Beside it on its drive's disk: its name with the extension `OZ3M`.
 3. In the config's `maps`: a map file of that name, or one in a folder, with
@@ -253,7 +254,10 @@ A module with no map shows its addresses as its name and an offset, with no
 source. The app adds each module from inside the debug port's callback, so
 breakpoints in it are set before the code it announces runs. Source files are
 read at the paths their map holds, or, where one doesn't read, found by name
-in the folders of the config's `maps`.
+in the folders of the config's `maps`. The boot ROM's and the default loader's
+source is built into the Ozzy, so their own maps name it `<boot_rom.oza>` and
+`<loader.oza>`, which no file on the host is named, and the app shows it with
+no file to read.
 
 **Locations**, in commands, are absolute or relative to a module. A relative
 one is always in brackets, after its module's name if it gives one, so it can
@@ -722,7 +726,8 @@ absl::StatusOr<ProgramMap> FindMap(gb::FileSystem& file_system,
                                    absl::Span<const std::string> places,
                                    std::string_view module_name);
 class SourceFiles { ... };  // Reads and keeps a map's source files, at their
-                            // paths or found by name in folders.
+                            // paths or found by name in folders, and holds
+                            // the text of those the host adds itself.
 ```
 
 - **The host runs the processor**, not the debugger. The debugger only says
@@ -785,7 +790,10 @@ class SourceFiles { ... };  // Reads and keeps a map's source files, at their
   **`SourceFiles`** reads each source file once, when first asked for its
   lines (a span, empty for a file that doesn't read), and forgets every file
   once a module is given a new map, as a rebuild may have changed them, so
-  each is read again. Neither is used by `Debugger` itself.
+  each is read again. `SourceFiles::AddFile(path, text)` holds text the host
+  gives it as the file maps name `path`: its lines are returned without
+  reading a file, and are kept when the rest are forgotten. Neither is used by
+  `Debugger` itself.
 
 **Brittleness:** while attached, the processor holds the debugger as its trap
 handler, a raw pointer, and the debugger holds the processor. Neither order of
@@ -1025,6 +1033,13 @@ What follows from it:
   through the drive's disk while the Ozzy runs, and the config's `maps` with
   `FindMap`), and an unloaded record into removing it. A break record calls
   `Debugger::Break(core)`. `RunResult` says whether the machine stopped.
+- **Built-in source.** `AssembleProgram` takes the name of its text's file,
+  which its errors and its map give it ("program" when it is given none). The
+  Ozzy assembles its boot ROM as `<boot_rom.oza>` and its default loader as
+  `<loader.oza>`, and `ozzy/machine` gives each one's name and source text.
+  The host adds both to its `SourceFiles` (`AddFile`), so the code view shows
+  their source wherever their own maps are used: always for the boot ROM, and
+  for a loader that is the default one and has no other map.
 - **Break mode** is `BreakState`, a child of `OnState` (see The app's
   structure), in its own files. Its contract is the host, for the debugger and
   the processor, and the panel, view set, command registry, log, and machine
@@ -1257,8 +1272,8 @@ Depends on: CL1, CL6.
 Depends on: CL5, CL7.
 
 - `OzzyHost`'s debugger, attached at each power on, its modules from the debug
-  port with their maps, `module map`'s maps kept through power cycles, and
-  `RunResult`'s stop.
+  port with their maps, `module map`'s maps kept through power cycles (the
+  boot ROM's map is always its own), and `RunResult`'s stop.
 - CLAUDE.md: `ozzy/app`'s new dependencies.
 
 **Verify**
@@ -1267,7 +1282,7 @@ Depends on: CL5, CL7.
   ROM, loader, and OS modules with maps; a map found in the config's `maps`
   instead; a disk with its own loader, which gets no map; a breakpoint in the
   OS set before power on stops it, and again after a restart; a program
-  without a map.
+  without a map; a map for the boot ROM's name refused.
 
 ### CL18 [ ] ozzy/app: The panel
 
@@ -1423,13 +1438,32 @@ Depends on: CL9, CL11.
   and a disabled view in the view set.
 - By hand: the registers at a stop in `ozzyterm` (left for the user).
 
+### CL20 [ ] asm, debugger, ozzy/machine: Built-in source
+
+Depends on: CL4.
+
+- `AssembleProgram` takes the name of its text's file, which its errors and
+  its map give it ("program" when it is given none).
+- The boot ROM and the default loader are assembled as `<boot_rom.oza>` and
+  `<loader.oza>`, and `ozzy/machine` gives each one's name and source text.
+- `SourceFiles::AddFile`, for text the host holds.
+
+**Verify**
+- Standard checks.
+- Unit tests: a named text's errors and map name it, and text given no name
+  is still "program"; the boot ROM's and the default loader's maps name their
+  files; an added file's lines returned for its path, ahead of a file of that
+  path in the file system, and after `ForgetFiles`.
+
 ### CL13 [ ] ozzy/app, manual: The code view
 
-Depends on: CL12, CL16.
+Depends on: CL12, CL16, CL20.
 
 - `CodeView` in the `Debug` tab, above the registers, with its keys, focus at
   each stop, `code`, and `bp toggle` (F9) and `bp switch` (Ctrl+F9) at its
   selected line.
+- The host's `SourceFiles`, with the boot ROM's and the default loader's
+  source added to it.
 - Manual: the code view, in the Debugging section.
 
 **Verify**
@@ -1438,7 +1472,9 @@ Depends on: CL12, CL16.
   source, without a map, and with breakpoints enabled and disabled; scrolling
   through source and disassembly, moving between a module's files, and
   switching to disassembly; `code` at a file, a line, a label, and an address;
-  F9 and Ctrl+F9 at a source line, a label, and an address; focus at a stop.
+  F9 and Ctrl+F9 at a source line, a label, and an address; focus at a stop;
+  the boot ROM's and the default loader's source shown with no map or source
+  file on the host.
 - By hand: stepping through the boot ROM and the loader in `ozzyterm` (left for
   the user).
 
