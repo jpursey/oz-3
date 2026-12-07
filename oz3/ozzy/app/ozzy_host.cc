@@ -231,6 +231,10 @@ DiskDrive* OzzyHost::GetRunningDrive(int drive) {
 
 absl::Status OzzyHost::SetModuleMap(std::string_view name,
                                     std::string_view path) {
+  if (absl::EqualsIgnoreCase(name, kBootRomModuleName)) {
+    return absl::InvalidArgumentError(
+        absl::StrCat(kBootRomModuleName, "'s map is built in."));
+  }
   gb::FileSystem* const file_system = context_.GetPtr<gb::FileSystem>();
   if (file_system == nullptr) {
     return absl::FailedPreconditionError(
@@ -242,12 +246,7 @@ absl::Status OzzyHost::SetModuleMap(std::string_view name,
   }
   auto map = std::make_shared<const ProgramMap>(*std::move(read));
 
-  // Each module of the name gets the map, which must fit them all first. The
-  // boot ROM's is held for each power on.
-  const bool boot_rom = absl::EqualsIgnoreCase(name, kBootRomModuleName);
-  if (boot_rom && !MapFits(*map, boot_rom_)) {
-    return MapDoesntFitError(path, *map, boot_rom_);
-  }
+  // Each module of the name gets the map, which must fit them all first.
   std::vector<int> ids;
   for (const int id : debugger_.GetModuleIds()) {
     const DebugModule* const module = debugger_.GetModule(id);
@@ -265,11 +264,7 @@ absl::Status OzzyHost::SetModuleMap(std::string_view name,
     const absl::Status status = debugger_.AddModule(id, std::move(module));
     CHECK(status.ok()) << status;
   }
-  if (boot_rom) {
-    boot_rom_.map = std::move(map);
-  } else {
-    module_maps_[absl::AsciiStrToUpper(name)] = std::move(map);
-  }
+  module_maps_[absl::AsciiStrToUpper(name)] = std::move(map);
   return absl::OkStatus();
 }
 

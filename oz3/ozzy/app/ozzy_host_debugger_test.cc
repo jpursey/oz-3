@@ -523,7 +523,7 @@ TEST_F(OzzyHostDebuggerTest, SetModuleMapGivesTheMapNowAndAfterAPowerCycle) {
   ExpectMap(host->GetDebugger()->GetModule(kOsId), os->GetMap());
 }
 
-TEST_F(OzzyHostDebuggerTest, SetModuleMapReplacesTheBootRomsMap) {
+TEST_F(OzzyHostDebuggerTest, SetModuleMapFailsForTheBootRom) {
   MakeTestImage(&file_system_, kImagePath);
   std::unique_ptr<AsmProgram> other = AssembleTestProgram(R"(
       .STACK 16
@@ -538,40 +538,42 @@ TEST_F(OzzyHostDebuggerTest, SetModuleMapReplacesTheBootRomsMap) {
   std::unique_ptr<OzzyHost> host = CreateHost();
   ASSERT_NE(host, nullptr);
 
-  // Given while off, the map is the boot ROM's at power on.
-  absl::Status status = host->SetModuleMap("<BOOTROM>", kOsMapPath);
-  ASSERT_TRUE(status.ok()) << status;
+  // Its map is built in, so a map for its name, in any case, fails while off
+  // and while on, though the map would fit.
+  EXPECT_EQ(host->SetModuleMap("<BOOTROM>", kOsMapPath).code(),
+            absl::StatusCode::kInvalidArgument);
   ASSERT_TRUE(host->PowerOn().ok());
-  ExpectMap(host->GetDebugger()->GetModule(kBootRomId), other->GetMap());
-
-  // Given while on, the boot ROM has the map now, and after a power cycle.
-  host->PowerOff();
-  WriteMap(kOsMapPath, GetBootRom().GetMap());
-  ASSERT_TRUE(host->PowerOn().ok());
-  status = host->SetModuleMap("<bootrom>", kOsMapPath);
-  ASSERT_TRUE(status.ok()) << status;
+  EXPECT_EQ(host->SetModuleMap("<bootrom>", kOsMapPath).code(),
+            absl::StatusCode::kInvalidArgument);
   ExpectMap(host->GetDebugger()->GetModule(kBootRomId), GetBootRom().GetMap());
+
+  // It has its own map after a power cycle too.
   host->PowerOff();
   ASSERT_TRUE(host->PowerOn().ok());
   ExpectMap(host->GetDebugger()->GetModule(kBootRomId), GetBootRom().GetMap());
 }
 
 TEST_F(OzzyHostDebuggerTest, SetModuleMapFailsForAMapThatDoesntFit) {
-  MakeTestImage(&file_system_, kImagePath);
-  // The OS's map has one segment, and the boot ROM two.
-  std::unique_ptr<AsmProgram> os = AssembleTestProgram(kOsSource);
+  // The OS's map has one segment, and this map two.
+  std::unique_ptr<AsmProgram> os =
+      MakeSystemDisk(GetDefaultLoaderBootArea(), kOsSource, /*os_map=*/true);
   ASSERT_NE(os, nullptr);
-  WriteMap(kOsMapPath, os->GetMap());
+  std::unique_ptr<AsmProgram> other = AssembleTestProgram(R"(
+      .STACK 16
+      .SEGMENT code CODE
+          HALT
+      .SEGMENT stack STACK
+  )");
+  ASSERT_NE(other, nullptr);
+  ASSERT_EQ(other->GetMap().GetSegments().size(), 2);
+  WriteMap(kOsMapPath, other->GetMap());
   std::unique_ptr<OzzyHost> host = CreateHost();
   ASSERT_NE(host, nullptr);
+  ASSERT_TRUE(Boot(*host).halted);
 
-  // While off, against the boot ROM's module the host holds, and while on.
-  EXPECT_EQ(host->SetModuleMap("<BOOTROM>", kOsMapPath).code(),
+  EXPECT_EQ(host->SetModuleMap("OZOS.SYS", kOsMapPath).code(),
             absl::StatusCode::kInvalidArgument);
-  ASSERT_TRUE(host->PowerOn().ok());
-  EXPECT_EQ(host->SetModuleMap("<BOOTROM>", kOsMapPath).code(),
-            absl::StatusCode::kInvalidArgument);
-  ExpectMap(host->GetDebugger()->GetModule(kBootRomId), GetBootRom().GetMap());
+  ExpectMap(host->GetDebugger()->GetModule(kOsId), os->GetMap());
 }
 
 TEST_F(OzzyHostDebuggerTest, SetModuleMapFailsForAMapThatDoesntRead) {
