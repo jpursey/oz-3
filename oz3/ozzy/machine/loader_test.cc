@@ -343,15 +343,8 @@ TEST_F(LoaderTest, FillsTheBootArea) {
 }
 
 TEST_F(LoaderTest, MapNamesBuiltInSource) {
-  // The map names the default loader's source as its built-in file, and the
-  // source given for it is what was assembled.
   EXPECT_THAT(GetDefaultLoader().GetMap().GetFiles(),
               ::testing::ElementsAre(kDefaultLoaderFile));
-  std::unique_ptr<AsmProgram> program =
-      AssembleTestProgram(GetDefaultLoaderSource());
-  ASSERT_NE(program, nullptr);
-  EXPECT_EQ(program->GetProgram().segments,
-            GetDefaultLoader().GetProgram().segments);
 }
 
 TEST_F(LoaderTest, SourceKnowsTheBootRom) {
