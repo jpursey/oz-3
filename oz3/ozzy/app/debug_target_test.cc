@@ -5,16 +5,24 @@
 
 #include "oz3/ozzy/app/debug_target.h"
 
+#include <memory>
+
 #include "gtest/gtest.h"
 #include "oz3/core/processor.h"
-#include "oz3/core/processor_config.h"
 #include "oz3/debugger/debugger.h"
+#include "oz3/ozzy/machine/ozzy.h"
+#include "oz3/ozzy/machine/ozzy_settings.h"
+#include "oz3/ozzy/machine/ozzy_testing.h"
 
 namespace oz3 {
 namespace {
 
 TEST(DebugTargetTest, LiveFrozenAndNone) {
-  Processor processor(ProcessorConfig::MultiBank(1));
+  OzzySettings settings;
+  settings.cores = 2;
+  std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(settings);
+  ASSERT_NE(ozzy, nullptr);
+  const Processor& processor = *ozzy->GetProcessor();
   Debugger debugger;
   DebugTarget target;
   EXPECT_EQ(target.mode, DebugTarget::Mode::kNone);
@@ -28,6 +36,9 @@ TEST(DebugTargetTest, LiveFrozenAndNone) {
   EXPECT_EQ(target.debugger, &debugger);
   EXPECT_EQ(target.processor, &processor);
   EXPECT_EQ(target.core, 1);
+  target.SetCore(0);
+  EXPECT_EQ(target.core, 0);
+  target.SetCore(1);
 
   // Frozen, it lets go of the processor, keeping the current core.
   target.Freeze();
