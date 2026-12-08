@@ -16,30 +16,15 @@
 
 namespace oz3 {
 
-// The memory of a stopped processor ("memory"), from an address in one of its
-// banks: 8 words a row, each row its address, the words in hexadecimal, and
-// the words' bytes as characters, low byte first, with a faint "." for a byte
-// that isn't printable ASCII (20h to 7Eh). A word the bank has no memory for
-// is "----", with no characters. A label in the map of the module that holds
-// a word gets a faint line of its own above the word's row, with the word's
-// address (a label at a segment's end, past its words, gets none). It shows the
-// bank's own words, so a page a device maps shows the words under the map, not
-// what a program reads there.
+// The memory of a stopped processor ("memory"), 8 words a row from an address
+// in one of its banks, each word also as its bytes' characters, with the
+// labels of the modules' maps. It shows its DebugTarget.
 //
 // ```
 // 0:1000  MAIN:
 // 0:1000  0048 0065 006C 006C 006F 0000 6548 6C6C  H.e.l.l.o...Hell
 // 0:1008  006F 0000 0000 0000 0000 0000 0000 0000  o...............
 // ```
-//
-// It shows what its DebugTarget does, at each Update: the stop's memory while
-// live, the last lines it read, faint, while frozen, and with none,
-// DebugTarget::kNoneText. It keeps its address through them all. It takes keys
-// only while live: Up and Down scroll it a row, PageUp and PageDown a page of
-// the rows it shows, Ctrl+Up and Ctrl+Down a memory page (1000h words), all
-// within the bank, wrapping around its end, Ctrl+Left and Ctrl+Right go to the
-// same address in the previous and next bank, and Home goes back to where
-// MoveTo last put it.
 class MemoryView final : public View {
  public:
   // The words of each row.
