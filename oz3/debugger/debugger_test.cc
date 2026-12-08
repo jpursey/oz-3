@@ -578,14 +578,5 @@ TEST_F(DebuggerTest, DisassembleWrapsAndReadsMissingMemoryAsZero) {
               ElementsAre(DebugInstruction{{1, 0x1000}, 1, "NOP"}));
 }
 
-TEST(SourcePathEndsWithTest, MatchesAtANamesStartInAnyCase) {
-  EXPECT_TRUE(SourcePathEndsWith("src/os/Kernel.oza", "kernel.oza"));
-  EXPECT_TRUE(SourcePathEndsWith("src/os/kernel.oza", "OS/KERNEL.OZA"));
-  EXPECT_TRUE(SourcePathEndsWith("mem:kernel.oza", "kernel.oza"));
-  EXPECT_TRUE(SourcePathEndsWith("kernel.oza", "kernel.oza"));
-  EXPECT_FALSE(SourcePathEndsWith("src/mykernel.oza", "kernel.oza"));
-  EXPECT_FALSE(SourcePathEndsWith("src/kernel.oza", ""));
-}
-
 }  // namespace
 }  // namespace oz3

@@ -358,7 +358,8 @@ DiskDrive* Ozzy::GetDrive(char letter) {
 Cycles Ozzy::Run(absl::Duration time) {
   DCHECK(time != absl::InfiniteDuration());
   if (time <= absl::ZeroDuration()) {
-    return 0;
+    // It runs no cycles, but carries on from any stop, as any Run does.
+    return processor_->Execute(0);
   }
   const Cycles cycles =
       absl::IDivDuration(time * processor_->GetClockHz() + run_remainder_,

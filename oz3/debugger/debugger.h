@@ -138,12 +138,6 @@ struct DebugStop {
 // Each core that stopped the processor, in core order.
 using DebugStops = std::vector<DebugStop>;
 
-// Returns whether the source file at `path`, in a map, is the one a line's
-// `file` names (see DebugLine): `path` ends with it, in any case, where it
-// starts a folder's or file's name. `file` must be normalized
-// (gb::NormalizePath), as a map's paths are.
-bool SourcePathEndsWith(std::string_view path, std::string_view file);
-
 // Returns the module of a program that ProgramLoader loaded: `program`, as it
 // was loaded to make `loaded`, with `map`, if it has one. Each segment is the
 // size of the pages the program gives it. `loaded` must have a placement for

@@ -26,14 +26,15 @@ namespace oz3 {
 
 namespace {
 
-// Assembles `source`, the Ozzy's own program named `name`. It is a bug for it
-// not to assemble, which the boot ROM doesn't if its code reaches the machine
-// table.
+// Assembles `source`, the Ozzy's own program named `name`, as the file `file`.
+// It is a bug for it not to assemble, which the boot ROM doesn't if its code
+// reaches the machine table.
 std::unique_ptr<AsmProgram> AssembleOzzyProgram(std::string_view name,
+                                                std::string_view file,
                                                 std::string_view source) {
   std::vector<gb::ParseError> errors;
   std::unique_ptr<AsmProgram> program =
-      AssembleProgram(GetDefaultSyntax(), std::string(source), &errors);
+      AssembleProgram(GetDefaultSyntax(), file, std::string(source), &errors);
   std::string messages;
   for (const gb::ParseError& parse_error : errors) {
     absl::StrAppend(&messages, "\n", parse_error.FormatMessage());
@@ -73,15 +74,21 @@ const InstructionSetSyntax& GetDefaultSyntax() {
   return *s_syntax;
 }
 
+std::string_view GetBootRomSource() { return kBootRomSource.GetText(); }
+
+std::string_view GetDefaultLoaderSource() { return kLoaderSource.GetText(); }
+
 const AsmProgram& GetBootRom() {
   static const AsmProgram* const s_boot_rom =
-      AssembleOzzyProgram("The boot ROM", kBootRomSource.GetText()).release();
+      AssembleOzzyProgram("The boot ROM", kBootRomFile, GetBootRomSource())
+          .release();
   return *s_boot_rom;
 }
 
 const AsmProgram& GetDefaultLoader() {
   static const AsmProgram* const s_loader =
-      AssembleOzzyProgram("The default loader", kLoaderSource.GetText())
+      AssembleOzzyProgram("The default loader", kDefaultLoaderFile,
+                          GetDefaultLoaderSource())
           .release();
   return *s_loader;
 }

@@ -1,0 +1,91 @@
+// Copyright (c) 2026 John Pursey
+//
+// Use of this source code is governed by an MIT-style License that can be found
+// in the LICENSE file or at https://opensource.org/licenses/MIT.
+
+#include "oz3/ozzy/app/debugger_views.h"
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <utility>
+
+namespace oz3 {
+
+DebuggerViews::DebuggerViews(ViewSet* views, CommandRegistry* commands,
+                             const Debugger* debugger,
+                             SourceFiles* source_files)
+    : views_(views), code_view_(&target_, debugger, source_files) {
+  AddView(&code_view_, {.area = ViewArea::kRight, .tab = "Debug", .order = 0});
+  AddView(&registers_view_,
+          {.area = ViewArea::kRight, .tab = "Debug", .order = 1});
+  AddView(&memory_view_,
+          {.area = ViewArea::kBottom,
+           .tab = "Memory",
+           .between = ViewPlacement::InTab{.tab = "Log", .order = -1}});
+  debug_registration_ =
+      commands->Register(std::make_unique<CommandDef>(CommandDef{
+          .name = "debug",
+          .usage = "debug",
+          .summary = "Opens or closes the debugger's views.",
+          .description = "A stop opens them, and they stay open until this "
+                         "closes them.",
+          .run = std::bind_front(&DebuggerViews::RunDebug, this)}));
+}
+
+void DebuggerViews::AddView(View* view, ViewPlacement placement) {
+  view_registrations_.push_back(views_->Add(view, std::move(placement)));
+  views_->SetEnabled(view, false);
+  views_->SetShown(view, true);
+  added_views_.push_back(view);
+}
+
+void DebuggerViews::SetOpen(bool open) {
+  open_ = open;
+  for (View* const view : added_views_) {
+    views_->SetEnabled(view, open);
+  }
+}
+
+View* DebuggerViews::Show(const Debugger* debugger, const Processor* processor,
+                          int core) {
+  target_.SetLive(debugger, processor, core);
+  SetOpen(true);
+  code_view_.ShowNextInstruction();
+  views_->Reveal(&code_view_);
+  return &code_view_;
+}
+
+void DebuggerViews::SetCore(int core) {
+  target_.SetCore(core);
+  code_view_.ShowNextInstruction();
+}
+
+void DebuggerViews::Freeze() { target_.Freeze(); }
+
+void DebuggerViews::Clear() { target_.Clear(); }
+
+absl::Status DebuggerViews::ValidateMemoryStop() const {
+  if (target_.GetMode() != DebugTarget::Mode::kLive) {
+    return absl::FailedPreconditionError(
+        "The memory view needs a stop: the Ozzy isn't stopped.");
+  }
+  return absl::OkStatus();
+}
+
+absl::Status DebuggerViews::ShowMemory(DebugAddress address) {
+  if (absl::Status status = ValidateMemoryStop(); !status.ok()) {
+    return status;
+  }
+  memory_view_.MoveTo(address);
+  SetOpen(true);
+  views_->Reveal(&memory_view_);
+  return absl::OkStatus();
+}
+
+absl::StatusOr<std::string> DebuggerViews::RunDebug(const CommandArgs&) {
+  SetOpen(!open_);
+  return std::string();
+}
+
+}  // namespace oz3

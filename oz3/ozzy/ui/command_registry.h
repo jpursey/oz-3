@@ -47,6 +47,9 @@ class CommandArgs final {
   // it wasn't given.
   std::string_view GetString(std::string_view name) const;
 
+  // Returns the integer named `name`, or 0 if it wasn't given.
+  int64_t GetInt(std::string_view name) const;
+
   // Returns the text named `name` (a `Text`), as typed, or empty if it wasn't
   // given.
   std::string_view GetText(std::string_view name) const;
@@ -62,10 +65,13 @@ class CommandArgs final {
 
 // A key that runs a command: a typed key event (see keyboard.h), and the
 // arguments it runs the command with, as they are typed after its name, or
-// none if empty.
+// none if empty. One marked `always` runs even where the registry's owner
+// gives other keys to something else, such as a panel's main view while the
+// panel is closed.
 struct CommandHotKey {
   uint16_t key = 0;
   std::string args;
+  bool always = false;
 };
 
 //==============================================================================
@@ -84,8 +90,8 @@ struct CommandHotKey {
 // parentheses, as there is no `;`. The tokens are:
 // - Identifiers (`%ident`): letters, digits, and underscores, not starting
 //   with a digit, read in lower case.
-// - Numbers (`%number`): a digit, then letters and digits, read as written,
-//   which the handler reads in the base it wants ("2", "1A0").
+// - Integers (`%int`): decimal and not negative, read with
+//   CommandArgs::GetInt.
 // - Strings (`%string`): in double quotes, read as written, with no escapes.
 // - Symbols: each ASCII punctuation character but the backtick, backslash, and
 //   quotes, alone (`":"`, `"["`).
@@ -189,6 +195,9 @@ class CommandRegistry final {
   // command has it.
   std::optional<absl::StatusOr<std::string>> RunHotKey(uint16_t hot_key);
 
+  // Returns whether a command has `hot_key` marked `always`.
+  bool IsAlwaysHotKey(uint16_t hot_key) const;
+
   //----------------------------------------------------------------------------
   // Help
   //----------------------------------------------------------------------------
@@ -213,9 +222,10 @@ class CommandRegistry final {
   };
 
   Command* FindCommand(std::string_view name) const;
-  // Returns the command with `hot_key`, and sets `args` to the hot key's
-  // arguments, or returns null if no command has it.
-  Command* FindHotKey(uint16_t hot_key, std::string_view* args = nullptr) const;
+  // Returns the command with `hot_key`, and sets `found` to the hot key, or
+  // returns null if no command has it.
+  Command* FindHotKey(uint16_t hot_key,
+                      const CommandHotKey** found = nullptr) const;
   void Unregister(const CommandDef* def);
   std::shared_ptr<const gb::ParserProgram> GetProgram();
 

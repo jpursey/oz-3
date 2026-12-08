@@ -138,7 +138,7 @@ class DebuggerStopTest : public DebuggerTestBase {
     if (cpu_core->GetState() != CpuCore::State::kTrap) {
       return {-1, 0};
     }
-    return {cpu_core->GetTrapBank(), cpu_core->GetTrapAddress()};
+    return {cpu_core->GetInstructionBank(), cpu_core->GetInstructionAddress()};
   }
 
   // Returns register `reg` of `core`.

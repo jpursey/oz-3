@@ -25,6 +25,19 @@ namespace oz3 {
 
 namespace {
 
+// Returns whether `path` ends with `file`, in any case, where `file` starts a
+// folder or file name in it.
+bool PathEndsWith(std::string_view path, std::string_view file) {
+  if (file.empty() || !absl::EndsWithIgnoreCase(path, file)) {
+    return false;
+  }
+  if (path.size() == file.size()) {
+    return true;
+  }
+  const char before = path[path.size() - file.size() - 1];
+  return before == '/' || before == ':';
+}
+
 // Returns whether `module` is the one `name` names, in any case, or `name` is
 // none, for every module.
 bool IsNamed(const DebugModule& module,
@@ -100,7 +113,7 @@ void ResolveLocation(const DebugLine& location, const DebugModule& module,
   const std::string file = gb::NormalizePath(location.file);
   std::vector<bool> in_file;
   for (const std::string& path : map.GetFiles()) {
-    in_file.push_back(SourcePathEndsWith(path, file));
+    in_file.push_back(PathEndsWith(path, file));
   }
 
   // The statements are in memory order, not by line, so the first line at or
@@ -179,17 +192,6 @@ DebugModule MakeDebugModule(std::string_view name, const Program& program,
     });
   }
   return module;
-}
-
-bool SourcePathEndsWith(std::string_view path, std::string_view file) {
-  if (file.empty() || !absl::EndsWithIgnoreCase(path, file)) {
-    return false;
-  }
-  if (path.size() == file.size()) {
-    return true;
-  }
-  const char before = path[path.size() - file.size() - 1];
-  return before == '/' || before == ':';
 }
 
 //==============================================================================

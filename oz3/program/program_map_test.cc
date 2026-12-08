@@ -369,5 +369,25 @@ TEST(ProgramMapTest, FindLabelInSegment) {
   EXPECT_EQ(map.FindLabel(2, 0), nullptr);
 }
 
+//==============================================================================
+// SplitSourceLines
+//==============================================================================
+
+TEST(SplitSourceLinesTest, LineBreaks) {
+  EXPECT_THAT(SplitSourceLines("A\r\nB\rC\nD"),
+              ElementsAre("A", "B", "C", "D"));
+  EXPECT_THAT(SplitSourceLines("A\n\r\n\rB"), ElementsAre("A", "", "", "B"));
+  EXPECT_THAT(SplitSourceLines("\n\rA"), ElementsAre("", "", "A"));
+}
+
+TEST(SplitSourceLinesTest, BreakAtTheEnd) {
+  // A break at the end ends the last line, and starts no other.
+  EXPECT_THAT(SplitSourceLines(""), IsEmpty());
+  EXPECT_THAT(SplitSourceLines("A\r\n"), ElementsAre("A"));
+  EXPECT_THAT(SplitSourceLines("A\r"), ElementsAre("A"));
+  EXPECT_THAT(SplitSourceLines("A\n\n"), ElementsAre("A", ""));
+  EXPECT_THAT(SplitSourceLines("\r\n"), ElementsAre(""));
+}
+
 }  // namespace
 }  // namespace oz3

@@ -27,6 +27,7 @@ namespace oz3 {
 namespace {
 
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 
 // A typed Ctrl with a letter, as a terminal reads it (see keyboard.h).
 // Returns what a command said, or its error's message after "Error: ".
@@ -201,13 +202,25 @@ TEST_F(CommandRegistryTest, SymbolsAreParseErrors) {
   EXPECT_TRUE(runs_.empty());
 }
 
-TEST_F(CommandRegistryTest, CommandWithNumber) {
-  CommandRegistration core = Register("core", "$core=%number", {"core"});
+TEST_F(CommandRegistryTest, CommandWithInteger) {
+  auto def = std::make_unique<CommandDef>();
+  def->name = "core";
+  def->args = "$core=%int";
+  def->run = [](const CommandArgs& args) -> absl::StatusOr<std::string> {
+    return absl::StrCat("core=", args.GetInt("core"));
+  };
+  CommandRegistration core = registry_.Register(std::move(def));
 
-  EXPECT_EQ(Said(registry_.Run("core 2")), "core core=[2]");
-  EXPECT_EQ(Said(registry_.Run("core 1A0")), "core core=[1A0]");
+  EXPECT_EQ(Said(registry_.Run("core 2")), "core=2");
+  EXPECT_EQ(Said(registry_.Run("core 10")), "core=10");
+  EXPECT_EQ(Said(registry_.Run("core 1A")),
+            "Error: Parse error at \"1A\": Expected integer value (column 6)");
+  EXPECT_EQ(Said(registry_.Run("core -1")),
+            "Error: Parse error at \"-\": Expected integer value (column 6)");
+  EXPECT_THAT(Said(registry_.Run("core 99999999999999999999")),
+              HasSubstr("Invalid integer"));
   EXPECT_EQ(Said(registry_.Run("core two")),
-            "Error: Parse error at \"two\": Expected number (column 6)");
+            "Error: Parse error at \"two\": Expected integer value (column 6)");
 }
 
 TEST_F(CommandRegistryTest, IdentifierStartingWithUnderscore) {
@@ -219,10 +232,14 @@ TEST_F(CommandRegistryTest, IdentifierStartingWithUnderscore) {
 TEST_F(CommandRegistryTest, CommandWithText) {
   auto def = std::make_unique<CommandDef>();
   def->name = "mem";
-  def->args = R"($where=Text [$core="core" $n=%number])";
+  def->args = R"($where=Text [$core="core" $n=%int])";
   def->run = [](const CommandArgs& args) -> absl::StatusOr<std::string> {
-    return absl::StrCat("where=[", args.GetText("where"), "] core=[",
-                        args.GetString("n"), "]");
+    std::string core;
+    if (args.GetItem("n") != nullptr) {
+      core = absl::StrCat(args.GetInt("n"));
+    }
+    return absl::StrCat("where=[", args.GetText("where"), "] core=[", core,
+                        "]");
   };
   CommandRegistration mem = registry_.Register(std::move(def));
 
@@ -277,6 +294,18 @@ TEST_F(CommandRegistryTest, HotKeysWithArguments) {
   EXPECT_EQ(Said(registry_.RunHotKey(kKeyDown)), "area area=[]");
   EXPECT_EQ(registry_.GetHelp(),
             "area  Runs area. (Left: area left, Right: area RIGHT, Down)");
+}
+
+TEST_F(CommandRegistryTest, AlwaysHotKeys) {
+  CommandRegistration stop = Register(
+      "stop", "", {}, {{.key = kKeyF5, .always = true}, {.key = kKeyF6}});
+  EXPECT_TRUE(registry_.IsAlwaysHotKey(kKeyF5));
+  EXPECT_FALSE(registry_.IsAlwaysHotKey(kKeyF6));
+  EXPECT_FALSE(registry_.IsAlwaysHotKey(kKeyF7));
+  EXPECT_EQ(Said(registry_.RunHotKey(kKeyF5)), "stop");
+
+  stop.Reset();
+  EXPECT_FALSE(registry_.IsAlwaysHotKey(kKeyF5));
 }
 
 TEST_F(CommandRegistryTest, DestroyedRegistrationRemovesCommand) {

@@ -9,87 +9,58 @@
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "absl/status/statusor.h"
 #include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debugger.h"
+#include "oz3/ozzy/app/debugger_views.h"
 #include "oz3/ozzy/app/ozzy_host.h"
 #include "oz3/ozzy/ui/command_registry.h"
 
 namespace oz3 {
 
 //==============================================================================
-// Locations
-//
-// How the debugger's commands read a location, for any command that takes one.
-//==============================================================================
-
-// Returns the location `text` writes (see ParseLocation), or the error for the
-// user.
-absl::StatusOr<DebugLocation> ParseCommandLocation(std::string_view text);
-
-// Returns the one address `location` is at in `debugger`'s modules, or nullopt
-// if it is in none. Returns the error for the user if it isn't valid, or is in
-// several places, listing them.
-absl::StatusOr<std::optional<DebugAddress>> ResolveOneAddress(
-    const Debugger& debugger, const DebugLocation& location);
-
-//==============================================================================
 // DebugCommands
 //==============================================================================
 
-// Returns the code view's selected line, as a location, or the error for the
-// user if there is none.
-using SelectedLocationCallback =
-    absl::AnyInvocable<absl::StatusOr<DebugLocation>()>;
-
 // The commands of a host's debugger that are there whenever its Ozzy is on,
 // registered while this lives: `bp`, which sets, clears, enables, disables,
-// and lists breakpoints, and `module`, which lists the modules and gives one a
-// map. Each is one command whose first argument is the thing to do.
+// and lists breakpoints, `module`, which lists the modules and gives one a
+// map, each one command whose first argument is the thing to do, and `mem`,
+// which shows memory from a location in the memory view at a stop.
 //
 // A location is written as the debugger's text functions read it (see
 // ParseLocation), with nothing between its parts. A command that acts on the
-// breakpoints at one address (`bp toggle` and `bp switch`) fails if its
-// location is in several places, listing them, and acts on the pending
-// breakpoints written as it is if it is in none. Without a location, each acts
-// at the code view's selected line, which F9 and Ctrl+F9 do in break mode.
+// breakpoints at one address (`bp toggle` and `bp switch`), or shows memory
+// from one (`mem`), fails if its location is in several places, listing them.
+// At a location in none, the breakpoint commands act on the pending
+// breakpoints written as it is, and `mem` fails.
 class DebugCommands final {
  public:
   // Registers the commands in `commands`. The host's Ozzy must be on, and
-  // `host` and `commands` must outlive this. `get_selected_location` is
-  // called when a command acts at the code view's selected line.
-  DebugCommands(OzzyHost* host, CommandRegistry* commands,
-                SelectedLocationCallback get_selected_location);
+  // `host`, `debugger_views`, and `commands` must outlive this.
+  DebugCommands(OzzyHost* host, DebuggerViews* debugger_views,
+                CommandRegistry* commands);
 
   DebugCommands(const DebugCommands&) = delete;
   DebugCommands& operator=(const DebugCommands&) = delete;
   ~DebugCommands() = default;
-
-  // Sets whether the app is in break mode, where F9 and Ctrl+F9 run `bp
-  // toggle` and `bp switch` at the code view's selected line. Outside it, the
-  // keys aren't the commands', so they reach the Ozzy. It must not be called
-  // from a command.
-  void SetBreakMode(bool in_break_mode);
 
  private:
   //----------------------------------------------------------------------------
   // Implementation
   //----------------------------------------------------------------------------
 
-  // Registers `bp`, again if it is registered, with F9 and Ctrl+F9 if
-  // `with_keys`.
-  void RegisterBp(bool with_keys);
-
   // Returns the location the command's `where` argument writes, or the error
   // for the user.
   absl::StatusOr<DebugLocation> GetLocation(const CommandArgs& args) const;
 
-  // Returns the location the command's `where` argument writes, or if it has
-  // none, the code view's selected line, or the error for the user.
-  absl::StatusOr<DebugLocation> GetLocationOrSelected(const CommandArgs& args);
+  // Validates that `location` is at one address at most, and returns it, or
+  // none if it is in no module. Returns the error for the user if it isn't
+  // valid, or is in several places, listing them.
+  absl::StatusOr<std::optional<DebugAddress>> ValidateOneAddress(
+      const DebugLocation& location) const;
 
   // Returns the ids of the breakpoints at the one address `location` is at,
   // however they were written, or if it is in no module, those written as it
@@ -108,11 +79,12 @@ class DebugCommands final {
   absl::StatusOr<std::string> AddBreakpoint(DebugLocation location,
                                             std::optional<uint8_t> cores);
 
-  // Removes the breakpoints `ids`, and returns what a command says of it.
+  // Removes the breakpoints `ids`, and returns what a command says of it,
+  // which says there are none if `ids` is empty.
   std::string ClearBreakpoints(const std::vector<int>& ids);
 
   // Enables or disables the breakpoints `ids`, and returns what a command says
-  // of it.
+  // of it, which says there are none if `ids` is empty.
   std::string EnableBreakpoints(const std::vector<int>& ids, bool enabled);
 
   //----------------------------------------------------------------------------
@@ -130,12 +102,11 @@ class DebugCommands final {
   absl::StatusOr<std::string> RunModule(const CommandArgs& args);
   absl::StatusOr<std::string> RunModuleList();
   absl::StatusOr<std::string> RunModuleMap(const CommandArgs& args);
+  absl::StatusOr<std::string> RunMem(const CommandArgs& args);
 
   OzzyHost* const host_;
+  DebuggerViews* const debugger_views_;
   Debugger* const debugger_;
-  SelectedLocationCallback get_selected_location_;
-  CommandRegistry* const commands_;
-  CommandRegistration bp_registration_;
   std::vector<CommandRegistration> registrations_;
 };
 
