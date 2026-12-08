@@ -281,10 +281,16 @@ class OzzyAppTest : public ::testing::Test {
     AddFrame(std::move(typed));
   }
 
-  // Adds a frame that moves focus back to the prompt from the code view, which
-  // a stop gave it, past the modules view, then types `line` and Enter.
+  // Returns the keys that move focus back to the prompt from the code view,
+  // which a stop gave it, past the modules view.
+  static std::vector<uint16_t> GetKeysFromCodeViewToPrompt() {
+    return {kKeyF6 | kKeyShift, kKeyF6 | kKeyShift};
+  }
+
+  // Adds a frame that moves focus back to the prompt from the code view, then
+  // types `line` and Enter.
   void AddLineFromCodeView(std::string_view line) {
-    AddLine(line, {kKeyF6 | kKeyShift, kKeyF6 | kKeyShift});
+    AddLine(line, GetKeysFromCodeViewToPrompt());
   }
 
   // Runs the app with `args` for a frame for each frame of keys added, and
@@ -1433,7 +1439,9 @@ TEST_F(OzzyAppTest, StepAndContinueByHotKey) {
 TEST_F(OzzyAppTest, StepKeepsThePanelFocusAndPrompt) {
   LoadAtFirstPowerOn(kStateTestBreakThenCall);
   AddFrame();
-  AddFrame({kKeyF6 | kKeyShift, kKeyF6 | kKeyShift, 'a', 'b', kStepKey});
+  std::vector<uint16_t> typed = GetKeysFromCodeViewToPrompt();
+  typed.insert(typed.end(), {'a', 'b', kStepKey});
+  AddFrame(std::move(typed));
   EXPECT_EQ(RunAppForFrames({}), 0);
 
   // The step leaves the panel the stop opened as it is, with its focus (the

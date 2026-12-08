@@ -5,9 +5,11 @@
 
 #include "oz3/ozzy/app/debugger_views.h"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/status/statusor.h"
@@ -19,7 +21,6 @@
 #include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debug_text.h"
 #include "oz3/debugger/debugger.h"
-#include "oz3/disk/disk_superblock.h"
 #include "oz3/ozzy/machine/boot_rom.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
@@ -272,19 +273,21 @@ TEST_F(DebuggerViewsTest, ModulesOnTheLeftShownAtFirst) {
 }
 
 TEST_F(DebuggerViewsTest, ShowFileShowsTheCodeViewAndItsTab) {
+  // A module of the boot ROM's map, and its one source file. Only the map
+  // matters, so its segments are anywhere, a page each.
   SourceFiles source_files(nullptr, {});
   source_files.AddFile(kBootRomFile, GetBootRomSource());
-  constexpr int kStackStart = kLoaderStart + DiskSuperblock::kBootAreaWords;
-  ASSERT_TRUE(
-      debugger_
-          .AddModule(
-              0, {.name = "<BOOTROM>",
-                  .segments = {{.bank = 0, .address = 0, .size = 0x1000},
-                               {.bank = 0,
-                                .address = kStackStart,
-                                .size = kBootRomStackEnd - kStackStart}},
-                  .map = std::make_shared<ProgramMap>(GetBootRom().GetMap())})
-          .ok());
+  DebugModule module = {
+      .name = "ROM",
+      .map = std::make_shared<ProgramMap>(GetBootRom().GetMap())};
+  const int segments = static_cast<int>(module.map->GetSegments().size());
+  for (int segment = 0; segment < segments; ++segment) {
+    module.segments.push_back(
+        {.bank = 1,
+         .address = static_cast<uint16_t>(segment * kMemoryBankPageSize),
+         .size = kMemoryBankPageSize});
+  }
+  ASSERT_TRUE(debugger_.AddModule(0, std::move(module)).ok());
   DebuggerViews debugger_views(&views_, &commands_, &debugger_, &source_files);
   View* const code = GetCode();
   debugger_views.SetOpen(true);
@@ -304,7 +307,7 @@ TEST_F(DebuggerViewsTest, ShowFileShowsTheCodeViewAndItsTab) {
       debugger_views.GetSelectedCode();
   ASSERT_TRUE(location.ok()) << location.status();
   EXPECT_EQ(FormatLocation(*location),
-            absl::StrCat("\"<BOOTROM>\"[\"", kBootRomFile, "\":1]"));
+            absl::StrCat("\"ROM\"[\"", kBootRomFile, "\":1]"));
 }
 
 }  // namespace
