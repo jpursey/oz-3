@@ -195,6 +195,8 @@ void MemoryView::LayOutText(TextContent& content) const {
 
 void MemoryView::AppendLabels(DebugAddress address,
                               std::vector<Line>& lines) const {
+  // A label at a segment's end, past its last word, is at no word, so it gets
+  // no line.
   const Debugger& debugger = *target_->GetDebugger();
   const std::optional<DebugAddressInfo> info = debugger.FindAddress(address);
   if (!info.has_value() || info->label == nullptr ||
@@ -239,6 +241,9 @@ MemoryView::Lines MemoryView::ReadLines(int count) const {
     AppendText(line, absl::StrCat(FormatLocation(row_address), " "));
     Line characters;
     for (int word = 0; word < kRowWords; ++word) {
+      // The bank's own word, without a lock, as the processor is stopped. A
+      // page a device maps shows the word under the map, not what a program
+      // reads there.
       const absl::Span<const uint16_t> mem =
           bank->GetMem(static_cast<uint16_t>(row_address.address + word), 1);
       if (mem.empty()) {
