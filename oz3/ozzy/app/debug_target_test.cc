@@ -17,42 +17,63 @@
 namespace oz3 {
 namespace {
 
-TEST(DebugTargetTest, LiveFrozenAndNone) {
-  OzzySettings settings;
-  settings.cores = 2;
-  std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(settings);
-  ASSERT_NE(ozzy, nullptr);
-  const Processor& processor = *ozzy->GetProcessor();
-  Debugger debugger;
-  DebugTarget target;
-  EXPECT_EQ(target.GetMode(), DebugTarget::Mode::kNone);
+class DebugTargetTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    OzzySettings settings;
+    settings.cores = 2;
+    ozzy_ = CreateTestOzzy(settings);
+    ASSERT_NE(ozzy_, nullptr);
+    processor_ = ozzy_->GetProcessor();
+  }
 
-  // Freezing with no stop changes nothing.
-  target.Freeze();
-  EXPECT_EQ(target.GetMode(), DebugTarget::Mode::kNone);
+  std::unique_ptr<Ozzy> ozzy_;
+  const Processor* processor_ = nullptr;
+  Debugger debugger_;
+  DebugTarget target_;
+};
 
-  target.SetLive(&debugger, &processor, 1);
-  EXPECT_EQ(target.GetMode(), DebugTarget::Mode::kLive);
-  EXPECT_EQ(target.GetDebugger(), &debugger);
-  EXPECT_EQ(target.GetProcessor(), &processor);
-  EXPECT_EQ(target.GetCore(), 1);
-  target.SetCore(0);
-  EXPECT_EQ(target.GetCore(), 0);
-  target.SetCore(1);
+TEST_F(DebugTargetTest, OffRunningAndStopped) {
+  EXPECT_EQ(target_.GetState(), DebugTarget::State::kOff);
+  EXPECT_EQ(target_.GetCore(), 0);
 
-  // Frozen, it lets go of the processor, keeping the current core.
-  target.Freeze();
-  EXPECT_EQ(target.GetMode(), DebugTarget::Mode::kFrozen);
-  EXPECT_EQ(target.GetDebugger(), nullptr);
-  EXPECT_EQ(target.GetProcessor(), nullptr);
-  EXPECT_EQ(target.GetCore(), 1);
-  target.Freeze();
-  EXPECT_EQ(target.GetMode(), DebugTarget::Mode::kFrozen);
+  target_.SetRunning();
+  EXPECT_EQ(target_.GetState(), DebugTarget::State::kRunning);
+  EXPECT_EQ(target_.GetDebugger(), nullptr);
+  EXPECT_EQ(target_.GetProcessor(), nullptr);
 
-  target.Clear();
-  EXPECT_EQ(target.GetMode(), DebugTarget::Mode::kNone);
-  EXPECT_EQ(target.GetProcessor(), nullptr);
-  EXPECT_EQ(target.GetCore(), 0);
+  target_.SetStopped(&debugger_, processor_, 1);
+  EXPECT_EQ(target_.GetState(), DebugTarget::State::kStopped);
+  EXPECT_EQ(target_.GetDebugger(), &debugger_);
+  EXPECT_EQ(target_.GetProcessor(), processor_);
+  EXPECT_EQ(target_.GetCore(), 1);
+  target_.SetCore(0);
+  EXPECT_EQ(target_.GetCore(), 0);
+  target_.SetCore(1);
+
+  // Running again, it lets go of the processor, keeping the current core.
+  target_.EndStop();
+  EXPECT_EQ(target_.GetState(), DebugTarget::State::kRunning);
+  EXPECT_EQ(target_.GetDebugger(), nullptr);
+  EXPECT_EQ(target_.GetProcessor(), nullptr);
+  EXPECT_EQ(target_.GetCore(), 1);
+
+  target_.SetOff();
+  EXPECT_EQ(target_.GetState(), DebugTarget::State::kOff);
+  EXPECT_EQ(target_.GetProcessor(), nullptr);
+  EXPECT_EQ(target_.GetCore(), 0);
+}
+
+TEST_F(DebugTargetTest, EndStopOnlyEndsAStop) {
+  // A stop that ends as the Ozzy powers off leaves it off.
+  target_.SetStopped(&debugger_, processor_, 1);
+  target_.SetOff();
+  target_.EndStop();
+  EXPECT_EQ(target_.GetState(), DebugTarget::State::kOff);
+
+  target_.SetRunning();
+  target_.EndStop();
+  EXPECT_EQ(target_.GetState(), DebugTarget::State::kRunning);
 }
 
 }  // namespace

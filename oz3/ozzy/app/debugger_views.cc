@@ -44,17 +44,27 @@ void DebuggerViews::SetOpen(bool open) {
   }
 }
 
+void DebuggerViews::SetRunning() { target_.SetRunning(); }
+
 void DebuggerViews::Show(const Debugger* debugger, const Processor* processor,
                          int core) {
-  target_.SetLive(debugger, processor, core);
+  target_.SetStopped(debugger, processor, core);
   SetOpen(true);
 }
 
 void DebuggerViews::SetCore(int core) { target_.SetCore(core); }
 
-void DebuggerViews::Freeze() { target_.Freeze(); }
+void DebuggerViews::EndStop() { target_.EndStop(); }
 
-void DebuggerViews::Clear() { target_.Clear(); }
+void DebuggerViews::SetOff() {
+  target_.SetOff();
+
+  // A restart powers the Ozzy on again before the view set next updates the
+  // views.
+  for (View* const view : added_views_) {
+    view->Update();
+  }
+}
 
 absl::Status DebuggerViews::ValidateMemoryStop() const {
   if (target_.GetMode() != DebugTarget::Mode::kLive) {
