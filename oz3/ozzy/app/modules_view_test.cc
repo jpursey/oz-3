@@ -63,10 +63,12 @@ constexpr int kCopyId = 3;
 
 // Returns the line of an open or closed module, whose name and id are `text`.
 std::string Open(std::string_view text) {
-  return Utf8({ModulesView::kOpenMark, U' '}) + std::string(text);
+  return Utf8(std::u32string({ModulesView::kOpenMark, U' '})) +
+         std::string(text);
 }
 std::string Closed(std::string_view text) {
-  return Utf8({ModulesView::kClosedMark, U' '}) + std::string(text);
+  return Utf8(std::u32string({ModulesView::kClosedMark, U' '})) +
+         std::string(text);
 }
 
 // A file Enter asked to show: its module's id and its index in the map.
