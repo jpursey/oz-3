@@ -14,6 +14,7 @@
 #include "gb/base/validated_context.h"
 #include "gb/game/game_state.h"
 #include "oz3/ozzy/app/app_state_context.h"
+#include "oz3/ozzy/app/debugger_views.h"
 #include "oz3/ozzy/app/machine_view.h"
 #include "oz3/ozzy/app/ozzy_host.h"
 #include "oz3/ozzy/app/panel.h"

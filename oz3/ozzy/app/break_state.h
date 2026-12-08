@@ -15,6 +15,7 @@
 #include "gb/game/game_state.h"
 #include "oz3/debugger/debugger.h"
 #include "oz3/ozzy/app/app_state_context.h"
+#include "oz3/ozzy/app/debugger_views.h"
 #include "oz3/ozzy/app/log_view.h"
 #include "oz3/ozzy/app/machine_view.h"
 #include "oz3/ozzy/app/on_state.h"

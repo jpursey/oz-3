@@ -284,7 +284,7 @@ class FormatCoreStateTest : public DebuggerTestBase {
   static constexpr int kCopiedWords = 64;
 };
 
-TEST_F(FormatCoreStateTest, EachState) {
+TEST_F(FormatCoreStateTest, IdleAtAnAddressAndPartway) {
   Attach();
   std::unique_ptr<AsmProgram> program = Assemble(
       ".STACK 32\n"
@@ -314,6 +314,35 @@ TEST_F(FormatCoreStateTest, EachState) {
   EXPECT_EQ(FormatCoreState(debugger_, *core_1),
             absl::StrFormat("partway through the instruction at 1:%04X",
                             core_1->GetInstructionAddress()));
+}
+
+TEST_F(FormatCoreStateTest, Waiting) {
+  Attach();
+  std::unique_ptr<AsmProgram> program = Assemble(
+      ".STACK 32\n"
+      "  NOP\n"
+      "  NOP\n"
+      "  NOP\n"
+      "  NOP\n"
+      "  NOP\n"
+      "  NOP\n"
+      "STOP: JP STOP\n");
+  std::unique_ptr<AsmProgram> wait = Assemble(
+      ".STACK 32\n"
+      "  MOV.LW R1, 60000\n"
+      "  WAIT R1\n"
+      "  HALT\n");
+  const ProgramLoader::Handle handle = LoadProgram(*program);
+  ASSERT_TRUE(debugger_
+                  .AddModule(1, MakeModule(*program, handle, "A",
+                                           /*cores=*/0b01))
+                  .ok());
+  Start(0, loader_->GetResetParams(handle));
+  Start(1, loader_->GetResetParams(LoadProgram(*wait)));
+  ASSERT_TRUE(debugger_.AddBreakpoint(DebugLabel{.label = "STOP"}).ok());
+  processor_->Execute(10000);
+  ASSERT_FALSE(debugger_.GetStops().empty());
+  EXPECT_EQ(FormatCoreState(debugger_, *processor_->GetCore(1)), "waiting");
 }
 
 }  // namespace
