@@ -283,7 +283,7 @@ TEST(DebugTextTest, FormatStops) {
 }
 
 //==============================================================================
-// FormatCoreState
+// FormatCoreState and IsBetweenInstructions
 //==============================================================================
 
 class FormatCoreStateTest : public DebuggerTestBase {
@@ -326,6 +326,7 @@ TEST_F(FormatCoreStateTest, IdleAtAnAddressAndPartway) {
                                            /*cores=*/0b01))
                   .ok());
   EXPECT_EQ(FormatCoreState(debugger_, *processor_->GetCore(1)), "idle");
+  EXPECT_TRUE(IsBetweenInstructions(*processor_->GetCore(1)));
 
   // Core 0 stops at its breakpoint, while core 1 runs on in bank 1, partway
   // through an instruction, as it runs ahead of the processor.
@@ -339,11 +340,13 @@ TEST_F(FormatCoreStateTest, IdleAtAnAddressAndPartway) {
   EXPECT_EQ(FormatCoreState(debugger_, *processor_->GetCore(0)),
             absl::StrFormat("at \"A\"[LOOP] (0:%04X), program:2",
                             registers[CpuCore::BC] + registers[CpuCore::IP]));
+  EXPECT_TRUE(IsBetweenInstructions(*processor_->GetCore(0)));
   const CpuCore* const core_1 = processor_->GetCore(1);
   ASSERT_EQ(core_1->GetState(), CpuCore::State::kRunInstruction);
   EXPECT_EQ(FormatCoreState(debugger_, *core_1),
             absl::StrFormat("partway through the instruction at 1:%04X",
                             core_1->GetInstructionAddress()));
+  EXPECT_FALSE(IsBetweenInstructions(*core_1));
 }
 
 TEST_F(FormatCoreStateTest, Waiting) {
@@ -373,6 +376,7 @@ TEST_F(FormatCoreStateTest, Waiting) {
   processor_->Execute(10000);
   ASSERT_FALSE(debugger_.GetStops().empty());
   EXPECT_EQ(FormatCoreState(debugger_, *processor_->GetCore(1)), "waiting");
+  EXPECT_TRUE(IsBetweenInstructions(*processor_->GetCore(1)));
 }
 
 }  // namespace
