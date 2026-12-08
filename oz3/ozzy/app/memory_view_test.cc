@@ -209,6 +209,17 @@ TEST_F(MemoryViewTest, OffAfterAStopDropsItAndStartsAgain) {
   EXPECT_EQ(GetAddressText(view), "0:0000");
 }
 
+TEST_F(MemoryViewTest, MovedWhileOffShowsItAtTheNextStop) {
+  // Going off starts the view again, but staying off doesn't.
+  MemoryView view(&target_);
+  ShowOff(view);
+  view.MoveTo({.bank = 1, .address = 0x2000});
+  view.Update();
+  ShowRunning(view);
+  ShowStopped(view);
+  EXPECT_THAT(GetText(view, 1)[0], StartsWith("1:2000  "));
+}
+
 TEST_F(MemoryViewTest, RestartDropsTheOldOzzy) {
   // A restart is off and running again before the view is next updated, so
   // only the view's own Update at off is between them.

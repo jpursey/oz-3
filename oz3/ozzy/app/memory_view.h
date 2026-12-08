@@ -93,6 +93,9 @@ class MemoryView final : public View {
   DebugAddress home_;
   bool faint_ = true;
 
+  // The target's state at the last Update.
+  DebugTarget::State state_ = DebugTarget::State::kOff;
+
   // The lines last read, or the not stopped line, which the view reads again
   // as it lays them out at a new size at a stop. Their rows of words are a
   // page.

@@ -90,10 +90,15 @@ void MemoryView::Update() {
       // A new Ozzy is shown from where the view starts.
       SetFaint(true);
       SetLines({.lines = {MakeNotStoppedLine()}});
-      home_ = {};
-      SetAddress({});
+      if (state_ != DebugTarget::State::kOff) {
+        home_ = {};
+        SetAddress({});
+      }
+      state_ = DebugTarget::State::kOff;
       return;
     case DebugTarget::State::kRunning:
+      state_ = DebugTarget::State::kRunning;
+
       // What was read at the last stop stays, faint.
       SetFaint(true);
       if (!lines_.read) {
@@ -101,6 +106,7 @@ void MemoryView::Update() {
       }
       return;
     case DebugTarget::State::kStopped: {
+      state_ = DebugTarget::State::kStopped;
       SetFaint(false);
       int rows = GetLaidOutSize().rows;
       if (rows == 0) {
@@ -228,6 +234,7 @@ void MemoryView::AppendLabels(DebugAddress address,
 }
 
 MemoryView::Lines MemoryView::ReadLines(int count) const {
+  CHECK(target_->GetState() == DebugTarget::State::kStopped);
   Lines lines = {.read = true};
   const MemoryBank* const bank =
       target_->GetProcessor()->GetMemory(address_.bank);
