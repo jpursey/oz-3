@@ -65,7 +65,11 @@ void BreakState::OnEnter() {
   Context().GetPtr<LogView>()->AddLines(absl::StrJoin(lines, "\n"));
 
   machine_view_->SetPaused(true);
-  panel_->OpenTemporarily();
+
+  // Opening an open panel would move its focus.
+  if (!panel_->IsOpen()) {
+    panel_->SetOpen(true);
+  }
   panel_->MoveFocusOffMainView();
 
   AddCommand({.name = "continue",
@@ -142,7 +146,6 @@ absl::StatusOr<std::string> BreakState::RunContinue(const CommandArgs&) {
     return status;
   }
   debugger_->Continue();
-  panel_->CloseIfTemporary();
   return Resume();
 }
 
