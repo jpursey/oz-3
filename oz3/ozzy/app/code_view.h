@@ -80,7 +80,7 @@ class CodeView final : public View {
   // the view shows differs.
   void Update() override;
 
-  // Whether the view shows anything, and the keys above.
+  // Takes keys while it shows anything, which they move through.
   bool TakesKeys() const override;
   bool HandleKey(uint16_t key) override;
 
