@@ -386,7 +386,7 @@ Each of the left, right, and bottom is as big as its views want, up to a quarter
 | ------- | ------------------------- | --------------------------------------------------------------------------------------------------------- |
 | status  | The header, in inverse    | Whether the Ozzy is on, its clock rate, its speed over the last second (once one has run) or why it stopped (see [Debugging](#debugging)), and each drive's disk |
 | log     | The bottom, in a Log tab  | What commands said and what the Ozzy did, the last 1000 lines, newest at the bottom; hidden until `view log` or `help` shows it, each of which shows the bottom and selects the log's tab too |
-| registers | The right, in a Debug tab | While the debugger is open, the current core's registers at a stop, and where each core is (see [Debugging](#debugging)) |
+| registers | The right, in a Debug tab | While the debugger is open, the current core's registers, read at a stop (see [Debugging](#debugging)) |
 | prompt  | The footer                | `> ` and the command being typed                                                                          |
 | error   | Over everything, framed   | A command's error, or why a power on failed, until Enter or Escape dismisses it, open panel or not        |
 
@@ -422,22 +422,16 @@ The debugger **stops** the whole Ozzy at once: every core and device, before the
 
 The **debugger** is a group of views in the panel: the registers, in a `Debug` tab on the right. It is closed at first, and `debug` opens and closes it. A stop opens it if it is closed, and it stays open as the Ozzy runs on, steps, restarts, and powers off, until `debug` closes it. Within it, each view is shown or hidden as `view` last set it, open or closed, and all are shown at first. Opening or closing it changes no other view, area, tab, or focus, and a stop that opens it moves no focus of its own: the right holds nothing else, so it appears with the debugger, unless `area right` hid it.
 
-The **registers** view shows the current core at a stop: where it is, as the log says, its registers in hexadecimal, two to a line, its status flags, and its banks. Then it says where each other core is. The flags are `ZSCOIWN` (see [Flags](2-Specifications.md#flags)), each its letter while set, or `-`, and the banks are the core's `CODE`, `STACK`, `DATA`, and `EXTRA` banks, from `MB`. While the Ozzy runs, it keeps what it showed at the last stop, faint, so the panel doesn't move and the last values stay readable. Before the first stop, and once a restart or power off ends the Ozzy it showed, it says `The Ozzy isn't stopped.` It takes no keys.
+The **registers** view shows the current core: where it is, as the log says, its registers in hexadecimal, its status flags, and its banks. Where the view is wide enough (34 columns), its sixteen registers are four to a row (`R0` to `R3`, `R4` to `R7`, `IP SP FP MB`, and `BC BS BD BE`), and otherwise two. The flags are `ZSCOIWN` (see [Flags](2-Specifications.md#flags)), each its letter while set, or `-`, and the banks are the core's `CODE`, `STACK`, `DATA`, and `EXTRA` banks, from `MB`. It reads them at a stop, when a core between instructions (before one, idle, or waiting) has its values. A core partway through an instruction, starting an interrupt, or returning from one shows `????` in place of each value, as its registers are partway changed. While the Ozzy runs, the view keeps what it showed at the last stop, faint, so the panel doesn't move and the last values stay readable. Before any stop, and once a restart or power off ends the Ozzy it showed, it shows `????` for every value, faint, and says the core is `running` or `off`. It takes no keys.
 
 ```
 Core 0: at "OZOS.SYS"[MAIN+4] (2:1004), kernel.oza:12
-R0 0000  R1 0001
-R2 0000  R3 0000
-R4 0000  R5 0000
-R6 0000  R7 0000
-IP 0004  SP FFF2
-FP 0000  MB 0222
-BC 1000  BS 2000
-BD 3000  BE 0000
+R0 0000  R1 0001  R2 0000  R3 0000
+R4 0000  R5 0000  R6 0000  R7 0000
+IP 0004  SP FFF2  FP 0000  MB 0222
+BC 1000  BS 2000  BD 3000  BE 0000
 ST 0011  Z---I--
 Banks C2 S2 D2 E0
-Core 1: partway through the instruction at "OZOS.SYS"[MAIN@LOOP+2] (2:1012), kernel.oza:42
-Core 2: idle
 ```
 
 While it is stopped, the Ozzy stays where it stopped, its view showing what it last drew, and gets no keys, with the panel open or not, so F6 passes over it. Every core but those that stopped is wherever it was in its own instruction, as a core may be partway through one. Continuing, or a step, leaves break mode, and the Ozzy runs on exactly as if it had never stopped. Neither closes the panel: once a stop opens it, it stays open until it is closed by hand, with the prompt's line as it was, however long the Ozzy runs. Once the Ozzy runs on from a stop with the panel open, after continuing or a step that doesn't stop again at once, the Ozzy has focus, so what is typed goes to it, and the next stop gives the prompt focus again, unless it was moved elsewhere meanwhile. A step that stops again at once, as most do, leaves focus where it was. A stop ends every step in progress, so a core stepped over a call while another stops the Ozzy is left where it got to. Powering the Ozzy off leaves break mode too, and so does restarting it, which leaves the panel as it is, and runs the new Ozzy.
