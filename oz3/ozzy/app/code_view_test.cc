@@ -67,6 +67,12 @@ constexpr std::string_view kLibSource =
     "\tMOV R1, 1234h\n"
     "    RET\n";
 
+// Returns the marks the view writes before a line's address: `breakpoint`
+// and `next`, each a mark or a space, and a space.
+std::string Marks(char32_t breakpoint, char32_t next) {
+  return Utf8(std::u32string({breakpoint, next, U' '}));
+}
+
 // Tests of the code view, of an Ozzy whose debugger has a module, "TEST", for
 // a program of kMainSource and kLibSource, on core 0.
 class CodeViewTest : public ::testing::Test {
@@ -177,12 +183,12 @@ class CodeViewTest : public ::testing::Test {
 
 TEST_F(CodeViewTest, NothingToShowWithNoStop) {
   Start();
-  EXPECT_THAT(GetText(), ElementsAre(std::string(CodeView::kNotStoppedText), "",
+  EXPECT_THAT(GetText(), ElementsAre(std::string(DebugTarget::kNoneText), "",
                                      "", "", "", "", ""));
 
   // The next instruction needs a stop.
   view_->ShowNextInstruction();
-  EXPECT_THAT(GetText(), Contains(std::string(CodeView::kNotStoppedText)));
+  EXPECT_THAT(GetText(), Contains(std::string(DebugTarget::kNoneText)));
 }
 
 TEST_F(CodeViewTest, PrefersItsColumnsAndEveryRow) {
@@ -196,11 +202,12 @@ TEST_F(CodeViewTest, PrefersItsColumnsAndEveryRow) {
 TEST_F(CodeViewTest, SourceAtAStop) {
   Start();
   RunTo("[MAIN]");
-  EXPECT_THAT(GetText(),
-              ElementsAre("\"TEST\" main.oza", "            .STACK 16",
-                          "        MAIN:", Utf8(U" \u2192 1000     MVQ R0, 1"),
-                          "   1001     CALL FUNC", "        ; Loops forever.",
-                          "        STOP:"));
+  EXPECT_THAT(
+      GetText(),
+      ElementsAre("\"TEST\" main.oza", "            .STACK 16", "        MAIN:",
+                  Marks(U' ', CodeView::kNextMark) + "1000     MVQ R0, 1",
+                  "   1001     CALL FUNC", "        ; Loops forever.",
+                  "        STOP:"));
 
   // Lines that wrote nothing are faint, and the selected line is inverse.
   EXPECT_THAT(GetAttributes(),
@@ -217,17 +224,23 @@ TEST_F(CodeViewTest, BreakpointsEnabledAndDisabled) {
       debugger_.AddBreakpoint(DebugLabel{.module = "TEST", .label = "MAIN"});
   ASSERT_TRUE(call.ok() && main.ok());
   debugger_.EnableBreakpoint(*call, false);
-  EXPECT_THAT(GetText(),
-              ElementsAre(_, _, _, Utf8(U"\u25CF\u2192 1000     MVQ R0, 1"),
-                          Utf8(U"\u25CB  1001     CALL FUNC"), _, _));
+  EXPECT_THAT(
+      GetText(),
+      ElementsAre(_, _, _,
+                  Marks(CodeView::kBreakpointMark, CodeView::kNextMark) +
+                      "1000     MVQ R0, 1",
+                  Marks(CodeView::kDisabledMark, U' ') + "1001     CALL FUNC",
+                  _, _));
   EXPECT_TRUE(in_set_->Changed());
 
   // A line with an enabled and a disabled breakpoint shows the enabled one.
   ASSERT_TRUE(debugger_.AddBreakpoint(GetAddress("[MAIN]")).ok());
   debugger_.EnableBreakpoint(*main, false);
-  EXPECT_THAT(
-      GetText(),
-      ElementsAre(_, _, _, Utf8(U"\u25CF\u2192 1000     MVQ R0, 1"), _, _, _));
+  EXPECT_THAT(GetText(), ElementsAre(_, _, _,
+                                     Marks(CodeView::kBreakpointMark,
+                                           CodeView::kNextMark) +
+                                         "1000     MVQ R0, 1",
+                                     _, _, _));
 
   // Nothing changed since, so the view didn't.
   in_set_->Changed();
@@ -283,7 +296,7 @@ TEST_F(CodeViewTest, SourceWhileTheOzzyRuns) {
   target_.Clear();
   EXPECT_THAT(GetText(), Contains("   1003     JP STOP"));
   debugger_.Detach();
-  EXPECT_THAT(GetText(), Contains(std::string(CodeView::kNotStoppedText)));
+  EXPECT_THAT(GetText(), Contains(std::string(DebugTarget::kNoneText)));
 }
 
 TEST_F(CodeViewTest, ModuleWithANewMapOrGone) {
@@ -296,7 +309,8 @@ TEST_F(CodeViewTest, ModuleWithANewMapOrGone) {
   DebugModule module = *debugger_.GetModule(1);
   module.map = std::make_shared<ProgramMap>(*module.map);
   ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
-  EXPECT_THAT(GetText(), Contains(Utf8(U" \u2192 1000     MVQ R0, 1")));
+  EXPECT_THAT(GetText(), Contains(Marks(U' ', CodeView::kNextMark) +
+                                  "1000     MVQ R0, 1"));
 
   // Gone, it shows that the next instruction has no source.
   debugger_.RemoveModule(1);
@@ -322,14 +336,15 @@ TEST_F(CodeViewTest, NoSourceFollowsTheModules) {
   DebugModule module = *debugger_.GetModule(1);
   module.map = std::make_shared<ProgramMap>(program_->GetMap());
   ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
-  EXPECT_THAT(GetText(), Contains(Utf8(U" \u2192 1001     CALL FUNC")));
+  EXPECT_THAT(GetText(), Contains(Marks(U' ', CodeView::kNextMark) +
+                                  "1001     CALL FUNC"));
 
   // Without one again, and the Ozzy gone, there is nothing to show.
   view_->ShowAddress({.bank = 0, .address = 0x2000});
   GetText();
   target_.Clear();
   debugger_.Detach();
-  EXPECT_THAT(GetText(), Contains(std::string(CodeView::kNotStoppedText)));
+  EXPECT_THAT(GetText(), Contains(std::string(DebugTarget::kNoneText)));
 }
 
 TEST_F(CodeViewTest, SourceReadAgainWhenTheModulesChange) {

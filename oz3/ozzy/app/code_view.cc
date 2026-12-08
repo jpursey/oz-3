@@ -15,6 +15,7 @@
 
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "gb/base/unicode.h"
 #include "gb/file/path.h"
 #include "oz3/core/cpu_core.h"
 #include "oz3/debugger/debug_text.h"
@@ -23,13 +24,6 @@
 namespace oz3 {
 
 namespace {
-
-// The marks, each a cell, in UTF-8 bytes, so they don't depend on how a
-// compiler reads the source or encodes its strings: an arrow (U+2192), a
-// filled circle (U+25CF), and an empty circle (U+25CB).
-constexpr std::string_view kNextMark = "\xE2\x86\x92";
-constexpr std::string_view kBreakpointMark = "\xE2\x97\x8F";
-constexpr std::string_view kDisabledMark = "\xE2\x97\x8B";
 
 // The cells of an address, and the space after it.
 constexpr int kAddressCells = 5;
@@ -307,29 +301,26 @@ std::string CodeView::GetMarks(absl::Span<const LineCode> code) const {
   bool next = false;
   std::optional<bool> enabled;
   for (const LineCode& words : code) {
-    const auto contains = [&words](DebugAddress address) {
-      return address.bank == words.bank && address.address >= words.begin &&
-             address.address < words.end;
-    };
-    if (next_.has_value() && contains(*next_)) {
+    if (next_.has_value() && words.Contains(*next_)) {
       next = true;
     }
     for (const BreakpointMark& breakpoint : breakpoints_) {
-      if (contains(breakpoint.address)) {
+      if (words.Contains(breakpoint.address)) {
         enabled = enabled.value_or(false) || breakpoint.enabled;
       }
     }
   }
-  std::string marks;
-  if (!enabled.has_value()) {
-    marks = " ";
-  } else if (*enabled) {
-    marks = kBreakpointMark;
-  } else {
-    marks = kDisabledMark;
+  char32_t breakpoint_mark = U' ';
+  if (enabled.has_value() && *enabled) {
+    breakpoint_mark = kBreakpointMark;
+  } else if (enabled.has_value()) {
+    breakpoint_mark = kDisabledMark;
   }
-  const std::string_view arrow = next ? kNextMark : " ";
-  absl::StrAppend(&marks, arrow, " ");
+  const char32_t next_mark = next ? kNextMark : U' ';
+  std::string marks;
+  gb::AppendUtf8(&marks, breakpoint_mark);
+  gb::AppendUtf8(&marks, next_mark);
+  marks.push_back(' ');
   return marks;
 }
 
@@ -344,7 +335,7 @@ void CodeView::LayOutText(TextContent& content) const {
   }
   switch (content_) {
     case Content::kNothing:
-      WriteText(content, {}, kNotStoppedText);
+      WriteText(content, {}, DebugTarget::kNoneText);
       return;
     case Content::kNoSource:
       WriteText(
