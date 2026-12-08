@@ -1483,7 +1483,8 @@ Depends on: CL23 (and CL11 for the view framework).
 
 - `DebugTarget` (`debug_target.h`): what the debugger's views show, which
   each reads at its `Update`: the debugger and the processor while the Ozzy
-  is stopped (live), the last stop while it runs on (frozen), or none.
+  is stopped (live), the last stop while it runs on (frozen), or none. Its
+  owner sets it with `SetLive`, `Freeze`, and `Clear`.
 - `RegistersView`, reading a `DebugTarget`: the current core's registers,
   flags, banks, and state, and where each other core is, while live; the
   last lines it read, faint, while frozen; and `The Ozzy isn't stopped.`
@@ -1494,7 +1495,8 @@ Depends on: CL23 (and CL11 for the view framework).
 - Unit tests, with `view_testing.h`: the registers view's text at a stop, with
   one core and with several, cores partway through an instruction, and each
   core as the current one; faint while frozen, and live again at the next
-  stop; and its one line with none.
+  stop; and its one line with none. A `DebugTarget` made live, frozen (only
+  from live), and none.
 
 ### CL12 [ ] ozzy/app, manual: The registers view
 
