@@ -27,15 +27,18 @@ namespace oz3 {
 // The commands of a host's debugger that are there whenever its Ozzy is on,
 // registered while this lives: `bp`, which sets, clears, enables, disables,
 // and lists breakpoints, `module`, which lists the modules and gives one a
-// map, each one command whose first argument is the thing to do, and `mem`,
-// which shows memory from a location in the memory view at a stop.
+// map, each one command whose first argument is the thing to do, `mem`,
+// which shows memory from a location in the memory view at a stop, and
+// `code`, which shows a location in the code view.
 //
 // A location is written as the debugger's text functions read it (see
 // ParseLocation), with nothing between its parts. A command that acts on the
-// breakpoints at one address (`bp toggle` and `bp switch`), or shows memory
-// from one (`mem`), fails if its location is in several places, listing them.
-// At a location in none, the breakpoint commands act on the pending
-// breakpoints written as it is, and `mem` fails.
+// breakpoints at one address (`bp toggle` and `bp switch`), or shows one
+// (`mem` and `code`), fails if its location is in several places, listing
+// them. At a location in none, the breakpoint commands act on the pending
+// breakpoints written as it is, and `mem` and `code` fail. Without a
+// location, `bp toggle` (F9) and `bp switch` (Ctrl+F9) act at the code view's
+// selected line.
 class DebugCommands final {
  public:
   // Registers the commands in `commands`. The host's Ozzy must be on, and
@@ -55,6 +58,16 @@ class DebugCommands final {
   // Returns the location the command's `where` argument writes, or the error
   // for the user.
   absl::StatusOr<DebugLocation> GetLocation(const CommandArgs& args) const;
+
+  // Returns the location the command's `where` argument writes, or without
+  // one, the code view's selected line, or the error for the user.
+  absl::StatusOr<DebugLocation> GetLocationOrSelected(
+      const CommandArgs& args) const;
+
+  // Returns the one address the command's `where` argument is at, or the error
+  // for the user if it isn't a valid location, or is in several places or in
+  // no module.
+  absl::StatusOr<DebugAddress> GetLoadedAddress(const CommandArgs& args) const;
 
   // Validates that `location` is at one address at most, and returns it, or
   // none if it is in no module. Returns the error for the user if it isn't
@@ -103,6 +116,7 @@ class DebugCommands final {
   absl::StatusOr<std::string> RunModuleList();
   absl::StatusOr<std::string> RunModuleMap(const CommandArgs& args);
   absl::StatusOr<std::string> RunMem(const CommandArgs& args);
+  absl::StatusOr<std::string> RunCode(const CommandArgs& args);
 
   OzzyHost* const host_;
   DebuggerViews* const debugger_views_;

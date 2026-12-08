@@ -351,7 +351,8 @@ void CodeView::ReadModules() {
   Changed();
 
   // Code with no source may have it now. Disassembly is kept otherwise, and
-  // code with no source has nothing to show once the Ozzy is gone.
+  // code with no source has nothing to show once the Ozzy is gone, as the
+  // debugger is detached then (the target has no stop while it runs, too).
   if (content_ == Content::kDisassembly) {
     const std::optional<SourceLine> line = FindSourceLine(selected_address_);
     if (line.has_value()) {
@@ -361,8 +362,7 @@ void CodeView::ReadModules() {
   }
   if (content_ == Content::kNoSource) {
     ShowAddress(selected_address_);
-    if (content_ == Content::kNoSource &&
-        target_->GetMode() == DebugTarget::Mode::kNone) {
+    if (content_ == Content::kNoSource && !debugger_->IsAttached()) {
       ShowNothing();
     }
     return;

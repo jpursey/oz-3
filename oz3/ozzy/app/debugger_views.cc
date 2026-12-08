@@ -83,6 +83,20 @@ absl::Status DebuggerViews::ShowMemory(DebugAddress address) {
   return absl::OkStatus();
 }
 
+void DebuggerViews::ShowCode(DebugAddress address) {
+  code_view_.ShowAddress(address);
+  SetOpen(true);
+  views_->Reveal(&code_view_);
+}
+
+absl::StatusOr<DebugLocation> DebuggerViews::GetSelectedCode() const {
+  if (!open_) {
+    return absl::FailedPreconditionError(
+        "The debugger is closed: debug opens it.");
+  }
+  return code_view_.GetSelectedLocation();
+}
+
 absl::StatusOr<std::string> DebuggerViews::RunDebug(const CommandArgs&) {
   SetOpen(!open_);
   return std::string();

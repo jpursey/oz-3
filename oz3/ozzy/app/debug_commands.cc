@@ -26,11 +26,16 @@
 #include "oz3/core/core_types.h"
 #include "oz3/core/processor.h"
 #include "oz3/debugger/debug_text.h"
+#include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/machine/ozzy.h"
 
 namespace oz3 {
 
 namespace {
+
+// The hot keys of `bp toggle` and `bp switch` at the code view's selected line.
+constexpr uint16_t kToggleKey = kKeyF9;
+constexpr uint16_t kSwitchKey = kKeyF9 | kKeyCtrl;
 
 //==============================================================================
 // Grammar
@@ -42,7 +47,7 @@ constexpr std::string_view kBpArgs = R"(
        [("core" $core=%int:"Expected a core" | $all="all")] |
    $action=("clear" | "enable" | "disable")
        ($id=%int | $all="all"):"Expected a breakpoint's id, or all" |
-   $action=("toggle" | "switch") $where=Text:"Expected a location" |
+   $action=("toggle" | "switch") [$where=Text] |
    $action="list"
   ):"Expected set, clear, toggle, enable, disable, switch, or list"
 )";
@@ -158,17 +163,21 @@ DebugCommands::DebugCommands(OzzyHost* host, DebuggerViews* debugger_views,
                      "on its module's cores, one core, or all.\n"
                      "bp clear <id> | all: Clears a breakpoint, or all of "
                      "them.\n"
-                     "bp toggle <location>: Sets a breakpoint, or clears "
-                     "those at the location's address.\n"
+                     "bp toggle [<location>]: Sets a breakpoint, or clears "
+                     "those at the location's address, or at the code view's "
+                     "selected line without one.\n"
                      "bp enable <id> | all: Enables a breakpoint, or all of "
                      "them.\n"
                      "bp disable <id> | all: Disables a breakpoint, or all of "
                      "them, keeping it to enable again.\n"
-                     "bp switch <location>: Disables the breakpoints at the "
-                     "location's address, or enables them if all are "
+                     "bp switch [<location>]: Disables the breakpoints at the "
+                     "location's address, or at the code view's selected "
+                     "line without one, or enables them if all are "
                      "disabled.\n"
                      "bp list: Lists the breakpoints, and whether each is "
                      "set, pending, or disabled.",
+                 .hot_keys = {{.key = kToggleKey, .args = "toggle"},
+                              {.key = kSwitchKey, .args = "switch"}},
                  .run = std::bind_front(&DebugCommands::RunBp, this)})));
   registrations_.push_back(commands->Register(std::make_unique<CommandDef>(
       CommandDef{.name = "module",
@@ -195,6 +204,15 @@ DebugCommands::DebugCommands(OzzyHost* host, DebuggerViews* debugger_views,
                      "and Ctrl+Right go to the previous and next bank, and "
                      "Home goes back to the location.",
                  .run = std::bind_front(&DebugCommands::RunMem, this)})));
+  registrations_.push_back(commands->Register(std::make_unique<CommandDef>(
+      CommandDef{.name = "code",
+                 .args = "$where=Text",
+                 .usage = "code <location>",
+                 .summary = "Shows a location in the code view.",
+                 .description =
+                     "It shows the location's source line, or its disassembly "
+                     "at a stop, whether or not the Ozzy is stopped.",
+                 .run = std::bind_front(&DebugCommands::RunCode, this)})));
 }
 
 //------------------------------------------------------------------------------
@@ -210,6 +228,32 @@ absl::StatusOr<DebugLocation> DebugCommands::GetLocation(
         absl::StrCat(text, " isn't a location: ", location.status().message()));
   }
   return location;
+}
+
+absl::StatusOr<DebugLocation> DebugCommands::GetLocationOrSelected(
+    const CommandArgs& args) const {
+  if (args.GetItem("where") == nullptr) {
+    return debugger_views_->GetSelectedCode();
+  }
+  return GetLocation(args);
+}
+
+absl::StatusOr<DebugAddress> DebugCommands::GetLoadedAddress(
+    const CommandArgs& args) const {
+  absl::StatusOr<DebugLocation> location = GetLocation(args);
+  if (!location.ok()) {
+    return location.status();
+  }
+  absl::StatusOr<std::optional<DebugAddress>> address =
+      ValidateOneAddress(*location);
+  if (!address.ok()) {
+    return address.status();
+  }
+  if (!address->has_value()) {
+    return CommandError(
+        absl::StrCat("No module has ", FormatLocation(*location), "."));
+  }
+  return **address;
 }
 
 absl::StatusOr<std::optional<DebugAddress>> DebugCommands::ValidateOneAddress(
@@ -370,7 +414,7 @@ absl::StatusOr<std::string> DebugCommands::RunBpClear(const CommandArgs& args) {
 
 absl::StatusOr<std::string> DebugCommands::RunBpToggle(
     const CommandArgs& args) {
-  absl::StatusOr<DebugLocation> location = GetLocation(args);
+  absl::StatusOr<DebugLocation> location = GetLocationOrSelected(args);
   if (!location.ok()) {
     return location.status();
   }
@@ -395,7 +439,7 @@ absl::StatusOr<std::string> DebugCommands::RunBpEnable(const CommandArgs& args,
 
 absl::StatusOr<std::string> DebugCommands::RunBpSwitch(
     const CommandArgs& args) {
-  absl::StatusOr<DebugLocation> location = GetLocation(args);
+  absl::StatusOr<DebugLocation> location = GetLocationOrSelected(args);
   if (!location.ok()) {
     return location.status();
   }
@@ -478,23 +522,23 @@ absl::StatusOr<std::string> DebugCommands::RunMem(const CommandArgs& args) {
       !status.ok()) {
     return status;
   }
-  absl::StatusOr<DebugLocation> location = GetLocation(args);
-  if (!location.ok()) {
-    return location.status();
-  }
-  absl::StatusOr<std::optional<DebugAddress>> address =
-      ValidateOneAddress(*location);
+  absl::StatusOr<DebugAddress> address = GetLoadedAddress(args);
   if (!address.ok()) {
     return address.status();
   }
-  if (!address->has_value()) {
-    return CommandError(
-        absl::StrCat("No module has ", FormatLocation(*location), "."));
-  }
-  if (absl::Status status = debugger_views_->ShowMemory(**address);
+  if (absl::Status status = debugger_views_->ShowMemory(*address);
       !status.ok()) {
     return status;
   }
+  return std::string();
+}
+
+absl::StatusOr<std::string> DebugCommands::RunCode(const CommandArgs& args) {
+  absl::StatusOr<DebugAddress> address = GetLoadedAddress(args);
+  if (!address.ok()) {
+    return address.status();
+  }
+  debugger_views_->ShowCode(*address);
   return std::string();
 }
 
