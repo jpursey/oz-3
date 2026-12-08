@@ -48,7 +48,7 @@ using ::testing::ElementsAre;
 constexpr Cycles kMaxCycles = 10000;
 
 // The size tests lay the view out at: a title and 6 lines.
-constexpr TextSize kSize = {.columns = 32, .rows = 7};
+constexpr TextSize kSize = {.columns = 48, .rows = 7};
 
 // The program's main file, which includes kLibSource.
 constexpr std::string_view kMainSource = R"---(    .STACK 16
@@ -180,9 +180,8 @@ TEST_F(CodeViewTest, NothingToShowWithNoStop) {
   EXPECT_THAT(GetText(), ElementsAre(std::string(CodeView::kNotStoppedText), "",
                                      "", "", "", "", ""));
 
-  // Disassembly needs a stop, and the next instruction a live target.
+  // The next instruction needs a stop.
   view_->ShowNextInstruction();
-  EXPECT_FALSE(view_->ShowAddress({.bank = 0, .address = 0x2000}));
   EXPECT_THAT(GetText(), Contains(std::string(CodeView::kNotStoppedText)));
 }
 
@@ -199,7 +198,7 @@ TEST_F(CodeViewTest, SourceAtAStop) {
   RunTo("[MAIN]");
   EXPECT_THAT(GetText(),
               ElementsAre("\"TEST\" main.oza", "            .STACK 16",
-                          "        MAIN:", Utf8(U" → 1000     MVQ R0, 1"),
+                          "        MAIN:", Utf8(U" \u2192 1000     MVQ R0, 1"),
                           "   1001     CALL FUNC", "        ; Loops forever.",
                           "        STOP:"));
 
@@ -218,15 +217,17 @@ TEST_F(CodeViewTest, BreakpointsEnabledAndDisabled) {
       debugger_.AddBreakpoint(DebugLabel{.module = "TEST", .label = "MAIN"});
   ASSERT_TRUE(call.ok() && main.ok());
   debugger_.EnableBreakpoint(*call, false);
-  EXPECT_THAT(GetText(), ElementsAre(_, _, _, Utf8(U"●→ 1000     MVQ R0, 1"),
-                                     Utf8(U"○  1001     CALL FUNC"), _, _));
+  EXPECT_THAT(GetText(),
+              ElementsAre(_, _, _, Utf8(U"\u25CF\u2192 1000     MVQ R0, 1"),
+                          Utf8(U"\u25CB  1001     CALL FUNC"), _, _));
   EXPECT_TRUE(in_set_->Changed());
 
   // A line with an enabled and a disabled breakpoint shows the enabled one.
   ASSERT_TRUE(debugger_.AddBreakpoint(GetAddress("[MAIN]")).ok());
   debugger_.EnableBreakpoint(*main, false);
-  EXPECT_THAT(GetText(),
-              ElementsAre(_, _, _, Utf8(U"●→ 1000     MVQ R0, 1"), _, _, _));
+  EXPECT_THAT(
+      GetText(),
+      ElementsAre(_, _, _, Utf8(U"\u25CF\u2192 1000     MVQ R0, 1"), _, _, _));
 
   // Nothing changed since, so the view didn't.
   in_set_->Changed();
@@ -234,38 +235,18 @@ TEST_F(CodeViewTest, BreakpointsEnabledAndDisabled) {
   EXPECT_FALSE(in_set_->Changed());
 }
 
-TEST_F(CodeViewTest, DisassemblyWithoutAMap) {
+TEST_F(CodeViewTest, NoSourceWithoutAMap) {
   Start(/*with_map=*/false);
   RunTo("\"TEST\"[0:1]");
-
-  // Outside a map, it scrolls back a word at a time, past the module's start.
-  EXPECT_THAT(
-      GetText(),
-      ElementsAre("\"TEST\" disassembly", "   0FFF NOP", "   1000 MVQ.LW R0, 1",
-                  Utf8(U" → 1001 CALL 0005h"), "   1003 JP 0003h",
-                  "   1005 MOV.LW R1, 1234h", "   1007 RET"));
-  EXPECT_EQ(GetAttributes()[3], kTextInverse);
+  EXPECT_THAT(GetText(), ElementsAre("No source at \"TEST\"[0:1] (0:1001).", "",
+                                     "", "", "", "", ""));
 }
 
-TEST_F(CodeViewTest, WordPartwayThroughAnInstructionSelectsIt) {
-  Start(/*with_map=*/false);
-  RunTo("\"TEST\"[0:1]");
-
-  // CALL's second word.
-  EXPECT_TRUE(view_->ShowAddress({.bank = 0, .address = 0x1002}));
-  EXPECT_THAT(GetText(), Contains(Utf8(U" \u2192 1001 CALL 0005h")));
-  EXPECT_EQ(GetAttributes()[3], kTextInverse);
-}
-
-TEST_F(CodeViewTest, DisassemblyWithAMapAndNoSource) {
+TEST_F(CodeViewTest, NoSourceWithoutSourceFiles) {
   Start(/*with_map=*/true, /*with_source=*/false);
   RunTo("[MAIN]");
-  EXPECT_THAT(
-      GetText(),
-      ElementsAre("\"TEST\" disassembly", "   0FFE       NOP",
-                  "   0FFF       NOP", Utf8(U" → 1000 MAIN: MVQ.LW R0, 1"),
-                  "   1001       CALL 0005h", "   1003 STOP: JP 0003h",
-                  "   1005 FUNC: MOV.LW R1, 1234h"));
+  EXPECT_THAT(GetText(),
+              Contains("No source at \"TEST\"[MAIN] (0:1000), main.oza:3."));
 }
 
 TEST_F(CodeViewTest, AddressAndFileShown) {
@@ -279,11 +260,10 @@ TEST_F(CodeViewTest, AddressAndFileShown) {
   EXPECT_FALSE(view_->ShowFile(1, 2, 0));
   EXPECT_FALSE(view_->ShowFile(2, 0, 0));
 
-  EXPECT_TRUE(view_->ShowAddress(GetAddress("[STOP]")));
+  view_->ShowAddress(GetAddress("[STOP]"));
   EXPECT_THAT(GetText(), Contains("   1003     JP STOP"));
-  EXPECT_TRUE(view_->ShowAddress({.bank = 0, .address = 0x2000}));
-  EXPECT_THAT(GetText(),
-              ElementsAre("Disassembly", _, _, "   2000 NOP", _, _, _));
+  view_->ShowAddress({.bank = 0, .address = 0x2000});
+  EXPECT_THAT(GetText(), Contains("No source at 0:2000."));
 }
 
 TEST_F(CodeViewTest, SourceWhileTheOzzyRuns) {
@@ -297,37 +277,12 @@ TEST_F(CodeViewTest, SourceWhileTheOzzyRuns) {
   EXPECT_EQ(GetAttributes()[3], kTextInverse);
   EXPECT_TRUE(view_->ShowFile(1, 1, 0));
   EXPECT_THAT(GetText(), Contains("\"TEST\" lib.oza"));
-  EXPECT_TRUE(view_->ShowAddress(GetAddress("[STOP]")));
-
-  // An address with no source needs a stop.
-  EXPECT_FALSE(view_->ShowAddress({.bank = 0, .address = 0x2000}));
-  EXPECT_THAT(GetText(), Contains("   1003     JP STOP"));
+  view_->ShowAddress(GetAddress("[STOP]"));
 
   // The Ozzy gone, source still shows while its module is there.
   target_.Clear();
   EXPECT_THAT(GetText(), Contains("   1003     JP STOP"));
   debugger_.Detach();
-  EXPECT_THAT(GetText(), Contains(std::string(CodeView::kNotStoppedText)));
-}
-
-TEST_F(CodeViewTest, DisassemblyWhileTheOzzyRuns) {
-  Start(/*with_map=*/false);
-  RunTo("\"TEST\"[0:1]");
-  const std::vector<std::string> stopped = GetText();
-  target_.Freeze();
-
-  // The rows last read are kept, faint, with no next instruction.
-  std::vector<std::string> frozen = stopped;
-  frozen[3] = "   1001 CALL 0005h";
-  EXPECT_EQ(GetText(), frozen);
-  EXPECT_EQ(GetAttributes()[0], kTextFaint);
-  EXPECT_EQ(GetAttributes()[3], kTextFaint | kTextInverse);
-
-  // Live again at the next stop, and nothing with no stop.
-  target_.SetLive(&debugger_, processor_, 0);
-  EXPECT_EQ(GetText(), stopped);
-  EXPECT_EQ(GetAttributes()[3], kTextInverse);
-  target_.Clear();
   EXPECT_THAT(GetText(), Contains(std::string(CodeView::kNotStoppedText)));
 }
 
@@ -341,12 +296,11 @@ TEST_F(CodeViewTest, ModuleWithANewMapOrGone) {
   DebugModule module = *debugger_.GetModule(1);
   module.map = std::make_shared<ProgramMap>(*module.map);
   ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
-  EXPECT_THAT(GetText(), Contains(Utf8(U" → 1000     MVQ R0, 1")));
+  EXPECT_THAT(GetText(), Contains(Utf8(U" \u2192 1000     MVQ R0, 1")));
 
-  // Gone, it shows the next instruction's disassembly.
+  // Gone, it shows that the next instruction has no source.
   debugger_.RemoveModule(1);
-  EXPECT_THAT(GetText(), ElementsAre("Disassembly", _, _,
-                                     Utf8(U" → 1000 MVQ.LW R0, 1"), _, _, _));
+  EXPECT_THAT(GetText(), Contains("No source at 0:1000."));
 }
 
 TEST_F(CodeViewTest, SourceReadAgainWhenTheModulesChange) {
@@ -373,8 +327,7 @@ TEST_F(CodeViewTest, FileThatNoLongerReads) {
   ASSERT_TRUE(file_system_.DeleteFile("mem:/main.oza"));
   source_files_.ForgetFiles();
   EXPECT_THAT(GetText(),
-              ElementsAre("\"TEST\" disassembly", _, _,
-                          Utf8(U" → 1000 MAIN: MVQ.LW R0, 1"), _, _, _));
+              Contains("No source at \"TEST\"[MAIN] (0:1000), main.oza:3."));
 }
 
 }  // namespace

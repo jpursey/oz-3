@@ -28,11 +28,10 @@ namespace oz3 {
 // through) while the Ozzy is stopped, and "●" at a breakpoint, or "○" where
 // every breakpoint is disabled. The first line names the module and the file.
 //
-// Where the code's module has a map and the source file reads, the lines are
-// the source file's, those that wrote nothing faint, whether or not the Ozzy is
-// stopped. Otherwise they are its disassembly, an instruction a line, read only
-// at a stop: as the Ozzy runs on, the view keeps the rows it last read, faint,
-// and with no stop, it shows kNotStoppedText.
+// The lines are a module's source file's, where its map says which and the
+// file reads, those that wrote nothing faint, whether or not the Ozzy is
+// stopped. Code with no source is one line saying so, and with nothing to show,
+// the view shows kNotStoppedText.
 //
 // ```
 // "TEST" main.oza
@@ -61,9 +60,9 @@ class CodeView final : public View {
   void ShowNextInstruction();
 
   // Shows the code at `address`, selecting it: its source line, where its
-  // module has a map that says which and the file reads, or else its
-  // disassembly, if the target is live. Returns whether it shows it.
-  bool ShowAddress(DebugAddress address);
+  // module has a map that says which and the file reads, or else that it has
+  // none.
+  void ShowAddress(DebugAddress address);
 
   // Shows line `line` (from 0) of file `file` of the map of module `module`,
   // selecting it, if the module has that file and it reads. Returns whether it
@@ -84,7 +83,7 @@ class CodeView final : public View {
 
  private:
   // What the view shows.
-  enum class Content { kNothing, kSource, kDisassembly };
+  enum class Content { kNothing, kSource, kNoSource };
 
   // The words a source line wrote: one of its statements, from `begin` up to
   // `end` in `bank`. `starts` is set where the statement is the first the line
@@ -123,10 +122,6 @@ class CodeView final : public View {
   void ShowNothing();
   void ClearSource();
 
-  // Shows the disassembly at `address`, selecting it, if the target is live.
-  // Returns whether it does.
-  bool ShowDisassembly(DebugAddress address);
-
   // Returns the source line the word at `address` is in, if its module has a
   // map that says.
   std::optional<SourceLine> FindSourceLine(DebugAddress address) const;
@@ -144,12 +139,7 @@ class CodeView final : public View {
 
   // Each reads part of Update.
   void ReadModules();
-  void ReadDisassembly();
   void ReadBreakpoints();
-
-  // Returns the rows the view's lines have below its title, as last laid
-  // out, or a default before it is.
-  int GetShownRows() const;
 
   // Returns the current core's next instruction, if the target is live.
   std::optional<DebugAddress> ReadNextAddress() const;
@@ -157,14 +147,6 @@ class CodeView final : public View {
   // Returns the first line to show in `rows` rows, which puts the selected
   // one a third of the way down.
   int GetTopLine(int rows) const;
-
-  // Returns whether the selected word is in one of `instructions`, which it
-  // selects.
-  bool IsSelectedIn(absl::Span<const DebugInstruction> instructions);
-
-  // Returns the address of the instruction before the one at `address`: the
-  // start of the statement that wrote the word before it, or that word.
-  DebugAddress GetPreviousAddress(DebugAddress address) const;
 
   // Returns the marks of a line that wrote `code`, and the space after them:
   // the breakpoint's mark and the arrow, each a cell, or a space.
@@ -174,7 +156,6 @@ class CodeView final : public View {
   std::string GetTitle() const;
 
   void LayOutSource(TextContent& content) const;
-  void LayOutDisassembly(TextContent& content) const;
 
   const DebugTarget* const target_;
   const Debugger* const debugger_;
@@ -193,24 +174,8 @@ class CodeView final : public View {
   int selected_line_ = 0;
   std::vector<std::vector<LineCode>> line_code_;
 
-  // What disassembly was last read for, at a stop, as it is read again only
-  // when one of these changes, or at the next stop.
-  struct DisassemblyRead {
-    DebugAddress selected;
-    int rows = 0;
-    int core = 0;
-
-    bool operator==(const DisassemblyRead&) const = default;
-  };
-
-  // In disassembly, the top and selected instructions, and the instructions
-  // last read, at a stop, which are faint while the Ozzy runs. The top keeps
-  // the selected one in view, a third of the way down when it moves out.
-  DebugAddress top_address_;
+  // Without source, the address shown.
   DebugAddress selected_address_;
-  std::vector<DebugInstruction> instructions_;
-  std::optional<DisassemblyRead> read_;
-  bool faint_ = false;
 
   // What the view last read, to know when it changes: the current core's next
   // instruction while the target is live, the breakpoints, and the modules.

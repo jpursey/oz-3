@@ -1628,24 +1628,23 @@ Depends on: CL20, CL24.
 
 - `CodeView`, reading a `DebugTarget` for the stop and the current core, and
   the host's `Debugger` (modules, maps, and breakpoints) and `SourceFiles`
-  for the rest: a module's source where its map and file allow, with the
-  next instruction marked while live and each line's breakpoints, enabled or
-  disabled; or else its disassembly, read only while live, kept faint while
-  frozen, and with none, `The Ozzy isn't stopped.`. It shows the next
-  instruction, an address, or a file's line when asked (`ShowNextInstruction`,
-  `ShowAddress`, and `ShowFile`), and selects it. Source whose module goes, or
-  gets a new map, or whose file no longer reads, gives way to the next
-  instruction, or to nothing. Nothing constructs it outside its tests until
-  CL13.
+  for the rest. It shows a module's source where its map and file allow,
+  whether or not the Ozzy is stopped, with the next instruction marked while
+  live and each line's breakpoints, enabled or disabled. Code with no source
+  is one line saying so (`No source at 0:2000.`), and with nothing to show,
+  `The Ozzy isn't stopped.`. It shows the next instruction, an address, or a
+  file's line when asked (`ShowNextInstruction`, `ShowAddress`, and
+  `ShowFile`), and selects it. Source whose module goes, or gets a new map,
+  or whose file no longer reads, gives way to the next instruction, or to
+  nothing. Nothing constructs it outside its tests until CL13.
 
 **Verify**
 - Standard checks.
 - Unit tests, with `view_testing.h`: the text at a stop with source, without a
-  map, and with a map and no source; breakpoints enabled and disabled; an
-  address and a file shown; source while the Ozzy runs and once it is gone;
-  disassembly faint while frozen, live again at the next stop, and gone with
-  none; a module with a new map or removed; source read again when the
-  modules change; a file that no longer reads.
+  map, and without source files; breakpoints enabled and disabled; an
+  address and a file shown; source while the Ozzy runs and with no stop; a
+  module with a new map or removed; source read again when the modules
+  change; a file that no longer reads.
 
 ### CL13 [ ] ozzy/app, manual: The code view
 
