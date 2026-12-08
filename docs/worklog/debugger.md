@@ -1089,10 +1089,13 @@ What follows from it:
   enters, which enables the views and gives the code view focus, and takes
   them back as it exits, which disables them. So `view` shows and hides a
   debugger view by its name in or out of break mode, as it does any view,
-  and nothing keeps a list of them but the view set. While the Ozzy is
-  stopped, the machine view takes no keys, so F6 passes over it. `CodeView`
-  keeps its selected line's address, which `bp toggle` and `bp switch` read,
-  and `MemoryView` the address of its first row.
+  and nothing keeps a list of them but the view set: `view` names the views
+  in the header and the tabbed areas (not the main view, the footer's prompt,
+  or a floating view), and without a name lists them. A disabled view is
+  only shown or hidden, for when it is enabled, and `view` says so. While the
+  Ozzy is stopped, the machine view takes no keys, so F6 passes over it.
+  `CodeView` keeps its selected line's address, which `bp toggle` and `bp
+  switch` read, and `MemoryView` the address of its first row.
 - **Placing them:** the modules view is on the left; the code and registers
   views in a `Debug` tab on the right; and the memory view on the bottom, in a
   `Memory` tab of its own in the full layout, or in the log's tab beside it in
@@ -1443,14 +1446,32 @@ Depends on: CL10.
 - By hand: `ozzyterm`'s panel, switching layouts and areas (left for the
   user).
 
+### CL22 [x] ozzy/ui, ozzy/app, manual: Disabled views, and `view` by name
+
+Depends on: CL9.
+
+- `ozzy/ui`: `ViewSet::SetEnabled`, `GetViews`, and `GetPlacement`. A
+  disabled view isn't drawn, its tab isn't among its area's, and it takes no
+  focus, keeping its own shown state; revealing it only shows it.
+- `ozzy/app`: the panel's `view` finds a view by its name in the view set,
+  lists the views without a name, and only shows or hides a disabled view,
+  for when it is enabled.
+- Manual: `view`, in Ozzy Computer's panel.
+
+**Verify**
+- Standard checks.
+- Unit tests: a disabled view in the view set, drawn again as it was when
+  enabled, and revealed while disabled; `view` naming only the views in the
+  header and the tabbed areas, listing them, and on a disabled view.
+
 ### CL12 [ ] ozzy/app, manual: The registers view
 
-Depends on: CL9, CL11.
+Depends on: CL9, CL11, CL22.
 
 - `RegistersView`, in `DebuggerViews`, which holds the debugger's views and
-  where each goes: the `Debug` tab on the right. `ViewSet::SetEnabled`, which
-  `DebuggerViews` enables them with while `BreakState` has given it a stop.
-  The machine view takes no keys while stopped, so F6 passes over it.
+  where each goes: the `Debug` tab on the right, and enables them while
+  `BreakState` has given it a stop. The machine view takes no keys while
+  stopped, so F6 passes over it.
 - Manual: the registers view, and the debugger's views in break mode, in the
   Debugging section.
 
@@ -1459,8 +1480,8 @@ Depends on: CL9, CL11.
 - Unit tests, with `view_testing.h`: the registers view's text at a stop, with
   one core and with several, cores partway through an instruction, and each
   core's state; the view drawn only in break mode; F6 passing over the machine
-  view; `view` hiding the view through later stops, in and out of break mode;
-  and a disabled view in the view set.
+  view; and `view` hiding the view through later stops, in and out of break
+  mode.
 - By hand: the registers at a stop in `ozzyterm` (left for the user).
 
 ### CL20 [x] program, asm, debugger, ozzy/machine: Built-in source

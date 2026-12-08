@@ -406,7 +406,7 @@ A command is there only while it applies: `on` while the Ozzy is off, and `off` 
 | `eject <drive>`            |            | Takes the disk out of a drive, as a floppy pulled, losing what the Ozzy's file system hadn't written to it            |
 | `drives`                   |            | Lists each drive and the path of its disk                                                                             |
 | `stats`                    |            | Says how the Ozzy has run so far, as `--stats` does, and its clock rate and speed                                     |
-| `view <name>`              | Ctrl+L for `log` | Shows or hides a view, `status` or `log`, wherever it is; showing it shows its area and selects its tab too       |
+| `view [<name>]`            | Ctrl+L for `log` | Shows or hides a view, wherever it is, showing its area and selecting its tab too: one in the header, the left, the right, or the bottom (`status` and `log`), or without a name, lists them. One that isn't available now is only set to be shown or hidden once it is, leaving its area and tab as they are |
 | `area left \| right \| bottom` | Ctrl+Alt+Left, Right, Down | Shows or hides an area, which stays as it was set while the panel is closed and opened  |
 | `layout [full \| between]` | Ctrl+Alt+Up | Lays the bottom out across the whole width (full), or below the Ozzy only, between the left and right (between), or without either, switches between them |
 | `help [<command>]`         | Ctrl+H, F1 | Lists the commands, or says how to use one, in the log, which it shows                                                |
