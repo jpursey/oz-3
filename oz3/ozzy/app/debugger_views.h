@@ -72,9 +72,9 @@ class DebuggerViews final {
   // views show a stop (see ValidateMemoryStop).
   absl::Status ShowMemory(DebugAddress address);
 
-  // Shows the code at `address` in the code view, selecting it, and opens the
-  // group, showing the view and its tab, as `code` does, whether or not the
-  // views show a stop.
+  // Shows the code at `address` in the code view, selecting it, opening the
+  // group and showing the view and its tab, whether or not the views show a
+  // stop.
   void ShowCode(DebugAddress address);
 
   // Returns the code view's selected line as a location (see
