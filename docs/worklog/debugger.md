@@ -1671,6 +1671,29 @@ Depends on: CL27.
   with none; giving way to source when its module gets a map; no source
   while the Ozzy runs, following the modules.
 
+### CL29 [x] ozzy/app: The code view's keys
+
+Depends on: CL28.
+
+- The code view's keys: Up and Down, Page Up and Page Down, Ctrl+Home and
+  Ctrl+End, Home, Ctrl+Left and Ctrl+Right, and Tab. Source moves whether or
+  not the Ozzy is stopped; disassembly moves only at a stop, and Home and
+  switching to disassembly need one.
+- `GetSelectedLocation`: the selected line as a location, for `bp toggle` and
+  `bp switch` (CL17), as relative as the view can write it, with its module's
+  name: the source line (its file named by as much of its path as names it
+  alone), the nearest label and an offset, or the address, which it also is
+  where a relative location is in other places too. A source line with no code
+  at or after it in its file is no location.
+
+**Verify**
+- Standard checks.
+- Unit tests, with `view_testing.h`: scrolling through source and
+  disassembly, by lines, pages, and to the start and end; Home; moving
+  between a module's files; switching to disassembly and back; the keys
+  while the Ozzy runs; the selected location at a source line, a label, and
+  an address, in several places, and of a file named by part of its path.
+
 ### CL13 [ ] ozzy/app, manual: The code view
 
 Depends on: CL12, CL16, CL20.

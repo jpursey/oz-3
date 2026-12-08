@@ -6,12 +6,14 @@
 #ifndef OZ3_OZZY_APP_CODE_VIEW_H_
 #define OZ3_OZZY_APP_CODE_VIEW_H_
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/status/statusor.h"
 #include "absl/types/span.h"
 #include "oz3/debugger/debug_files.h"
 #include "oz3/debugger/debug_location.h"
@@ -41,7 +43,13 @@ namespace oz3 {
 //    1001     CALL FUNC
 // ```
 //
-// The selected line is inverse.
+// The selected line is inverse. While the view has focus, Up and Down move it,
+// Page Up and Page Down move it a page, Ctrl+Home and Ctrl+End go to the
+// file's start and end (in disassembly, its segment's), Home goes back to the
+// next instruction, Ctrl+Left and Ctrl+Right go to the module's previous and
+// next source file that reads, and Tab switches between the source and the
+// disassembly at the selected line. Disassembly scrolls back by the map's
+// statements, or a word at a time outside them, and moves only at a stop.
 class CodeView final : public View {
  public:
   // The marks: an arrow at the next instruction, and a filled circle at a
@@ -74,11 +82,24 @@ class CodeView final : public View {
   // does.
   bool ShowFile(int module, int file, int line);
 
+  // Returns the selected line as a location, as relative as the view can
+  // write it, with its module's name: the source line where it shows source
+  // (its file named by as much of its path as names it alone), the nearest
+  // label and an offset where the module has a map, and the address otherwise,
+  // or where that location is in other places too. Returns the error for the
+  // user if the view shows nothing, or no code is at or after the selected
+  // source line in its file.
+  absl::StatusOr<DebugLocation> GetSelectedLocation() const;
+
   // Reads the target, the modules, and the breakpoints, a change only if what
   // the view shows differs. Source whose module is gone, or has a new map, or
   // whose file no longer reads, gives way to the next instruction, or to
   // nothing.
   void Update() override;
+
+  // Whether the view shows anything, and the keys above.
+  bool TakesKeys() const override;
+  bool HandleKey(uint16_t key) override;
 
   // kPreferredColumns wide, and as tall as it can be, within `max`.
   TextSize GetPreferredTextSize(TextSize max) const override;
@@ -176,9 +197,36 @@ class CodeView final : public View {
   // Returns the current core's next instruction, if the target is live.
   std::optional<DebugAddress> ReadNextAddress() const;
 
-  // Returns the first line to show in `rows` rows, which puts the selected
-  // one a third of the way down.
+  // Returns the first line to show in `rows` rows: the top kept while the
+  // selected line is in view, and otherwise the selected one a third of the
+  // way down.
   int GetTopLine(int rows) const;
+
+  // Moves the selected line by `lines`, back if negative, and the top line
+  // with it by `scroll`, in `rows` rows. Disassembly moves only at a stop:
+  // returns whether it moved.
+  void MoveSource(int lines, int scroll, int rows);
+  bool MoveDisassembly(int lines, int scroll, int rows);
+
+  // Goes to the start or end of the file or, in disassembly, of the segment.
+  void GoToEnd(bool end);
+
+  // Goes to the previous or next source file of the module that reads.
+  void GoToFile(bool next);
+
+  // Switches between the source and the disassembly at the selected line.
+  void SwitchMode();
+
+  // Returns the address of the first code at or after the selected source
+  // line in its file, or nullopt if there is none.
+  std::optional<DebugAddress> FindLineAddress() const;
+
+  // Returns whether `location` is in one place, `address`.
+  bool ResolvesTo(const DebugLocation& location, DebugAddress address) const;
+
+  // Returns the address `count` instructions after `address`, or before it if
+  // negative, which needs a stop to step forward.
+  DebugAddress StepAddress(DebugAddress address, int count) const;
 
   // Returns the address of the instruction before the one at `address`: the
   // start of the statement that wrote the word before it, or that word.
@@ -203,12 +251,13 @@ class CodeView final : public View {
   // In source, the module's id, its name, and its map as it was when the file
   // was shown, which is kept so the view stays valid if the module is removed
   // or given another map, until Update reads it. Then the file, the selected
-  // line, and what each line wrote.
+  // and top lines, and what each line wrote.
   int module_ = -1;
   std::string module_name_;
   std::shared_ptr<const ProgramMap> map_;
   int file_ = -1;
   int selected_line_ = 0;
+  int top_line_ = 0;
   std::vector<std::vector<LineCode>> line_code_;
 
   // What disassembly was last read for, at a stop, as it is read again only

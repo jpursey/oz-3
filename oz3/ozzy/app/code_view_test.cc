@@ -7,13 +7,16 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_replace.h"
 #include "gb/file/file_system.h"
 #include "gb/file/memory_file_protocol.h"
@@ -28,6 +31,7 @@
 #include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debug_text.h"
 #include "oz3/debugger/debugger.h"
+#include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/debug_target.h"
 #include "oz3/ozzy/machine/boot_rom.h"
 #include "oz3/ozzy/machine/ozzy.h"
@@ -43,6 +47,8 @@ namespace {
 using ::testing::_;
 using ::testing::Contains;
 using ::testing::ElementsAre;
+using ::testing::Optional;
+using ::testing::VariantWith;
 
 // The most cycles a test runs the processor for to reach a stop.
 constexpr Cycles kMaxCycles = 10000;
@@ -168,6 +174,33 @@ class CodeViewTest : public ::testing::Test {
       attributes.push_back(GetRowAttributes(content, row).front());
     }
     return attributes;
+  }
+
+  // Returns the view's selected location, or nullopt if it has none.
+  std::optional<DebugLocation> GetSelected() {
+    absl::StatusOr<DebugLocation> location = view_->GetSelectedLocation();
+    if (!location.ok()) {
+      return std::nullopt;
+    }
+    return *std::move(location);
+  }
+
+  // Returns the selected location as text, or empty if there is none.
+  std::string GetSelectedText() {
+    view_->Update();
+    const std::optional<DebugLocation> location = GetSelected();
+    if (!location.has_value()) {
+      return std::string();
+    }
+    return FormatLocation(*location);
+  }
+
+  // Types `keys` in the view, which must take each, once it is laid out.
+  void Type(std::vector<uint16_t> keys) {
+    GetText();
+    for (const uint16_t key : keys) {
+      EXPECT_TRUE(view_->HandleKey(key)) << key;
+    }
   }
 
   gb::FileSystem file_system_;
@@ -458,6 +491,194 @@ TEST_F(CodeViewTest, FileThatNoLongerReads) {
                                      Marks(U' ', CodeView::kNextMark) +
                                          "1000 MAIN: MVQ.LW R0, 1",
                                      _, _, _));
+}
+
+TEST_F(CodeViewTest, NoKeysWithNothingShown) {
+  Start();
+  EXPECT_FALSE(view_->TakesKeys());
+  EXPECT_FALSE(view_->HandleKey(kKeyDown));
+  EXPECT_EQ(view_->GetSelectedLocation().status().message(),
+            "The code view shows no code.");
+}
+
+TEST_F(CodeViewTest, KeysMoveThroughSource) {
+  Start();
+  RunTo("[MAIN]");
+  EXPECT_TRUE(view_->TakesKeys());
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":3]");
+
+  // Down past the bottom scrolls a line.
+  Type({kKeyDown, kKeyDown, kKeyDown, kKeyDown});
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":7]");
+  EXPECT_THAT(GetText(), ElementsAre(_, "        MAIN:", _, _, _, _,
+                                     "   1003     JP STOP"));
+  Type({kKeyUp});
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":6]");
+
+  // The end of the file, whose last line has no code after it, so it is no
+  // location, and its start.
+  Type({kKeyEnd | kKeyCtrl, kKeyDown});
+  EXPECT_EQ(GetAttributes()[6], kTextFaint | kTextInverse);
+  EXPECT_EQ(view_->GetSelectedLocation().status().message(),
+            "There is no code at or after the code view's selected line.");
+  Type({kKeyHome | kKeyCtrl, kKeyUp});
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":1]");
+
+  // A page moves the selected line and the view.
+  Type({kKeyPageDown});
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":6]");
+  Type({kKeyPageUp});
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":1]");
+
+  // Home goes back to the next instruction.
+  Type({kKeyHome});
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":3]");
+  EXPECT_FALSE(view_->HandleKey('x'));
+}
+
+TEST_F(CodeViewTest, TabSwitchesBetweenSourceAndDisassembly) {
+  Start();
+  RunTo("[MAIN]");
+  Type({kKeyDown, kKeyTab});
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[MAIN+1]");
+  EXPECT_THAT(
+      GetText(),
+      ElementsAre("\"TEST\" disassembly", "   0FFF       NOP",
+                  Marks(U' ', CodeView::kNextMark) + "1000 MAIN: MVQ.LW R0, 1",
+                  "   1001       CALL 0005h", _, _, _));
+  Type({kKeyTab});
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":4]");
+
+  // A line that wrote nothing switches at the next line that wrote code.
+  Type({kKeyDown, kKeyTab});
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[STOP]");
+}
+
+TEST_F(CodeViewTest, ModulesFilesInTurn) {
+  Start();
+  RunTo("[MAIN]");
+  Type({kKeyRight | kKeyCtrl});
+  EXPECT_THAT(GetText(), ElementsAre("\"TEST\" lib.oza", "        FUNC:",
+                                     "   1005         MOV R1, 1234h",
+                                     "   1007     RET", "", "", ""));
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"lib.oza\":1]");
+
+  // There is no file after the last, or before the first.
+  Type({kKeyRight | kKeyCtrl});
+  EXPECT_THAT(GetText(), Contains("\"TEST\" lib.oza"));
+  Type({kKeyLeft | kKeyCtrl, kKeyLeft | kKeyCtrl});
+  EXPECT_THAT(GetText(), Contains("\"TEST\" main.oza"));
+
+  // From the disassembly, it is the file after the selected line's.
+  Type({kKeyHome, kKeyTab, kKeyRight | kKeyCtrl});
+  EXPECT_THAT(GetText(), Contains("\"TEST\" lib.oza"));
+}
+
+TEST_F(CodeViewTest, KeysMoveThroughDisassembly) {
+  Start(/*with_map=*/true, /*with_source=*/false);
+  RunTo("[FUNC]");
+
+  // Up goes back by the map's statements, which are two words before FUNC.
+  Type({kKeyUp});
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[STOP]");
+  Type({kKeyUp, kKeyUp});
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[MAIN]");
+  EXPECT_THAT(GetText(),
+              ElementsAre(_, "   1000 MAIN: MVQ.LW R0, 1", _, _, _, _, _));
+  Type({kKeyDown, kKeyDown});
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[STOP]");
+
+  // Down past the bottom scrolls, keeping the selected line in view.
+  Type({kKeyDown, kKeyDown, kKeyDown, kKeyDown});
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[FUNC+4]");
+  EXPECT_THAT(GetText(), ElementsAre(_, "   1001       CALL 0005h", _, _, _, _,
+                                     "   1009       NOP"));
+
+  // A page moves the selected line and the view.
+  Type({kKeyPageUp});
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[MAIN+1]");
+  EXPECT_THAT(GetText(), ElementsAre(_, "   0FFC       NOP", _, _, _,
+                                     "   1000 MAIN: MVQ.LW R0, 1", _));
+  Type({kKeyPageDown});
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[FUNC+4]");
+
+  // The start and end of the segment.
+  Type({kKeyEnd | kKeyCtrl});
+  const DebugSegment& segment = debugger_.GetModule(1)->segments.front();
+  EXPECT_EQ(GetSelectedText(),
+            absl::StrFormat("\"TEST\"[FUNC+%X]", segment.size - 6));
+  Type({kKeyHome | kKeyCtrl});
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[MAIN]");
+
+  // Home goes back to the next instruction.
+  Type({kKeyHome});
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[FUNC]");
+}
+
+TEST_F(CodeViewTest, KeysWhileTheOzzyRuns) {
+  Start();
+  RunTo("[MAIN]");
+  target_.Freeze();
+
+  // Source moves and changes files, but has no next instruction to go to,
+  // and no disassembly to switch to.
+  Type({kKeyDown, kKeyHome, kKeyTab});
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":4]");
+  Type({kKeyRight | kKeyCtrl});
+  EXPECT_THAT(GetText(), Contains("\"TEST\" lib.oza"));
+
+  // Disassembly doesn't move, but switches to source.
+  target_.SetLive(&debugger_, processor_, 0);
+  Type({kKeyHome, kKeyTab});
+  target_.Freeze();
+  GetText();
+  EXPECT_FALSE(view_->HandleKey(kKeyDown));
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[MAIN]");
+  EXPECT_TRUE(view_->HandleKey(kKeyTab));
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":3]");
+}
+
+TEST_F(CodeViewTest, SelectedLocationInSeveralPlacesIsItsAddress) {
+  Start();
+  RunTo("[MAIN]");
+
+  // The same program in another module of the same name.
+  ASSERT_TRUE(
+      debugger_
+          .AddModule(2,
+                     {.name = "TEST",
+                      .segments = {{.address = 0x8000, .size = 0x10}},
+                      .map = std::make_shared<ProgramMap>(program_->GetMap())})
+          .ok());
+  EXPECT_THAT(GetSelected(), Optional(VariantWith<DebugAddress>(
+                                 DebugAddress{.bank = 0, .address = 0x1000})));
+  Type({kKeyTab});
+  EXPECT_THAT(GetSelected(), Optional(VariantWith<DebugAddress>(
+                                 DebugAddress{.bank = 0, .address = 0x1000})));
+}
+
+TEST_F(CodeViewTest, SelectedFileIsNamedByAsMuchOfItsPathAsTakes) {
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/a"));
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/b"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/a/util.oza", "UTIL:\n    NOP\n"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/b/util.oza", "    HALT\n"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/two.oza",
+                                     ".STACK 16\nMAIN:\n"
+                                     "    .INCLUDE \"a/util.oza\"\n"
+                                     "    .INCLUDE \"b/util.oza\"\n"));
+  std::unique_ptr<AsmProgram> program =
+      AssembleProgramFile(GetDefaultSyntax(), file_system_, "mem:/two.oza");
+  ASSERT_NE(program, nullptr);
+  Start();
+  ASSERT_TRUE(
+      debugger_
+          .AddModule(2,
+                     {.name = "TWO",
+                      .segments = {{.address = 0x8000, .size = 0x10}},
+                      .map = std::make_shared<ProgramMap>(program->GetMap())})
+          .ok());
+  ASSERT_TRUE(view_->ShowFile(2, 2, 0));
+  EXPECT_EQ(GetSelectedText(), "\"TWO\"[\"b/util.oza\":1]");
 }
 
 }  // namespace
