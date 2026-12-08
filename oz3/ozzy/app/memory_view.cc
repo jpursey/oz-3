@@ -121,7 +121,7 @@ void MemoryView::SetLines(Lines lines) {
 }
 
 bool MemoryView::TakesKeys() const {
-  return state_ == DebugTarget::State::kStopped;
+  return target_->GetState() == DebugTarget::State::kStopped;
 }
 
 bool MemoryView::HandleKey(uint16_t key) {
