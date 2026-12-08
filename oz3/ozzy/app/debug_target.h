@@ -52,6 +52,7 @@ class DebugTarget final {
   // must stop being stopped first.
   void SetStopped(const Debugger* debugger, const Processor* processor,
                   int core) {
+    CHECK(debugger != nullptr && processor != nullptr);
     state_ = State::kStopped;
     debugger_ = debugger;
     processor_ = processor;
