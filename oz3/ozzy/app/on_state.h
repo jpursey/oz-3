@@ -53,13 +53,14 @@ class OnState final : public gb::GameState {
   void OnExit() override;
 
  private:
-  // Powers the Ozzy on, unless it is on, then calls the power on callback and
-  // attaches it to the machine view. If it doesn't power on, it changes to
-  // OffState, and returns the error for the user.
+  // Powers the Ozzy on, unless it is on, then sets the debugger's views
+  // running, calls the power on callback, and attaches it to the machine view.
+  // If it doesn't power on, it changes to OffState, and returns the error for
+  // the user.
   absl::Status PowerOn();
 
-  // Clears the debugger's views of any stop, detaches the Ozzy from the machine
-  // view, and powers it off, if it is on, and drops a resume's request for the
+  // Sets the debugger's views off, detaches the Ozzy from the machine view,
+  // and powers it off, if it is on, and drops a resume's request for the
   // machine view's focus (see Panel::FocusMainViewOnceItTakesKeys).
   void PowerOff();
 
