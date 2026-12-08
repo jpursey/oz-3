@@ -64,10 +64,14 @@ class DebuggerViews final {
   // none.
   void Clear();
 
+  // Validates that the views show a stop, returning an error for the user if
+  // not.
+  absl::Status ValidateStop() const;
+
   // Shows memory from `address`, whose bank must be a memory bank's index, in
   // the memory view, opening the group and showing the view and its tab, as
   // `mem` does. Returns an error for the user, changing nothing, unless the
-  // views show a stop.
+  // views show a stop (see ValidateStop).
   absl::Status ShowMemory(DebugAddress address);
 
  private:

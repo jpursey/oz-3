@@ -549,6 +549,8 @@ TEST_F(BreakStateTest, MemoryIsFaintAndTakesNoKeysWhileTheOzzyRuns) {
   }
   EXPECT_EQ(RunError("mem 0:2000"),
             "The memory view needs a stop: the Ozzy isn't stopped.");
+  EXPECT_EQ(RunError("mem [NOWHERE]"),
+            "The memory view needs a stop: the Ozzy isn't stopped.");
 }
 
 TEST_F(BreakStateTest, MemorySaysThereIsNoStopAfterARestart) {

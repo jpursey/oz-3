@@ -49,7 +49,7 @@ constexpr bool IsTabbedArea(ViewArea area) {
 // order there, lowest first (the top, or the left), with views of the same
 // order in the order they were added. Only the left, right, and bottom have
 // tabs, so a view in another area has none (an empty tab). The tabs are in
-// the order of their lowest views, as views are. A view in a tabbed area may
+// the order of their lowest views, as views are. A view in the bottom may
 // have another tab and order there while the bottom's layout is between.
 struct ViewPlacement {
   // A tab and an order in the view's area.

@@ -146,6 +146,9 @@ absl::StatusOr<std::string> OnState::RunBreak(const CommandArgs&) {
 }
 
 absl::StatusOr<std::string> OnState::RunMem(const CommandArgs& args) {
+  if (absl::Status status = debugger_views_->ValidateStop(); !status.ok()) {
+    return status;
+  }
   const std::string_view text = args.GetText("location");
   const absl::StatusOr<DebugLocation> location = ParseLocation(text);
   if (!location.ok()) {
@@ -161,12 +164,12 @@ absl::StatusOr<std::string> OnState::RunMem(const CommandArgs& args) {
         absl::StrCat("No module has ", text, "."));
   }
   if (addresses->size() > 1) {
-    std::vector<std::string> places;
-    for (const DebugAddress& address : *addresses) {
-      places.push_back(FormatLocation(address));
-    }
     return absl::FailedPreconditionError(absl::StrCat(
-        text, " is in several places: ", absl::StrJoin(places, ", "),
+        text, " is in several places: ",
+        absl::StrJoin(*addresses, ", ",
+                      [](std::string* out, const DebugAddress& address) {
+                        absl::StrAppend(out, FormatLocation(address));
+                      }),
         ". Name its module, or give an address."));
   }
   if (const absl::Status status =

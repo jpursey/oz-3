@@ -58,10 +58,17 @@ void DebuggerViews::Freeze() { target_.Freeze(); }
 
 void DebuggerViews::Clear() { target_.Clear(); }
 
-absl::Status DebuggerViews::ShowMemory(DebugAddress address) {
+absl::Status DebuggerViews::ValidateStop() const {
   if (target_.GetMode() != DebugTarget::Mode::kLive) {
     return absl::FailedPreconditionError(
         "The memory view needs a stop: the Ozzy isn't stopped.");
+  }
+  return absl::OkStatus();
+}
+
+absl::Status DebuggerViews::ShowMemory(DebugAddress address) {
+  if (absl::Status status = ValidateStop(); !status.ok()) {
+    return status;
   }
   memory_view_.MoveTo(address);
   SetOpen(true);

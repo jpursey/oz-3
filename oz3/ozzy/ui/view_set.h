@@ -231,6 +231,9 @@ class ViewSet final {
   int FindIndex(const View* view) const;  // -1 if it isn't in the set.
   bool IsDrawn(const Entry& entry) const;
 
+  // Returns whether `entry` is at its placement for the between layout now.
+  bool IsPlacedBetween(const Entry& entry) const;
+
   // Returns `entry`'s tab and order in its area, in the bottom's layout now.
   const std::string& GetTab(const Entry& entry) const;
   int GetOrder(const Entry& entry) const;
