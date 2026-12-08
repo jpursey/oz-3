@@ -65,7 +65,12 @@ void BreakState::OnEnter() {
   }
   Context().GetPtr<LogView>()->AddLines(absl::StrJoin(lines, "\n"));
 
+  // The Ozzy gets no keys while it is stopped.
   machine_view_->SetPaused(true);
+
+  // The debugger's views show the stop, opening if they are closed, and show
+  // the code view, which the panel gives focus where the Ozzy had the keys,
+  // opening if it is closed.
   panel_->OpenForStop(debugger_views_->Show(debugger_, processor, core_));
 
   AddCommand({.name = "continue",
@@ -105,6 +110,8 @@ void BreakState::OnEnter() {
 
 void BreakState::OnExit() {
   command_registrations_.clear();
+
+  // The debugger's views keep the stop, faint, as the Ozzy runs on.
   debugger_views_->Freeze();
   machine_view_->SetPaused(false);
   status_part_->text.clear();
@@ -133,6 +140,8 @@ void BreakState::AddCommand(CommandDef def) {
 }
 
 absl::StatusOr<std::string> BreakState::Resume() {
+  // The panel stays open, and the machine view has focus once the Ozzy runs on
+  // and it takes keys again.
   panel_->FocusMainViewOnceItTakesKeys();
   ChangeState<RunState>();
   return std::string();
