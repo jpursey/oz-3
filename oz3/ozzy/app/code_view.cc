@@ -332,6 +332,7 @@ void CodeView::Update() {
     selected_address_ = {};
     selected_line_ = 0;
     top_address_ = {};
+    top_line_ = 0;
   }
   const std::optional<DebugAddress> next = ReadNextAddress();
   if (next != next_) {
