@@ -12,41 +12,62 @@
 
 namespace oz3 {
 
-// What the debugger's views show, which each reads at its Update: the Ozzy
-// while it is stopped (live), the last stop while it runs on (frozen), or
-// nothing, before the first stop and once the Ozzy is gone (none). One owner
-// changes it, and the views only read it.
+// The Ozzy as the debugger's views see it, which each reads at its Update: off,
+// running, or stopped in the debugger, and the current core. One owner changes
+// it, and the views only read it. The owner updates the views each time it sets
+// the Ozzy off, as a restart can power the Ozzy on again before they next
+// update.
 class DebugTarget final {
  public:
-  enum class Mode {
-    kNone,    // No stop: a view says so.
-    kLive,    // The Ozzy is stopped: a view reads the processor.
-    kFrozen,  // The Ozzy runs on: a view keeps the last stop's, faint.
+  enum class State {
+    kOff,      // The Ozzy is off: there is none.
+    kRunning,  // The Ozzy is on and running.
+    kStopped,  // The Ozzy is stopped in the debugger.
   };
 
   DebugTarget() = default;
 
-  Mode GetMode() const { return mode_; }
+  State GetState() const { return state_; }
 
-  // The debugger and the processor stopped in it, while live, and otherwise
-  // null, so a view never reads a processor that isn't stopped.
+  // The debugger and the processor stopped in it, while stopped, and
+  // otherwise null, so a view never reads a processor that isn't stopped.
   const Debugger* GetDebugger() const { return debugger_; }
   const Processor* GetProcessor() const { return processor_; }
 
   // The current core, which steps run and the views show.
   int GetCore() const { return core_; }
 
-  // Makes the target live: `processor`, stopped in `debugger`, with `core`,
-  // one of its cores, the current core. Both must outlive the views, or the
-  // target must stop being live first.
-  void SetLive(const Debugger* debugger, const Processor* processor, int core) {
-    mode_ = Mode::kLive;
+  // Sets the Ozzy off, with core 0 the current core.
+  void SetOff() { *this = DebugTarget(); }
+
+  // Sets the Ozzy running, as it powers on.
+  void SetRunning() {
+    state_ = State::kRunning;
+    debugger_ = nullptr;
+    processor_ = nullptr;
+  }
+
+  // Sets the Ozzy stopped: `processor`, stopped in `debugger`, with `core`, one
+  // of its cores, the current core. Both must outlive the views, or the target
+  // must stop being stopped first.
+  void SetStopped(const Debugger* debugger, const Processor* processor,
+                  int core) {
+    CHECK(debugger != nullptr && processor != nullptr);
+    state_ = State::kStopped;
     debugger_ = debugger;
     processor_ = processor;
     SetCore(core);
   }
 
-  // Makes `core` the current core, which must be one of a live target's
+  // Sets a stopped Ozzy running, as its stop ends. An Ozzy that is off stays
+  // off, as when the stop ends because it powers off.
+  void EndStop() {
+    if (state_ == State::kStopped) {
+      SetRunning();
+    }
+  }
+
+  // Makes `core` the current core, which must be one of a stopped processor's
   // cores.
   void SetCore(int core) {
     CHECK(processor_ == nullptr ||
@@ -55,22 +76,8 @@ class DebugTarget final {
     core_ = core;
   }
 
-  // Freezes a live target, letting go of the processor, as it runs on, so the
-  // views keep what they read at their last Update while it was live. A
-  // target that isn't live stays as it is.
-  void Freeze() {
-    if (mode_ == Mode::kLive) {
-      mode_ = Mode::kFrozen;
-      debugger_ = nullptr;
-      processor_ = nullptr;
-    }
-  }
-
-  // Makes the target none, as the Ozzy is gone.
-  void Clear() { *this = DebugTarget(); }
-
  private:
-  Mode mode_ = Mode::kNone;
+  State state_ = State::kOff;
   const Debugger* debugger_ = nullptr;
   const Processor* processor_ = nullptr;
   int core_ = 0;

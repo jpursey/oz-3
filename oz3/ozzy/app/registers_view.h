@@ -6,20 +6,20 @@
 #ifndef OZ3_OZZY_APP_REGISTERS_VIEW_H_
 #define OZ3_OZZY_APP_REGISTERS_VIEW_H_
 
+#include <optional>
 #include <string>
-#include <string_view>
 #include <vector>
 
+#include "oz3/core/cpu_core.h"
 #include "oz3/ozzy/app/debug_target.h"
 #include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
 
 namespace oz3 {
 
-// The registers of a stopped processor's current core ("registers"): where it
-// is (see FormatCoreState), its registers in hexadecimal, its status flags, and
-// its banks, then a line for each other core saying where it is. It takes no
-// keys.
+// The registers of its DebugTarget's current core ("registers"): where the
+// core is (see FormatCoreState), its registers in hexadecimal, its status
+// flags, and its banks, faint while the Ozzy isn't stopped. It takes no keys.
 //
 // ```
 // Core 0: at 0:100B
@@ -33,16 +33,16 @@ namespace oz3 {
 // BD 0000  BE 0000
 // ST 0014  --C-I--
 // Banks C0 S0 D0 E0
-// Core 1: idle
 // ```
 //
-// The flags are ZSCOIWN, each its letter while set, or "-". It shows what its
-// DebugTarget does, at each Update: the stop's lines while live, the last
-// lines it read, faint, while frozen, and with none, kNotStoppedText.
+// The flags are ZSCOIWN, each its letter while set, or "-". With at least
+// kWideColumns, the registers are four to a row, from "R0 0000  R1 1200  R2
+// 0000  R3 0000" to "BC 1000  BS 0000  BD 0000  BE 0000". A value it can't
+// read, as of a core partway through an instruction, is "????".
 class RegistersView final : public View {
  public:
-  // The line the view shows with no stop.
-  static constexpr std::string_view kNotStoppedText = "The Ozzy isn't stopped.";
+  // The fewest columns in which the registers are four to a row.
+  static constexpr int kWideColumns = 34;
 
   // Creates the view of `target`, which must outlive this.
   explicit RegistersView(const DebugTarget* target);
@@ -50,25 +50,43 @@ class RegistersView final : public View {
   // Reads the target, a change only if what the view shows differs.
   void Update() override;
 
-  // As wide as the widest line and as tall as the lines, within `max`.
+  // As wide as the widest line and as tall as the lines, laid out for `max`,
+  // within it.
   TextSize GetPreferredTextSize(TextSize max) const override;
 
  protected:
   void LayOutText(TextContent& content) const override;
 
  private:
-  // Returns the lines of the target's stop, which must be live.
-  std::vector<std::string> ReadLines() const;
+  // What the view shows.
+  struct Shown {
+    bool operator==(const Shown&) const = default;
 
-  // Sets whether the lines are drawn faint, a change only if it differs.
-  void SetFaint(bool faint);
+    int core = 0;
 
-  // Sets the lines, a change only if they differ.
-  void SetLines(std::vector<std::string> lines);
+    // Where the core is, after "Core N: ".
+    std::string where = "off";
+
+    // The core's registers, if they were read.
+    std::optional<CpuCore::Registers> registers;
+
+    // Whether this was read at a stop.
+    bool read = false;
+
+    bool faint = true;
+  };
+
+  // Returns what the view shows of the target's stop.
+  Shown ReadStop() const;
+
+  // Returns the lines, with the registers four to a row if `wide`.
+  std::vector<std::string> GetLines(bool wide) const;
+
+  // Sets what the view shows, a change only if it differs.
+  void Show(Shown shown);
 
   const DebugTarget* const target_;
-  bool faint_ = false;
-  std::vector<std::string> lines_;
+  Shown shown_;
 };
 
 }  // namespace oz3

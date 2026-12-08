@@ -64,6 +64,12 @@ std::string FormatStops(const DebugStops& stops);
 // starting an interrupt, or returning from one.
 std::string FormatCoreState(const Debugger& debugger, const CpuCore& core);
 
+// Returns whether `core`, of a stopped processor, is between instructions,
+// with its registers as no instruction has them partway: before an
+// instruction, idle, or waiting, as FormatCoreState says. It isn't partway
+// through an instruction, starting an interrupt, or returning from one.
+bool IsBetweenInstructions(const CpuCore& core);
+
 }  // namespace oz3
 
 #endif  // OZ3_DEBUGGER_DEBUG_TEXT_H_
