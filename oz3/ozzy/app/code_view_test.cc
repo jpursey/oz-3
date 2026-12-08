@@ -73,6 +73,9 @@ constexpr std::string_view kLibSource =
     "\tMOV R1, 1234h\n"
     "    RET\n";
 
+// What the view says with nothing to show.
+constexpr std::string_view kNothing = "The Ozzy isn't stopped.";
+
 // Returns the marks the view writes before a line's address: `breakpoint`
 // and `next`, each a mark or a space, and a space.
 std::string Marks(char32_t breakpoint, char32_t next) {
@@ -131,7 +134,7 @@ class CodeViewTest : public ::testing::Test {
   }
 
   // Runs the processor until it stops at `location`, failing the test if it
-  // doesn't, makes the target live, and shows the next instruction.
+  // doesn't, and shows the stop (see ShowStopped).
   void RunTo(std::string_view location) {
     const absl::StatusOr<DebugLocation> parsed = ParseLocation(location);
     ASSERT_TRUE(parsed.ok()) << parsed.status();
@@ -140,8 +143,33 @@ class CodeViewTest : public ::testing::Test {
     processor_->Execute(kMaxCycles);
     ASSERT_FALSE(debugger_.GetStops().empty());
     debugger_.RemoveBreakpoint(*id);
-    target_.SetLive(&debugger_, processor_, 0);
+    ShowStopped();
+  }
+
+  // Sets the target stopped, as the processor is, and shows the next
+  // instruction, as a stop does.
+  void ShowStopped() {
+    target_.SetStopped(&debugger_, processor_, 0);
     view_->ShowNextInstruction();
+    view_->Update();
+  }
+
+  // Sets the target running, as it powers on, and updates the view.
+  void ShowRunning() {
+    target_.SetRunning();
+    view_->Update();
+  }
+
+  // Ends the target's stop, as the processor runs on, and updates the view.
+  void ShowEndStop() {
+    target_.EndStop();
+    view_->Update();
+  }
+
+  // Sets the target off, and updates the view.
+  void ShowOff() {
+    target_.SetOff();
+    view_->Update();
   }
 
   // Returns the address of `location`, which must be in one place.
@@ -215,14 +243,15 @@ class CodeViewTest : public ::testing::Test {
   std::unique_ptr<ViewInSet> in_set_;
 };
 
-TEST_F(CodeViewTest, NothingToShowWithNoStop) {
+TEST_F(CodeViewTest, NothingToShowBeforeAStop) {
   Start();
-  EXPECT_THAT(GetText(), ElementsAre(std::string(DebugTarget::kNoneText), "",
-                                     "", "", "", "", ""));
+  EXPECT_THAT(GetText(), ElementsAre(kNothing, "", "", "", "", "", ""));
+  EXPECT_EQ(GetAttributes()[0], kTextFaint);
 
   // The next instruction needs a stop.
+  ShowRunning();
   view_->ShowNextInstruction();
-  EXPECT_THAT(GetText(), Contains(std::string(DebugTarget::kNoneText)));
+  EXPECT_THAT(GetText(), ElementsAre(kNothing, "", "", "", "", "", ""));
 }
 
 TEST_F(CodeViewTest, PrefersItsColumnsAndEveryRow) {
@@ -340,7 +369,7 @@ TEST_F(CodeViewTest, AddressAndFileShown) {
 TEST_F(CodeViewTest, SourceWhileTheOzzyRuns) {
   Start();
   RunTo("[MAIN]");
-  target_.Freeze();
+  ShowEndStop();
 
   // Source shows as it did, with no next instruction, and not faint.
   EXPECT_THAT(GetText(),
@@ -349,19 +378,38 @@ TEST_F(CodeViewTest, SourceWhileTheOzzyRuns) {
   EXPECT_TRUE(view_->ShowFile(1, 1, 0));
   EXPECT_THAT(GetText(), Contains("\"TEST\" lib.oza"));
   view_->ShowAddress(GetAddress("[STOP]"));
-
-  // The Ozzy gone, source still shows while its module is there.
-  target_.Clear();
   EXPECT_THAT(GetText(), Contains("   1003     JP STOP"));
-  debugger_.Detach();
-  EXPECT_THAT(GetText(), Contains(std::string(DebugTarget::kNoneText)));
+
+  // Off, nothing of the Ozzy stays, though its module is still there.
+  ShowOff();
+  EXPECT_THAT(GetText(), ElementsAre(kNothing, "", "", "", "", "", ""));
+}
+
+TEST_F(CodeViewTest, SourceBeforeAStop) {
+  Start();
+  ShowRunning();
+  EXPECT_TRUE(view_->ShowFile(1, 0, 3));
+  EXPECT_THAT(GetText(), ElementsAre("\"TEST\" main.oza", _, _, _,
+                                     "   1001     CALL FUNC", _, _));
+  EXPECT_EQ(GetAttributes()[4], kTextInverse);
+}
+
+TEST_F(CodeViewTest, RestartDropsTheOldOzzy) {
+  // A restart is off and running again before the view set next updates the
+  // view, so only the view's own Update at off is between them.
+  Start();
+  RunTo("[MAIN]");
+  GetText();
+  ShowOff();
+  ShowRunning();
+  EXPECT_THAT(GetText(), ElementsAre(kNothing, "", "", "", "", "", ""));
 }
 
 TEST_F(CodeViewTest, DisassemblyWhileTheOzzyRuns) {
   Start(/*with_map=*/false);
   RunTo("\"TEST\"[0:1]");
   const std::vector<std::string> stopped = GetText();
-  target_.Freeze();
+  ShowEndStop();
 
   // The rows last read are kept, faint, with no next instruction.
   std::vector<std::string> frozen = stopped;
@@ -370,12 +418,29 @@ TEST_F(CodeViewTest, DisassemblyWhileTheOzzyRuns) {
   EXPECT_EQ(GetAttributes()[0], kTextFaint);
   EXPECT_EQ(GetAttributes()[3], kTextFaint | kTextInverse);
 
-  // Live again at the next stop, and nothing with no stop.
-  target_.SetLive(&debugger_, processor_, 0);
+  // Read again at the next stop, and nothing off.
+  ShowStopped();
   EXPECT_EQ(GetText(), stopped);
   EXPECT_EQ(GetAttributes()[3], kTextInverse);
-  target_.Clear();
-  EXPECT_THAT(GetText(), Contains(std::string(DebugTarget::kNoneText)));
+  ShowOff();
+  EXPECT_THAT(GetText(), ElementsAre(kNothing, "", "", "", "", "", ""));
+}
+
+TEST_F(CodeViewTest, NoDisassemblyBeforeAStop) {
+  Start(/*with_map=*/false);
+  ShowRunning();
+  view_->ShowAddress({.bank = 0, .address = 0x1001});
+  EXPECT_THAT(GetText(), ElementsAre("No source at \"TEST\"[0:1] (0:1001).", "",
+                                     "", "", "", "", ""));
+}
+
+TEST_F(CodeViewTest, RestartDropsTheDisassembly) {
+  Start(/*with_map=*/false);
+  RunTo("\"TEST\"[0:1]");
+  GetText();
+  ShowOff();
+  ShowRunning();
+  EXPECT_THAT(GetText(), ElementsAre(kNothing, "", "", "", "", "", ""));
 }
 
 TEST_F(CodeViewTest, ModuleWithANewMapOrGone) {
@@ -443,7 +508,7 @@ TEST_F(CodeViewTest, DisassemblyGivesWayToSourceWhenGivenAMap) {
 TEST_F(CodeViewTest, NoSourceWhileTheOzzyRuns) {
   Start(/*with_map=*/false);
   RunTo("\"TEST\"[0:1]");
-  target_.Freeze();
+  ShowEndStop();
 
   // Code with no source needs a stop to disassemble.
   view_->ShowAddress({.bank = 0, .address = 0x1001});
@@ -456,12 +521,11 @@ TEST_F(CodeViewTest, NoSourceWhileTheOzzyRuns) {
   ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
   EXPECT_THAT(GetText(), Contains("   1001     CALL FUNC"));
 
-  // Without one again, and the Ozzy gone, there is nothing to show.
+  // Without one, it says so as the Ozzy runs, and off, there is nothing.
   view_->ShowAddress({.bank = 0, .address = 0x2000});
   EXPECT_THAT(GetText(), Contains("No source at 0:2000."));
-  target_.Clear();
-  debugger_.Detach();
-  EXPECT_THAT(GetText(), Contains(std::string(DebugTarget::kNoneText)));
+  ShowOff();
+  EXPECT_THAT(GetText(), ElementsAre(kNothing, "", "", "", "", "", ""));
 }
 
 TEST_F(CodeViewTest, SourceReadAgainWhenTheModulesChange) {
@@ -618,7 +682,7 @@ TEST_F(CodeViewTest, KeysMoveThroughDisassembly) {
 TEST_F(CodeViewTest, KeysWhileTheOzzyRuns) {
   Start();
   RunTo("[MAIN]");
-  target_.Freeze();
+  ShowEndStop();
 
   // Source moves and changes files, but has no next instruction to go to,
   // and no disassembly to switch to.
@@ -628,9 +692,9 @@ TEST_F(CodeViewTest, KeysWhileTheOzzyRuns) {
   EXPECT_THAT(GetText(), Contains("\"TEST\" lib.oza"));
 
   // Disassembly doesn't move, but switches to source.
-  target_.SetLive(&debugger_, processor_, 0);
+  ShowStopped();
   Type({kKeyHome, kKeyTab});
-  target_.Freeze();
+  ShowEndStop();
   GetText();
   EXPECT_TRUE(view_->HandleKey(kKeyDown));
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[MAIN]");
@@ -638,15 +702,30 @@ TEST_F(CodeViewTest, KeysWhileTheOzzyRuns) {
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":3]");
 }
 
+TEST_F(CodeViewTest, KeysBeforeAStopAndOff) {
+  Start();
+  ShowRunning();
+  ASSERT_TRUE(view_->ShowFile(1, 0, 2));
+  Type({kKeyDown});
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":4]");
+
+  // Off, it shows nothing, so it takes no keys and has no line.
+  ShowOff();
+  EXPECT_FALSE(view_->TakesKeys());
+  EXPECT_EQ(view_->GetSelectedLocation().status().message(),
+            "The code view shows no code.");
+}
+
 TEST_F(CodeViewTest, KeysOnCodeWithNoSource) {
   Start(/*with_map=*/false);
   RunTo("\"TEST\"[0:1]");
-  target_.Freeze();
+  ShowEndStop();
   view_->ShowAddress({.bank = 0, .address = 0x1003});
   EXPECT_EQ(GetSelectedText(), "0:1003");
 
-  // At a stop, it is disassembled to move through.
-  target_.SetLive(&debugger_, processor_, 0);
+  // Stopped again, with the view left where it was, it is disassembled to move
+  // through.
+  target_.SetStopped(&debugger_, processor_, 0);
   Type({kKeyDown});
   EXPECT_EQ(GetSelectedText(), "0:1005");
   EXPECT_THAT(GetText(), Contains("\"TEST\" disassembly"));
@@ -699,6 +778,7 @@ TEST_F(CodeViewTest, SelectedFileIsNamedByAsMuchOfItsPathAsTakes) {
                       .segments = {{.address = 0x8000, .size = 0x10}},
                       .map = std::make_shared<ProgramMap>(program->GetMap())})
           .ok());
+  ShowRunning();
   ASSERT_TRUE(view_->ShowFile(2, 2, 0));
   EXPECT_EQ(GetSelectedText(), "\"TWO\"[\"b/util.oza\":1]");
 }

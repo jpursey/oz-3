@@ -51,7 +51,6 @@ using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::ContainsRegex;
 using ::testing::ElementsAre;
-using ::testing::EndsWith;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
@@ -1538,7 +1537,13 @@ TEST_F(OzzyAppTest, RestartWhileStoppedRunsAndKeepsThePanel) {
   AddLineFromCodeView("restart");
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(GetShownNames(), Contains("prompt"));
-  EXPECT_EQ(GetViewText("registers"), "The Ozzy isn't stopped.");
+
+  // The registers drop the stop of the Ozzy that was on.
+  EXPECT_THAT(GetViewText("registers", 0),
+              AllOf(StartsWith("Core 0: at 0:100B\n"), HasSubstr("R0 0000")));
+  EXPECT_THAT(GetViewText("registers"),
+              AllOf(StartsWith("Core 0: running\n"), HasSubstr("R0 ????"),
+                    Not(HasSubstr("R0 0"))));
   EXPECT_THAT(GetViewText("status"), Not(HasSubstr("stopped")));
   EXPECT_THAT(state().calls, Contains("PowerOn").Times(2));
 }
@@ -1581,12 +1586,13 @@ TEST_F(OzzyAppTest, DebugOpensAndClosesTheDebugger) {
   // Closed at first, and opened by `debug` with no stop yet. A stop opens it
   // again once `debug` closes it, and it stays open as the Ozzy powers off.
   EXPECT_THAT(GetShownNames(0), Not(Contains("registers")));
-  EXPECT_EQ(GetViewText("registers", 1), "The Ozzy isn't stopped.");
+  EXPECT_THAT(GetViewText("registers", 1),
+              StartsWith("Core 0: running\nR0 ????"));
   EXPECT_THAT(GetShownNames(2), Not(Contains("registers")));
   EXPECT_THAT(GetViewText("registers", 5),
               StartsWith("Core 0: at \"<BOOTROM>\"["));
   EXPECT_EQ(GetFrame(5).focus_area, ViewArea::kFooter);
-  EXPECT_EQ(GetViewText("registers"), "The Ozzy isn't stopped.");
+  EXPECT_THAT(GetViewText("registers"), StartsWith("Core 0: off\nR0 ????"));
   for (int frame = 0; frame < 7; ++frame) {
     EXPECT_THAT(GetShownNames(frame), Not(Contains("log"))) << frame;
   }
@@ -1634,8 +1640,9 @@ TEST_F(OzzyAppTest, RegistersFollowTheStepsAndTheCurrentCore) {
   EXPECT_EQ(RunAppForFrames({kConfigPath}), 0);
   EXPECT_THAT(GetViewText("registers", 0), StartsWith("Core 0: at 0:100B\n"));
   EXPECT_THAT(GetViewText("registers", 1), StartsWith("Core 0: at 0:100D\n"));
-  EXPECT_THAT(GetViewText("registers"), AllOf(StartsWith("Core 1: idle\n"),
-                                              EndsWith("\nCore 0: at 0:100D")));
+  EXPECT_THAT(
+      GetViewText("registers"),
+      AllOf(StartsWith("Core 1: idle\nR0 0000"), Not(HasSubstr("Core 0"))));
 }
 
 TEST_F(OzzyAppTest, FocusPassesOverTheMachineWhileStopped) {
