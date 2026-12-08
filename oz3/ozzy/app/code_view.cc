@@ -103,9 +103,10 @@ std::optional<DebugAddress> CodeView::ReadNextAddress() const {
   if (target_->GetMode() != DebugTarget::Mode::kLive) {
     return std::nullopt;
   }
-  const CpuCore& core = *target_->GetProcessor()->GetCore(target_->GetCore());
-  return DebugAddress{.bank = core.GetInstructionBank(),
-                      .address = core.GetInstructionAddress()};
+  const CpuCore* const core =
+      target_->GetProcessor()->GetCore(target_->GetCore());
+  return DebugAddress{.bank = core->GetInstructionBank(),
+                      .address = core->GetInstructionAddress()};
 }
 
 void CodeView::ShowAddress(DebugAddress address) {
@@ -247,6 +248,7 @@ absl::StatusOr<DebugLocation> CodeView::GetSelectedLocation() const {
     if (name.size() == path.size()) {
       return *address;
     }
+
     // The name widens to the folder before it, or to the whole path where
     // what is before it is a protocol or the root.
     const std::string_view before =
@@ -438,7 +440,7 @@ void CodeView::ReadDisassembly() {
 }
 
 std::vector<DebugInstruction> CodeView::ReadInstructions(int rows) {
-  const Debugger& debugger = *target_->GetDebugger();
+  const Debugger* const debugger = target_->GetDebugger();
   const int core = target_->GetCore();
 
   // Where the selected address is known to start an instruction (the next
@@ -455,20 +457,20 @@ std::vector<DebugInstruction> CodeView::ReadInstructions(int rows) {
   // and otherwise steps back from it, a third of the rows at most, and less
   // where decoding from there doesn't.
   std::vector<DebugInstruction> instructions =
-      debugger.Disassemble(core, top_address_, rows);
+      debugger->Disassemble(core, top_address_, rows);
   if (Reaches(instructions, starts)) {
     return instructions;
   }
   for (int steps = rows / 3; steps >= 0; --steps) {
     const DebugAddress top = StepAddress(selected_address_, -steps);
-    instructions = debugger.Disassemble(core, top, rows);
+    instructions = debugger->Disassemble(core, top, rows);
     if (Reaches(instructions, starts)) {
       top_address_ = top;
       return instructions;
     }
   }
   top_address_ = selected_address_;
-  return debugger.Disassemble(core, top_address_, rows);
+  return debugger->Disassemble(core, top_address_, rows);
 }
 
 bool CodeView::Reaches(absl::Span<const DebugInstruction> instructions,
