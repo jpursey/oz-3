@@ -66,6 +66,7 @@ void BreakState::OnEnter() {
 
   machine_view_->SetPaused(true);
   panel_->OpenTemporarily();
+  panel_->MoveFocusOffMainView();
 
   AddCommand({.name = "continue",
               .usage = "continue",
@@ -131,6 +132,7 @@ void BreakState::AddCommand(CommandDef def) {
 }
 
 absl::StatusOr<std::string> BreakState::Resume() {
+  panel_->FocusMainViewOnceItTakesKeys();
   ChangeState<RunState>();
   return std::string();
 }
