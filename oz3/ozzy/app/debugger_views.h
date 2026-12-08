@@ -78,10 +78,9 @@ class DebuggerViews final {
   // stop.
   void ShowCode(DebugAddress address);
 
-  // Shows the start of file `file` of the map of module `module` in the code
-  // view, selecting it, and shows the view and its tab, as Enter in the
-  // modules view does, if the module has that file and it reads. It does
-  // nothing while the group is closed, as only the open modules view calls it.
+  // Shows the start of file `file` of module `module`'s map in the code view,
+  // with the view and its tab, as Enter in the modules view does, while the
+  // group is open.
   void ShowFile(int module, int file);
 
   // Returns the code view's selected line as a location (see
