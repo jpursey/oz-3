@@ -9,10 +9,13 @@
 #include <string>
 #include <vector>
 
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "oz3/core/processor.h"
+#include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debugger.h"
 #include "oz3/ozzy/app/debug_target.h"
+#include "oz3/ozzy/app/memory_view.h"
 #include "oz3/ozzy/app/registers_view.h"
 #include "oz3/ozzy/ui/command_registry.h"
 #include "oz3/ozzy/ui/view.h"
@@ -20,11 +23,13 @@
 
 namespace oz3 {
 
-// The debugger: a group of views (the registers, in a Debug tab on the right),
-// open or closed, closed at first. They are in a view set for this one's
-// life, all shown at first, and enabled only while the group is open, so
-// `view` shows and hides each, open or closed, and opening or closing the
-// group changes no view's shown state, area, tab, or focus.
+// The debugger: a group of views (the registers, in a Debug tab on the right,
+// and the memory, on the bottom: in a Memory tab in the full layout, and in
+// the log's tab, before the log, in the between layout), open or closed,
+// closed at first. They are in a view set for this one's life, shown at first
+// but for the memory, which `mem` or `view` shows, and enabled only while the
+// group is open, so `view` shows and hides each, open or closed, and opening
+// or closing the group changes no view's shown state, area, tab, or focus.
 //
 // `debug` opens and closes the group, and a stop opens it (see Show). It stays
 // open as the Ozzy runs on, steps, restarts, and powers off, its views showing
@@ -59,9 +64,16 @@ class DebuggerViews final {
   // none.
   void Clear();
 
+  // Shows memory from `address`, whose bank must be a memory bank's index, in
+  // the memory view, opening the group and showing the view and its tab, as
+  // `mem` does. Returns an error for the user, changing nothing, unless the
+  // views show a stop.
+  absl::Status ShowMemory(DebugAddress address);
+
  private:
-  // Adds `view` to the view set at `placement`, shown and disabled.
-  void AddView(View* view, ViewPlacement placement);
+  // Adds `view` to the view set at `placement`, shown or hidden as `shown`
+  // says, and disabled.
+  void AddView(View* view, ViewPlacement placement, bool shown);
 
   // The handler of `debug`.
   absl::StatusOr<std::string> RunDebug(const CommandArgs& args);
@@ -69,6 +81,7 @@ class DebuggerViews final {
   ViewSet* const views_;
   DebugTarget target_;
   RegistersView registers_view_{&target_};
+  MemoryView memory_view_{&target_};
   bool open_ = false;
 
   // The views, each in the set while this lives, and `debug`.

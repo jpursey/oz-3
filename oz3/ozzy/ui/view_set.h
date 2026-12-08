@@ -117,7 +117,8 @@ class ViewSet final {
   // Returns the views, bottom up, each valid while it is in the set.
   std::vector<View*> GetViews() const;
 
-  // Returns where `view`, which must be in the set, is placed.
+  // Returns where `view`, which must be in the set, is placed, as it was
+  // given, in every layout.
   const ViewPlacement& GetPlacement(const View* view) const;
 
   //----------------------------------------------------------------------------
@@ -229,6 +230,10 @@ class ViewSet final {
   void Remove(View* view);
   int FindIndex(const View* view) const;  // -1 if it isn't in the set.
   bool IsDrawn(const Entry& entry) const;
+
+  // Returns `entry`'s tab and order in its area, in the bottom's layout now.
+  const std::string& GetTab(const Entry& entry) const;
+  int GetOrder(const Entry& entry) const;
 
   // Returns whether `entry`'s view may be drawn, and its tab is among its
   // area's: it is shown and enabled.

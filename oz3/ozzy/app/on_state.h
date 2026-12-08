@@ -32,11 +32,11 @@ absl::Status PowerOnHost(OzzyHost* host);
 // As it enters, it powers the Ozzy on (see PowerOnHost), unless it is on
 // already. If that fails, it shows the error and changes to OffState. Otherwise
 // it calls the power on callback, attaches the Ozzy to the machine view,
-// registers `off`, `restart`, and `break` (Ctrl+Alt+B, a hot key with the panel
-// open or closed), and enters RunState. As it exits, it clears the debugger's
-// views of any stop, detaches the Ozzy and powers it off, and drops its
-// commands. So everything that exists only while the Ozzy is on is in this
-// state.
+// registers `off`, `restart`, `break` (Ctrl+Alt+B, a hot key with the panel
+// open or closed), and `mem`, which needs a stop, and enters RunState. As it
+// exits, it clears the debugger's views of any stop, detaches the Ozzy and
+// powers it off, and drops its commands. So everything that exists only while
+// the Ozzy is on is in this state.
 class OnState final : public gb::GameState {
  public:
   using Contract =
@@ -74,6 +74,7 @@ class OnState final : public gb::GameState {
   absl::StatusOr<std::string> RunOff(const CommandArgs& args);
   absl::StatusOr<std::string> RunRestart(const CommandArgs& args);
   absl::StatusOr<std::string> RunBreak(const CommandArgs& args);
+  absl::StatusOr<std::string> RunMem(const CommandArgs& args);
 
   OzzyHost* host_ = nullptr;
   Panel* panel_ = nullptr;

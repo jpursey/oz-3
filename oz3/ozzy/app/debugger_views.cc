@@ -15,7 +15,13 @@ namespace oz3 {
 DebuggerViews::DebuggerViews(ViewSet* views, CommandRegistry* commands)
     : views_(views) {
   AddView(&registers_view_,
-          {.area = ViewArea::kRight, .tab = "Debug", .order = 1});
+          {.area = ViewArea::kRight, .tab = "Debug", .order = 1},
+          /*shown=*/true);
+  AddView(&memory_view_,
+          {.area = ViewArea::kBottom,
+           .tab = "Memory",
+           .between = ViewPlacement::InTab{.tab = "Log", .order = -1}},
+          /*shown=*/false);
   debug_registration_ =
       commands->Register(std::make_unique<CommandDef>(CommandDef{
           .name = "debug",
@@ -26,10 +32,10 @@ DebuggerViews::DebuggerViews(ViewSet* views, CommandRegistry* commands)
           .run = std::bind_front(&DebuggerViews::RunDebug, this)}));
 }
 
-void DebuggerViews::AddView(View* view, ViewPlacement placement) {
+void DebuggerViews::AddView(View* view, ViewPlacement placement, bool shown) {
   view_registrations_.push_back(views_->Add(view, std::move(placement)));
   views_->SetEnabled(view, false);
-  views_->SetShown(view, true);
+  views_->SetShown(view, shown);
   added_views_.push_back(view);
 }
 
@@ -51,6 +57,17 @@ void DebuggerViews::SetCore(int core) { target_.SetCore(core); }
 void DebuggerViews::Freeze() { target_.Freeze(); }
 
 void DebuggerViews::Clear() { target_.Clear(); }
+
+absl::Status DebuggerViews::ShowMemory(DebugAddress address) {
+  if (target_.GetMode() != DebugTarget::Mode::kLive) {
+    return absl::FailedPreconditionError(
+        "The memory view needs a stop: the Ozzy isn't stopped.");
+  }
+  memory_view_.MoveTo(address);
+  SetOpen(true);
+  views_->Reveal(&memory_view_);
+  return absl::OkStatus();
+}
 
 absl::StatusOr<std::string> DebuggerViews::RunDebug(const CommandArgs&) {
   SetOpen(!open_);

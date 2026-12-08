@@ -1155,12 +1155,12 @@ TEST_F(OzzyAppTest, ViewThatIsNone) {
   AddFrame({kKeyEscape});
   AddLine("view");
   EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_THAT(
-      GetLogLines(),
-      ElementsAre("> view machine",
-                  "\"machine\" isn't a view. The views are status, "
-                  "log, and registers.",
-                  "> view", "The views are status, log, and registers."));
+  EXPECT_THAT(GetLogLines(),
+              ElementsAre("> view machine",
+                          "\"machine\" isn't a view. The views are status, "
+                          "log, registers, and memory.",
+                          "> view",
+                          "The views are status, log, registers, and memory."));
 }
 
 TEST_F(OzzyAppTest, AreaShowsAndHidesAnArea) {

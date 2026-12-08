@@ -852,6 +852,46 @@ TEST(ViewSetTest, BottomLayout) {
   EXPECT_EQ(views.GetStamp(), stamp);
 }
 
+TEST(ViewSetTest, PlacedForTheBetweenLayout) {
+  // The memory is in a tab of its own in the full layout, and in the log's
+  // tab, before the log, in the between layout.
+  ViewSet views;
+  TestView log("log");
+  TestView memory("memory");
+  ViewRegistration log_reg =
+      views.Add(&log, {.area = ViewArea::kBottom, .tab = "Log"});
+  const ViewPlacement memory_placement = {
+      .area = ViewArea::kBottom,
+      .tab = "Memory",
+      .between = ViewPlacement::InTab{.tab = "Log", .order = -1}};
+  ViewRegistration memory_reg = views.Add(&memory, memory_placement);
+  views.SetShown(&log, true);
+  views.SetShown(&memory, true);
+  views.SetToolViewsShown(true);
+  EXPECT_THAT(views.GetTabs(ViewArea::kBottom), ElementsAre("Log", "Memory"));
+  EXPECT_THAT(views.GetDrawnIn(ViewArea::kBottom), ElementsAre(&log));
+
+  views.SetBottomLayout(ViewBottomLayout::kBetween);
+  EXPECT_THAT(views.GetTabs(ViewArea::kBottom), ElementsAre("Log"));
+  EXPECT_THAT(views.GetDrawnIn(ViewArea::kBottom), ElementsAre(&memory, &log));
+  EXPECT_EQ(views.GetPlacement(&memory), memory_placement);
+
+  // Back in the full layout, the memory's tab isn't selected, so focus on it
+  // moves to the log, in the same area.
+  views.SetFocus(&memory);
+  views.SetBottomLayout(ViewBottomLayout::kFull);
+  EXPECT_THAT(views.GetDrawnIn(ViewArea::kBottom), ElementsAre(&log));
+  EXPECT_EQ(views.GetFocus(), &log);
+
+  // Revealing it selects the tab it is in in the layout now.
+  views.Reveal(&memory);
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kBottom), "Memory");
+  views.SetBottomLayout(ViewBottomLayout::kBetween);
+  views.SelectTab(ViewArea::kBottom, "Other");
+  views.Reveal(&memory);
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kBottom), "Log");
+}
+
 TEST(ViewSetTest, AreaWithFocus) {
   ViewSet views;
   TestView main("main");
