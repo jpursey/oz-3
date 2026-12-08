@@ -313,8 +313,9 @@ std::string Panel::ToggleView(View* view) {
   if (!views_.IsEnabled(view)) {
     const bool shown = !views_.IsShown(view);
     views_.SetShown(view, shown);
+    const std::string_view will_be = shown ? "shown" : "hidden";
     return absl::StrFormat("The %s view will be %s when it is available.",
-                           view->GetName(), shown ? "shown" : "hidden");
+                           view->GetName(), will_be);
   }
   if (views_.IsDrawn(view)) {
     views_.SetShown(view, false);

@@ -591,13 +591,13 @@ TEST(ViewSetTest, TabsInOrderAndSelectedByName) {
   ViewRegistration watch_reg = views.Add(
       &watch, {.area = ViewArea::kBottom, .tab = "Memory", .order = 0});
   ViewRegistration code_reg =
-      views.Add(&code, {.area = ViewArea::kRight, .tab = "Debug"});
+      views.Add(&code, {.area = ViewArea::kRight, .tab = "Side"});
   for (View* view : {&log, &memory, &watch, &code}) {
     views.SetShown(view, true);
   }
   views.SetToolViewsShown(true);
   EXPECT_THAT(views.GetTabs(ViewArea::kBottom), ElementsAre("Memory", "Log"));
-  EXPECT_THAT(views.GetTabs(ViewArea::kRight), ElementsAre("Debug"));
+  EXPECT_THAT(views.GetTabs(ViewArea::kRight), ElementsAre("Side"));
   EXPECT_THAT(views.GetTabs(ViewArea::kLeft), IsEmpty());
   EXPECT_EQ(views.GetSelectedTab(ViewArea::kBottom), "Memory");
   EXPECT_EQ(views.GetSelectedTab(ViewArea::kLeft), "");
@@ -757,69 +757,69 @@ TEST(ViewSetTest, DisabledViewIsntDrawnAndKeepsItsShownState) {
   ViewSet views;
   TestView main("main");
   TestView log("log", ViewArea::kBottom);
-  TestView registers("registers");
+  TestView side("side");
   ViewRegistration main_reg = main.AddTo(views);
   ViewRegistration log_reg =
       views.Add(&log, {.area = ViewArea::kBottom, .tab = "Log"});
-  ViewRegistration registers_reg =
-      views.Add(&registers, {.area = ViewArea::kRight, .tab = "Debug"});
+  ViewRegistration side_reg =
+      views.Add(&side, {.area = ViewArea::kRight, .tab = "Side"});
   views.SetToolViewsShown(true);
   views.SetShown(&main, true);
   views.SetShown(&log, true);
-  views.SetShown(&registers, true);
-  views.SetFocus(&registers);
-  EXPECT_TRUE(views.IsEnabled(&registers));
+  views.SetShown(&side, true);
+  views.SetFocus(&side);
+  EXPECT_TRUE(views.IsEnabled(&side));
 
   // Disabled, it isn't drawn, its tab is gone, and focus moves off it.
   int64_t stamp = views.GetStamp();
-  views.SetEnabled(&registers, false);
+  views.SetEnabled(&side, false);
   EXPECT_GT(views.GetStamp(), stamp);
-  EXPECT_FALSE(views.IsEnabled(&registers));
-  EXPECT_TRUE(views.IsShown(&registers));
-  EXPECT_FALSE(views.IsDrawn(&registers));
+  EXPECT_FALSE(views.IsEnabled(&side));
+  EXPECT_TRUE(views.IsShown(&side));
+  EXPECT_FALSE(views.IsDrawn(&side));
   EXPECT_THAT(views.GetDrawn(), ElementsAre(&main, &log));
   EXPECT_THAT(views.GetTabs(ViewArea::kRight), IsEmpty());
   EXPECT_EQ(views.GetSelectedTab(ViewArea::kRight), "");
-  EXPECT_NE(views.GetFocus(), &registers);
+  EXPECT_NE(views.GetFocus(), &side);
   views.FocusNext(/*backward=*/false);
-  EXPECT_NE(views.GetFocus(), &registers);
+  EXPECT_NE(views.GetFocus(), &side);
   views.FocusNext(/*backward=*/false);
-  EXPECT_NE(views.GetFocus(), &registers);
+  EXPECT_NE(views.GetFocus(), &side);
   stamp = views.GetStamp();
-  views.SetEnabled(&registers, false);
+  views.SetEnabled(&side, false);
   EXPECT_EQ(views.GetStamp(), stamp);
 
   // Hidden while disabled, it stays hidden when enabled.
-  views.SetShown(&registers, false);
-  views.SetEnabled(&registers, true);
-  EXPECT_FALSE(views.IsDrawn(&registers));
+  views.SetShown(&side, false);
+  views.SetEnabled(&side, true);
+  EXPECT_FALSE(views.IsDrawn(&side));
 
   // Shown while disabled, it is drawn once enabled, taking no focus.
-  views.SetEnabled(&registers, false);
-  views.SetShown(&registers, true);
+  views.SetEnabled(&side, false);
+  views.SetShown(&side, true);
   View* const focus = views.GetFocus();
-  views.SetEnabled(&registers, true);
-  EXPECT_THAT(views.GetDrawn(), ElementsAre(&main, &log, &registers));
-  EXPECT_THAT(views.GetTabs(ViewArea::kRight), ElementsAre("Debug"));
+  views.SetEnabled(&side, true);
+  EXPECT_THAT(views.GetDrawn(), ElementsAre(&main, &log, &side));
+  EXPECT_THAT(views.GetTabs(ViewArea::kRight), ElementsAre("Side"));
   EXPECT_EQ(views.GetFocus(), focus);
 }
 
 TEST(ViewSetTest, RevealingADisabledViewOnlyShowsIt) {
   ViewSet views;
   TestView log("log");
-  TestView registers("registers");
+  TestView side("side");
   ViewRegistration log_reg =
       views.Add(&log, {.area = ViewArea::kRight, .tab = "Log"});
-  ViewRegistration registers_reg =
-      views.Add(&registers, {.area = ViewArea::kRight, .tab = "Debug"});
+  ViewRegistration side_reg =
+      views.Add(&side, {.area = ViewArea::kRight, .tab = "Side"});
   views.SetToolViewsShown(true);
   views.SetShown(&log, true);
-  views.SetEnabled(&registers, false);
+  views.SetEnabled(&side, false);
   views.SetAreaShown(ViewArea::kRight, false);
 
   // Its area stays hidden, and its tab unselected.
-  views.Reveal(&registers);
-  EXPECT_TRUE(views.IsShown(&registers));
+  views.Reveal(&side);
+  EXPECT_TRUE(views.IsShown(&side));
   EXPECT_FALSE(views.IsAreaShown(ViewArea::kRight));
   views.SetAreaShown(ViewArea::kRight, true);
   EXPECT_EQ(views.GetSelectedTab(ViewArea::kRight), "Log");
