@@ -25,7 +25,8 @@ namespace oz3 {
 
 // The commands of a host's debugger that are there whenever its Ozzy is on,
 // registered while this lives: `bp`, which sets, clears, enables, disables,
-// and lists breakpoints, with the thing to do as its first argument.
+// and lists breakpoints, and `module`, which lists the modules and gives one a
+// map. Each is one command whose first argument is the thing to do.
 //
 // A location is written as the debugger's text functions read it (see
 // ParseLocation), with nothing between its parts. A command that acts on the
@@ -88,6 +89,9 @@ class DebugCommands final {
                                           bool enabled);
   absl::StatusOr<std::string> RunBpSwitch(const CommandArgs& args);
   absl::StatusOr<std::string> RunBpList();
+  absl::StatusOr<std::string> RunModule(const CommandArgs& args);
+  absl::StatusOr<std::string> RunModuleList();
+  absl::StatusOr<std::string> RunModuleMap(const CommandArgs& args);
 
   OzzyHost* const host_;
   Debugger* const debugger_;
