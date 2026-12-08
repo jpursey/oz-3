@@ -1646,6 +1646,25 @@ Depends on: CL20, CL24.
   module with a new map or removed; source read again when the modules
   change; a file that no longer reads.
 
+### CL28 [x] ozzy/app: The code view's disassembly
+
+Depends on: CL27.
+
+- The code view's disassembly, for code with no source, with the current
+  core's instruction set, an instruction a line, with its address and any
+  label there. It reads memory, so it is read only at a stop, and only when
+  the selection, the size, or the core changes, or at a new stop. As the Ozzy
+  runs on, it keeps the rows it last read, faint, and with no stop, it gives
+  way to nothing. Code with no source while the Ozzy runs is still one line
+  saying so. A word partway through an instruction selects the instruction.
+
+**Verify**
+- Standard checks.
+- Unit tests, with `view_testing.h`: disassembly at a stop without a map, and
+  with a map and no source; a word partway through an instruction; an address
+  with no source; faint while frozen, live again at the next stop, and gone
+  with none; no source while the Ozzy runs, following the modules.
+
 ### CL13 [ ] ozzy/app, manual: The code view
 
 Depends on: CL12, CL16, CL20.
