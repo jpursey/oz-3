@@ -24,18 +24,9 @@ namespace oz3 {
 // DebugCommands
 //==============================================================================
 
-// The commands of a host's debugger that are there whenever its Ozzy is on,
-// registered while this lives: `bp`, which sets, clears, enables, disables,
-// and lists breakpoints, `module`, which lists the modules and gives one a
-// map, each one command whose first argument is the thing to do, and `mem`,
-// which shows memory from a location in the memory view at a stop.
-//
-// A location is written as the debugger's text functions read it (see
-// ParseLocation), with nothing between its parts. A command that acts on the
-// breakpoints at one address (`bp toggle` and `bp switch`), or shows memory
-// from one (`mem`), fails if its location is in several places, listing them.
-// At a location in none, the breakpoint commands act on the pending
-// breakpoints written as it is, and `mem` fails.
+// The commands of a host's debugger, `bp` for its breakpoints, `module` for
+// its modules, and `mem` for the memory view, registered while this lives. Its
+// owner keeps it while the host's Ozzy is on.
 class DebugCommands final {
  public:
   // Registers the commands in `commands`. The host's Ozzy must be on, and

@@ -29,16 +29,10 @@ namespace oz3 {
 absl::Status PowerOnHost(OzzyHost* host);
 
 // The app's state while the Ozzy is on, at the top of its state machine (see
-// app_state_context.h), with RunState as its child.
-//
-// As it enters, it powers the Ozzy on (see PowerOnHost), unless it is on
-// already. If that fails, it shows the error and changes to OffState. Otherwise
-// it calls the power on callback, attaches the Ozzy to the machine view,
-// registers `off`, `restart`, and `break` (Ctrl+Alt+B, a hot key with the panel
-// open or closed), and the debugger's commands (see DebugCommands), and enters
-// RunState. As it exits, it clears the debugger's views of any stop, detaches
-// the Ozzy and powers it off, and drops its commands. So everything that
-// exists only while the Ozzy is on is in this state.
+// app_state_context.h), with RunState as its child. Entering it powers the
+// Ozzy on (see PowerOnHost), changing to OffState if that fails, and exiting
+// it powers the Ozzy off, so everything that exists only while the Ozzy is on
+// is in this state.
 class OnState final : public gb::GameState {
  public:
   using Contract =
