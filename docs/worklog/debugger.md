@@ -1703,13 +1703,13 @@ Depends on: CL14, CL29.
   debugger and `SourceFiles`, `OzzyApp` creates `DebuggerViews` after the
   host, and destroys it first.
 - Focus at a stop is one rule in one place, `Panel::OpenForStop`, which
-  `BreakState` calls as it enters, in place of CL9's `OpenTemporarily` and
-  `MoveFocusOffMainView`: it opens the panel if it is closed, for a while
-  (as `OpenTemporarily`), and gives the code view focus where the Ozzy had
-  the keys (the panel was closed, or the main view had focus), or the prompt
-  where the view isn't drawn or takes no keys. Focus anywhere else stays, so a
-  `step` typed at the prompt that stops again leaves focus there. With no
-  other caller, `MoveFocusOffMainView` is folded into `Panel::HandleKeys`.
+  `BreakState` calls as it enters, in place of CL9's opening the panel and
+  `MoveFocusOffMainView`: it opens the panel if it is closed, and gives the
+  code view focus where the Ozzy had the keys (the panel was closed, or the
+  main view had focus), or the prompt where the view isn't drawn or takes no
+  keys. Focus anywhere else stays, so a `step` typed at the prompt that stops
+  again leaves focus there. `MoveFocusOffMainView` goes, as this replaces its
+  one caller.
 - The host's `SourceFiles` is always there, with the boot ROM's and the
   default loader's source added, and reads files only with a file system.
 - Manual: the code view, and focus at a stop, in the Debugging section.

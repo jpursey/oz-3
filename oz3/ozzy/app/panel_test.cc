@@ -238,20 +238,16 @@ TEST_F(PanelTest, OpenForStopFocusesTheViewWhereTheOzzyHadTheKeys) {
   views->SetShown(&code, true);
   views->SetAreaShown(ViewArea::kRight, true);
 
-  // A closed panel opens for a while, with the view focused.
+  // A closed panel opens, with the view focused.
   panel_.OpenForStop(&code);
   EXPECT_TRUE(panel_.IsOpen());
   EXPECT_EQ(GetFocusName(), "code");
-  panel_.CloseIfTemporary();
-  EXPECT_FALSE(panel_.IsOpen());
 
-  // An open panel stays open, and the view takes focus from the main view.
-  panel_.SetOpen(true);
+  // In an open panel, the view takes focus from the main view.
   views->SetFocus(&main_view_);
   panel_.OpenForStop(&code);
-  EXPECT_EQ(GetFocusName(), "code");
-  panel_.CloseIfTemporary();
   EXPECT_TRUE(panel_.IsOpen());
+  EXPECT_EQ(GetFocusName(), "code");
 
   // Focus on another view stays.
   views->Reveal(panel_.GetLog());
