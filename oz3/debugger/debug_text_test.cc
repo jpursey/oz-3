@@ -233,16 +233,15 @@ TEST(DebugTextTest, FormatAddress) {
 //==============================================================================
 
 TEST(DebugTextTest, FormatStops) {
-  EXPECT_EQ(FormatStops({}), "Running");
+  EXPECT_EQ(FormatStops({}), "");
   EXPECT_EQ(FormatStops({{.core = 1, .reason = DebugStop::Reason::kStep}}),
-            "Stopped: core 1 stepped");
+            "core 1 stepped");
   EXPECT_EQ(FormatStops({{.core = 0,
                           .reason = DebugStop::Reason::kBreakpoint,
                           .breakpoint = 2},
                          {.core = 2, .reason = DebugStop::Reason::kStep},
                          {.core = 3, .reason = DebugStop::Reason::kBreak}}),
-            "Stopped: core 0 at breakpoint 2, core 2 stepped, core 3 at a "
-            "break");
+            "core 0 at breakpoint 2, core 2 stepped, core 3 at a break");
 }
 
 }  // namespace

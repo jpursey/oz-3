@@ -74,8 +74,10 @@ ViewRegistration ViewSet::Add(View* view, ViewPlacement placement) {
     CHECK(entry.view->GetName() != view->GetName())
         << "ViewSet already has a view named \"" << view->GetName() << "\"";
   }
-  entries_.push_back(
-      {.view = view, .placement = std::move(placement), .shown = false});
+  entries_.push_back({.view = view,
+                      .placement = std::move(placement),
+                      .shown = false,
+                      .enabled = true});
   view->set_ = this;
   view->stamp_ = NextStamp();
   return ViewRegistration(this, view);
@@ -137,13 +139,43 @@ void ViewSet::Reveal(View* view) {
   const int index = FindIndex(view);
   CHECK(index >= 0) << "View is not in this ViewSet";
   SetShown(view, true);
-
-  // The placement is copied, as selecting a tab may change the entries.
-  const ViewPlacement placement = entries_[index].placement;
-  if (IsTabbedArea(placement.area)) {
-    SetAreaShown(placement.area, true);
-    SelectTab(placement.area, placement.tab);
+  const Entry& entry = entries_[index];
+  if (entry.enabled && IsTabbedArea(entry.placement.area)) {
+    SetAreaShown(entry.placement.area, true);
+    SelectTab(entry.placement.area, entry.placement.tab);
   }
+}
+
+void ViewSet::SetEnabled(View* view, bool enabled) {
+  const int index = FindIndex(view);
+  CHECK(index >= 0) << "View is not in this ViewSet";
+  Entry& entry = entries_[index];
+  if (entry.enabled == enabled) {
+    return;
+  }
+  entry.enabled = enabled;
+  NextStamp();
+  UpdateFocus();
+}
+
+bool ViewSet::IsEnabled(const View* view) const {
+  const int index = FindIndex(view);
+  return index >= 0 && entries_[index].enabled;
+}
+
+std::vector<View*> ViewSet::GetViews() const {
+  std::vector<View*> views;
+  views.reserve(entries_.size());
+  for (const Entry& entry : entries_) {
+    views.push_back(entry.view);
+  }
+  return views;
+}
+
+const ViewPlacement& ViewSet::GetPlacement(const View* view) const {
+  const int index = FindIndex(view);
+  CHECK(index >= 0) << "View is not in this ViewSet";
+  return entries_[index].placement;
 }
 
 bool ViewSet::IsShown(const View* view) const {
@@ -160,8 +192,12 @@ void ViewSet::SetToolViewsShown(bool shown) {
   UpdateFocus();
 }
 
+bool ViewSet::HasTab(const Entry& entry) {
+  return entry.shown && entry.enabled;
+}
+
 bool ViewSet::IsDrawn(const Entry& entry) const {
-  if (!entry.shown) {
+  if (!HasTab(entry)) {
     return false;
   }
   if (entry.placement.area == ViewArea::kMain || entry.view->IsModal()) {
@@ -371,7 +407,7 @@ std::vector<std::string_view> ViewSet::GetTabs(ViewArea area) const {
   const int count = static_cast<int>(entries_.size());
   for (int index = 0; index < count; ++index) {
     const Entry& entry = entries_[index];
-    if (entry.placement.area != area || !entry.shown) {
+    if (entry.placement.area != area || !HasTab(entry)) {
       continue;
     }
     auto it = absl::c_find_if(tabs, [&entry](const Tab& tab) {
@@ -419,14 +455,21 @@ void ViewSet::SelectNextTab(ViewArea area, bool backward) {
 }
 
 std::string_view ViewSet::GetSelectedTab(ViewArea area) const {
+  // The selected tab is found without building the tabs, as IsDrawn asks for
+  // each view.
+  const std::string& selected =
+      tabbed_areas_[GetTabbedIndex(area)].selected_tab;
+  for (const Entry& entry : entries_) {
+    if (entry.placement.area == area && HasTab(entry) &&
+        entry.placement.tab == selected) {
+      return entry.placement.tab;
+    }
+  }
   const std::vector<std::string_view> tabs = GetTabs(area);
   if (tabs.empty()) {
     return {};
   }
-  const std::string& selected =
-      tabbed_areas_[GetTabbedIndex(area)].selected_tab;
-  const auto it = absl::c_find(tabs, selected);
-  return it != tabs.end() ? *it : tabs.front();
+  return tabs.front();
 }
 
 std::vector<const View*> ViewSet::GetDrawnIn(ViewArea area) const {

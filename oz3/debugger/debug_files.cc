@@ -7,13 +7,17 @@
 
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "gb/file/file.h"
 #include "gb/file/path.h"
+#include "oz3/program/program_map.h"
 #include "oz3/program/program_map_file.h"
 
 namespace oz3 {
@@ -46,6 +50,12 @@ std::optional<std::string> FindFile(gb::FileSystem& file_system,
   return std::nullopt;
 }
 
+// Returns the lines of source text `text`, as the map numbers them.
+std::vector<std::string> SplitLines(std::string_view text) {
+  const std::vector<std::string_view> lines = SplitSourceLines(text);
+  return std::vector<std::string>(lines.begin(), lines.end());
+}
+
 }  // namespace
 
 //==============================================================================
@@ -76,7 +86,17 @@ SourceFiles::SourceFiles(gb::FileSystem* file_system,
                          std::vector<std::string> folders)
     : file_system_(file_system), folders_(std::move(folders)) {}
 
+void SourceFiles::AddFile(std::string_view path, std::string_view text) {
+  added_files_[path] = SplitLines(text);
+}
+
 absl::Span<const std::string> SourceFiles::GetLines(std::string_view path) {
+  if (auto added = added_files_.find(path); added != added_files_.end()) {
+    return added->second;
+  }
+  if (file_system_ == nullptr) {
+    return {};
+  }
   auto it = files_.find(path);
   if (it == files_.end()) {
     std::optional<std::vector<std::string>> lines = ReadLines(path);
@@ -108,12 +128,11 @@ std::optional<std::vector<std::string>> SourceFiles::ReadLines(
   if (file == nullptr) {
     return std::nullopt;
   }
-  std::vector<std::string> lines;
-  file->ReadRemainingLines(&lines);
+  const std::string text = file->ReadRemainingString();
   if (!file->IsValid()) {
     return std::nullopt;
   }
-  return lines;
+  return SplitLines(text);
 }
 
 }  // namespace oz3

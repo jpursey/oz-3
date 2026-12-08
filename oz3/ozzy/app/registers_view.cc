@@ -116,6 +116,11 @@ void RegistersView::Show(const Debugger* debugger, const Processor* processor,
   Update();
 }
 
+void RegistersView::SetCore(int core) {
+  core_ = core;
+  Update();
+}
+
 void RegistersView::Clear() {
   debugger_ = nullptr;
   processor_ = nullptr;

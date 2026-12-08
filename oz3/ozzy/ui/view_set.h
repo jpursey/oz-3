@@ -52,12 +52,12 @@ class ViewRegistration final {
 // (see ViewPlacement), which are drawn, and which has focus. It must outlive
 // every registration it gives.
 //
-// A view is drawn while it is shown (see SetShown), and it is the main view
-// (ViewArea::kMain), modal, or one of the tool views while they are shown (see
-// SetToolViewsShown). The tool views are every other view, such as an app's
-// controls around its main view. A tool view in the left, right, or bottom is
-// drawn only while its area is shown (see SetAreaShown), and its tab is the
-// area's selected tab (see GetSelectedTab).
+// A view is drawn while it is shown (see SetShown) and enabled (see
+// SetEnabled), and it is the main view (ViewArea::kMain), modal, or one of the
+// tool views while they are shown (see SetToolViewsShown). The tool views are
+// every other view, such as an app's controls around its main view. A tool view
+// in the left, right, or bottom is drawn only while its area is shown (see
+// SetAreaShown), and its tab is the area's selected tab (see GetSelectedTab).
 //
 // Focus is on a drawn view, or none. Showing a modal view gives it focus, and
 // hiding it gives focus back to what had it before, so the modal views open
@@ -95,8 +95,16 @@ class ViewSet final {
   bool IsShown(const View* view) const;
 
   // Shows `view`, which must be in the set, with its area, and selects its
-  // tab, so it is drawn while the tool views are shown.
+  // tab, so it is drawn while the tool views are shown. A disabled view is
+  // only shown, so it is drawn once it is enabled.
   void Reveal(View* view);
+
+  // Enables or disables `view`, which must be in the set, keeping its own
+  // shown state: a disabled view isn't drawn, and its tab isn't among its
+  // area's, whatever SetShown last set, so it takes no focus. Views are added
+  // enabled.
+  void SetEnabled(View* view, bool enabled);
+  bool IsEnabled(const View* view) const;
 
   // Shows or hides the tool views, as a group, keeping each view's own shown
   // state. They are hidden at first.
@@ -105,6 +113,12 @@ class ViewSet final {
 
   // Returns whether `view` is drawn.
   bool IsDrawn(const View* view) const;
+
+  // Returns the views, bottom up, each valid while it is in the set.
+  std::vector<View*> GetViews() const;
+
+  // Returns where `view`, which must be in the set, is placed.
+  const ViewPlacement& GetPlacement(const View* view) const;
 
   //----------------------------------------------------------------------------
   // Areas and tabs
@@ -119,8 +133,9 @@ class ViewSet final {
   void SetBottomLayout(ViewBottomLayout layout);
   ViewBottomLayout GetBottomLayout() const { return bottom_layout_; }
 
-  // Returns the tabs of the left, right, or bottom `area` that have a shown
-  // view, in order (see ViewPlacement). Each is valid until the set changes.
+  // Returns the tabs of the left, right, or bottom `area` that have a shown,
+  // enabled view, in order (see ViewPlacement). Each is valid until the set
+  // changes.
   std::vector<std::string_view> GetTabs(ViewArea area) const;
 
   // Selects `tab` in the left, right, or bottom `area`, which may be a tab
@@ -195,6 +210,7 @@ class ViewSet final {
     View* view;
     ViewPlacement placement;
     bool shown;
+    bool enabled;
   };
 
   // The state of a tabbed area (see GetTabbedIndex).
@@ -213,6 +229,10 @@ class ViewSet final {
   void Remove(View* view);
   int FindIndex(const View* view) const;  // -1 if it isn't in the set.
   bool IsDrawn(const Entry& entry) const;
+
+  // Returns whether `entry`'s tab is among its area's: it is shown and
+  // enabled.
+  static bool HasTab(const Entry& entry);
 
   // Returns whether focus may move to `entry`'s view: it is drawn, takes keys,
   // and isn't modal.

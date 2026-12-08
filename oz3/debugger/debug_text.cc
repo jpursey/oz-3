@@ -308,12 +308,8 @@ std::string FormatAddress(const Debugger& debugger, DebugAddress address) {
 }
 
 std::string FormatStops(const DebugStops& stops) {
-  if (stops.empty()) {
-    return "Running";
-  }
-  return absl::StrCat(
-      "Stopped: ",
-      absl::StrJoin(stops, ", ", [](std::string* out, const DebugStop& stop) {
+  return absl::StrJoin(
+      stops, ", ", [](std::string* out, const DebugStop& stop) {
         absl::StrAppend(out, "core ", stop.core);
         switch (stop.reason) {
           case DebugStop::Reason::kBreak:
@@ -326,7 +322,7 @@ std::string FormatStops(const DebugStops& stops) {
             absl::StrAppend(out, " stepped");
             return;
         }
-      }));
+      });
 }
 
 }  // namespace oz3

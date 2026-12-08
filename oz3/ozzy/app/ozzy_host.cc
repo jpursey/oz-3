@@ -53,8 +53,8 @@ std::shared_ptr<const ProgramMap> GetUnownedMap(const ProgramMap& map) {
   return std::shared_ptr<const ProgramMap>(std::shared_ptr<void>(), &map);
 }
 
-// Returns the boot ROM's module: its code in page 0 of bank 0, and its stack,
-// from the end of the loader to kBootRomStackEnd, without a map.
+// Returns the boot ROM's module, with its own map: its code in page 0 of bank
+// 0, and its stack, from the end of the loader to kBootRomStackEnd.
 DebugModule GetBootRomModule() {
   constexpr int kStackStart = kLoaderStart + DiskSuperblock::kBootAreaWords;
   return {
@@ -64,6 +64,7 @@ DebugModule GetBootRomModule() {
                    {.bank = 0,
                     .address = kStackStart,
                     .size = kBootRomStackEnd - kStackStart}},
+      .map = GetUnownedMap(GetBootRom().GetMap()),
   };
 }
 
@@ -71,6 +72,14 @@ DebugModule GetBootRomModule() {
 // requires of a module's map.
 bool MapFits(const ProgramMap& map, const DebugModule& module) {
   return map.GetSegments().size() == module.segments.size();
+}
+
+// Returns the error for the map at `path`, `map`, not fitting `module`.
+absl::Status MapDoesntFitError(std::string_view path, const ProgramMap& map,
+                               const DebugModule& module) {
+  return absl::InvalidArgumentError(
+      absl::StrCat(path, " has ", map.GetSegments().size(), " segments, but ",
+                   module.name, " has ", module.segments.size(), "."));
 }
 
 }  // namespace
@@ -89,7 +98,9 @@ absl::StatusOr<std::unique_ptr<OzzyHost>> OzzyHost::Create(
 }
 
 OzzyHost::OzzyHost(OzzySettings settings, gb::ValidatedContext context)
-    : settings_(std::move(settings)), context_(std::move(context)) {
+    : settings_(std::move(settings)),
+      context_(std::move(context)),
+      boot_rom_(GetBootRomModule()) {
   context_.SetNew<PowerRequestCallback>(
       [this](PowerRequest request) { OnPowerRequest(request); });
   context_.SetNew<DebugPortCallback>(
@@ -111,13 +122,7 @@ absl::Status OzzyHost::PowerOn() {
   const DebugSyntax syntax = {.cores = kAllCores,
                               .syntax = &GetDefaultSyntax()};
   debugger_.Attach(ozzy_->GetProcessor(), {syntax});
-  DebugModule boot_rom = GetBootRomModule();
-  boot_rom.map = FindGivenMap(boot_rom);
-  if (boot_rom.map == nullptr) {
-    boot_rom.map = GetUnownedMap(GetBootRom().GetMap());
-  }
-  const absl::Status status =
-      debugger_.AddModule(kBootRomModuleId, std::move(boot_rom));
+  const absl::Status status = debugger_.AddModule(kBootRomModuleId, boot_rom_);
   CHECK(status.ok()) << status;
   return absl::OkStatus();
 }
@@ -134,10 +139,7 @@ OzzyHost::RunResult OzzyHost::Run(absl::Duration time) {
   RunResult result;
   result.cycles = ozzy_->Run(time);
   result.power_request = power_request_;
-  // The processor's stopped cores are from its last Execute, which a Run of
-  // no cycles doesn't call.
-  result.stopped =
-      result.cycles > 0 && ozzy_->GetProcessor()->GetStoppedCores() != 0;
+  result.stopped = ozzy_->GetProcessor()->GetStoppedCores() != 0;
   return result;
 }
 
@@ -229,6 +231,10 @@ DiskDrive* OzzyHost::GetRunningDrive(int drive) {
 
 absl::Status OzzyHost::SetModuleMap(std::string_view name,
                                     std::string_view path) {
+  if (absl::EqualsIgnoreCase(name, kBootRomModuleName)) {
+    return absl::InvalidArgumentError(
+        absl::StrCat(kBootRomModuleName, "'s map is built in."));
+  }
   gb::FileSystem* const file_system = context_.GetPtr<gb::FileSystem>();
   if (file_system == nullptr) {
     return absl::FailedPreconditionError(
@@ -248,9 +254,7 @@ absl::Status OzzyHost::SetModuleMap(std::string_view name,
       continue;
     }
     if (!MapFits(*map, *module)) {
-      return absl::InvalidArgumentError(absl::StrCat(
-          path, " has ", map->GetSegments().size(), " segments, but ",
-          module->name, " has ", module->segments.size(), "."));
+      return MapDoesntFitError(path, *map, *module);
     }
     ids.push_back(id);
   }
@@ -302,19 +306,11 @@ void OzzyHost::AddDebugPortModule(const DebugPortModule& record) {
   }
 }
 
-std::shared_ptr<const ProgramMap> OzzyHost::FindGivenMap(
-    const DebugModule& module) {
-  auto it = module_maps_.find(absl::AsciiStrToUpper(module.name));
-  if (it == module_maps_.end() || !MapFits(*it->second, module)) {
-    return nullptr;
-  }
-  return it->second;
-}
-
 std::shared_ptr<const ProgramMap> OzzyHost::FindModuleMap(
     const DebugModule& module, int drive) {
-  if (std::shared_ptr<const ProgramMap> map = FindGivenMap(module)) {
-    return map;
+  if (auto it = module_maps_.find(absl::AsciiStrToUpper(module.name));
+      it != module_maps_.end() && MapFits(*it->second, module)) {
+    return it->second;
   }
   if (std::optional<ProgramMap> map = ReadDiskMap(drive, module.name);
       map.has_value() && MapFits(*map, module)) {

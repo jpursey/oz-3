@@ -56,6 +56,9 @@ class RegistersView final : public View {
   // Clear).
   void Show(const Debugger* debugger, const Processor* processor, int core);
 
+  // Makes `core` the current core, while the view shows a processor.
+  void SetCore(int core);
+
   // Shows nothing, and forgets the processor.
   void Clear();
 
