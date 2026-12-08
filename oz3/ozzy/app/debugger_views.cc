@@ -17,7 +17,7 @@ DebuggerViews::DebuggerViews(ViewSet* views, CommandRegistry* commands,
                              SourceFiles* source_files)
     : views_(views),
       code_view_(&target_, debugger, source_files),
-      modules_view_(debugger, source_files,
+      modules_view_(&target_, debugger, source_files,
                     std::bind_front(&DebuggerViews::ShowFile, this),
                     std::bind_front(&DebuggerViews::ShowCode, this)) {
   AddView(&modules_view_, {.area = ViewArea::kLeft, .tab = "Modules"});

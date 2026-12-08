@@ -21,6 +21,7 @@
 #include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debug_text.h"
 #include "oz3/debugger/debugger.h"
+#include "oz3/ozzy/app/modules_view.h"
 #include "oz3/ozzy/machine/boot_rom.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
@@ -332,6 +333,14 @@ TEST_F(DebuggerViewsTest, ShowFileShowsTheCodeViewAndItsTab) {
   ASSERT_TRUE(location.ok()) << location.status();
   EXPECT_EQ(FormatLocation(*location),
             absl::StrCat("\"ROM\"[\"", kBootRomFile, "\":1]"));
+
+  // It shows the file as before through a restart, once the Ozzy runs again.
+  debugger_views.SetOff();
+  debugger_views.SetRunning();
+  views_.SetShown(code, false);
+  debugger_views.ShowFile(0, 0);
+  EXPECT_TRUE(views_.IsDrawn(code));
+  EXPECT_TRUE(debugger_views.GetSelectedCode().ok());
 }
 
 TEST_F(DebuggerViewsTest, OffDropsTheStopBeforeTheNextUpdate) {
@@ -363,6 +372,20 @@ TEST_F(DebuggerViewsTest, OffDropsTheStopBeforeTheNextUpdate) {
   views_.Update();
   EXPECT_EQ(GetRowText(GetMemory()->GetText({.columns = 8, .rows = 1}), 0),
             "0:0000  ");
+
+  // The modules view lists none of the old Ozzy's modules, though the
+  // debugger still has them as the target goes off.
+  DebugModule module = {.name = "DATA"};
+  module.segments.push_back({.bank = 0, .address = 0x3000, .size = 0x10});
+  ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
+  views_.Update();
+  EXPECT_EQ(GetRowText(GetModules()->GetText({.columns = 8, .rows = 1}), 0),
+            "  DATA 1");
+  debugger_views.EndStop();
+  debugger_views.SetOff();
+  debugger_views.SetRunning();
+  EXPECT_EQ(GetRowText(GetModules()->GetText({.columns = 22, .rows = 1}), 0),
+            ModulesView::kNoModulesText);
 }
 
 }  // namespace
