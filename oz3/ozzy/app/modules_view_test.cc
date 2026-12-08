@@ -14,7 +14,6 @@
 
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
-#include "gb/base/unicode.h"
 #include "gb/file/file_system.h"
 #include "gb/file/memory_file_protocol.h"
 #include "gb/parse/parse_error.h"
@@ -62,16 +61,12 @@ constexpr int kTestId = 1;
 constexpr int kDataId = 2;
 constexpr int kCopyId = 3;
 
-// Returns the line of a module, open or closed, whose name and id are `text`.
+// Returns the line of an open or closed module, whose name and id are `text`.
 std::string Open(std::string_view text) {
-  std::string line;
-  gb::AppendUtf8(&line, ModulesView::kOpenMark);
-  return absl::StrCat(line, " ", text);
+  return Utf8({ModulesView::kOpenMark, U' '}) + std::string(text);
 }
 std::string Closed(std::string_view text) {
-  std::string line;
-  gb::AppendUtf8(&line, ModulesView::kClosedMark);
-  return absl::StrCat(line, " ", text);
+  return Utf8({ModulesView::kClosedMark, U' '}) + std::string(text);
 }
 
 // A file Enter asked to show: its module's id and its index in the map.

@@ -25,6 +25,14 @@ namespace {
 // The cells a file is indented by, under its module.
 constexpr std::string_view kFileIndent = "    ";
 
+// Returns the source files of `module`'s map, or none if it has no map.
+absl::Span<const std::string> GetFiles(const DebugModule& module) {
+  if (module.map == nullptr) {
+    return {};
+  }
+  return module.map->GetFiles();
+}
+
 }  // namespace
 
 ModulesView::ModulesView(const Debugger* debugger, SourceFiles* source_files,
@@ -45,10 +53,7 @@ void ModulesView::Update() {
   for (const int id : debugger_->GetModuleIds()) {
     const DebugModule* const module = debugger_->GetModule(id);
     const bool open = !closed_.contains(module->name);
-    absl::Span<const std::string> files;
-    if (module->map != nullptr) {
-      files = module->map->GetFiles();
-    }
+    const absl::Span<const std::string> files = GetFiles(*module);
     std::string text;
     if (files.empty()) {
       text = " ";
@@ -79,7 +84,7 @@ void ModulesView::Update() {
   // above its files, or else the same line.
   const int count = static_cast<int>(lines.size());
   int selected = std::min(selected_line_, count - 1);
-  if (selected_line_ < static_cast<int>(lines_.size())) {
+  if (!lines_.empty()) {
     const Line& old = lines_[selected_line_];
     for (int line = 0; line < count; ++line) {
       if (lines[line].module != old.module) {
@@ -161,7 +166,7 @@ void ModulesView::SetOpen(bool open) {
 
   // A module without files neither opens nor closes.
   const DebugModule* const module = debugger_->GetModule(lines_[line].module);
-  if (module->map == nullptr || module->map->GetFiles().empty()) {
+  if (GetFiles(*module).empty()) {
     return;
   }
   if (open) {
@@ -210,10 +215,7 @@ void ModulesView::LayOutText(TextContent& content) const {
   for (int row = 0; row < count; ++row) {
     const Line& line = lines_[top + row];
     WriteText(content, {.row = row}, line.text);
-    uint8_t attributes = 0;
-    if (line.faint) {
-      attributes = kTextFaint;
-    }
+    uint8_t attributes = line.faint ? kTextFaint : 0;
     if (top + row == selected_line_) {
       attributes |= kTextInverse;
     }
