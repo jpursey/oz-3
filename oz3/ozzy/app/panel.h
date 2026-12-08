@@ -94,18 +94,9 @@ class Panel final {
   //----------------------------------------------------------------------------
 
   // Opens or closes the panel, its views being the set's tool views (see
-  // ViewSet::SetToolViewsShown), focusing the prompt or the main view. Ends a
-  // temporary opening (see OpenTemporarily), as does the panel key.
+  // ViewSet::SetToolViewsShown), focusing the prompt or the main view.
   void SetOpen(bool open);
   bool IsOpen() const { return views_.AreToolViewsShown(); }
-
-  // Opens the panel for a while, as a stop in the debugger does: if it is
-  // closed, it opens it, and CloseIfTemporary closes it again, unless anything
-  // opens or closes it in between (SetOpen, or the panel key), or
-  // ForgetTemporary is called. If it is open, it does nothing.
-  void OpenTemporarily();
-  void CloseIfTemporary();
-  void ForgetTemporary() { temporary_ = false; }
 
   // Asks for the main view to have focus once it takes keys, as when the app
   // runs on from a stop: as the next frame's keys are handled, before any is
@@ -183,10 +174,6 @@ class Panel final {
   // Set by the quit key and the quit command, which end the app once the
   // frame's keys are handled.
   bool quit_ = false;
-
-  // Whether OpenTemporarily opened the panel, and nothing has opened or closed
-  // it since.
-  bool temporary_ = false;
 
   // Whether FocusMainViewOnceItTakesKeys asked for focus, which the next
   // HandleKeys settles.
