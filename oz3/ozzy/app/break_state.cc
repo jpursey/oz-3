@@ -20,7 +20,6 @@
 #include "oz3/core/processor.h"
 #include "oz3/debugger/debug_text.h"
 #include "oz3/devices/keyboard/keyboard.h"
-#include "oz3/ozzy/app/registers_view.h"
 #include "oz3/ozzy/app/run_state.h"
 
 namespace oz3 {
@@ -62,7 +61,7 @@ void BreakState::OnEnter() {
   for (const DebugStop& stop : stops) {
     lines.push_back(absl::StrCat(
         "Core ", stop.core, " is ",
-        DescribeCore(*debugger_, *processor->GetCore(stop.core)), "."));
+        FormatCoreState(*debugger_, *processor->GetCore(stop.core)), "."));
   }
   Context().GetPtr<LogView>()->AddLines(absl::StrJoin(lines, "\n"));
   debugger_views_->Show(debugger_, processor, core_);
@@ -191,7 +190,7 @@ absl::StatusOr<std::string> BreakState::RunCore(const CommandArgs& args) {
   core_ = static_cast<int>(value);
   debugger_views_->SetCore(core_);
   return absl::StrCat("Core ", core_, " is the current core, ",
-                      DescribeCore(*debugger_, *processor->GetCore(core_)),
+                      FormatCoreState(*debugger_, *processor->GetCore(core_)),
                       ".");
 }
 

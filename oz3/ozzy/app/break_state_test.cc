@@ -222,6 +222,11 @@ TEST_F(BreakStateTest, RestartRunsTheNewOzzyAndKeepsThePanel) {
   CreateStates();
   StopAtFirstBreak();
   EXPECT_EQ(Run("restart"), "The Ozzy restarted.");
+
+  // The restart took the stop back from the debugger's views, so they read
+  // nothing of the old Ozzy, even before the state leaves.
+  panel_.GetViews()->Update();
+  EXPECT_EQ(FindDrawnView("registers"), nullptr);
   states_->Update(kFrameTime);
   EXPECT_TRUE(IsActive<RunState>());
   EXPECT_TRUE(panel_.IsOpen());

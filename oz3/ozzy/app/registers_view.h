@@ -17,16 +17,8 @@
 
 namespace oz3 {
 
-// Returns where `core` of the processor `debugger` is attached to is, for the
-// user, while the processor is stopped: at an address while it is before an
-// instruction ("at \"OZOS.SYS\"[MAIN+2] (2:1012), main.oza:12", the address
-// as in its module if it is in one, and the source line that wrote it if its
-// module's map says), partway through the instruction at an address, idle,
-// waiting, starting an interrupt, or returning from one.
-std::string DescribeCore(const Debugger& debugger, const CpuCore& core);
-
 // The registers of a stopped processor's current core ("registers"): where it
-// is (see DescribeCore), its registers in hexadecimal, its status flags, and
+// is (see FormatCoreState), its registers in hexadecimal, its status flags, and
 // its banks, then a line for each other core saying where it is. It takes no
 // keys.
 //

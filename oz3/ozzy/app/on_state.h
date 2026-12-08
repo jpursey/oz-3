@@ -40,14 +40,16 @@ class OnState final : public gb::GameState {
   using Contract =
       gb::ContextContract<kConstraintOzzyHost, kConstraintPanel,
                           kConstraintCommandRegistry, kConstraintMachineView,
-                          kConstraintAppPowerOnCallback>;
+                          kConstraintAppPowerOnCallback,
+                          kConstraintDebuggerViews>;
   using ParentStates = gb::NoGameStates;
   using Lifetime = gb::ActiveGameStateLifetime;
 
   OnState() = default;
 
   // Powers the Ozzy off and on again, staying in this state and its child, so
-  // its commands stay registered. If it doesn't power on, it changes to
+  // its commands stay registered. The debugger's views give back any stop
+  // first, as it is the old Ozzy's. If it doesn't power on, it changes to
   // OffState, and returns the error for the user, which the caller shows.
   absl::Status Restart();
 
@@ -73,6 +75,7 @@ class OnState final : public gb::GameState {
   Panel* panel_ = nullptr;
   MachineView* machine_view_ = nullptr;
   OzzyPowerOnCallback* power_on_callback_ = nullptr;
+  DebuggerViews* debugger_views_ = nullptr;
   std::vector<CommandRegistration> command_registrations_;
 };
 

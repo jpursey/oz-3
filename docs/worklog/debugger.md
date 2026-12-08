@@ -1465,8 +1465,12 @@ Depends on: CL9, CL11, CL22.
 
 - `RegistersView`, in `DebuggerViews`, which holds the debugger's views and
   where each goes: the `Debug` tab on the right, and enables them while
-  `BreakState` has given it a stop. The machine view takes no keys while
-  stopped, so F6 passes over it.
+  `BreakState` has given it a stop, which `OnState` takes back before a
+  restart. The machine view takes no keys while stopped, so F6 passes over
+  it.
+- `debugger`: `FormatCoreState` (`debug_text.h`), where a core is, which the
+  view, the log, and `core` say. `core`: where a core partway through an
+  instruction fetched it (`CpuCore::GetInstructionAddress`).
 - Manual: the registers view, and the debugger's views in break mode, in the
   Debugging section.
 
@@ -1474,9 +1478,10 @@ Depends on: CL9, CL11, CL22.
 - Standard checks.
 - Unit tests, with `view_testing.h`: the registers view's text at a stop, with
   one core and with several, cores partway through an instruction, and each
-  core's state; the view drawn only in break mode; F6 passing over the machine
-  view; and `view` hiding the view through later stops, in and out of break
-  mode.
+  core's state (`FormatCoreState`, in `debug_text_test.cc`); the view drawn
+  only in break mode, and given back before a restart; F6 passing over the
+  machine view; and `view` hiding the view through later stops, in and out of
+  break mode.
 - By hand: the registers at a stop in `ozzyterm` (left for the user).
 
 ### CL20 [x] program, asm, debugger, ozzy/machine: Built-in source

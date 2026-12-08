@@ -41,6 +41,7 @@ void OnState::OnEnter() {
   panel_ = Context().GetPtr<Panel>();
   machine_view_ = Context().GetPtr<MachineView>();
   power_on_callback_ = Context().GetPtr<OzzyPowerOnCallback>();
+  debugger_views_ = Context().GetPtr<DebuggerViews>();
   if (const absl::Status status = PowerOn(); !status.ok()) {
     panel_->ShowError(status.message());
     return;
@@ -80,6 +81,7 @@ void OnState::OnExit() {
 }
 
 absl::Status OnState::Restart() {
+  debugger_views_->Clear();
   PowerOff();
   return PowerOn();
 }
