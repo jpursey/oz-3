@@ -129,6 +129,13 @@ class DebugCommandsTest : public AppStateTest {
     ASSERT_TRUE(IsActive<OnState>());
   }
 
+  // Gives the debugger's views the processor, as a stop does, and opens the
+  // panel.
+  void ShowStop() {
+    debugger_views_->Show(debugger(), host_->GetOzzy()->GetProcessor(), 0);
+    panel_.SetOpen(true);
+  }
+
   Debugger* debugger() { return host_->GetDebugger(); }
 
   std::unique_ptr<AsmProgram> program_;
@@ -413,23 +420,15 @@ TEST_F(DebugCommandsTest, ModuleMapErrors) {
 // stopped once ShowStop is called.
 class MemCommandTest : public DebugCommandsTest {
  protected:
-  // Gives the debugger's views the processor, as a stop does, and opens the
-  // panel.
-  void ShowStop() {
-    debugger_views_->Show(debugger(), host_->GetOzzy()->GetProcessor(), 0);
-    panel_.SetOpen(true);
-  }
-
   // Returns the memory view's first row, at 8 columns, if it is drawn, or
   // "<not drawn>".
   std::string GetMemoryRow() {
-    for (const View* const view : panel_.GetViews()->GetDrawn()) {
-      if (view->GetName() == "memory") {
-        panel_.GetViews()->Update();
-        return GetRowText(view->GetText({.columns = 8, .rows = 1}), 0);
-      }
+    View* const memory = FindView("memory");
+    if (!panel_.GetViews()->IsDrawn(memory)) {
+      return "<not drawn>";
     }
-    return "<not drawn>";
+    panel_.GetViews()->Update();
+    return GetRowText(memory->GetText({.columns = 8, .rows = 1}), 0);
   }
 };
 
@@ -488,20 +487,10 @@ class CodeCommandTest : public DebugCommandsTest {
     panel_.SetOpen(true);
   }
 
-  // Returns the code view.
-  View* GetCodeView() {
-    for (View* const view : panel_.GetViews()->GetViews()) {
-      if (view->GetName() == "code") {
-        return view;
-      }
-    }
-    return nullptr;
-  }
-
   // Returns row `row` of the code view's text, at 24 columns, if it is drawn,
   // or "<not drawn>".
   std::string GetCodeRow(int row) {
-    View* const code = GetCodeView();
+    View* const code = FindView("code");
     if (!panel_.GetViews()->IsDrawn(code)) {
       return "<not drawn>";
     }
@@ -575,9 +564,9 @@ TEST_F(CodeCommandTest, KeysToggleAndSwitchAtTheSelectedSourceLine) {
 }
 
 TEST_F(CodeCommandTest, KeysAtALabelInDisassembly) {
-  debugger_views_->Show(debugger(), host_->GetOzzy()->GetProcessor(), 0);
+  ShowStop();
   Run("code \"A\"[LOOP]");
-  View* const code = GetCodeView();
+  View* const code = FindView("code");
   ASSERT_TRUE(code->HandleKey(kKeyTab));
   EXPECT_EQ(RunHotKey(kKeyF9), "Breakpoint 1: \"A\"[LOOP], set at 1:1001.");
 }
