@@ -85,22 +85,42 @@ class MemoryViewTest : public ::testing::Test {
     start_ = {.bank = segment.bank, .address = segment.address};
   }
 
-  // Sets the target live, as the processor is stopped, and updates `view`.
-  void ShowLive(MemoryView& view) {
-    target_.SetLive(&debugger_, processor_, 0);
+  // Sets the target stopped, as the processor is, and updates `view`.
+  void ShowStopped(MemoryView& view) {
+    target_.SetStopped(&debugger_, processor_, 0);
     view.Update();
   }
 
-  // Sets the target frozen, as the processor runs on, and updates `view`.
-  void ShowFrozen(MemoryView& view) {
-    target_.Freeze();
+  // Sets the target running, as it powers on, and updates `view`.
+  void ShowRunning(MemoryView& view) {
+    target_.SetRunning();
     view.Update();
   }
 
-  // Sets the target to none, and updates `view`.
-  void ShowNone(MemoryView& view) {
-    target_.Clear();
+  // Ends the target's stop, as the processor runs on, and updates `view`.
+  void ShowEndStop(MemoryView& view) {
+    target_.EndStop();
     view.Update();
+  }
+
+  // Sets the target off, and updates `view`.
+  void ShowOff(MemoryView& view) {
+    target_.SetOff();
+    view.Update();
+  }
+
+  // Returns the attributes of every cell of `view`'s text at `size`.
+  static std::vector<uint8_t> GetAttributes(const MemoryView& view,
+                                            TextSize size) {
+    const TextContent& content = view.GetText(size);
+    std::vector<uint8_t> attributes;
+    for (int row = 0; row < size.rows; ++row) {
+      const std::vector<uint8_t> row_attributes =
+          GetRowAttributes(content, row);
+      attributes.insert(attributes.end(), row_attributes.begin(),
+                        row_attributes.end());
+    }
+    return attributes;
   }
 
   // Returns the words of bank `bank` from `address`, which it must have.
@@ -152,22 +172,53 @@ TEST_F(MemoryViewTest, Properties) {
   EXPECT_EQ(view.GetAddress(), DebugAddress());
 }
 
-TEST_F(MemoryViewTest, NoStopSaysSo) {
-  // With no stop, it says so in one line, and takes no keys.
+TEST_F(MemoryViewTest, OffSaysItIsntStopped) {
+  // Off, it says the Ozzy isn't stopped, faint, and takes no keys.
   MemoryView view(&target_);
+  view.Update();
   EXPECT_THAT(GetText(view, 2), ElementsAre("The Ozzy isn't stopped.", ""));
+  EXPECT_THAT(GetAttributes(view, {.columns = 23, .rows = 1}),
+              Each(kTextFaint));
   EXPECT_FALSE(view.TakesKeys());
   EXPECT_FALSE(view.HandleKey(kKeyDown));
   EXPECT_EQ(GetAddressText(view), "0:0000");
+}
 
-  // And again once the Ozzy is gone, not faint.
-  ShowLive(view);
-  ShowFrozen(view);
-  ShowNone(view);
-  const TextContent& content = view.GetText({.columns = 23, .rows = 1});
-  EXPECT_THAT(GetTrimmedRows(content), ElementsAre("The Ozzy isn't stopped."));
-  EXPECT_THAT(GetRowAttributes(content, 0), Each(0));
+TEST_F(MemoryViewTest, RunningBeforeAStopSaysItIsntStopped) {
+  MemoryView view(&target_);
+  ShowRunning(view);
+  EXPECT_THAT(GetText(view, 1), ElementsAre("The Ozzy isn't stopped."));
+  EXPECT_THAT(GetAttributes(view, {.columns = 23, .rows = 1}),
+              Each(kTextFaint));
   EXPECT_FALSE(view.TakesKeys());
+}
+
+TEST_F(MemoryViewTest, OffAfterAStopDropsItAndStartsAgain) {
+  MemoryView view(&target_);
+  ShowStopped(view);
+  view.MoveTo({.bank = 1, .address = 0x2000});
+  ShowEndStop(view);
+  ShowOff(view);
+  EXPECT_THAT(GetText(view, 1), ElementsAre("The Ozzy isn't stopped."));
+  EXPECT_EQ(GetAddressText(view), "0:0000");
+
+  // Home goes back to the start too.
+  ShowStopped(view);
+  EXPECT_TRUE(view.HandleKey(kKeyDown));
+  EXPECT_TRUE(view.HandleKey(kKeyHome));
+  EXPECT_EQ(GetAddressText(view), "0:0000");
+}
+
+TEST_F(MemoryViewTest, RestartDropsTheOldOzzy) {
+  // A restart is off and running again before the view is next updated, so
+  // only the view's own Update at off is between them.
+  MemoryView view(&target_);
+  ShowStopped(view);
+  view.MoveTo({.bank = 1, .address = 0x2000});
+  ShowOff(view);
+  ShowRunning(view);
+  EXPECT_THAT(GetText(view, 1), ElementsAre("The Ozzy isn't stopped."));
+  EXPECT_EQ(GetAddressText(view), "0:0000");
 }
 
 TEST_F(MemoryViewTest, WordsCharactersAndLabels) {
@@ -176,7 +227,7 @@ TEST_F(MemoryViewTest, WordsCharactersAndLabels) {
   absl::c_copy(after,
                GetMem(start_.bank, start_.address + kDataWords, 4).begin());
   MemoryView view(&target_);
-  ShowLive(view);
+  ShowStopped(view);
   view.MoveTo(start_);
   const int bank = start_.bank;
   const int address = start_.address;
@@ -215,7 +266,7 @@ TEST_F(MemoryViewTest, WordsCharactersAndLabels) {
 
 TEST_F(MemoryViewTest, LabelsCutOffAtTheLastRow) {
   MemoryView view(&target_);
-  ShowLive(view);
+  ShowStopped(view);
   view.MoveTo(start_);
   EXPECT_THAT(GetText(view, 1),
               ElementsAre(absl::StrFormat("%X:%04X  MAIN:", start_.bank,
@@ -227,7 +278,7 @@ TEST_F(MemoryViewTest, WordsWithNoMemory) {
   const uint16_t words[] = {0x4241, 0x4443, 0x4645, 0x4847};
   absl::c_copy(words, GetMem(0, 0xEFFC, 4).begin());
   MemoryView view(&target_);
-  ShowLive(view);
+  ShowStopped(view);
   view.MoveTo({.bank = 0, .address = 0xEFFC});
   EXPECT_THAT(GetText(view, 1),
               ElementsAre("0:EFFC  4241 4443 4645 4847 ---- ---- ---- ----  "
@@ -236,7 +287,7 @@ TEST_F(MemoryViewTest, WordsWithNoMemory) {
 
 TEST_F(MemoryViewTest, KeysScroll) {
   MemoryView view(&target_);
-  ShowLive(view);
+  ShowStopped(view);
   view.MoveTo({.bank = 1, .address = 0x1000});
 
   // A page is the rows laid out: 4, with no labels in bank 1.
@@ -271,7 +322,7 @@ TEST_F(MemoryViewTest, KeysScroll) {
 TEST_F(MemoryViewTest, PageIsTheRowsOfWordsLaidOut) {
   // The labels take 4 of the 6 lines.
   MemoryView view(&target_);
-  ShowLive(view);
+  ShowStopped(view);
   view.MoveTo(start_);
   GetText(view, 6);
   EXPECT_TRUE(view.HandleKey(kKeyPageDown));
@@ -280,7 +331,7 @@ TEST_F(MemoryViewTest, PageIsTheRowsOfWordsLaidOut) {
 
 TEST_F(MemoryViewTest, ScrollingWrapsInTheBankAndStopsAtTheBanks) {
   MemoryView view(&target_);
-  ShowLive(view);
+  ShowStopped(view);
   EXPECT_TRUE(view.HandleKey(kKeyUp));
   EXPECT_EQ(GetAddressText(view), "0:FFF8");
   EXPECT_TRUE(view.HandleKey(kKeyDown));
@@ -294,57 +345,54 @@ TEST_F(MemoryViewTest, ScrollingWrapsInTheBankAndStopsAtTheBanks) {
 
 TEST_F(MemoryViewTest, AddressKeptThroughStops) {
   MemoryView view(&target_);
-  ShowLive(view);
+  ShowStopped(view);
   view.MoveTo({.bank = 1, .address = 0x2000});
   EXPECT_TRUE(view.HandleKey(kKeyDown));
-  ShowFrozen(view);
-  ShowNone(view);
-  ShowLive(view);
+  ShowEndStop(view);
+  ShowStopped(view);
   EXPECT_EQ(GetAddressText(view), "1:2008");
   EXPECT_THAT(GetText(view, 1)[0], StartsWith("1:2008  "));
   EXPECT_TRUE(view.HandleKey(kKeyHome));
   EXPECT_EQ(GetAddressText(view), "1:2000");
 }
 
-TEST_F(MemoryViewTest, FrozenKeepsTheStopFaint) {
+TEST_F(MemoryViewTest, RunningOnKeepsTheStopFaint) {
   MemoryView view(&target_);
   ViewInSet in_set(&view);
-  ShowLive(view);
+  ShowStopped(view);
   view.MoveTo({.bank = 1, .address = 0x2000});
   const std::vector<std::string> stopped = GetText(view, 3);
+  EXPECT_THAT(GetAttributes(view, {.columns = 8, .rows = 3}), Each(0));
   in_set.Changed();
 
-  // Frozen, the lines stay as they were, faint, though memory changes, and it
-  // takes no keys.
-  ShowFrozen(view);
+  // Running on, the lines stay as they were, faint, though memory changes, and
+  // it takes no keys.
+  ShowEndStop(view);
   EXPECT_TRUE(in_set.Changed());
   GetMem(1, 0x2000, 1)[0] = 0x1234;
   view.Update();
   EXPECT_FALSE(in_set.Changed());
   EXPECT_EQ(GetText(view, 3), stopped);
-  const TextContent& content = view.GetText({.columns = 65, .rows = 3});
-  for (int row = 0; row < content.size.rows; ++row) {
-    EXPECT_THAT(GetRowAttributes(content, row), Each(kTextFaint)) << row;
-  }
+  EXPECT_THAT(GetAttributes(view, {.columns = 80, .rows = 3}),
+              Each(kTextFaint));
   EXPECT_FALSE(view.TakesKeys());
   EXPECT_FALSE(view.HandleKey(kKeyDown));
   EXPECT_EQ(GetAddressText(view), "1:2000");
 
-  // The next stop is live again, and not faint.
-  ShowLive(view);
+  // The next stop reads it again, not faint.
+  ShowStopped(view);
   EXPECT_TRUE(in_set.Changed());
   EXPECT_THAT(GetText(view, 1)[0], StartsWith("1:2000  1234 "));
-  EXPECT_THAT(GetRowAttributes(view.GetText({.columns = 8, .rows = 1}), 0),
-              Each(0));
+  EXPECT_THAT(GetAttributes(view, {.columns = 8, .rows = 1}), Each(0));
   EXPECT_TRUE(view.TakesKeys());
 }
 
-TEST_F(MemoryViewTest, FrozenBeforeItWasDrawnKeepsTheStop) {
+TEST_F(MemoryViewTest, RunningOnBeforeItWasDrawnKeepsTheStop) {
   MemoryView view(&target_);
   view.MoveTo({.bank = 1, .address = 0x2000});
   GetMem(1, 0x2000, 1)[0] = 0x4241;
-  ShowLive(view);
-  ShowFrozen(view);
+  ShowStopped(view);
+  ShowEndStop(view);
   GetMem(1, 0x2000, 1)[0] = 0;
   EXPECT_THAT(GetText(view, 1)[0], StartsWith("1:2000  4241 "));
 }
@@ -352,7 +400,7 @@ TEST_F(MemoryViewTest, FrozenBeforeItWasDrawnKeepsTheStop) {
 TEST_F(MemoryViewTest, ChangesOnlyWhenWhatItShowsChanges) {
   MemoryView view(&target_);
   ViewInSet in_set(&view);
-  ShowLive(view);
+  ShowStopped(view);
   view.MoveTo({.bank = 1, .address = 0x2000});
   GetText(view, 2);
   in_set.Changed();

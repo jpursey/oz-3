@@ -7,6 +7,7 @@
 #define OZ3_OZZY_APP_MEMORY_VIEW_H_
 
 #include <cstdint>
+#include <string_view>
 #include <vector>
 
 #include "oz3/debugger/debug_location.h"
@@ -30,12 +31,15 @@ class MemoryView final : public View {
   // The words of each row.
   static constexpr int kRowWords = 8;
 
+  // The line the view shows while it has nothing read at a stop.
+  static constexpr std::string_view kNotStoppedText = "The Ozzy isn't stopped.";
+
   // Creates the view of `target`, which must outlive this, from 0:0000.
   explicit MemoryView(const DebugTarget* target);
 
   // Shows memory from `address`, whose bank must be a memory bank's index,
-  // and makes it where Home goes back to. A view that isn't live shows it
-  // once it is.
+  // and makes it where Home goes back to. Unless the Ozzy is stopped, it is
+  // shown from the next stop, and an Ozzy off goes back to 0:0000.
   void MoveTo(DebugAddress address);
 
   // Returns the address of the first row.
@@ -58,16 +62,18 @@ class MemoryView final : public View {
   // A line of the view's text, a cell each character.
   using Line = std::vector<TextCell>;
 
-  // Lines of the view's text, and how many of them are rows of words.
+  // Lines of the view's text, how many of them are rows of words, and whether
+  // they were read at a stop.
   struct Lines {
     bool operator==(const Lines&) const = default;
 
     std::vector<Line> lines;
     int rows = 0;
+    bool read = false;
   };
 
   // Returns the first `count` lines of the target's memory from the view's
-  // address. The target must be live.
+  // address. The target must be stopped.
   Lines ReadLines(int count) const;
 
   // Appends a line to `lines` for each label at `address` in its module's map.
@@ -85,10 +91,11 @@ class MemoryView final : public View {
   const DebugTarget* const target_;
   DebugAddress address_;
   DebugAddress home_;
-  bool faint_ = false;
+  bool faint_ = true;
 
-  // The lines last read, or the none line, which a live view reads again as
-  // it lays them out at a new size. Their rows of words are a page.
+  // The lines last read, or the not stopped line, which the view reads again
+  // as it lays them out at a new size at a stop. Their rows of words are a
+  // page.
   mutable Lines lines_;
 };
 

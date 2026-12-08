@@ -1664,20 +1664,22 @@ Depends on: CL12, CL16, CL20.
 Depends on: CL24.
 
 - `MemoryView`, reading a `DebugTarget`: 8 words a row from its address,
-  with their bytes as characters and the labels in its modules' maps, while
-  live; the last lines it read, faint, while frozen; and the one line of
-  `DebugTarget::kNoneText` with none, which the registers view shows too. It
-  keeps the address of its first row, and takes keys only while live: rows,
-  pages, memory pages (1000h words), banks, and Home. Nothing constructs it
-  outside its tests until CL14.
+  with their bytes as characters and the labels in its modules' maps, read
+  while the Ozzy is stopped. While it runs, the view keeps what it read at the
+  last stop, faint, or with nothing read says `The Ozzy isn't stopped.`,
+  faint; off, it drops what it read and goes back to 0:0000. It takes keys
+  only at a stop: rows, pages, memory pages (1000h words), banks, and Home.
+  Nothing constructs it outside its tests until CL14.
 
 **Verify**
 - Standard checks.
 - Unit tests, with `view_testing.h`: the view's text with memory across a
   module's end, labels, words of single and packed characters, and words with
-  no memory; scrolling by rows, pages, memory pages, and banks, and Home;
-  faint and taking no keys while frozen, and live again at the next stop; its
-  one line with none; and its address kept through them all.
+  no memory; scrolling by rows, pages, memory pages, and banks, and Home; off,
+  running before a stop, stopped, running on after a stop (kept, faint, and
+  taking no keys), off after a stop (dropped), and a restart (off and running
+  with only the view's own Update between); and its address kept through
+  stops.
 
 ### CL14 [ ] ozzy/app, manual: The memory view
 

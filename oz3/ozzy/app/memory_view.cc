@@ -52,21 +52,23 @@ void AppendByte(std::vector<TextCell>& line, uint8_t byte) {
   }
 }
 
-// The rows a live view reads before it was ever laid out, so it has a stop's
-// lines to keep if it is frozen before it is drawn.
+// The rows the view reads at a stop before it was ever laid out, so it has the
+// stop's lines to keep as the Ozzy runs on, if it isn't drawn until then.
 constexpr int kUnlaidRows = 16;
 
-// Returns the line the view shows with no stop.
-std::vector<TextCell> MakeNoneLine() {
+// Returns the line the view shows with nothing read at a stop.
+std::vector<TextCell> MakeNotStoppedLine() {
   std::vector<TextCell> line;
-  AppendText(line, DebugTarget::kNoneText);
+  AppendText(line, MemoryView::kNotStoppedText);
   return line;
 }
 
 }  // namespace
 
 MemoryView::MemoryView(const DebugTarget* target)
-    : View("memory"), target_(target), lines_({.lines = {MakeNoneLine()}}) {}
+    : View("memory"),
+      target_(target),
+      lines_({.lines = {MakeNotStoppedLine()}}) {}
 
 void MemoryView::MoveTo(DebugAddress address) {
   CHECK(address.bank >= 0 && address.bank < kMaxMemoryBanks)
@@ -83,12 +85,22 @@ void MemoryView::SetAddress(DebugAddress address) {
 }
 
 void MemoryView::Update() {
-  switch (target_->GetMode()) {
-    case DebugTarget::Mode::kNone:
-      SetFaint(false);
-      SetLines({.lines = {MakeNoneLine()}});
+  switch (target_->GetState()) {
+    case DebugTarget::State::kOff:
+      // A new Ozzy is shown from where the view starts.
+      SetFaint(true);
+      SetLines({.lines = {MakeNotStoppedLine()}});
+      home_ = {};
+      SetAddress({});
       return;
-    case DebugTarget::Mode::kLive: {
+    case DebugTarget::State::kRunning:
+      // What was read at the last stop stays, faint.
+      SetFaint(true);
+      if (!lines_.read) {
+        SetLines({.lines = {MakeNotStoppedLine()}});
+      }
+      return;
+    case DebugTarget::State::kStopped: {
       SetFaint(false);
       int rows = GetLaidOutSize().rows;
       if (rows == 0) {
@@ -97,9 +109,6 @@ void MemoryView::Update() {
       SetLines(ReadLines(rows));
       return;
     }
-    case DebugTarget::Mode::kFrozen:
-      SetFaint(true);
-      return;
   }
 }
 
@@ -118,7 +127,7 @@ void MemoryView::SetLines(Lines lines) {
 }
 
 bool MemoryView::TakesKeys() const {
-  return target_->GetMode() == DebugTarget::Mode::kLive;
+  return target_->GetState() == DebugTarget::State::kStopped;
 }
 
 bool MemoryView::HandleKey(uint16_t key) {
@@ -171,9 +180,9 @@ TextSize MemoryView::GetPreferredTextSize(TextSize max) const {
 }
 
 void MemoryView::LayOutText(TextContent& content) const {
-  // Update reads a live view at the size it was last laid out, so it is read
+  // Update reads a stop at the size the view was last laid out, so it is read
   // here only at a new size.
-  if (target_->GetMode() == DebugTarget::Mode::kLive &&
+  if (target_->GetState() == DebugTarget::State::kStopped &&
       static_cast<int>(lines_.lines.size()) != content.size.rows) {
     lines_ = ReadLines(content.size.rows);
   }
@@ -197,8 +206,8 @@ void MemoryView::AppendLabels(DebugAddress address,
                               std::vector<Line>& lines) const {
   // A label at a segment's end, past its last word, is at no word, so it gets
   // no line.
-  const Debugger& debugger = *target_->GetDebugger();
-  const std::optional<DebugAddressInfo> info = debugger.FindAddress(address);
+  const Debugger* const debugger = target_->GetDebugger();
+  const std::optional<DebugAddressInfo> info = debugger->FindAddress(address);
   if (!info.has_value() || info->label == nullptr ||
       info->label->offset != info->offset) {
     return;
@@ -207,7 +216,7 @@ void MemoryView::AppendLabels(DebugAddress address,
   // The info's label is the first by name at its offset, and the map's labels
   // are in order, so the others at the word follow it.
   const absl::Span<const ProgramMap::Label> labels =
-      debugger.GetModule(info->module)->map->GetLabels();
+      debugger->GetModule(info->module)->map->GetLabels();
   for (const ProgramMap::Label* label = info->label;
        label != labels.data() + labels.size() &&
        label->segment == info->segment && label->offset == info->offset;
@@ -219,7 +228,7 @@ void MemoryView::AppendLabels(DebugAddress address,
 }
 
 MemoryView::Lines MemoryView::ReadLines(int count) const {
-  Lines lines;
+  Lines lines = {.read = true};
   const MemoryBank* const bank =
       target_->GetProcessor()->GetMemory(address_.bank);
   DebugAddress row_address = address_;
