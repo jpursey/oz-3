@@ -191,6 +191,22 @@ TEST_F(BreakStateTest, RestartRunsTheNewOzzyAndKeepsThePanel) {
   EXPECT_GT(stats_.cycles, 0);
 }
 
+TEST_F(BreakStateTest, CommandsRefuseOnceTheOzzyIsntStopped) {
+  CreateStates();
+  StopAtFirstBreak();
+
+  // A restart replaces the Ozzy, and the state leaves only at its next update,
+  // so its commands refuse until then, leaving the panel as it is.
+  Run("restart");
+  for (const std::string_view line :
+       {"continue", "step", "over", "out", "core 0"}) {
+    EXPECT_EQ(RunError(line), "The Ozzy isn't stopped.") << line;
+  }
+  EXPECT_TRUE(panel_.IsOpen());
+  states_->Update(kFrameTime);
+  EXPECT_TRUE(IsActive<RunState>());
+}
+
 TEST_F(BreakStateTest, OffLeavesBreakState) {
   CreateStates();
   StopAtFirstBreak();

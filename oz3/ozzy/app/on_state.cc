@@ -109,6 +109,9 @@ absl::StatusOr<std::string> OnState::RunOff(const CommandArgs&) {
 }
 
 absl::StatusOr<std::string> OnState::RunBreak(const CommandArgs&) {
+  if (!host_->IsOn()) {
+    return absl::FailedPreconditionError("The Ozzy is off.");
+  }
   Debugger* const debugger = host_->GetDebugger();
   if (!debugger->GetStops().empty()) {
     return absl::FailedPreconditionError("The Ozzy is stopped already.");

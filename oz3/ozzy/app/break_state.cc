@@ -90,13 +90,16 @@ void BreakState::OnEnter() {
   if (!stops.empty()) {
     core_ = stops.front().core;
   }
-  const std::string stopped = FormatStops(stops);
-  status_part_->text = absl::StrCat(", stopped: ", stopped);
+  std::string why;
+  if (!stops.empty()) {
+    why = absl::StrCat(": ", FormatStops(stops));
+  }
+  status_part_->text = absl::StrCat(", stopped", why);
 
   // The log says where each core that stopped is, until views show it. It
   // isn't shown, so the stop shows no view but the panel.
   const Processor* const processor = host_->GetOzzy()->GetProcessor();
-  std::vector<std::string> lines = {absl::StrCat("Stopped: ", stopped)};
+  std::vector<std::string> lines = {absl::StrCat("Stopped", why)};
   for (const DebugStop& stop : stops) {
     lines.push_back(absl::StrCat(
         "Core ", stop.core, " is ",
@@ -160,6 +163,14 @@ void BreakState::OnUpdate(absl::Duration) {
   }
 }
 
+absl::Status BreakState::ValidateStopped() {
+  Ozzy* const ozzy = host_->GetOzzy();
+  if (ozzy == nullptr || ozzy->GetProcessor()->GetStoppedCores() == 0) {
+    return absl::FailedPreconditionError("The Ozzy isn't stopped.");
+  }
+  return absl::OkStatus();
+}
+
 void BreakState::AddCommand(CommandDef def) {
   command_registrations_.push_back(
       commands_->Register(std::make_unique<CommandDef>(std::move(def))));
@@ -174,26 +185,41 @@ absl::StatusOr<std::string> BreakState::Resume() {
 }
 
 absl::StatusOr<std::string> BreakState::RunContinue(const CommandArgs&) {
+  if (const absl::Status status = ValidateStopped(); !status.ok()) {
+    return status;
+  }
   debugger_->Continue();
   return Resume();
 }
 
 absl::StatusOr<std::string> BreakState::RunStep(const CommandArgs&) {
+  if (const absl::Status status = ValidateStopped(); !status.ok()) {
+    return status;
+  }
   debugger_->Step(core_);
   return Resume();
 }
 
 absl::StatusOr<std::string> BreakState::RunOver(const CommandArgs&) {
+  if (const absl::Status status = ValidateStopped(); !status.ok()) {
+    return status;
+  }
   debugger_->StepOver(core_);
   return Resume();
 }
 
 absl::StatusOr<std::string> BreakState::RunOut(const CommandArgs&) {
+  if (const absl::Status status = ValidateStopped(); !status.ok()) {
+    return status;
+  }
   debugger_->StepOut(core_);
   return Resume();
 }
 
 absl::StatusOr<std::string> BreakState::RunCore(const CommandArgs& args) {
+  if (const absl::Status status = ValidateStopped(); !status.ok()) {
+    return status;
+  }
   const Processor* const processor = host_->GetOzzy()->GetProcessor();
   const int64_t value = args.GetInt("core");
   const int count = processor->GetNumCores();

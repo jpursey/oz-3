@@ -53,6 +53,10 @@ class BreakState final : public gb::GameState {
   void OnUpdate(absl::Duration delta_time) override;
 
  private:
+  // Returns an error for a command that needs the Ozzy stopped if it isn't,
+  // as after a restart that the state hasn't left for yet.
+  absl::Status ValidateStopped();
+
   // Registers `def` until the state exits.
   void AddCommand(CommandDef def);
 
