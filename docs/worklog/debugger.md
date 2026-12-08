@@ -1078,8 +1078,14 @@ What follows from it:
   remembers that it opened temporarily until anything opens or closes it, by
   hand too, or the Ozzy powers off, as at a restart
   (`Panel::CloseIfTemporary` and `ForgetTemporary`), so it outlives each
-  `BreakState` through a run of steps. A restart leaves the new Ozzy
-  unstopped, so at its next update `BreakState` changes to `RunState`,
+  `BreakState` through a run of steps. Each resume also asks the panel to give
+  the machine view focus once it takes keys
+  (`Panel::FocusMainViewOnceItTakesKeys`), which the panel settles as it takes
+  the next frame's keys: if the Ozzy ran on, the machine view takes keys and
+  gets focus, and if the step stopped again, it is paused, and focus stays. A
+  stop moves focus off the paused machine view to the prompt
+  (`MoveFocusOffMainView`). Power changes move no focus. A restart leaves the
+  new Ozzy unstopped, so at its next update `BreakState` changes to `RunState`,
   leaving the panel as it is. It gives the debugger's views the stop as it
   enters, and freezes them as it exits (see The views). `break` is
   `OnState`'s, as it applies while the Ozzy runs.

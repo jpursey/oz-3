@@ -25,34 +25,34 @@ TEST(DebugTargetTest, LiveFrozenAndNone) {
   const Processor& processor = *ozzy->GetProcessor();
   Debugger debugger;
   DebugTarget target;
-  EXPECT_EQ(target.mode, DebugTarget::Mode::kNone);
+  EXPECT_EQ(target.GetMode(), DebugTarget::Mode::kNone);
 
   // Freezing with no stop changes nothing.
   target.Freeze();
-  EXPECT_EQ(target.mode, DebugTarget::Mode::kNone);
+  EXPECT_EQ(target.GetMode(), DebugTarget::Mode::kNone);
 
   target.SetLive(&debugger, &processor, 1);
-  EXPECT_EQ(target.mode, DebugTarget::Mode::kLive);
-  EXPECT_EQ(target.debugger, &debugger);
-  EXPECT_EQ(target.processor, &processor);
-  EXPECT_EQ(target.core, 1);
+  EXPECT_EQ(target.GetMode(), DebugTarget::Mode::kLive);
+  EXPECT_EQ(target.GetDebugger(), &debugger);
+  EXPECT_EQ(target.GetProcessor(), &processor);
+  EXPECT_EQ(target.GetCore(), 1);
   target.SetCore(0);
-  EXPECT_EQ(target.core, 0);
+  EXPECT_EQ(target.GetCore(), 0);
   target.SetCore(1);
 
   // Frozen, it lets go of the processor, keeping the current core.
   target.Freeze();
-  EXPECT_EQ(target.mode, DebugTarget::Mode::kFrozen);
-  EXPECT_EQ(target.debugger, nullptr);
-  EXPECT_EQ(target.processor, nullptr);
-  EXPECT_EQ(target.core, 1);
+  EXPECT_EQ(target.GetMode(), DebugTarget::Mode::kFrozen);
+  EXPECT_EQ(target.GetDebugger(), nullptr);
+  EXPECT_EQ(target.GetProcessor(), nullptr);
+  EXPECT_EQ(target.GetCore(), 1);
   target.Freeze();
-  EXPECT_EQ(target.mode, DebugTarget::Mode::kFrozen);
+  EXPECT_EQ(target.GetMode(), DebugTarget::Mode::kFrozen);
 
   target.Clear();
-  EXPECT_EQ(target.mode, DebugTarget::Mode::kNone);
-  EXPECT_EQ(target.processor, nullptr);
-  EXPECT_EQ(target.core, 0);
+  EXPECT_EQ(target.GetMode(), DebugTarget::Mode::kNone);
+  EXPECT_EQ(target.GetProcessor(), nullptr);
+  EXPECT_EQ(target.GetCore(), 0);
 }
 
 }  // namespace

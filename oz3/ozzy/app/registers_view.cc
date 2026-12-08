@@ -60,7 +60,7 @@ RegistersView::RegistersView(const DebugTarget* target)
       lines_({std::string(kNotStoppedText)}) {}
 
 void RegistersView::Update() {
-  switch (target_->mode) {
+  switch (target_->GetMode()) {
     case DebugTarget::Mode::kNone:
       SetFaint(false);
       SetLines({std::string(kNotStoppedText)});
@@ -76,9 +76,9 @@ void RegistersView::Update() {
 }
 
 std::vector<std::string> RegistersView::ReadLines() const {
-  const Processor& processor = *target_->processor;
-  const Debugger& debugger = *target_->debugger;
-  const int current = target_->core;
+  const Processor& processor = *target_->GetProcessor();
+  const Debugger& debugger = *target_->GetDebugger();
+  const int current = target_->GetCore();
   const CpuCore& core = *processor.GetCore(current);
   std::vector<std::string> lines = {
       absl::StrCat("Core ", current, ": ", FormatCoreState(debugger, core))};

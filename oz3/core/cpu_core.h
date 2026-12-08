@@ -288,9 +288,8 @@ class CpuCore final : public ExecutionComponent {
 
     // The core has trapped before it fetches the next instruction (at
     // GetInstructionAddress in GetInstructionBank). It ends its step here
-    // without a cycle,
-    // for the processor to decide whether to stop (see Processor::SetTrap). A
-    // core that stopped the processor is here.
+    // without a cycle, for the processor to decide whether to stop (see
+    // Processor::SetTrap). A core that stopped the processor is here.
     // Transitions to:
     //   - kFetchInstruction when the processor lets it run on, or resumes it
     //     after a stop (EndTrap).

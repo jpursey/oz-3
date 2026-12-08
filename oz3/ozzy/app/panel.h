@@ -107,6 +107,19 @@ class Panel final {
   void CloseIfTemporary();
   void ForgetTemporary() { temporary_ = false; }
 
+  // Asks for the main view to have focus once it takes keys, as when the app
+  // runs on from a stop: as the next frame's keys are handled, before any is
+  // given to a view, the main view gets focus if the panel is open and the main
+  // view takes keys then. Otherwise focus stays where it is.
+  // CancelFocusMainView drops the request.
+  void FocusMainViewOnceItTakesKeys() { focus_main_view_ = true; }
+  void CancelFocusMainView() { focus_main_view_ = false; }
+
+  // Moves focus from the main view to the prompt, if the main view has it and
+  // the panel is open, as when the main view stops taking keys. HandleKeys does
+  // so too, once a frame's keys are handled, while the main view takes none.
+  void MoveFocusOffMainView();
+
  private:
   //----------------------------------------------------------------------------
   // Implementation
@@ -174,6 +187,10 @@ class Panel final {
   // Whether OpenTemporarily opened the panel, and nothing has opened or closed
   // it since.
   bool temporary_ = false;
+
+  // Whether FocusMainViewOnceItTakesKeys asked for focus, which the next
+  // HandleKeys settles.
+  bool focus_main_view_ = false;
 };
 
 }  // namespace oz3
