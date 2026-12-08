@@ -128,7 +128,7 @@ void Panel::HandleKeys(const FrontendKeys& keys) {
   // A main view left with focus while it takes no keys, as when a modal view
   // closed gives focus back to it, gives it to the prompt while the panel is
   // open.
-  if (IsOpen() && !main_view_->TakesKeys() && views_.GetFocus() == main_view_) {
+  if (IsOpen() && views_.GetFocus() == main_view_ && !main_view_->TakesKeys()) {
     views_.SetFocus(&prompt_view_);
   }
 
@@ -241,22 +241,17 @@ void Panel::ShowError(std::string_view message) {
 void Panel::SetOpen(bool open) {
   // Opening an open panel still focuses the prompt, as the main view may have
   // focus.
-  temporary_ = false;
   views_.SetToolViewsShown(open);
   views_.SetFocus(open ? &prompt_view_ : main_view_);
 }
 
-void Panel::OpenTemporarily() {
-  if (IsOpen()) {
-    return;
-  }
-  SetOpen(true);
-  temporary_ = true;
-}
-
 void Panel::OpenForStop(View* view) {
   const bool ozzy_had_keys = !IsOpen() || views_.GetFocus() == main_view_;
-  OpenTemporarily();
+
+  // Opening an open panel would move its focus.
+  if (!IsOpen()) {
+    SetOpen(true);
+  }
   if (!ozzy_had_keys) {
     return;
   }
@@ -264,12 +259,6 @@ void Panel::OpenForStop(View* view) {
     views_.SetFocus(view);
   } else {
     views_.SetFocus(&prompt_view_);
-  }
-}
-
-void Panel::CloseIfTemporary() {
-  if (temporary_) {
-    SetOpen(false);
   }
 }
 
