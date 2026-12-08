@@ -85,6 +85,9 @@ RegistersView::Shown RegistersView::ReadStop() const {
                  .where = FormatCoreState(*debugger, *core),
                  .read = true,
                  .faint = false};
+
+  // A core that isn't between instructions has no values to show, as its
+  // registers are partway through a change.
   if (IsBetweenInstructions(*core)) {
     core->GetRegisters(shown.registers.emplace());
   }

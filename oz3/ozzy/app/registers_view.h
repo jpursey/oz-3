@@ -23,22 +23,13 @@ namespace oz3 {
 //
 // ```
 // Core 0: at 0:100B
-// R0 0000  R1 1200
-// R2 0000  R3 0000
-// R4 0000  R5 0000
-// R6 0000  R7 0000
-// IP 000B  SP 0000
-// FP 0000  MB 0000
-// BC 1000  BS 0000
-// BD 0000  BE 0000
+// R0 0000  R1 1200  R2 0000  R3 0000
+// R4 0000  R5 0000  R6 0000  R7 0000
+// IP 000B  SP 0000  FP 0000  MB 0000
+// BC 1000  BS 0000  BD 0000  BE 0000
 // ST 0014  --C-I--
 // Banks C0 S0 D0 E0
 // ```
-//
-// The flags are ZSCOIWN, each its letter while set, or "-". With at least
-// kWideColumns, the registers are four to a row, from "R0 0000  R1 1200  R2
-// 0000  R3 0000" to "BC 1000  BS 0000  BD 0000  BE 0000". A value it can't
-// read, as of a core partway through an instruction, is "????".
 class RegistersView final : public View {
  public:
   // The fewest columns in which the registers are four to a row.
