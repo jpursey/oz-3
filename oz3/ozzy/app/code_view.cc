@@ -26,6 +26,9 @@ namespace oz3 {
 
 namespace {
 
+// What the view says with nothing to show.
+constexpr std::string_view kNothingText = "The Ozzy isn't stopped.";
+
 // The cells of an address, and the space after it.
 constexpr int kAddressCells = 5;
 
@@ -99,14 +102,8 @@ void CodeView::ShowNextInstruction() {
   }
 }
 
-void CodeView::ForgetNoSource() {
-  if (content_ == Content::kNoSource) {
-    ShowNothing();
-  }
-}
-
 std::optional<DebugAddress> CodeView::ReadNextAddress() const {
-  if (target_->GetMode() != DebugTarget::Mode::kLive) {
+  if (target_->GetState() != DebugTarget::State::kStopped) {
     return std::nullopt;
   }
   const CpuCore* const core =
@@ -161,7 +158,7 @@ bool CodeView::ShowFile(int module, int file, int line) {
 }
 
 bool CodeView::ShowDisassembly(DebugAddress address) {
-  if (target_->GetMode() != DebugTarget::Mode::kLive || address.bank < 0 ||
+  if (target_->GetState() != DebugTarget::State::kStopped || address.bank < 0 ||
       address.bank >= kMaxMemoryBanks) {
     return false;
   }
@@ -206,7 +203,7 @@ void CodeView::ClearSource() {
 }
 
 void CodeView::ShowSourceGone() {
-  if (target_->GetMode() == DebugTarget::Mode::kLive) {
+  if (target_->GetState() == DebugTarget::State::kStopped) {
     ShowNextInstruction();
   } else {
     ShowNothing();
@@ -328,6 +325,12 @@ void CodeView::ReadLineCode(const DebugModule& module) {
 //------------------------------------------------------------------------------
 
 void CodeView::Update() {
+  // Nothing of an Ozzy that is gone is kept, not even source, as the Ozzy a
+  // restart powers on may not load it again.
+  if (target_->GetState() == DebugTarget::State::kOff) {
+    ShowNothing();
+    selected_address_ = {};
+  }
   const std::optional<DebugAddress> next = ReadNextAddress();
   if (next != next_) {
     // Another next instruction is another stop, so memory is read again.
@@ -400,12 +403,9 @@ void CodeView::ReadDisassembly() {
   if (content_ != Content::kDisassembly) {
     return;
   }
-  const DebugTarget::Mode mode = target_->GetMode();
-  if (mode == DebugTarget::Mode::kNone) {
-    ShowNothing();
-    return;
-  }
-  const bool faint = mode == DebugTarget::Mode::kFrozen;
+  // Disassembly is read only at a stop, so it is shown only once the Ozzy has
+  // stopped, and kept, faint, while it runs on.
+  const bool faint = target_->GetState() != DebugTarget::State::kStopped;
   if (faint != faint_) {
     faint_ = faint;
     Changed();
@@ -581,7 +581,7 @@ void CodeView::MoveSource(int lines, int scroll, int rows) {
 
 void CodeView::MoveDisassembly(int lines, int scroll, int rows) {
   if (content_ != Content::kDisassembly ||
-      target_->GetMode() != DebugTarget::Mode::kLive) {
+      target_->GetState() != DebugTarget::State::kStopped) {
     return;
   }
   DebugAddress top = StepAddress(top_address_, scroll);
@@ -782,7 +782,8 @@ void CodeView::LayOutText(TextContent& content) const {
   }
   switch (content_) {
     case Content::kNothing:
-      WriteText(content, {}, DebugTarget::kNoneText);
+      WriteText(content, {}, kNothingText);
+      SetTextAttributes(content, 0, kTextFaint);
       return;
     case Content::kNoSource:
       WriteText(
