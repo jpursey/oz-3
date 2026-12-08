@@ -28,7 +28,7 @@ void OffState::OnEnter() {
       }));
 }
 
-absl::StatusOr<std::string> OffState::RunOn(const gb::ParsedItem&) {
+absl::StatusOr<std::string> OffState::RunOn(const CommandArgs&) {
   // The Ozzy is powered on here, so `on` says whether it did. OnState finds it
   // on as it enters.
   if (const absl::Status status = PowerOnHost(host_); !status.ok()) {

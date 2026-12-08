@@ -11,7 +11,6 @@
 #include "absl/status/statusor.h"
 #include "gb/base/validated_context.h"
 #include "gb/game/game_state.h"
-#include "gb/parse/parse_result.h"
 #include "oz3/ozzy/app/app_state_context.h"
 #include "oz3/ozzy/app/ozzy_host.h"
 #include "oz3/ozzy/ui/command_registry.h"
@@ -36,7 +35,7 @@ class OffState final : public gb::GameState {
 
  private:
   // The handler of `on`, which returns what it says.
-  absl::StatusOr<std::string> RunOn(const gb::ParsedItem& args);
+  absl::StatusOr<std::string> RunOn(const CommandArgs& args);
 
   OzzyHost* host_ = nullptr;
   CommandRegistration on_registration_;

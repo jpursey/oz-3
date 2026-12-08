@@ -13,7 +13,6 @@
 #include "absl/status/statusor.h"
 #include "gb/base/validated_context.h"
 #include "gb/game/game_state.h"
-#include "gb/parse/parse_result.h"
 #include "oz3/ozzy/app/app_state_context.h"
 #include "oz3/ozzy/app/machine_view.h"
 #include "oz3/ozzy/app/ozzy_host.h"
@@ -65,8 +64,8 @@ class OnState final : public gb::GameState {
   void PowerOff();
 
   // The handlers of the commands, which return what each says.
-  absl::StatusOr<std::string> RunOff(const gb::ParsedItem& args);
-  absl::StatusOr<std::string> RunRestart(const gb::ParsedItem& args);
+  absl::StatusOr<std::string> RunOff(const CommandArgs& args);
+  absl::StatusOr<std::string> RunRestart(const CommandArgs& args);
 
   OzzyHost* host_ = nullptr;
   Panel* panel_ = nullptr;

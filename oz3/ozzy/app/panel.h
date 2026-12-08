@@ -12,7 +12,6 @@
 #include <vector>
 
 #include "absl/status/statusor.h"
-#include "gb/parse/parse_result.h"
 #include "oz3/ozzy/app/error_view.h"
 #include "oz3/ozzy/app/frontend_keys.h"
 #include "oz3/ozzy/app/log_view.h"
@@ -70,10 +69,13 @@ class Panel final {
   //----------------------------------------------------------------------------
 
   // Gives `keys` to the first that takes each: the quit key, the panel key, a
-  // shown modal view, the panel's hot keys while it is open (its commands',
-  // and those that move focus and select tabs), then the focused view. Key
-  // changes go to the focused view, unless the typed keys moved focus to
-  // another view. A line entered at the prompt is run, and added to the log.
+  // shown modal view, the panel's hot keys (its commands', and those that move
+  // focus and select tabs), then the focused view. Hot keys are the panel's
+  // while it is open or the main view takes no keys; while the main view has
+  // the keys, only those marked `always` are (see CommandHotKey). Key changes
+  // go to the focused view, unless the typed keys moved focus to another view,
+  // or, but for releases, ran a hot key the main view would have had. A line
+  // entered at the prompt is run, and added to the log.
   void HandleKeys(const FrontendKeys& keys);
 
   // Returns whether the quit key or the quit command asked to quit, which
@@ -101,10 +103,16 @@ class Panel final {
   // Implementation
   //----------------------------------------------------------------------------
 
-  void HandleKey(uint16_t key);
+  // Handles one typed key (see HandleKeys). Returns whether it ran a hot key
+  // that the main view would have had.
+  bool HandleKey(uint16_t key);
 
-  // Runs the panel's hot key `key`, if it is one and the panel is open.
-  // Returns whether it ran.
+  // Returns whether the main view has the keys: the panel is closed, and the
+  // main view takes them.
+  bool MainViewHasKeys() const;
+
+  // Runs the panel's hot key `key`, if it is one and is the panel's now (see
+  // HandleKeys). Returns whether it ran.
   bool RunHotKey(uint16_t key);
 
   // Runs the line entered at the prompt, adding it to the log.
@@ -124,11 +132,11 @@ class Panel final {
   void AddCommand(CommandDef def);
 
   // The handlers of the commands, which return what each says.
-  absl::StatusOr<std::string> RunView(const gb::ParsedItem& args);
-  absl::StatusOr<std::string> RunArea(const gb::ParsedItem& args);
-  absl::StatusOr<std::string> RunLayout(const gb::ParsedItem& args);
-  absl::StatusOr<std::string> RunHelp(const gb::ParsedItem& args);
-  absl::StatusOr<std::string> RunQuit(const gb::ParsedItem& args);
+  absl::StatusOr<std::string> RunView(const CommandArgs& args);
+  absl::StatusOr<std::string> RunArea(const CommandArgs& args);
+  absl::StatusOr<std::string> RunLayout(const CommandArgs& args);
+  absl::StatusOr<std::string> RunHelp(const CommandArgs& args);
+  absl::StatusOr<std::string> RunQuit(const CommandArgs& args);
 
   View* const main_view_;
 

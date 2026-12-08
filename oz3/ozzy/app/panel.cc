@@ -91,8 +91,11 @@ Panel::~Panel() = default;
 
 void Panel::HandleKeys(const FrontendKeys& keys) {
   const View* const focus = views_.GetFocus();
+  bool took_main_view_key = false;
   for (const uint16_t key : keys.typed) {
-    HandleKey(key);
+    if (HandleKey(key)) {
+      took_main_view_key = true;
+    }
     if (quit_) {
       return;
     }
@@ -100,43 +103,62 @@ void Panel::HandleKeys(const FrontendKeys& keys) {
 
   // In a frame where the typed keys moved focus to another view, key changes
   // are dropped, so the keys that moved it (such as the panel key's tap) don't
-  // reach that view.
-  if (views_.GetFocus() == focus) {
-    for (const KeyChange& change : keys.changes) {
-      views_.HandleKeyChange(change);
+  // reach that view. In a frame where they ran a hot key the main view would
+  // have had, its presses are dropped, so it never sees that key, but its
+  // releases still reach it, so no key it holds stays held.
+  if (views_.GetFocus() != focus) {
+    return;
+  }
+  for (const KeyChange& change : keys.changes) {
+    if (took_main_view_key && change.held) {
+      continue;
     }
+    views_.HandleKeyChange(change);
   }
 }
 
-void Panel::HandleKey(uint16_t key) {
+bool Panel::HandleKey(uint16_t key) {
   if (IsQuitKey(key)) {
     quit_ = true;
-    return;
+    return false;
   }
   if (IsPanelKey(key)) {
     SetOpen(!views_.AreToolViewsShown());
-    return;
+    return false;
   }
 
   // A modal view takes every key, ahead of the panel's hot keys.
   const View* const focus = views_.GetFocus();
   if (focus != nullptr && focus->IsModal()) {
     views_.HandleKey(key);
-    return;
+    return false;
   }
+  const bool main_view_has_keys = MainViewHasKeys();
   if (RunHotKey(key)) {
-    return;
+    return main_view_has_keys;
   }
   views_.HandleKey(key);
   if (std::optional<std::string> line = prompt_view_.TakeLine();
       line.has_value()) {
     RunLine(*line);
   }
+  return false;
+}
+
+bool Panel::MainViewHasKeys() const {
+  return !views_.AreToolViewsShown() && main_view_->TakesKeys();
 }
 
 bool Panel::RunHotKey(uint16_t key) {
-  if (!views_.AreToolViewsShown()) {
+  // While the main view has the keys, only a command's hot key marked always
+  // is the panel's, not those that move focus or select tabs.
+  const bool main_view_has_keys = MainViewHasKeys();
+  if (main_view_has_keys && !commands_.IsAlwaysHotKey(key)) {
     return false;
+  }
+  if (main_view_has_keys) {
+    ShowResult(*commands_.RunHotKey(key));
+    return true;
   }
   if (key == kFocusNextKey || key == kFocusPreviousKey) {
     views_.FocusNext(/*backward=*/key == kFocusPreviousKey);
@@ -247,7 +269,7 @@ void Panel::AddCommand(CommandDef def) {
       commands_.Register(std::make_unique<CommandDef>(std::move(def))));
 }
 
-absl::StatusOr<std::string> Panel::RunView(const gb::ParsedItem& args) {
+absl::StatusOr<std::string> Panel::RunView(const CommandArgs& args) {
   const std::string_view name = args.GetString("view");
   for (View* const view :
        std::initializer_list<View*>{&status_view_, &log_view_}) {
@@ -264,7 +286,7 @@ absl::StatusOr<std::string> Panel::RunView(const gb::ParsedItem& args) {
       "\"%s\" isn't a view. The views are status and log.", name));
 }
 
-absl::StatusOr<std::string> Panel::RunArea(const gb::ParsedItem& args) {
+absl::StatusOr<std::string> Panel::RunArea(const CommandArgs& args) {
   const std::string_view name = args.GetString("area");
   for (const AreaName& area : kAreaNames) {
     if (area.name == name) {
@@ -276,7 +298,7 @@ absl::StatusOr<std::string> Panel::RunArea(const gb::ParsedItem& args) {
       "\"%s\" isn't an area. The areas are left, right, and bottom.", name));
 }
 
-absl::StatusOr<std::string> Panel::RunLayout(const gb::ParsedItem& args) {
+absl::StatusOr<std::string> Panel::RunLayout(const CommandArgs& args) {
   const std::string_view name = args.GetString("layout");
   ViewBottomLayout layout = ViewBottomLayout::kFull;
   if (name.empty()) {
@@ -293,7 +315,7 @@ absl::StatusOr<std::string> Panel::RunLayout(const gb::ParsedItem& args) {
   return std::string();
 }
 
-absl::StatusOr<std::string> Panel::RunHelp(const gb::ParsedItem& args) {
+absl::StatusOr<std::string> Panel::RunHelp(const CommandArgs& args) {
   const std::string_view name = args.GetString("command");
   absl::StatusOr<std::string> help;
   if (name.empty()) {
@@ -307,7 +329,7 @@ absl::StatusOr<std::string> Panel::RunHelp(const gb::ParsedItem& args) {
   return help;
 }
 
-absl::StatusOr<std::string> Panel::RunQuit(const gb::ParsedItem&) {
+absl::StatusOr<std::string> Panel::RunQuit(const CommandArgs&) {
   quit_ = true;
   return std::string();
 }

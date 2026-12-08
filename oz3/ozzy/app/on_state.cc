@@ -82,12 +82,12 @@ void OnState::PowerOff() {
   host_->PowerOff();
 }
 
-absl::StatusOr<std::string> OnState::RunOff(const gb::ParsedItem&) {
+absl::StatusOr<std::string> OnState::RunOff(const CommandArgs&) {
   ChangeState<OffState>();
   return "The Ozzy is off.";
 }
 
-absl::StatusOr<std::string> OnState::RunRestart(const gb::ParsedItem&) {
+absl::StatusOr<std::string> OnState::RunRestart(const CommandArgs&) {
   if (absl::Status status = Restart(); !status.ok()) {
     return status;
   }

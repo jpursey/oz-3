@@ -27,6 +27,7 @@ namespace oz3 {
 namespace {
 
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 
 // A typed Ctrl with a letter, as a terminal reads it (see keyboard.h).
 // Returns what a command said, or its error's message after "Error: ".
@@ -62,7 +63,7 @@ class CommandRegistryTest : public ::testing::Test {
     def->summary = absl::StrCat("Runs ", name, ".");
     def->hot_keys = std::move(hot_keys);
     def->run = [this, name = std::string(name), arg_names](
-                   const gb::ParsedItem& args) -> absl::StatusOr<std::string> {
+                   const CommandArgs& args) -> absl::StatusOr<std::string> {
       std::string said = name;
       for (const std::string& arg_name : arg_names) {
         absl::StrAppend(&said, " ", arg_name, "=[", args.GetString(arg_name),
@@ -104,6 +105,10 @@ TEST_F(CommandRegistryTest, CommandWithStringKeepsBackslashes) {
   EXPECT_EQ(Said(registry_.Run(R"(insert b "Mixed Case\n.ozd")")),
             R"(insert drive=[b] image=[Mixed Case\n.ozd])");
   EXPECT_EQ(Said(registry_.Run(R"(insert b "")")), "insert drive=[b] image=[]");
+
+  // A "" in a string is read as written too, as a location reads it.
+  EXPECT_EQ(Said(registry_.Run(R"(insert b "a""b")")),
+            R"(insert drive=[b] image=[a""b])");
 }
 
 TEST_F(CommandRegistryTest, CommandWithOptionalPart) {
@@ -175,14 +180,89 @@ TEST_F(CommandRegistryTest, ParseError) {
   EXPECT_EQ(Said(registry_.Run(R"(insert : "a.ozd")")),
             "Error: Parse error at \":\": Expected identifier (column 8)");
   EXPECT_EQ(Said(registry_.Run(R"(insert b: "a.ozd)")),
-            "Error: Parse error at \"\"a.ozd\": Invalid token (column 11)");
+            "Error: Parse error at \"\"a\": Invalid token (column 11)");
   EXPECT_TRUE(runs_.empty());
+}
+
+TEST_F(CommandRegistryTest, SymbolsAreParseErrors) {
+  CommandRegistration on = Register("on", "");
+  CommandRegistration eject =
+      Register("eject", R"($drive=%ident [":"])", {"drive"});
+
+  EXPECT_EQ(Said(registry_.Run("on [now]")),
+            "Error: Parse error at \"[\": Unexpected text after the command "
+            "(column 4)");
+  EXPECT_EQ(Said(registry_.Run("eject @")),
+            "Error: Parse error at \"@\": Expected identifier (column 7)");
+  EXPECT_EQ(Said(registry_.Run("eject a;")),
+            "Error: Parse error at \";\": Unexpected text after the command "
+            "(column 8)");
+  EXPECT_EQ(Said(registry_.Run("eject `a`")),
+            "Error: Parse error at \"`a`\": Invalid token (column 7)");
+  EXPECT_TRUE(runs_.empty());
+}
+
+TEST_F(CommandRegistryTest, CommandWithInteger) {
+  auto def = std::make_unique<CommandDef>();
+  def->name = "core";
+  def->args = "$core=%int";
+  def->run = [](const CommandArgs& args) -> absl::StatusOr<std::string> {
+    return absl::StrCat("core=", args.GetInt("core"));
+  };
+  CommandRegistration core = registry_.Register(std::move(def));
+
+  EXPECT_EQ(Said(registry_.Run("core 2")), "core=2");
+  EXPECT_EQ(Said(registry_.Run("core 10")), "core=10");
+  EXPECT_EQ(Said(registry_.Run("core 1A")),
+            "Error: Parse error at \"1A\": Expected integer value (column 6)");
+  EXPECT_EQ(Said(registry_.Run("core -1")),
+            "Error: Parse error at \"-\": Expected integer value (column 6)");
+  EXPECT_THAT(Said(registry_.Run("core 99999999999999999999")),
+              HasSubstr("Invalid integer"));
+  EXPECT_EQ(Said(registry_.Run("core two")),
+            "Error: Parse error at \"two\": Expected integer value (column 6)");
+}
+
+TEST_F(CommandRegistryTest, IdentifierStartingWithUnderscore) {
+  CommandRegistration help = Register("help", "[$command=%ident]", {"command"});
+
+  EXPECT_EQ(Said(registry_.Run("help _Start2")), "help command=[_start2]");
+}
+
+TEST_F(CommandRegistryTest, CommandWithText) {
+  auto def = std::make_unique<CommandDef>();
+  def->name = "mem";
+  def->args = R"($where=Text [$core="core" $n=%int])";
+  def->run = [](const CommandArgs& args) -> absl::StatusOr<std::string> {
+    std::string core;
+    if (args.GetItem("n") != nullptr) {
+      core = absl::StrCat(args.GetInt("n"));
+    }
+    return absl::StrCat("where=[", args.GetText("where"), "] core=[", core,
+                        "]");
+  };
+  CommandRegistration mem = registry_.Register(std::move(def));
+
+  EXPECT_EQ(Said(registry_.Run("mem 0:1200")), "where=[0:1200] core=[]");
+  EXPECT_EQ(Said(registry_.Run(R"(mem "OZOS.SYS"[Main@Loop+2A] core 2)")),
+            R"(where=["OZOS.SYS"[Main@Loop+2A]] core=[2])");
+  EXPECT_EQ(Said(registry_.Run(R"(mem ["a""b c.oza":42])")),
+            R"(where=[["a""b c.oza":42]] core=[])");
+  EXPECT_EQ(Said(registry_.Run("mem [_START#2]")),
+            "where=[[_START#2]] core=[]");
+  EXPECT_EQ(Said(registry_.Run("mem ff")), "where=[ff] core=[]");
+
+  // A space ends the text.
+  EXPECT_EQ(Said(registry_.Run("mem [MAIN] + 2")),
+            "Error: Parse error at \"+\": Unexpected text after the command "
+            "(column 12)");
+  EXPECT_EQ(Said(registry_.Run("mem")).substr(0, 19), "Error: Parse error ");
 }
 
 TEST_F(CommandRegistryTest, HandlerError) {
   auto def = std::make_unique<CommandDef>();
   def->name = "off";
-  def->run = [](const gb::ParsedItem&) -> absl::StatusOr<std::string> {
+  def->run = [](const CommandArgs&) -> absl::StatusOr<std::string> {
     return absl::FailedPreconditionError("The Ozzy is already off.");
   };
   CommandRegistration off = registry_.Register(std::move(def));
@@ -214,6 +294,18 @@ TEST_F(CommandRegistryTest, HotKeysWithArguments) {
   EXPECT_EQ(Said(registry_.RunHotKey(kKeyDown)), "area area=[]");
   EXPECT_EQ(registry_.GetHelp(),
             "area  Runs area. (Left: area left, Right: area RIGHT, Down)");
+}
+
+TEST_F(CommandRegistryTest, AlwaysHotKeys) {
+  CommandRegistration stop = Register(
+      "stop", "", {}, {{.key = kKeyF5, .always = true}, {.key = kKeyF6}});
+  EXPECT_TRUE(registry_.IsAlwaysHotKey(kKeyF5));
+  EXPECT_FALSE(registry_.IsAlwaysHotKey(kKeyF6));
+  EXPECT_FALSE(registry_.IsAlwaysHotKey(kKeyF7));
+  EXPECT_EQ(Said(registry_.RunHotKey(kKeyF5)), "stop");
+
+  stop.Reset();
+  EXPECT_FALSE(registry_.IsAlwaysHotKey(kKeyF5));
 }
 
 TEST_F(CommandRegistryTest, DestroyedRegistrationRemovesCommand) {
@@ -268,7 +360,7 @@ CommandRegistration RegisterHandler(CommandRegistry& registry,
   def->usage = std::string(name);
   def->hot_keys = {{hot_key}};
   def->run = [run = std::move(run)](
-                 const gb::ParsedItem&) mutable -> absl::StatusOr<std::string> {
+                 const CommandArgs&) mutable -> absl::StatusOr<std::string> {
     run();
     return std::string();
   };
@@ -350,7 +442,7 @@ TEST_F(CommandRegistryTest, HelpForEveryCommand) {
   insert->args = R"($drive=%ident [":"] $image=%string)";
   insert->usage = R"(insert <drive> "<image>")";
   insert->summary = "Puts the image in the drive.";
-  insert->run = [](const gb::ParsedItem&) { return std::string(); };
+  insert->run = [](const CommandArgs&) { return std::string(); };
   CommandRegistration insert_registration =
       registry_.Register(std::move(insert));
   CommandRegistration log = Register("log", "", {}, {{CtrlKey('L')}});
@@ -370,7 +462,7 @@ TEST_F(CommandRegistryTest, HelpForOneCommand) {
   insert->usage = R"(insert <drive> "<image>")";
   insert->summary = "Puts the image in the drive.";
   insert->description = "The drive must be empty.\nPaths are as at a shell.";
-  insert->run = [](const gb::ParsedItem&) { return std::string(); };
+  insert->run = [](const CommandArgs&) { return std::string(); };
   CommandRegistration insert_registration =
       registry_.Register(std::move(insert));
   CommandRegistration help = Register("help", "[$command=%ident]", {"command"},

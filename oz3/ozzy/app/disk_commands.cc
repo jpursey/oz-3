@@ -65,7 +65,7 @@ void DiskCommands::AddCommand(CommandDef def) {
       commands_->Register(std::make_unique<CommandDef>(std::move(def))));
 }
 
-absl::StatusOr<int> DiskCommands::GetDrive(const gb::ParsedItem& args) const {
+absl::StatusOr<int> DiskCommands::GetDrive(const CommandArgs& args) const {
   const std::string_view name = args.GetString("drive");
   if (name.size() != 1 || !absl::ascii_isalpha(name[0])) {
     return CommandError(absl::StrFormat("\"%s\" isn't a drive.", name));
@@ -78,8 +78,7 @@ absl::StatusOr<int> DiskCommands::GetDrive(const gb::ParsedItem& args) const {
   return drive;
 }
 
-absl::StatusOr<std::string> DiskCommands::RunInsert(
-    const gb::ParsedItem& args) {
+absl::StatusOr<std::string> DiskCommands::RunInsert(const CommandArgs& args) {
   const absl::StatusOr<int> drive = GetDrive(args);
   if (!drive.ok()) {
     return drive.status();
@@ -93,7 +92,7 @@ absl::StatusOr<std::string> DiskCommands::RunInsert(
                       host_->GetDiskImage(*drive), ".");
 }
 
-absl::StatusOr<std::string> DiskCommands::RunEject(const gb::ParsedItem& args) {
+absl::StatusOr<std::string> DiskCommands::RunEject(const CommandArgs& args) {
   const absl::StatusOr<int> drive = GetDrive(args);
   if (!drive.ok()) {
     return drive.status();
@@ -106,8 +105,7 @@ absl::StatusOr<std::string> DiskCommands::RunEject(const gb::ParsedItem& args) {
                       ".");
 }
 
-absl::StatusOr<std::string> DiskCommands::RunDrives(
-    const gb::ParsedItem&) const {
+absl::StatusOr<std::string> DiskCommands::RunDrives(const CommandArgs&) const {
   if (host_->GetDriveCount() == 0) {
     return "The Ozzy has no drives.";
   }
