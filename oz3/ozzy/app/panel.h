@@ -134,7 +134,6 @@ class Panel final {
   // The handlers of the commands, which return what each says.
   absl::StatusOr<std::string> RunView(const CommandArgs& args);
   absl::StatusOr<std::string> RunArea(const CommandArgs& args);
-
   absl::StatusOr<std::string> RunLayout(const CommandArgs& args);
   absl::StatusOr<std::string> RunHelp(const CommandArgs& args);
   absl::StatusOr<std::string> RunQuit(const CommandArgs& args);
