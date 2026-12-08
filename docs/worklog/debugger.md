@@ -542,9 +542,10 @@ class CpuCore {
   // As Processor::SetTrap, for this core.
   void SetTrap(bool trap);
 
-  // Where a core in kTrap trapped: the physical bank, and BC + IP.
-  int GetTrapBank() const;
-  uint16_t GetTrapAddress() const;
+  // Where a core's instruction is: the one it is partway through, or the one
+  // it fetches next, as where a core in kTrap trapped.
+  int GetInstructionBank() const;
+  uint16_t GetInstructionAddress() const;
 };
 ```
 
@@ -1045,15 +1046,19 @@ What follows from it:
 - **Break mode** is `BreakState`, a child of `OnState` (see The app's
   structure), in its own files. Its contract is the host, for the debugger and
   the processor, and the panel, command registry, log, machine view, and the
-  status's part. As it enters, it writes where each core that stopped is to
-  the log, without showing the log, pauses the machine view, opens the panel
-  if it is closed, and registers its commands and hot keys through
-  `CommandRegistration`; as it exits, it drops them. `continue` and the steps
-  arm the debugger, close the panel if the state opened it, and change to
-  `RunState`, which runs the Ozzy until the next stop. A restart leaves the
-  new Ozzy unstopped, so at its next update `BreakState` changes to
-  `RunState`, leaving the panel as it is. `break` is `OnState`'s, as it
-  applies while the Ozzy runs.
+  status's part. As it enters, it writes where each core that stopped is to the
+  log, without showing the log, pauses the machine view, opens the panel if it
+  is closed (`Panel::OpenTemporarily`), and registers its commands and hot keys
+  through `CommandRegistration`; as it exits, it drops them. `continue` and the
+  steps arm the debugger and change to `RunState`, which runs the Ozzy until the
+  next stop. A step leaves the panel as it is, however long it runs. `continue`
+  also closes the panel if a stop opened it and it has stayed open since: the
+  panel remembers that it opened temporarily until anything opens or closes it,
+  by hand too, or the Ozzy powers off, as at a restart
+  (`Panel::CloseIfTemporary` and `ForgetTemporary`), so it outlives each
+  `BreakState` through a run of steps. A restart leaves the new Ozzy unstopped,
+  so at its next update `BreakState` changes to `RunState`, leaving the panel as
+  it is. `break` is `OnState`'s, as it applies while the Ozzy runs.
 - **Hot keys while the panel is closed:** a hot key is the panel's while the
   panel is open, or while the main view takes no keys, as when the Ozzy is
   stopped. While the Ozzy has the keys, only a hot key marked for it
@@ -1466,16 +1471,18 @@ Depends on: CL9 (and CL22 only by the stack).
   in its module, with its source line), partway through the instruction at
   an address, idle, waiting, starting an interrupt, or returning from one.
   Break mode's log and `core` say it, in place of break mode's own copy.
-- `core`: where a core partway through an instruction fetched it
-  (`CpuCore::GetInstructionBank` and `GetInstructionAddress`), as its `IP`
-  has moved past it.
+- `core`: where a core's instruction is, in every state
+  (`CpuCore::GetInstructionBank` and `GetInstructionAddress`): the one it is
+  partway through, as it was fetched, as its `IP` has moved past it, or else
+  the one it fetches next. It replaces `GetTrapBank` and `GetTrapAddress`.
 - Manual: what `core` says of a core, in the Debugging section.
 
 **Verify**
 - Standard checks.
 - Unit tests: `FormatCoreState` for a core idle, at an address in a module
-  with a map, partway through an instruction, and waiting; the address a
-  core fetched its instruction from.
+  with a map, partway through an instruction, and waiting; a core's
+  instruction before it starts, at a trap, and partway through one whose
+  microcode moves `IP`.
 
 ### CL24 [x] ozzy/app: The registers view
 

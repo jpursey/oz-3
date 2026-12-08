@@ -347,6 +347,8 @@ std::string FormatStops(const DebugStops& stops) {
 }
 
 std::string FormatCoreState(const Debugger& debugger, const CpuCore& core) {
+  const DebugAddress address = {.bank = core.GetInstructionBank(),
+                                .address = core.GetInstructionAddress()};
   switch (core.GetState()) {
     case CpuCore::State::kIdle:
       return "idle";
@@ -359,10 +361,8 @@ std::string FormatCoreState(const Debugger& debugger, const CpuCore& core) {
     case CpuCore::State::kReturnFromInterrupt:
       return "returning from an interrupt";
     case CpuCore::State::kRunInstruction:
-      return absl::StrCat(
-          "partway through the instruction at ",
-          DescribeAddress(debugger, {.bank = core.GetInstructionBank(),
-                                     .address = core.GetInstructionAddress()}));
+      return absl::StrCat("partway through the instruction at ",
+                          DescribeAddress(debugger, address));
     case CpuCore::State::kStartInstruction:
       // A pending interrupt is handled before the next instruction.
       if (core.IsInterruptPending()) {
@@ -374,12 +374,6 @@ std::string FormatCoreState(const Debugger& debugger, const CpuCore& core) {
     case CpuCore::State::kFetchInstruction:
       break;
   }
-  CpuCore::Registers registers;
-  core.GetRegisters(registers);
-  const DebugAddress address = {
-      .bank = CpuCore::Banks::FromWord(registers[CpuCore::MB]).code,
-      .address = static_cast<uint16_t>(registers[CpuCore::BC] +
-                                       registers[CpuCore::IP])};
   return absl::StrCat("at ", DescribeAddress(debugger, address));
 }
 
