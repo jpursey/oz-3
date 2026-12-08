@@ -98,9 +98,10 @@ void DebuggerViews::ShowCode(DebugAddress address) {
 }
 
 void DebuggerViews::ShowFile(int module, int file) {
-  if (code_view_.ShowFile(module, file, 0)) {
-    views_->Reveal(&code_view_);
+  if (!open_ || !code_view_.ShowFile(module, file, 0)) {
+    return;
   }
+  views_->Reveal(&code_view_);
 }
 
 absl::StatusOr<DebugLocation> DebuggerViews::GetSelectedCode() const {

@@ -1660,22 +1660,25 @@ TEST_F(OzzyAppTest, ModulesViewShowsCodeAndKeepsFocus) {
   LoadAtFirstPowerOn(kStateTestBreakThenCall);
   AddFrame();
   AddFrame({kKeyF6 | kKeyShift});
+  AddFrame({kKeyEnter});
   AddFrame({kKeyDown, kKeyEnter});
-  AddFrame({kKeyUp, kKeyEnter});
   EXPECT_EQ(RunAppForFrames({}), 0);
 
-  // At the stop, the code view has focus, with the modules on the left.
+  // At the stop, the code view has focus, showing the program, which has no
+  // map, with the modules on the left.
   EXPECT_EQ(GetFrame(0).focus_area, ViewArea::kRight);
+  EXPECT_THAT(GetViewText("code", 0), StartsWith("Disassembly\n"));
   EXPECT_THAT(GetViewText("modules", 0),
               StartsWith(Utf8(std::u32string({ModulesView::kOpenMark})) +
                          " <BOOTROM> 0\n"));
   EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kLeft);
 
-  // Enter shows the boot ROM's file, and then its start, keeping focus.
-  EXPECT_THAT(GetViewText("code", 2),
-              StartsWith(absl::StrCat("\"<BOOTROM>\" ", kBootRomFile, "\n")));
+  // Enter on the module shows its start, and on its file the file, each
+  // keeping focus.
+  const std::string title = absl::StrCat("\"<BOOTROM>\" ", kBootRomFile, "\n");
+  EXPECT_THAT(GetViewText("code", 2), StartsWith(title));
   EXPECT_EQ(GetFrame(2).focus_area, ViewArea::kLeft);
-  EXPECT_THAT(GetViewText("code", 3), StartsWith("\"<BOOTROM>\" "));
+  EXPECT_THAT(GetViewText("code", 3), StartsWith(title));
   EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kLeft);
 }
 

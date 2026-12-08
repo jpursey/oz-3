@@ -266,10 +266,14 @@ TEST_F(DebuggerViewsTest, ModulesOnTheLeftShownAtFirst) {
   // Opened, it is drawn, and a stop neither shows it nor gives it focus.
   debugger_views.SetOpen(true);
   EXPECT_TRUE(views_.IsDrawn(modules));
+  debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
+  EXPECT_TRUE(views_.IsDrawn(modules));
+  EXPECT_EQ(views_.GetFocus(), &focus_);
+
+  // Hidden, it stays hidden through a stop.
   views_.SetShown(modules, false);
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
   EXPECT_FALSE(views_.IsShown(modules));
-  EXPECT_EQ(views_.GetFocus(), &focus_);
 }
 
 TEST_F(DebuggerViewsTest, ShowFileShowsTheCodeViewAndItsTab) {
@@ -290,10 +294,18 @@ TEST_F(DebuggerViewsTest, ShowFileShowsTheCodeViewAndItsTab) {
   ASSERT_TRUE(debugger_.AddModule(0, std::move(module)).ok());
   DebuggerViews debugger_views(&views_, &commands_, &debugger_, &source_files);
   View* const code = GetCode();
-  debugger_views.SetOpen(true);
+  FakeView other("other");
+  ViewRegistration other_registration =
+      views_.Add(&other, {.area = ViewArea::kRight, .tab = "Other"});
+  views_.SetShown(&other, true);
+  views_.SelectTab(ViewArea::kRight, "Other");
   views_.SetShown(code, false);
 
-  // A file the module doesn't have shows nothing.
+  // While the group is closed, or for a file the module doesn't have, it shows
+  // nothing.
+  debugger_views.ShowFile(0, 0);
+  EXPECT_FALSE(views_.IsShown(code));
+  debugger_views.SetOpen(true);
   debugger_views.ShowFile(0, 1);
   EXPECT_FALSE(views_.IsShown(code));
 
@@ -302,6 +314,7 @@ TEST_F(DebuggerViewsTest, ShowFileShowsTheCodeViewAndItsTab) {
   views_.SetFocus(GetModules());
   debugger_views.ShowFile(0, 0);
   EXPECT_TRUE(views_.IsDrawn(code));
+  EXPECT_EQ(views_.GetSelectedTab(ViewArea::kRight), "Debug");
   EXPECT_EQ(views_.GetFocus(), GetModules());
   const absl::StatusOr<DebugLocation> location =
       debugger_views.GetSelectedCode();
