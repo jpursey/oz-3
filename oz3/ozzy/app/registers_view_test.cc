@@ -181,12 +181,8 @@ class RegistersViewTest : public ::testing::Test {
   // without trailing spaces.
   std::vector<std::string> GetText(const RegistersView& view,
                                    int columns = 80) {
-    std::vector<std::string> rows = GetRows(view.GetText(
-        view.GetPreferredTextSize({.columns = columns, .rows = 25})));
-    for (std::string& row : rows) {
-      row.erase(row.find_last_not_of(' ') + 1);
-    }
-    return rows;
+    return GetTextAt(
+        view, view.GetPreferredTextSize({.columns = columns, .rows = 25}));
   }
 
   // Returns the view's rows laid out at `size`, without trailing spaces.
