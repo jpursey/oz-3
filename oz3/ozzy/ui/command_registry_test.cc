@@ -296,6 +296,18 @@ TEST_F(CommandRegistryTest, HotKeysWithArguments) {
             "area  Runs area. (Left: area left, Right: area RIGHT, Down)");
 }
 
+TEST_F(CommandRegistryTest, AlwaysHotKeys) {
+  CommandRegistration stop = Register(
+      "stop", "", {}, {{.key = kKeyF5, .always = true}, {.key = kKeyF6}});
+  EXPECT_TRUE(registry_.IsAlwaysHotKey(kKeyF5));
+  EXPECT_FALSE(registry_.IsAlwaysHotKey(kKeyF6));
+  EXPECT_FALSE(registry_.IsAlwaysHotKey(kKeyF7));
+  EXPECT_EQ(Said(registry_.RunHotKey(kKeyF5)), "stop");
+
+  stop.Reset();
+  EXPECT_FALSE(registry_.IsAlwaysHotKey(kKeyF5));
+}
+
 TEST_F(CommandRegistryTest, DestroyedRegistrationRemovesCommand) {
   CommandRegistration on = Register("on", "");
   CommandRegistration log = Register("log", "", {}, {{CtrlKey('L')}});

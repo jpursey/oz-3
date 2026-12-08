@@ -560,32 +560,6 @@ TEST(MachineViewTest, KeysReleasedWhenNoLongerTheInputView) {
   EXPECT_EQ(GetRegisters(*ozzy)[CpuCore::R0], 0);
 }
 
-TEST(MachineViewTest, PausedTakesNoKeysAndReleasesThem) {
-  std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(GetScreenSettings());
-  ASSERT_NE(ozzy, nullptr);
-  ASSERT_TRUE(LoadOnCore0(*ozzy, kReadKeysProgram));
-  MachineView view;
-  view.Attach(ozzy.get());
-  EXPECT_TRUE(view.HandleKeyChange({.key = 2, .held = true}));
-  view.SetPaused(true);
-  EXPECT_FALSE(view.TakesKeys());
-  EXPECT_FALSE(view.HandleKey('x'));
-  EXPECT_FALSE(view.HandleKeyChange({.key = 3, .held = true}));
-
-  // It stays paused through attaching again, until it resumes.
-  view.Detach();
-  view.Attach(ozzy.get());
-  EXPECT_FALSE(view.TakesKeys());
-  view.SetPaused(false);
-  EXPECT_TRUE(view.TakesKeys());
-  EXPECT_TRUE(view.HandleKey('y'));
-  EXPECT_TRUE(view.HandleKey(kKeyEnter));
-  ASSERT_TRUE(RunUntilCore0Halts(*ozzy));
-  const CpuCore::Registers registers = GetRegisters(*ozzy);
-  EXPECT_EQ(registers[CpuCore::R0], 0);
-  EXPECT_EQ(registers[CpuCore::R1], 'y');
-}
-
 //==============================================================================
 // Image
 //==============================================================================

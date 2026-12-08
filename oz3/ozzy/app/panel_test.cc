@@ -1,0 +1,502 @@
+// Copyright (c) 2026 John Pursey
+//
+// Use of this source code is governed by an MIT-style License that can be found
+// in the LICENSE file or at https://opensource.org/licenses/MIT.
+
+#include "oz3/ozzy/app/panel.h"
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/str_cat.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/app/frontend_keys.h"
+#include "oz3/ozzy/ui/command_registry.h"
+#include "oz3/ozzy/ui/fake_view.h"
+#include "oz3/ozzy/ui/keys.h"
+#include "oz3/ozzy/ui/view.h"
+#include "oz3/ozzy/ui/view_set.h"
+#include "oz3/ozzy/ui/view_testing.h"
+
+namespace oz3 {
+namespace {
+
+using ::testing::AllOf;
+using ::testing::Contains;
+using ::testing::ElementsAre;
+using ::testing::HasSubstr;
+using ::testing::IsEmpty;
+using ::testing::Not;
+
+// The keys of the panel.
+constexpr uint16_t kQuitKey = CtrlKey('Q') | kKeyAlt;
+constexpr uint16_t kPanelKey = CtrlKey('P') | kKeyAlt;
+constexpr uint16_t kLogKey = CtrlKey('L');
+constexpr uint16_t kHelpKey = CtrlKey('H');
+constexpr uint16_t kLeftAreaKey = kKeyLeft | kKeyCtrl | kKeyAlt;
+constexpr uint16_t kRightAreaKey = kKeyRight | kKeyCtrl | kKeyAlt;
+constexpr uint16_t kBottomAreaKey = kKeyDown | kKeyCtrl | kKeyAlt;
+constexpr uint16_t kLayoutKey = kKeyUp | kKeyCtrl | kKeyAlt;
+constexpr uint16_t kPreviousTabKey = kKeyPageUp | kKeyCtrl;
+constexpr uint16_t kNextTabKey = kKeyPageDown | kKeyCtrl;
+
+// A key no view or command of the panel takes.
+constexpr uint16_t kPlainKey = 'x';
+
+// A main view that takes every key while `takes_keys`, and keeps them.
+class KeyView final : public View {
+ public:
+  KeyView() : View("main") {}
+
+  bool takes_keys = true;
+  std::vector<uint16_t> keys;
+  std::vector<KeyChange> changes;
+
+  bool TakesKeys() const override { return takes_keys; }
+  bool HandleKey(uint16_t key) override {
+    keys.push_back(key);
+    return true;
+  }
+  bool HandleKeyChange(const KeyChange& change) override {
+    changes.push_back(change);
+    return true;
+  }
+
+ protected:
+  void LayOutText(TextContent&) const override {}
+};
+
+class PanelTest : public ::testing::Test {
+ protected:
+  // Gives the panel `typed` keys, and `changes`, in one frame.
+  void Press(std::vector<uint16_t> typed, std::vector<KeyChange> changes = {}) {
+    panel_.HandleKeys(
+        {.typed = std::move(typed), .changes = std::move(changes)});
+  }
+
+  // Types `line` at the prompt, and enters it, in one frame.
+  void Enter(std::string_view line) {
+    std::vector<uint16_t> typed(line.begin(), line.end());
+    typed.push_back(kKeyEnter);
+    Press(std::move(typed));
+  }
+
+  // Returns the log's lines, oldest first.
+  std::vector<std::string> GetLog() {
+    std::vector<std::string> lines;
+    for (const std::string& row :
+         GetRows(panel_.GetLog()->GetText({.columns = 80, .rows = 30}))) {
+      const std::string_view line = absl::StripTrailingAsciiWhitespace(row);
+      if (!line.empty()) {
+        lines.emplace_back(line);
+      }
+    }
+    return lines;
+  }
+
+  // Returns whether the panel's view named `name` is drawn.
+  bool IsDrawn(std::string_view name) {
+    for (const View* const view : panel_.GetViews()->GetDrawn()) {
+      if (view->GetName() == name) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Returns the name of the view that has focus, or empty if none has.
+  std::string_view GetFocusName() {
+    const View* const focus = panel_.GetViews()->GetFocus();
+    return focus == nullptr ? std::string_view() : focus->GetName();
+  }
+
+  // Registers a command, `name`, with `hot_keys`, that returns `result`.
+  CommandRegistration RegisterCommand(
+      std::string_view name, absl::StatusOr<std::string> result,
+      std::vector<CommandHotKey> hot_keys = {}) {
+    return panel_.GetCommands()->Register(std::make_unique<CommandDef>(
+        CommandDef{.name = std::string(name),
+                   .usage = std::string(name),
+                   .summary = "A test command.",
+                   .hot_keys = std::move(hot_keys),
+                   .run = [result](const CommandArgs&) { return result; }}));
+  }
+
+  KeyView main_view_;
+  Panel panel_{&main_view_};
+};
+
+//------------------------------------------------------------------------------
+// Opening and closing
+//------------------------------------------------------------------------------
+
+TEST_F(PanelTest, StartsClosedWithTheMainViewFocused) {
+  EXPECT_FALSE(panel_.IsOpen());
+  EXPECT_FALSE(panel_.IsQuitRequested());
+  EXPECT_EQ(GetFocusName(), "main");
+  EXPECT_TRUE(IsDrawn("main"));
+  EXPECT_FALSE(IsDrawn("status"));
+  EXPECT_FALSE(IsDrawn("prompt"));
+  EXPECT_FALSE(IsDrawn("log"));
+  EXPECT_FALSE(IsDrawn("error"));
+}
+
+TEST_F(PanelTest, OpenShowsTheStatusAndPromptWithFocus) {
+  panel_.SetOpen(true);
+  EXPECT_TRUE(panel_.IsOpen());
+  EXPECT_EQ(GetFocusName(), "prompt");
+  EXPECT_TRUE(IsDrawn("main"));
+  EXPECT_TRUE(IsDrawn("status"));
+  EXPECT_TRUE(IsDrawn("prompt"));
+  EXPECT_FALSE(IsDrawn("log"));
+
+  panel_.SetOpen(false);
+  EXPECT_FALSE(panel_.IsOpen());
+  EXPECT_EQ(GetFocusName(), "main");
+  EXPECT_FALSE(IsDrawn("status"));
+}
+
+TEST_F(PanelTest, OpeningAnOpenPanelFocusesThePrompt) {
+  panel_.SetOpen(true);
+  panel_.GetViews()->SetFocus(&main_view_);
+  panel_.SetOpen(true);
+  EXPECT_EQ(GetFocusName(), "prompt");
+}
+
+//------------------------------------------------------------------------------
+// Keys
+//------------------------------------------------------------------------------
+
+TEST_F(PanelTest, KeysGoToTheMainViewWhileClosed) {
+  const KeyChange change = {.key = kPlainKey, .held = true};
+  Press({kPlainKey}, {change});
+  EXPECT_THAT(main_view_.keys, ElementsAre(kPlainKey));
+  EXPECT_THAT(main_view_.changes, ElementsAre(change));
+}
+
+TEST_F(PanelTest, QuitKeyQuitsAndTakesNoMoreKeys) {
+  Press({kQuitKey, kPlainKey}, {{.key = kPlainKey, .held = true}});
+  EXPECT_TRUE(panel_.IsQuitRequested());
+  EXPECT_THAT(main_view_.keys, IsEmpty());
+  EXPECT_THAT(main_view_.changes, IsEmpty());
+}
+
+TEST_F(PanelTest, PanelKeyOpensAndCloses) {
+  Press({kPanelKey});
+  EXPECT_TRUE(panel_.IsOpen());
+  EXPECT_EQ(GetFocusName(), "prompt");
+  Press({kPanelKey});
+  EXPECT_FALSE(panel_.IsOpen());
+  EXPECT_EQ(GetFocusName(), "main");
+  EXPECT_THAT(main_view_.keys, IsEmpty());
+}
+
+TEST_F(PanelTest, KeyChangesAreDroppedWhenFocusMoves) {
+  Press({kPanelKey, kPanelKey}, {{.key = 'P', .held = true}});
+  EXPECT_THAT(main_view_.changes, ElementsAre(KeyChange{'P', true}));
+
+  Press({kPanelKey}, {{.key = 'P', .held = false}});
+  EXPECT_THAT(main_view_.changes, ElementsAre(KeyChange{'P', true}));
+}
+
+TEST_F(PanelTest, HotKeysAreTheMainViewsWhileItHasTheKeys) {
+  Press({kLogKey, kKeyF6});
+  EXPECT_THAT(main_view_.keys, ElementsAre(kLogKey, kKeyF6));
+  EXPECT_FALSE(IsDrawn("log"));
+
+  panel_.SetOpen(true);
+  Press({kLogKey});
+  EXPECT_TRUE(IsDrawn("log"));
+  EXPECT_THAT(main_view_.keys, ElementsAre(kLogKey, kKeyF6));
+}
+
+TEST_F(PanelTest, AlwaysHotKeyRunsWhileTheMainViewHasTheKeys) {
+  CommandRegistration stop =
+      RegisterCommand("stop", "Stopped.", {{.key = kKeyF5, .always = true}});
+  CommandRegistration other = RegisterCommand("other", "Other.", {{kKeyF7}});
+
+  // The always hot key runs, and its frame's presses are dropped, so the main
+  // view sees none of the keys that typed it, while a release still reaches
+  // it. Other hot keys are the main view's.
+  Press({kKeyF5, kKeyF7},
+        {{.key = kPlainKey, .held = true}, {.key = 'Y', .held = false}});
+  EXPECT_THAT(GetLog(), ElementsAre("Stopped."));
+  EXPECT_THAT(main_view_.keys, ElementsAre(kKeyF7));
+  EXPECT_THAT(main_view_.changes,
+              ElementsAre(KeyChange{.key = 'Y', .held = false}));
+
+  // A frame without it keeps every key change.
+  Press({kKeyF7}, {{.key = kPlainKey, .held = true}});
+  EXPECT_THAT(main_view_.changes,
+              ElementsAre(KeyChange{.key = 'Y', .held = false},
+                          KeyChange{.key = kPlainKey, .held = true}));
+}
+
+TEST_F(PanelTest, AlwaysHotKeyOnAFocusKeyRunsItsCommand) {
+  CommandRegistration run =
+      RegisterCommand("run", "Ran.", {{.key = kKeyF6, .always = true}});
+
+  // While the main view has the keys, F6 runs the command rather than moving
+  // focus. With the panel open, F6 moves focus, as the panel's own hot key.
+  Press({kKeyF6});
+  EXPECT_THAT(GetLog(), ElementsAre("Ran."));
+  EXPECT_EQ(GetFocusName(), "main");
+  panel_.SetOpen(true);
+  Press({kKeyF6});
+  EXPECT_THAT(GetLog(), ElementsAre("Ran."));
+  EXPECT_NE(GetFocusName(), "prompt");
+}
+
+TEST_F(PanelTest, HotKeysRunWhileTheMainViewTakesNoKeys) {
+  CommandRegistration other = RegisterCommand("other", "Other.", {{kKeyF7}});
+  main_view_.takes_keys = false;
+
+  Press({kKeyF7, kLogKey});
+  EXPECT_FALSE(panel_.IsOpen());
+  EXPECT_THAT(GetLog(), ElementsAre("Other."));
+  panel_.SetOpen(true);
+  EXPECT_TRUE(IsDrawn("log"));
+  EXPECT_THAT(main_view_.keys, IsEmpty());
+}
+
+TEST_F(PanelTest, AModalViewTakesKeysAheadOfHotKeys) {
+  FakeView modal("modal", ViewBorder::kNone, ViewInput::kModal);
+  ViewRegistration registration =
+      panel_.GetViews()->Add(&modal, {.area = ViewArea::kFloating});
+  panel_.SetOpen(true);
+  panel_.GetViews()->SetShown(&modal, true);
+  ASSERT_EQ(GetFocusName(), "modal");
+
+  Press({kLogKey, kKeyF6});
+  EXPECT_FALSE(IsDrawn("log"));
+  EXPECT_EQ(GetFocusName(), "modal");
+
+  // The quit and panel keys still work.
+  Press({kPanelKey});
+  EXPECT_FALSE(panel_.IsOpen());
+  Press({kQuitKey});
+  EXPECT_TRUE(panel_.IsQuitRequested());
+}
+
+TEST_F(PanelTest, FocusKeysMoveFocusWhileOpen) {
+  panel_.SetOpen(true);
+  Press({kLogKey});
+  ASSERT_EQ(GetFocusName(), "prompt");
+
+  // The views that take keys, in order, are the main view, the log, and the
+  // prompt.
+  Press({kKeyF6});
+  EXPECT_EQ(GetFocusName(), "main");
+  Press({kKeyF6});
+  EXPECT_EQ(GetFocusName(), "log");
+  Press({kKeyF6 | kKeyShift});
+  EXPECT_EQ(GetFocusName(), "main");
+  EXPECT_THAT(main_view_.keys, IsEmpty());
+}
+
+TEST_F(PanelTest, TabKeysSelectTabsOfTheFocusedArea) {
+  FakeView first("first");
+  FakeView second("second");
+  ViewSet* const views = panel_.GetViews();
+  ViewRegistration first_registration =
+      views->Add(&first, {.area = ViewArea::kRight, .tab = "First"});
+  ViewRegistration second_registration =
+      views->Add(&second, {.area = ViewArea::kRight, .tab = "Second"});
+  views->SetShown(&first, true);
+  views->SetShown(&second, true);
+  views->SetAreaShown(ViewArea::kRight, true);
+  panel_.SetOpen(true);
+  views->SetFocus(&first);
+
+  Press({kNextTabKey});
+  EXPECT_EQ(views->GetSelectedTab(ViewArea::kRight), "Second");
+  Press({kPreviousTabKey});
+  EXPECT_EQ(views->GetSelectedTab(ViewArea::kRight), "First");
+
+  // Where the focused area has no tabs, the keys go to the focused view.
+  views->SetFocus(&main_view_);
+  Press({kNextTabKey});
+  EXPECT_EQ(views->GetSelectedTab(ViewArea::kRight), "First");
+  EXPECT_THAT(main_view_.keys, ElementsAre(kNextTabKey));
+}
+
+TEST_F(PanelTest, KeysGoToTheFocusedViewWhileOpen) {
+  panel_.SetOpen(true);
+  panel_.GetViews()->SetFocus(&main_view_);
+  Press({kPlainKey});
+  EXPECT_THAT(main_view_.keys, ElementsAre(kPlainKey));
+}
+
+//------------------------------------------------------------------------------
+// Lines, results, and errors
+//------------------------------------------------------------------------------
+
+TEST_F(PanelTest, LineIsRunAndLogged) {
+  CommandRegistration said = RegisterCommand("said", "It said.");
+  CommandRegistration quiet = RegisterCommand("quiet", "");
+  panel_.SetOpen(true);
+  Enter("said");
+  Enter("quiet");
+  EXPECT_THAT(GetLog(), ElementsAre("> said", "It said.", "> quiet"));
+  EXPECT_FALSE(IsDrawn("log"));
+  EXPECT_FALSE(IsDrawn("error"));
+}
+
+TEST_F(PanelTest, CommandErrorIsShownAndLogged) {
+  CommandRegistration fails =
+      RegisterCommand("fails", absl::FailedPreconditionError("It failed."));
+  panel_.SetOpen(true);
+  Enter("fails");
+  EXPECT_THAT(GetLog(), ElementsAre("> fails", "It failed."));
+  EXPECT_TRUE(IsDrawn("error"));
+  EXPECT_EQ(GetFocusName(), "error");
+
+  // Enter dismisses the error, giving focus back to the prompt.
+  Press({kKeyEnter});
+  EXPECT_FALSE(IsDrawn("error"));
+  EXPECT_EQ(GetFocusName(), "prompt");
+
+  Enter("bogus");
+  EXPECT_THAT(GetLog(), Contains(HasSubstr("Unknown command \"bogus\".")));
+  EXPECT_TRUE(IsDrawn("error"));
+}
+
+TEST_F(PanelTest, HotKeyErrorIsShown) {
+  CommandRegistration fails = RegisterCommand(
+      "fails", absl::FailedPreconditionError("It failed."), {{kKeyF2}});
+  panel_.SetOpen(true);
+  Press({kKeyF2});
+  EXPECT_THAT(GetLog(), ElementsAre("It failed."));
+  EXPECT_TRUE(IsDrawn("error"));
+}
+
+TEST_F(PanelTest, ShowErrorShowsAndLogsWhileClosed) {
+  panel_.ShowError("Something failed.");
+  EXPECT_THAT(GetLog(), ElementsAre("Something failed."));
+  EXPECT_TRUE(IsDrawn("error"));
+  EXPECT_FALSE(panel_.IsOpen());
+}
+
+//------------------------------------------------------------------------------
+// Commands
+//------------------------------------------------------------------------------
+
+TEST_F(PanelTest, ViewShowsAndHidesTheStatusAndLog) {
+  panel_.SetOpen(true);
+  Enter("view log");
+  EXPECT_TRUE(IsDrawn("log"));
+  Enter("view log");
+  EXPECT_FALSE(IsDrawn("log"));
+  Press({kLogKey});
+  EXPECT_TRUE(IsDrawn("log"));
+
+  Enter("view status");
+  EXPECT_FALSE(IsDrawn("status"));
+  Enter("view status");
+  EXPECT_TRUE(IsDrawn("status"));
+
+  Enter("view bogus");
+  EXPECT_THAT(GetLog(),
+              Contains("\"bogus\" isn't a view. The views are status and "
+                       "log."));
+  EXPECT_TRUE(IsDrawn("error"));
+}
+
+TEST_F(PanelTest, ViewRevealsTheLogWithItsArea) {
+  panel_.SetOpen(true);
+  panel_.GetViews()->SetAreaShown(ViewArea::kBottom, false);
+  Enter("view log");
+  EXPECT_TRUE(panel_.GetViews()->IsAreaShown(ViewArea::kBottom));
+  EXPECT_TRUE(IsDrawn("log"));
+}
+
+TEST_F(PanelTest, AreaShowsAndHidesAnArea) {
+  ViewSet* const views = panel_.GetViews();
+  panel_.SetOpen(true);
+  for (const auto& [name, area, key] :
+       {std::tuple{"left", ViewArea::kLeft, kLeftAreaKey},
+        std::tuple{"right", ViewArea::kRight, kRightAreaKey},
+        std::tuple{"bottom", ViewArea::kBottom, kBottomAreaKey}}) {
+    SCOPED_TRACE(name);
+    const bool shown = views->IsAreaShown(area);
+    Enter(absl::StrCat("area ", name));
+    EXPECT_EQ(views->IsAreaShown(area), !shown);
+    Press({key});
+    EXPECT_EQ(views->IsAreaShown(area), shown);
+  }
+
+  Enter("area top");
+  EXPECT_THAT(GetLog(), Contains("\"top\" isn't an area. The areas are left, "
+                                 "right, and bottom."));
+}
+
+TEST_F(PanelTest, LayoutSwitchesOrSetsTheBottomsLayout) {
+  ViewSet* const views = panel_.GetViews();
+  panel_.SetOpen(true);
+  ASSERT_EQ(views->GetBottomLayout(), ViewBottomLayout::kFull);
+  Enter("layout");
+  EXPECT_EQ(views->GetBottomLayout(), ViewBottomLayout::kBetween);
+  Press({kLayoutKey});
+  EXPECT_EQ(views->GetBottomLayout(), ViewBottomLayout::kFull);
+  Enter("layout between");
+  EXPECT_EQ(views->GetBottomLayout(), ViewBottomLayout::kBetween);
+  Enter("layout between");
+  EXPECT_EQ(views->GetBottomLayout(), ViewBottomLayout::kBetween);
+  Enter("layout full");
+  EXPECT_EQ(views->GetBottomLayout(), ViewBottomLayout::kFull);
+
+  Enter("layout bogus");
+  EXPECT_EQ(views->GetBottomLayout(), ViewBottomLayout::kFull);
+  EXPECT_THAT(GetLog(), Contains("\"bogus\" isn't a layout. The layouts are "
+                                 "full and between."));
+}
+
+TEST_F(PanelTest, HelpListsTheCommandsAndShowsTheLog) {
+  CommandRegistration said = RegisterCommand("said", "It said.");
+  panel_.SetOpen(true);
+  Press({kHelpKey});
+  EXPECT_TRUE(IsDrawn("log"));
+  EXPECT_THAT(GetLog(), AllOf(Contains(HasSubstr("view <name>")),
+                              Contains(HasSubstr("help [<command>]")),
+                              Contains(HasSubstr("quit")),
+                              Contains(HasSubstr("A test command."))));
+
+  Enter("view log");
+  ASSERT_FALSE(IsDrawn("log"));
+  Press({kKeyF1});
+  EXPECT_TRUE(IsDrawn("log"));
+}
+
+TEST_F(PanelTest, HelpDescribesACommand) {
+  panel_.SetOpen(true);
+  Enter("help layout");
+  EXPECT_TRUE(IsDrawn("log"));
+  EXPECT_THAT(GetLog(), Contains(HasSubstr("between the left and right")));
+}
+
+TEST_F(PanelTest, HelpForAnUnknownCommandDoesNotShowTheLog) {
+  panel_.SetOpen(true);
+  Enter("help bogus");
+  EXPECT_FALSE(IsDrawn("log"));
+  EXPECT_TRUE(IsDrawn("error"));
+  EXPECT_THAT(GetLog(), Not(IsEmpty()));
+}
+
+TEST_F(PanelTest, QuitCommandQuits) {
+  panel_.SetOpen(true);
+  Enter("quit");
+  EXPECT_TRUE(panel_.IsQuitRequested());
+}
+
+}  // namespace
+}  // namespace oz3

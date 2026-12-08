@@ -331,30 +331,36 @@ then fails a `CHECK` ("A command can't unregister itself while it runs").
 
 ### The app's panel (ozzy/app)
 
-- **`OzzyApp`** owns the views, the set, the registry, and their registrations,
-  as members. The panel is the set's tool views, so the app keeps no flags of
-  what is shown: `SetPanelOpen` shows or hides the tool views and focuses the
-  prompt or the machine view, and `status` and `log` toggle their views' own
-  shown state.
-- **Keys** (`HandleKey`): the quit key, then the panel key, then, if the focused
+- **`Panel`**, in its own files, owns the set, the registry, its views, and
+  their registrations, as members, and is given the main view, which is the
+  `OzzyApp`'s machine view. The panel is the set's tool views, so it keeps no
+  flags of what is shown: `SetOpen` shows or hides the tool views and focuses
+  the prompt or the main view, and `view status` and `view log` toggle their
+  views' own shown state. Others reach its `ViewSet`, `CommandRegistry`,
+  `StatusView`, and `LogView` through it, and add to them through handles that
+  remove what they added.
+- **Keys** (`Panel::HandleKeys`, given the frontend's keys by the app): the quit key, then the panel key, then, if the focused
   view is modal, the set (so the error takes every key ahead of the hot keys),
   then the panel's hot keys while the tool views are shown (F6 and Shift+F6 move
   focus, and the commands' hot keys), then the set's focused view. A line the
   prompt entered is run, adding `> line` to the log. Key changes go to the
   focused view, but are dropped in a frame where the typed keys moved focus, so
   the tap that moved it doesn't reach the view that has it now.
-- **Commands** are member functions (`RunOn`, `RunInsert`, ...) registered with
-  `std::bind_front`. What one says goes to the log, and its error to the error
-  view and the log (`ShowResult`, `ShowError`).
+- **Commands** are member functions (`RunView`, `RunInsert`, `RunOn`, ...)
+  registered with `std::bind_front`: the panel's own (`view`, `area`,
+  `layout`, `help`, and `quit`), `DiskCommands`' (`insert`, `eject`, and
+  `drives`, on the `OzzyHost`), and the app's (`on`, `off`, `restart`, and
+  `stats`). What one says goes to the log, and its error to the error view and
+  the log (`ShowResult`, `ShowError`).
 - **Power** stays in the app's `PowerOn` and `PowerOff`, which attach and detach
   the machine view beside the host, so the commands and a program's requests
   share them. A power on that fails shows its error and opens the panel
   (`ShowPowerOnError`).
-- **The status** is set each frame while it is drawn: whether the Ozzy is on,
+- **The status** is set by the app each frame while it is drawn: whether the Ozzy is on,
   its clock rate, its speed (the cycles of the last second as a percent of the
   clock rate, once a second has run since power on), and each drive's image by
   file name.
-- **`ShowViews`** updates the views, then the frontend with the set, then rings
+- **`ShowViews`**, the app's, updates the views, then the frontend with the set, then rings
   its bell if the machine view has one.
 
 **Brittleness:** a command that powers off must detach the machine view first.

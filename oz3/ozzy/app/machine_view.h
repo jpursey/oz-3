@@ -65,13 +65,6 @@ class MachineView final : public View {
   // printed by an Ozzy since detached.
   bool TakeBell();
 
-  // Pauses the view's keys, or resumes them: while paused, as while the Ozzy is
-  // stopped in the debugger, the view takes no keys. Pausing releases every
-  // key it holds, so none stays held while the program can't see its release.
-  // The view isn't paused at first, and stays as it is set through attaching
-  // and detaching.
-  void SetPaused(bool paused);
-
   //----------------------------------------------------------------------------
   // View overrides
   //----------------------------------------------------------------------------
@@ -80,9 +73,8 @@ class MachineView final : public View {
   // each a change, whether or not the view is shown.
   void Update() override;
 
-  // Keys are taken while an Ozzy with a keyboard is attached and the view
-  // isn't paused, and go to its keyboard: typed keys, and keys pressed and
-  // released.
+  // Keys are taken while an Ozzy with a keyboard is attached, and go to its
+  // keyboard: typed keys, and keys pressed and released.
   bool TakesKeys() const override;
   bool HandleKey(uint16_t key) override;
   bool HandleKeyChange(const KeyChange& change) override;
@@ -127,8 +119,6 @@ class MachineView final : public View {
 
   // Whether the teletype printed a bell that TakeBell hasn't returned.
   bool bell_ = false;
-
-  bool paused_ = false;
 
   // The keys the view holds down in the keyboard.
   std::bitset<Keyboard::kKeyStateKeys> held_keys_;

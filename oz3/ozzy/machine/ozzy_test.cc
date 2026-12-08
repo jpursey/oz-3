@@ -641,8 +641,13 @@ TEST(OzzyTest, RunStopsEarly) {
   EXPECT_EQ(processor->GetStoppedCores(), 0x01);
   EXPECT_EQ(processor->GetCycles(), 1);
 
-  // It carries on from the stop, running only its own time.
+  // A run of no time carries on from the stop, though it runs nothing.
   processor->SetTrap(0x01, false);
+  EXPECT_EQ(ozzy->Run(absl::ZeroDuration()), 0);
+  EXPECT_EQ(processor->GetStoppedCores(), 0);
+  EXPECT_EQ(processor->GetCycles(), 1);
+
+  // It carries on, running only its own time.
   EXPECT_EQ(ozzy->Run(absl::Milliseconds(10)), 10);
   EXPECT_EQ(processor->GetStoppedCores(), 0);
   EXPECT_EQ(processor->GetCycles(), 11);

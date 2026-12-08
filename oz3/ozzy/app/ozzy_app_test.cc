@@ -45,7 +45,6 @@
 namespace oz3 {
 namespace {
 
-using ::testing::_;
 using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::ContainsRegex;
@@ -154,30 +153,6 @@ constexpr std::string_view kShutDownWithKeysHeld = R"---(
         MVQ R0, 1
         OUT.ID 0, D0
         HALT
-)---";
-
-// Asks the debug port to break core 0, then calls a function, and loops.
-constexpr std::string_view kBreakThenCall = R"---(
-    .STACK 16
-        MVQ R1, 0
-    start:
-        OUTS.ID 5, 00010003h
-        JC NS, start
-    core:
-        OUTS.IW 5, R1
-        JC NS, core
-    wait:
-        TSTP.I 5
-        JC S, wait
-        MVQ R0, 1
-        CALL function
-        MVQ R0, 2
-    loop:
-        JP loop
-    function:
-        MVQ R2, 3
-        MVQ R2, 4
-        RET
 )---";
 
 // Tests of the app, run with a fake frontend and clock, and a file system in
@@ -666,7 +641,7 @@ TEST_F(OzzyAppTest, TeletypesBellRingsAfterTheFrontendUpdates) {
 TEST_F(OzzyAppTest, TypedKeysReachTheKeyboard) {
   LoadAtFirstPowerOn(kShutDownWithTypedKey);
   AddFrame({'a'});
-  AddFrame();
+  AddFrame({kLogKey});
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(state().calls, ElementsAre("PowerOn", "Update", "Update"));
   EXPECT_THAT(GetLogLines(), Contains("The Ozzy shut down, exit code 97."));
@@ -675,7 +650,7 @@ TEST_F(OzzyAppTest, TypedKeysReachTheKeyboard) {
 TEST_F(OzzyAppTest, KeyChangesReachTheKeyboard) {
   LoadAtFirstPowerOn(kShutDownWithKeysHeld);
   AddFrame({}, {{.key = 3, .held = true}});
-  AddFrame();
+  AddFrame({kLogKey});
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(state().calls, ElementsAre("PowerOn", "Update", "Update"));
   EXPECT_THAT(GetLogLines(), Contains("The Ozzy shut down, exit code 8."));
@@ -730,14 +705,14 @@ TEST_F(OzzyAppTest, ShutDownLogsTheExitCodeAndOpensThePanel) {
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(state().calls,
               ElementsAre("PowerOn", "Update", "Update", "Update"));
-  EXPECT_THAT(GetShownNames(0),
-              ElementsAre("machine", "status", "log", "prompt"));
+  EXPECT_THAT(GetShownNames(0), ElementsAre("machine", "status", "prompt"));
   EXPECT_THAT(GetViewText("machine", 0), HasSubstr("The Ozzy is off."));
-  EXPECT_THAT(GetViewText("log", 0), kShutDownWithMinus3Text);
   EXPECT_THAT(GetViewText("prompt", 0), HasSubstr("> "));
 
-  // The log shows until it is hidden.
-  EXPECT_THAT(GetShownNames(), ElementsAre("machine", "status", "prompt"));
+  // The log isn't shown until it is asked for.
+  EXPECT_THAT(GetShownNames(),
+              ElementsAre("machine", "status", "log", "prompt"));
+  EXPECT_THAT(GetViewText("log"), kShutDownWithMinus3Text);
 }
 
 TEST_F(OzzyAppTest, FailedPowerOnAsTheAppStartsShowsTheError) {
@@ -812,7 +787,7 @@ TEST_F(OzzyAppTest, KeysGoToThePromptWhileThePanelIsOpen) {
   // panel opened in.
   LoadAtFirstPowerOn(kShutDownWithMinus3);
   AddFrame({kPanelKey, 'o', 'f'});
-  AddFrame();
+  AddFrame({kLogKey});
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_EQ(GetViewText("prompt", 0), "> of");
   EXPECT_THAT(GetLogLines(), ElementsAre(kShutDownWithMinus3Text));
@@ -822,14 +797,12 @@ TEST_F(OzzyAppTest, KeysBeforeAndAfterThePanelKeyGoToEachSide) {
   LoadAtFirstPowerOn(kShutDownWithTypedKey);
   AddFrame({kPanelKey, 'a'});
   AddFrame({'b', kPanelKey, 'c'});
-  AddFrame();
+  AddFrame({kLogKey});
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_EQ(GetViewText("prompt", 0), "> a");
 
-  // The program got 'c', and shut down, which opened the panel again, with
-  // the log.
-  EXPECT_THAT(GetShownNames(1),
-              ElementsAre("machine", "status", "log", "prompt"));
+  // The program got 'c', and shut down, which opened the panel again.
+  EXPECT_THAT(GetShownNames(1), ElementsAre("machine", "status", "prompt"));
   EXPECT_EQ(GetViewText("prompt", 1), "> ab");
   EXPECT_THAT(GetLogLines(), ElementsAre("The Ozzy shut down, exit code 99."));
 }
@@ -843,6 +816,7 @@ TEST_F(OzzyAppTest, KeyChangesDroppedWhenTheKeysMove) {
   AddFrame({kPanelKey});
   AddFrame({kKeyF6}, {{.key = 3, .held = true}});
   AddFrame({}, {{.key = 3, .held = true}});
+  AddFrame({kLogKey});
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(GetShownNames(1), ElementsAre("machine"));
   EXPECT_THAT(GetShownNames(3), ElementsAre("machine", "status", "prompt"));
@@ -869,7 +843,7 @@ TEST_F(OzzyAppTest, FocusMovesToTheMachine) {
   LoadAtFirstPowerOn(kShutDownWithTypedKey);
   AddFrame({kPanelKey});
   AddFrame({kKeyF6, 'a'});
-  AddFrame();
+  AddFrame({kLogKey});
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_EQ(GetViewText("prompt", 1), absl::StrCat("> ", PromptView::kHint));
   EXPECT_THAT(GetLogLines(), ElementsAre("The Ozzy shut down, exit code 97."));
@@ -915,7 +889,7 @@ TEST_F(OzzyAppTest, FocusMovesBackToTheMachine) {
   LoadAtFirstPowerOn(kShutDownWithTypedKey);
   AddFrame({kPanelKey});
   AddFrame({kKeyF6 | kKeyShift, 'a'});
-  AddFrame();
+  AddFrame({kLogKey});
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(GetLogLines(), ElementsAre("The Ozzy shut down, exit code 97."));
 }
@@ -928,10 +902,15 @@ TEST_F(OzzyAppTest, FocusMovesToTheLogWhichScrolls) {
   AddFrame({kKeyF6, 'x'});
   EXPECT_EQ(RunAppForFrames({}), 0);
   const std::string newest = GetViewText("log", 0);
-  EXPECT_THAT(newest, HasSubstr("quit"));
+  ASSERT_NE(newest, kNotShown);
+
+  // The bottom row is the newest line, the end of help's list, which
+  // scrolling a page up moves out of the view.
+  const std::string newest_row = newest.substr(newest.rfind('\n') + 1);
+  ASSERT_THAT(newest_row, Not(IsEmpty()));
   const std::string scrolled = GetViewText("log", 1);
   EXPECT_NE(scrolled, newest);
-  EXPECT_THAT(scrolled, Not(HasSubstr("quit")));
+  EXPECT_THAT(scrolled, Not(HasSubstr(newest_row)));
 
   // F6 from the log went to the prompt, past the machine.
   EXPECT_EQ(GetViewText("log", 2), scrolled);
@@ -942,7 +921,7 @@ TEST_F(OzzyAppTest, HeldKeysReleasedWhenTheMachineLosesTheKeys) {
   LoadAtFirstPowerOn(kShutDownWhenKeyReleased);
   AddFrame({}, {{.key = 3, .held = true}});
   AddFrame({kPanelKey});
-  AddFrame();
+  AddFrame({kLogKey});
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(GetLogLines(), ElementsAre("The Ozzy shut down, exit code 0."));
 }
@@ -992,36 +971,41 @@ TEST_F(OzzyAppTest, OnAndOff) {
   AddLine("OFF");
   AddFrame({kKeyEscape});
   AddLine("on");
-  AddFrame({kPanelKey});
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(state().calls, Contains("PowerOn").Times(2));
-  EXPECT_THAT(GetViewText("error", 1), HasSubstr("The Ozzy is on already."));
-  EXPECT_THAT(GetViewText("machine", 3), HasSubstr("The Ozzy is off."));
-  EXPECT_THAT(GetViewText("error", 4), HasSubstr("The Ozzy is off already."));
 
-  // On closes the panel.
-  EXPECT_THAT(GetShownNames(6), ElementsAre("machine"));
+  // On and off are commands only while the Ozzy is off and on.
+  EXPECT_THAT(GetViewText("error", 1), HasSubstr("Unknown command \"on\""));
+  EXPECT_THAT(GetViewText("machine", 3), HasSubstr("The Ozzy is off."));
+  EXPECT_THAT(GetViewText("error", 4), HasSubstr("Unknown command \"OFF\""));
+
+  // On leaves the panel open.
+  EXPECT_THAT(GetShownNames(6),
+              ElementsAre("machine", "status", "log", "prompt"));
   EXPECT_THAT(GetViewText("machine", 6), Not(HasSubstr("The Ozzy is off.")));
-  EXPECT_THAT(GetLogLines(), ElementsAre("> on", "The Ozzy is on already.",
-                                         "> off", "The Ozzy is off.", "> OFF",
-                                         "The Ozzy is off already.", "> on",
-                                         "The Ozzy is on."));
+  EXPECT_THAT(GetLogLines(),
+              ElementsAre("> on", HasSubstr("Unknown command \"on\""), "> off",
+                          "The Ozzy is off.", "> OFF",
+                          HasSubstr("Unknown command \"OFF\""), "> on",
+                          "The Ozzy is on."));
 }
 
 TEST_F(OzzyAppTest, Restart) {
   AddFrame({kPanelKey, kLogKey});
   AddLine("restart");
-  AddFrame({kPanelKey});
   AddLine("off");
   AddLine("restart");
-  AddFrame({kPanelKey});
   EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_THAT(state().calls, Contains("PowerOn").Times(3));
-  EXPECT_THAT(GetShownNames(1), ElementsAre("machine"));
-  EXPECT_THAT(GetShownNames(4), ElementsAre("machine"));
+  EXPECT_THAT(state().calls, Contains("PowerOn").Times(2));
+
+  // Restart leaves the panel open, and is a command only while the Ozzy is
+  // on.
+  EXPECT_THAT(GetShownNames(1),
+              ElementsAre("machine", "status", "log", "prompt"));
   EXPECT_THAT(GetLogLines(),
               ElementsAre("> restart", "The Ozzy restarted.", "> off",
-                          "The Ozzy is off.", "> restart", "The Ozzy is on."));
+                          "The Ozzy is off.", "> restart",
+                          HasSubstr("Unknown command \"restart\"")));
 }
 
 TEST_F(OzzyAppTest, InsertEjectAndDrives) {
@@ -1049,7 +1033,6 @@ TEST_F(OzzyAppTest, DiskInsertedWhileOnStaysThroughARestart) {
   AddFrame({kPanelKey, kLogKey});
   AddLine("insert a \"mem:/b.ozd\"");
   AddLine("restart");
-  AddFrame({kPanelKey});
   AddLine("drives");
   EXPECT_EQ(RunAppForFrames({kConfigPath}), 0);
   EXPECT_THAT(state().calls, Contains("PowerOn").Times(2));
@@ -1195,7 +1178,7 @@ TEST_F(OzzyAppTest, AreaKeysWhileThePanelIsOpen) {
 TEST_F(OzzyAppTest, AreaKeysReachTheMachineWhileThePanelIsClosed) {
   LoadAtFirstPowerOn(kShutDownWithTypedKey);
   AddFrame({kLeftAreaKey});
-  AddFrame();
+  AddFrame({kLogKey});
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(
       GetFrame(0).shown_areas,
@@ -1232,7 +1215,7 @@ TEST_F(OzzyAppTest, LayoutPicksOrSwitches) {
 TEST_F(OzzyAppTest, LayoutKeyReachesTheMachineWhileThePanelIsClosed) {
   LoadAtFirstPowerOn(kShutDownWithTypedKey);
   AddFrame({kLayoutKey});
-  AddFrame();
+  AddFrame({kLogKey});
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_EQ(GetFrame(0).bottom_layout, ViewBottomLayout::kFull);
   EXPECT_THAT(GetLogLines(),
@@ -1303,7 +1286,7 @@ TEST_F(OzzyAppTest, HelpShowsTheLog) {
                 ElementsAre("machine", "status", "log", "prompt"));
     const std::string log = GetViewText("log");
     EXPECT_THAT(log,
-                AllOf(HasSubstr("on "), HasSubstr("insert <drive>"),
+                AllOf(HasSubstr("off "), HasSubstr("insert <drive>"),
                       HasSubstr("help [<command>]"), HasSubstr("(Ctrl+H, F1)"),
                       HasSubstr("(Ctrl+L: view log)"),
                       HasSubstr("(Ctrl+Alt+Left: area left, Ctrl+Alt+Right: "
@@ -1364,253 +1347,6 @@ TEST_F(OzzyAppTest, StatusWhileOff) {
   AddLine("off");
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_EQ(GetViewText("status"), "Ozzy: off, 1 MHz");
-}
-
-//------------------------------------------------------------------------------
-// Break mode
-//------------------------------------------------------------------------------
-
-TEST_F(OzzyAppTest, StopEntersBreakMode) {
-  LoadAtFirstPowerOn(kBreakThenCall);
-  AddFrame();
-  EXPECT_EQ(RunAppForFrames({}), 0);
-
-  // The panel opens, with the stop in the status, and the prompt focused. The
-  // log, hidden before the stop, stays hidden.
-  EXPECT_EQ(GetViewText("status"), "Stopped: core 0 at a break");
-  EXPECT_THAT(GetShownNames(), ElementsAre("machine", "status", "prompt"));
-  EXPECT_EQ(GetFrame(-1).focus_area, ViewArea::kFooter);
-}
-
-TEST_F(OzzyAppTest, StopIsInTheLog) {
-  LoadAtFirstPowerOn(kBreakThenCall);
-  AddFrame({kPanelKey, kLogKey, kPanelKey});  // Shows the log, panel closed.
-  EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_THAT(GetLogLines(), ElementsAre("Stopped: core 0 at a break",
-                                         "Core 0 is at 0:100B."));
-}
-
-TEST_F(OzzyAppTest, StepAndOverByHotKey) {
-  LoadAtFirstPowerOn(kBreakThenCall);
-  AddFrame({kPanelKey, kLogKey, kPanelKey});  // Shows the log, panel closed.
-  AddFrame({kKeyF11});
-  AddFrame({kKeyF11});  // To MVQ R0, 1.
-  AddFrame({kKeyF11});  // To CALL function.
-  AddFrame({kKeyF10});  // Over the call, to MVQ R0, 2.
-  AddFrame({kKeyF5});   // On, until the break key.
-  AddFrame({CtrlKey('B') | kKeyAlt});
-  EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_THAT(
-      GetLogLines(),
-      ElementsAre("Stopped: core 0 at a break", "Core 0 is at 0:100B.",
-                  "Stopped: core 0 stepped", "Core 0 is at 0:100D.",
-                  "Stopped: core 0 stepped", "Core 0 is at 0:100F.",
-                  "Stopped: core 0 stepped", "Core 0 is at 0:1010.",
-                  "Stopped: core 0 stepped", "Core 0 is at 0:1012.",
-                  "Stopped: core 0 at a break", "Core 0 is at 0:1013."));
-}
-
-TEST_F(OzzyAppTest, StepIntoAndOut) {
-  LoadAtFirstPowerOn(kBreakThenCall);
-  AddFrame({kPanelKey, kLogKey, kPanelKey});  // Shows the log, panel closed.
-  AddLine("step");
-  AddLine("step");
-  AddLine("step");
-  AddLine("step");  // Into the function.
-  AddLine("step");
-  AddFrame({kKeyF11 | kKeyShift});  // Out, to MVQ R0, 2.
-  AddLine("over");
-  EXPECT_EQ(RunAppForFrames({}), 0);
-  std::vector<std::string> wheres;
-  for (const std::string& line : GetLogLines()) {
-    if (line.starts_with("Core 0 is at ")) {
-      wheres.push_back(line.substr(13));
-    }
-  }
-  EXPECT_THAT(wheres, ElementsAre("0:100B.", "0:100D.", "0:100F.", "0:1010.",
-                                  "0:1015.", "0:1016.", "0:1012.", "0:1013."));
-}
-
-TEST_F(OzzyAppTest, ContinueClosesThePanelBreakModeOpened) {
-  LoadAtFirstPowerOn(kBreakThenCall);
-  AddFrame();
-  AddFrame({kKeyF5});
-  EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_THAT(GetShownNames(0), Contains("prompt"));
-  EXPECT_THAT(GetShownNames(), ElementsAre("machine"));
-}
-
-TEST_F(OzzyAppTest, ContinueKeepsThePanelOpenedBeforeTheStop) {
-  LoadAtFirstPowerOn(kBreakThenCall);
-  AddFrame({kPanelKey});
-  AddLine("continue");
-  EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_EQ(GetViewText("status", 0), "Stopped: core 0 at a break");
-  EXPECT_EQ(GetViewText("status"), "Ozzy: on, 1 MHz");
-}
-
-// Breaks core 0, then shuts down with the first key typed as the exit code.
-constexpr std::string_view kBreakThenShutDownWithTypedKey = R"---(
-    .STACK 16
-        MVQ R1, 0
-    start:
-        OUTS.ID 5, 00010003h
-        JC NS, start
-    core:
-        OUTS.IW 5, R1
-        JC NS, core
-    wait:
-        INS 1, R1
-        JC NS, wait
-        MVQ R0, 1
-        OUT.ID 0, D0
-        HALT
-)---";
-
-TEST_F(OzzyAppTest, KeysDontReachTheOzzyWhileStopped) {
-  LoadAtFirstPowerOn(kBreakThenShutDownWithTypedKey);
-  AddFrame();
-  AddFrame({kPanelKey});  // The Ozzy has focus, but is stopped.
-  AddFrame({'x'}, {{.key = 2, .held = true}});
-  AddFrame({kKeyF5});
-  AddFrame({'y'});
-  EXPECT_EQ(RunAppForFrames({}, 1), 0);
-  EXPECT_THAT(GetShownNames(1), ElementsAre("machine"));
-  EXPECT_THAT(GetLogLines(), Contains("The Ozzy shut down, exit code 121."));
-}
-
-TEST_F(OzzyAppTest, BreakKeyWorksWithThePanelClosed) {
-  AddFrame({kPanelKey, kLogKey, kPanelKey});  // Shows the log, panel closed.
-  AddFrame({CtrlKey('B') | kKeyAlt});
-  EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_THAT(GetShownNames(0), ElementsAre("machine"));
-
-  // The boot ROM waits for Enter, so core 0 stops in its module, at a source
-  // line of its map.
-  EXPECT_EQ(GetViewText("status"), "Stopped: core 0 at a break");
-  const std::vector<std::string> lines = GetLogLines();
-  ASSERT_EQ(lines.size(), 2);
-  EXPECT_THAT(lines[1], ContainsRegex("^Core 0 is at \"<BOOTROM>\"\\[[A-Z_@]+"
-                                      "(\\+[0-9A-F]+)?\\] \\(0:[0-9A-F]{4}\\), "
-                                      "[^:]+:[0-9]+\\.$"));
-}
-
-TEST_F(OzzyAppTest, BreakKeysChangesDontReachTheOzzy) {
-  LoadAtFirstPowerOn(kShutDownWithKeysHeld);
-  AddFrame({CtrlKey('B') | kKeyAlt}, {{.key = 2, .held = true}});
-  AddFrame({kKeyF5}, {{.key = 2, .held = false}});
-  AddFrame({}, {{.key = 3, .held = true}});
-  EXPECT_EQ(RunAppForFrames({}, 1), 0);
-  EXPECT_THAT(GetLogLines(), Contains("The Ozzy shut down, exit code 8."));
-}
-
-TEST_F(OzzyAppTest, BreakModeCommandsGoAtPowerOff) {
-  LoadAtFirstPowerOn(kBreakThenCall);
-  AddFrame();
-  std::vector<uint16_t> typed = {'o', 'f', 'f', kKeyEnter, kKeyF11};
-  for (const char c : std::string_view("core 0")) {
-    typed.push_back(c);
-  }
-  typed.push_back(kKeyEnter);
-  AddFrame(std::move(typed));
-  EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_EQ(GetViewText("status"), "Ozzy: off, 1 MHz");
-  EXPECT_THAT(GetViewText("error"), HasSubstr("Unknown command \"core\"."));
-}
-
-TEST_F(OzzyAppTest, BreakCommand) {
-  AddFrame({kPanelKey, kLogKey});
-  AddLine("break");
-  AddLine("break");
-  AddFrame({kKeyEscape});
-  AddLine("off");
-  AddLine("break");
-  EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_THAT(GetLogLines(),
-              ElementsAre("> break", "Stopped: core 0 at a break",
-                          HasSubstr("Core 0 is at \"<BOOTROM>\""), "> break",
-                          "The Ozzy is stopped already.", "> off",
-                          "The Ozzy is off.", "> break",
-                          "Unknown command \"break\". Type help to list the "
-                          "commands."));
-  EXPECT_EQ(GetViewText("status"), "Ozzy: off, 1 MHz");
-}
-
-TEST_F(OzzyAppTest, BreakModeCommandsOnlyInBreakMode) {
-  AddFrame({kPanelKey});
-  AddLine("help");
-  AddLine("continue");
-  AddFrame({kKeyEscape, kKeyF5, kKeyF11});
-  AddLine("break");
-  AddFrame();  // The boot ROM waits between polls, which runs no instruction.
-  AddLine("help");
-  EXPECT_EQ(RunAppForFrames({}), 0);
-  const std::string running_help = GetViewText("log", 1);
-  EXPECT_THAT(running_help, HasSubstr("(Ctrl+Alt+B)"));
-  EXPECT_THAT(running_help, Not(HasSubstr("(F5)")));
-  EXPECT_THAT(GetViewText("error", 2),
-              HasSubstr("Unknown command \"continue\"."));
-  // Help's lines wrap in the log.
-  EXPECT_THAT(
-      absl::StrJoin(GetLogLines(), ""),
-      AllOf(HasSubstr("from where it stopped. (F5)"),
-            HasSubstr("next instruction. (F11)"),
-            HasSubstr("interrupts. (F10)"),
-            HasSubstr("function returns. (Shift+F11)"), HasSubstr("core <n>")));
-}
-
-TEST_F(OzzyAppTest, CoreCommand) {
-  WriteConfig("cores: 4");
-  LoadAtFirstPowerOn(kBreakThenCall);
-  AddFrame({kPanelKey, kLogKey, kPanelKey});  // Shows the log, panel closed.
-  AddLine("core 1");
-  AddLine("core 0");
-  AddLine("core 4");
-  AddFrame({kKeyEscape});
-  AddLine("core 1A");
-  AddFrame({kKeyEscape});
-  AddLine("core x");
-  EXPECT_EQ(RunAppForFrames({kConfigPath}), 0);
-  EXPECT_THAT(
-      GetLogLines(),
-      ElementsAre(_, _, "> core 1", "Core 1 is the current core, idle.",
-                  "> core 0", "Core 0 is the current core, at 0:100B.",
-                  "> core 4", "4 isn't a core. The Ozzy's cores are 0 to 3.",
-                  "> core 1A",
-                  "Parse error at \"1A\": Expected integer value (column 6)",
-                  "> core x",
-                  "Parse error at \"x\": Expected integer value (column 6)"));
-}
-
-TEST_F(OzzyAppTest, StepsRunTheCurrentCore) {
-  // Core 1 is idle, so a step on it doesn't stop, and the Ozzy runs on.
-  WriteConfig("cores: 2");
-  LoadAtFirstPowerOn(kBreakThenCall);
-  AddFrame();
-  AddLine("core 1");
-  AddLine("step");
-  EXPECT_EQ(RunAppForFrames({kConfigPath}), 0);
-  EXPECT_THAT(GetShownNames(), ElementsAre("machine"));
-}
-
-TEST_F(OzzyAppTest, PowerOffLeavesBreakMode) {
-  LoadAtFirstPowerOn(kBreakThenCall);
-  AddFrame();
-  AddLine("off");
-  AddLine("continue");
-  EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_EQ(GetViewText("status", 1), "Ozzy: off, 1 MHz");
-  EXPECT_THAT(GetViewText("error"), HasSubstr("Unknown command \"continue\"."));
-}
-
-TEST_F(OzzyAppTest, RestartLeavesBreakMode) {
-  LoadAtFirstPowerOn(kBreakThenCall);
-  AddFrame();
-  AddLine("restart");
-  AddFrame({kPanelKey});
-  EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_THAT(GetShownNames(1), ElementsAre("machine"));
-  EXPECT_EQ(GetViewText("status"), "Ozzy: on, 1 MHz");
 }
 
 //------------------------------------------------------------------------------
