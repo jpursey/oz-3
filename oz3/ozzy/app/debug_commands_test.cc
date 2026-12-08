@@ -370,6 +370,21 @@ TEST_F(DebugCommandsTest, ModuleMapIsKeptThroughAPowerCycle) {
   EXPECT_EQ(Run("bp list"), "1: \"AB\"[LOOP], set at 0:2001");
 }
 
+TEST_F(DebugCommandsTest, ModuleMapNameWithAQuote) {
+  ASSERT_NO_FATAL_FAILURE(WriteMap("mem:/cd.oz3m", kModuleSource));
+  ASSERT_TRUE(
+      debugger()
+          ->AddModule(
+              3, {.name = "C\"D",
+                  .segments = {{.bank = 1, .address = 0x3000, .size = 0x10}}})
+          .ok());
+  EXPECT_EQ(Run("module map \"C\"\"D\" \"mem:/cd.oz3m\""),
+            "Modules named \"C\"\"D\" have the map mem:/cd.oz3m, now and "
+            "whenever one loads.");
+  ASSERT_NE(debugger()->GetModule(3), nullptr);
+  EXPECT_NE(debugger()->GetModule(3)->map, nullptr);
+}
+
 TEST_F(DebugCommandsTest, ModuleMapErrors) {
   EXPECT_THAT(RunError("module map \"A\" \"mem:/none.oz3m\""),
               StartsWith("Failed to give \"A\" a map: "));
