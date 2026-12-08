@@ -129,6 +129,16 @@ class CodeView final : public View {
     int line = 0;
   };
 
+  // What disassembly was last read for, at a stop, as it is read again only
+  // when one of these changes, or at the next stop.
+  struct DisassemblyRead {
+    DebugAddress selected;
+    int rows = 0;
+    int core = 0;
+
+    bool operator==(const DisassemblyRead&) const = default;
+  };
+
   // Shows nothing, or no source or disassembly.
   void ShowNothing();
   void ClearSource();
@@ -210,16 +220,6 @@ class CodeView final : public View {
   int file_ = -1;
   int selected_line_ = 0;
   std::vector<std::vector<LineCode>> line_code_;
-
-  // What disassembly was last read for, at a stop, as it is read again only
-  // when one of these changes, or at the next stop.
-  struct DisassemblyRead {
-    DebugAddress selected;
-    int rows = 0;
-    int core = 0;
-
-    bool operator==(const DisassemblyRead&) const = default;
-  };
 
   // In disassembly, or without source, the address shown. In disassembly, the
   // top instruction too, and the instructions last read, at a stop, which are

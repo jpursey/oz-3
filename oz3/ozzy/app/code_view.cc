@@ -374,7 +374,7 @@ void CodeView::ReadDisassembly() {
 }
 
 std::vector<DebugInstruction> CodeView::ReadInstructions(int rows) {
-  const Debugger& debugger = *target_->GetDebugger();
+  const Debugger* const debugger = target_->GetDebugger();
   const int core = target_->GetCore();
 
   // Where the selected address is known to start an instruction (the next
@@ -391,7 +391,7 @@ std::vector<DebugInstruction> CodeView::ReadInstructions(int rows) {
   // and otherwise steps back from it, a third of the rows at most, and less
   // where decoding from there doesn't.
   std::vector<DebugInstruction> instructions =
-      debugger.Disassemble(core, top_address_, rows);
+      debugger->Disassemble(core, top_address_, rows);
   if (Reaches(instructions, starts)) {
     return instructions;
   }
@@ -400,14 +400,14 @@ std::vector<DebugInstruction> CodeView::ReadInstructions(int rows) {
     for (int step = 0; step < steps; ++step) {
       top = GetPreviousAddress(top);
     }
-    instructions = debugger.Disassemble(core, top, rows);
+    instructions = debugger->Disassemble(core, top, rows);
     if (Reaches(instructions, starts)) {
       top_address_ = top;
       return instructions;
     }
   }
   top_address_ = selected_address_;
-  return debugger.Disassemble(core, top_address_, rows);
+  return debugger->Disassemble(core, top_address_, rows);
 }
 
 bool CodeView::Reaches(absl::Span<const DebugInstruction> instructions,
