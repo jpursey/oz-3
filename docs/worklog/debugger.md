@@ -1705,11 +1705,12 @@ Depends on: CL28.
 
 **Verify**
 - Standard checks.
-- Unit tests, with `view_testing.h`: scrolling through source and
-  disassembly, by lines, pages, and to the start and end; Home; moving
-  between a module's files; switching to disassembly and back; the keys
-  while the Ozzy runs; the selected location at a source line, a label, and
-  an address, in several places, and of a file named by part of its path.
+- Unit tests, with `view_testing.h`: scrolling through source and disassembly,
+  by lines, pages, and to the start and end; Home; moving between a module's
+  files; switching to disassembly and back; the keys while the Ozzy runs, before
+  a stop and after one, and none off; the selected location at a source line, a
+  label, and an address, in several places, and of a file named by part of its
+  path.
 
 ### CL13 [ ] ozzy/app, manual: The code view
 
