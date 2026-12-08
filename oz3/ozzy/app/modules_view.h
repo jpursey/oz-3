@@ -24,8 +24,9 @@ namespace oz3 {
 // The debugger's modules ("modules"), in memory order, each with its name and
 // id, and under it, while it is open, the source files its map names, in the
 // map's order. An open module is marked "▾", and a closed one "▸"; one without
-// a map, or whose map names no files, has no mark. A file that doesn't read is
-// faint. With no modules, as while the Ozzy is off, it shows kNoModulesText.
+// a map, or whose map names no files, has no mark. A file that doesn't read, or
+// has no lines, is faint, as the code view can't show it. With no modules, as
+// while the Ozzy is off, it shows kNoModulesText.
 //
 // ```
 // ▾ <BOOTROM> 0
@@ -42,8 +43,8 @@ namespace oz3 {
 // The selected line is inverse. While the view has focus, Up and Down move it,
 // Right opens the selected module, Left closes it, or on a file selects its
 // module, and Enter asks for the selected file to be shown from its start, or
-// the selected module's start, its first segment's first word. Enter on a file
-// that doesn't read does nothing.
+// the selected module's start, its first segment's first word. Enter on a faint
+// file does nothing.
 class ModulesView final : public View {
  public:
   // The marks of an open module and a closed one: small triangles pointing
@@ -64,7 +65,7 @@ class ModulesView final : public View {
 
   // Creates the view of the modules of `debugger`, the host's, whose source
   // files are read from `source_files`, if it isn't null. Each must outlive
-  // this. Enter calls `show_file` or `show_address`.
+  // this. Enter calls `show_file` or `show_address`, which must be set.
   ModulesView(const Debugger* debugger, SourceFiles* source_files,
               ShowFileCallback show_file, ShowAddressCallback show_address);
 
@@ -97,7 +98,8 @@ class ModulesView final : public View {
 
   // Returns the first line to show in `rows` rows, which is the top line kept
   // while the selected line is in view, and otherwise puts the selected line
-  // at the top or bottom, whichever is nearer.
+  // at the top or bottom, whichever is nearer, leaving no rows empty that
+  // lines above could fill.
   int GetTopLine(int rows) const;
 
   // Selects line `line`, keeping it in view.

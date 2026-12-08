@@ -213,7 +213,7 @@ TEST_F(ModulesViewTest, ModulesWithAndWithoutMaps) {
 
 TEST_F(ModulesViewTest, WithoutSourceFilesEveryFileIsFaint) {
   Start();
-  ModulesView view(&debugger_, nullptr, nullptr, nullptr);
+  ModulesView view(&debugger_, nullptr, [](int, int) {}, [](DebugAddress) {});
   view.Update();
   const TextContent& content = view.GetText(kSize);
   EXPECT_EQ(GetRowAttributes(content, 1).front(), kTextFaint);
@@ -257,6 +257,13 @@ TEST_F(ModulesViewTest, SelectionScrollsIntoView) {
   EXPECT_THAT(GetText(kShort), ElementsAre("    lib.oza", "  DATA 2"));
   Type({kKeyUp, kKeyUp}, kShort);
   EXPECT_THAT(GetText(kShort), ElementsAre("    main.oza", "    lib.oza"));
+
+  // Given more rows, lines above fill them, rather than none below.
+  Type({kKeyDown, kKeyDown, kKeyDown, kKeyDown}, kShort);
+  EXPECT_THAT(GetText(kShort), ElementsAre(Open("COPY 3"), "    main.oza"));
+  EXPECT_THAT(GetText(),
+              ElementsAre("    main.oza", "    lib.oza", "  DATA 2",
+                          Open("COPY 3"), "    main.oza", "    lib.oza"));
 }
 
 TEST_F(ModulesViewTest, RightAndLeftOpenAndClose) {

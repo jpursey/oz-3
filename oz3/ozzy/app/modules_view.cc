@@ -195,13 +195,16 @@ void ModulesView::ShowSelected() {
 //------------------------------------------------------------------------------
 
 int ModulesView::GetTopLine(int rows) const {
-  if (selected_line_ < top_line_) {
-    return selected_line_;
+  int top = top_line_;
+  if (selected_line_ < top) {
+    top = selected_line_;
+  } else if (selected_line_ >= top + rows) {
+    top = selected_line_ - rows + 1;
   }
-  if (selected_line_ >= top_line_ + rows) {
-    return selected_line_ - rows + 1;
-  }
-  return top_line_;
+
+  // No rows are left empty below the last line while lines above are hidden.
+  const int count = static_cast<int>(lines_.size());
+  return std::clamp(top, 0, std::max(count - rows, 0));
 }
 
 void ModulesView::LayOutText(TextContent& content) const {
