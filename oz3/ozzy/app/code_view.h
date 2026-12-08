@@ -122,8 +122,9 @@ class CodeView final : public View {
     int line = 0;
   };
 
-  // Shows nothing.
+  // Shows nothing, or no source.
   void ShowNothing();
+  void ClearSource();
 
   // Shows the disassembly at `address`, selecting it, if the target is live.
   // Returns whether it does.
@@ -153,11 +154,15 @@ class CodeView final : public View {
   // out, or a default before it is.
   int GetShownRows() const;
 
-  // Returns the first line or instruction to show in `rows` rows: the top
-  // kept while the selected one is in view, and otherwise the selected one a
-  // third of the way down.
+  // Returns the current core's next instruction, if the target is live.
+  std::optional<DebugAddress> ReadNextAddress() const;
+
+  // Returns the first line to show in `rows` rows, which puts the selected
+  // one a third of the way down.
   int GetTopLine(int rows) const;
-  DebugAddress GetTopAddress(int rows) const;
+
+  // Returns whether the selected instruction is one of `instructions`.
+  bool IsSelectedIn(absl::Span<const DebugInstruction> instructions) const;
 
   // Returns the address of the instruction before the one at `address`: the
   // start of the statement that wrote the word before it, or that word.
@@ -181,21 +186,32 @@ class CodeView final : public View {
 
   // In source, the module's id, its name, and its map as it was when the file
   // was shown, which is kept so the view stays valid if the module is removed
-  // or given another map, until Update reads it. Then the file, the top and
-  // selected lines, and what each line wrote.
+  // or given another map, until Update reads it. Then the file, the selected
+  // line, and what each line wrote.
   int module_ = -1;
   std::string module_name_;
   std::shared_ptr<const ProgramMap> map_;
   int file_ = -1;
-  int top_line_ = 0;
   int selected_line_ = 0;
   std::vector<std::vector<LineCode>> line_code_;
 
+  // What disassembly was last read for, at a stop, as it is read again only
+  // when one of these changes, or at the next stop.
+  struct DisassemblyRead {
+    DebugAddress selected;
+    int rows = 0;
+    int core = 0;
+
+    bool operator==(const DisassemblyRead&) const = default;
+  };
+
   // In disassembly, the top and selected instructions, and the instructions
-  // last read, at a stop, which are faint while the Ozzy runs.
+  // last read, at a stop, which are faint while the Ozzy runs. The top keeps
+  // the selected one in view, a third of the way down when it moves out.
   DebugAddress top_address_;
   DebugAddress selected_address_;
   std::vector<DebugInstruction> instructions_;
+  std::optional<DisassemblyRead> read_;
   bool faint_ = false;
 
   // What the view last read, to know when it changes: the current core's next

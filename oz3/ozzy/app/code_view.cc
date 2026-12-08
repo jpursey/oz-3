@@ -68,13 +68,6 @@ DebugAddress GetSegmentAddress(const DebugSegment& segment, int offset) {
           .address = static_cast<uint16_t>(segment.address + offset)};
 }
 
-// Returns the address of the instruction `core` runs next, or is partway
-// through.
-DebugAddress GetNextAddress(const CpuCore& core) {
-  return {.bank = core.GetInstructionBank(),
-          .address = core.GetInstructionAddress()};
-}
-
 }  // namespace
 
 CodeView::CodeView(const DebugTarget* target, const Debugger* debugger,
@@ -89,11 +82,19 @@ CodeView::CodeView(const DebugTarget* target, const Debugger* debugger,
 //------------------------------------------------------------------------------
 
 void CodeView::ShowNextInstruction() {
-  if (target_->GetMode() != DebugTarget::Mode::kLive) {
-    return;
+  next_ = ReadNextAddress();
+  if (next_.has_value()) {
+    ShowAddress(*next_);
   }
-  next_ = GetNextAddress(*target_->GetProcessor()->GetCore(target_->GetCore()));
-  ShowAddress(*next_);
+}
+
+std::optional<DebugAddress> CodeView::ReadNextAddress() const {
+  if (target_->GetMode() != DebugTarget::Mode::kLive) {
+    return std::nullopt;
+  }
+  const CpuCore& core = *target_->GetProcessor()->GetCore(target_->GetCore());
+  return DebugAddress{.bank = core.GetInstructionBank(),
+                      .address = core.GetInstructionAddress()};
 }
 
 bool CodeView::ShowAddress(DebugAddress address) {
@@ -137,12 +138,9 @@ bool CodeView::ShowDisassembly(DebugAddress address) {
     return false;
   }
   content_ = Content::kDisassembly;
-  module_ = -1;
-  module_name_.clear();
-  map_ = nullptr;
-  file_ = -1;
-  line_code_.clear();
+  ClearSource();
   selected_address_ = address;
+  read_.reset();
   ReadDisassembly();
   Changed();
   return true;
@@ -153,13 +151,17 @@ void CodeView::ShowNothing() {
     return;
   }
   content_ = Content::kNothing;
+  ClearSource();
+  instructions_.clear();
+  Changed();
+}
+
+void CodeView::ClearSource() {
   module_ = -1;
   module_name_.clear();
   map_ = nullptr;
   file_ = -1;
   line_code_.clear();
-  instructions_.clear();
-  Changed();
 }
 
 void CodeView::ShowSourceGone() {
@@ -211,11 +213,7 @@ void CodeView::ReadLineCode(const DebugModule& module) {
 //------------------------------------------------------------------------------
 
 void CodeView::Update() {
-  std::optional<DebugAddress> next;
-  if (target_->GetMode() == DebugTarget::Mode::kLive) {
-    next =
-        GetNextAddress(*target_->GetProcessor()->GetCore(target_->GetCore()));
-  }
+  const std::optional<DebugAddress> next = ReadNextAddress();
   if (next != next_) {
     next_ = next;
     Changed();
@@ -268,17 +266,44 @@ void CodeView::ReadDisassembly() {
     Changed();
   }
   if (faint) {
+    // Memory may change before the next stop, so it is read again then.
+    read_.reset();
     return;
   }
-  const int rows = GetShownRows();
-  top_address_ = GetTopAddress(rows);
+
+  // Memory doesn't change while stopped, so it is read again only for
+  // another selection, size, or core.
+  const DisassemblyRead read = {.selected = selected_address_,
+                                .rows = GetShownRows(),
+                                .core = target_->GetCore()};
+  if (read_ == read) {
+    return;
+  }
+  read_ = read;
+  const Debugger& debugger = *target_->GetDebugger();
   std::vector<DebugInstruction> instructions =
-      target_->GetDebugger()->Disassemble(target_->GetCore(), top_address_,
-                                          rows);
+      debugger.Disassemble(read.core, top_address_, read.rows);
+  if (!IsSelectedIn(instructions)) {
+    top_address_ = selected_address_;
+    for (int row = 0; row < read.rows / 3; ++row) {
+      top_address_ = GetPreviousAddress(top_address_);
+    }
+    instructions = debugger.Disassemble(read.core, top_address_, read.rows);
+  }
   if (instructions != instructions_) {
     instructions_ = std::move(instructions);
     Changed();
   }
+}
+
+bool CodeView::IsSelectedIn(
+    absl::Span<const DebugInstruction> instructions) const {
+  for (const DebugInstruction& instruction : instructions) {
+    if (instruction.address == selected_address_) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void CodeView::ReadBreakpoints() {
@@ -313,26 +338,8 @@ int CodeView::GetShownRows() const {
 }
 
 int CodeView::GetTopLine(int rows) const {
-  if (selected_line_ >= top_line_ && selected_line_ < top_line_ + rows) {
-    return top_line_;
-  }
   const int count = static_cast<int>(GetLines().size());
   return std::clamp(selected_line_ - rows / 3, 0, std::max(count - rows, 0));
-}
-
-DebugAddress CodeView::GetTopAddress(int rows) const {
-  for (const DebugInstruction& instruction :
-       target_->GetDebugger()->Disassemble(target_->GetCore(), top_address_,
-                                           rows)) {
-    if (instruction.address == selected_address_) {
-      return top_address_;
-    }
-  }
-  DebugAddress top = selected_address_;
-  for (int row = 0; row < rows / 3; ++row) {
-    top = GetPreviousAddress(top);
-  }
-  return top;
 }
 
 DebugAddress CodeView::GetPreviousAddress(DebugAddress address) const {
@@ -401,18 +408,15 @@ void CodeView::LayOutText(TextContent& content) const {
   if (content.size.rows <= 0) {
     return;
   }
-  switch (content_) {
-    case Content::kNothing:
-      WriteText(content, {}, kNotStoppedText);
-      return;
-    case Content::kSource:
-      WriteText(content, {}, GetTitle());
-      LayOutSource(content);
-      return;
-    case Content::kDisassembly:
-      WriteText(content, {}, GetTitle());
-      LayOutDisassembly(content);
-      return;
+  if (content_ == Content::kNothing) {
+    WriteText(content, {}, kNotStoppedText);
+    return;
+  }
+  WriteText(content, {}, GetTitle());
+  if (content_ == Content::kSource) {
+    LayOutSource(content);
+  } else {
+    LayOutDisassembly(content);
   }
 }
 
