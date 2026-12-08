@@ -1,0 +1,224 @@
+// Copyright (c) 2026 John Pursey
+//
+// Use of this source code is governed by an MIT-style License that can be found
+// in the LICENSE file or at https://opensource.org/licenses/MIT.
+
+#include "oz3/ozzy/app/modules_view.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/strings/str_cat.h"
+#include "absl/types/span.h"
+#include "gb/base/unicode.h"
+#include "gb/file/path.h"
+#include "oz3/devices/keyboard/keyboard.h"
+
+namespace oz3 {
+
+namespace {
+
+// The cells a file is indented by, under its module.
+constexpr std::string_view kFileIndent = "    ";
+
+}  // namespace
+
+ModulesView::ModulesView(const Debugger* debugger, SourceFiles* source_files,
+                         ShowFileCallback show_file,
+                         ShowAddressCallback show_address)
+    : View("modules"),
+      debugger_(debugger),
+      source_files_(source_files),
+      show_file_(std::move(show_file)),
+      show_address_(std::move(show_address)) {}
+
+//------------------------------------------------------------------------------
+// View
+//------------------------------------------------------------------------------
+
+void ModulesView::Update() {
+  std::vector<Line> lines;
+  for (const int id : debugger_->GetModuleIds()) {
+    const DebugModule* const module = debugger_->GetModule(id);
+    const bool open = !closed_.contains(module->name);
+    absl::Span<const std::string> files;
+    if (module->map != nullptr) {
+      files = module->map->GetFiles();
+    }
+    std::string text;
+    if (files.empty()) {
+      text = " ";
+    } else {
+      const char32_t mark = open ? kOpenMark : kClosedMark;
+      gb::AppendUtf8(&text, mark);
+    }
+    absl::StrAppend(&text, " ", module->name, " ", id);
+    lines.push_back({.module = id, .text = std::move(text)});
+    if (!open) {
+      continue;
+    }
+    for (int file = 0; file < static_cast<int>(files.size()); ++file) {
+      const bool reads = source_files_ != nullptr &&
+                         !source_files_->GetLines(files[file]).empty();
+      lines.push_back(
+          {.module = id,
+           .file = file,
+           .text = absl::StrCat(kFileIndent, gb::RemoveFolder(files[file])),
+           .faint = !reads});
+    }
+  }
+  if (lines == lines_) {
+    return;
+  }
+
+  // The selection stays on its module and file, or else its module, which is
+  // above its files, or else the same line.
+  const int count = static_cast<int>(lines.size());
+  int selected = std::min(selected_line_, count - 1);
+  if (selected_line_ < static_cast<int>(lines_.size())) {
+    const Line& old = lines_[selected_line_];
+    for (int line = 0; line < count; ++line) {
+      if (lines[line].module != old.module) {
+        continue;
+      }
+      if (lines[line].file == old.file && lines[line].text == old.text) {
+        selected = line;
+        break;
+      }
+      if (lines[line].file < 0) {
+        selected = line;
+      }
+    }
+  }
+  lines_ = std::move(lines);
+  selected_line_ = std::max(selected, 0);
+  Changed();
+}
+
+bool ModulesView::TakesKeys() const {
+  return !debugger_->GetModuleIds().empty();
+}
+
+bool ModulesView::HandleKey(uint16_t key) {
+  // Keys act on the modules as they are now, which a command may have changed
+  // since the last Update.
+  Update();
+  if (lines_.empty()) {
+    return false;
+  }
+  switch (key) {
+    case kKeyUp:
+      Select(selected_line_ - 1);
+      return true;
+    case kKeyDown:
+      Select(selected_line_ + 1);
+      return true;
+    case kKeyRight:
+      SetOpen(true);
+      return true;
+    case kKeyLeft:
+      SetOpen(false);
+      return true;
+    case kKeyEnter:
+      ShowSelected();
+      return true;
+    default:
+      return false;
+  }
+}
+
+TextSize ModulesView::GetPreferredTextSize(TextSize max) const {
+  return {.columns = std::min(max.columns, kPreferredColumns),
+          .rows = max.rows};
+}
+
+//------------------------------------------------------------------------------
+// Keys
+//------------------------------------------------------------------------------
+
+void ModulesView::Select(int line) {
+  selected_line_ = std::clamp(line, 0, static_cast<int>(lines_.size()) - 1);
+  top_line_ = GetTopLine(std::max(GetLaidOutSize().rows, 1));
+  Changed();
+}
+
+void ModulesView::SetOpen(bool open) {
+  // Left on a file selects its module, above it, leaving it open.
+  int line = selected_line_;
+  if (lines_[line].file >= 0) {
+    if (!open) {
+      while (lines_[line].file >= 0) {
+        --line;
+      }
+      Select(line);
+    }
+    return;
+  }
+
+  // A module without files neither opens nor closes.
+  const DebugModule* const module = debugger_->GetModule(lines_[line].module);
+  if (module->map == nullptr || module->map->GetFiles().empty()) {
+    return;
+  }
+  if (open) {
+    closed_.erase(module->name);
+  } else {
+    closed_.insert(module->name);
+  }
+  Update();
+}
+
+void ModulesView::ShowSelected() {
+  const Line& line = lines_[selected_line_];
+  if (line.file >= 0) {
+    if (!line.faint) {
+      show_file_(line.module, line.file);
+    }
+    return;
+  }
+  const DebugSegment& segment =
+      debugger_->GetModule(line.module)->segments.front();
+  show_address_({.bank = segment.bank, .address = segment.address});
+}
+
+//------------------------------------------------------------------------------
+// Text
+//------------------------------------------------------------------------------
+
+int ModulesView::GetTopLine(int rows) const {
+  if (selected_line_ < top_line_) {
+    return selected_line_;
+  }
+  if (selected_line_ >= top_line_ + rows) {
+    return selected_line_ - rows + 1;
+  }
+  return top_line_;
+}
+
+void ModulesView::LayOutText(TextContent& content) const {
+  if (lines_.empty()) {
+    WriteText(content, {}, kNoModulesText);
+    return;
+  }
+  const int rows = content.size.rows;
+  const int top = GetTopLine(rows);
+  const int count = std::min(rows, static_cast<int>(lines_.size()) - top);
+  for (int row = 0; row < count; ++row) {
+    const Line& line = lines_[top + row];
+    WriteText(content, {.row = row}, line.text);
+    uint8_t attributes = 0;
+    if (line.faint) {
+      attributes = kTextFaint;
+    }
+    if (top + row == selected_line_) {
+      attributes |= kTextInverse;
+    }
+    SetTextAttributes(content, row, attributes);
+  }
+}
+
+}  // namespace oz3

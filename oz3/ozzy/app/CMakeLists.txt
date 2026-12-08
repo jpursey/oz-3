@@ -18,6 +18,7 @@ set(oz3_ozzy_app_SOURCE
   log_view.cc log_view.h
   machine_view.cc machine_view.h
   memory_view.cc memory_view.h
+  modules_view.cc modules_view.h
   off_state.cc off_state.h
   on_state.cc on_state.h
   ozzy_app.cc ozzy_app.h
@@ -33,6 +34,7 @@ set(oz3_ozzy_app_DEPS
   absl::algorithm_container
   absl::any_invocable
   absl::flat_hash_map
+  absl::flat_hash_set
   absl::memory
   absl::span
   absl::status
@@ -78,6 +80,7 @@ set(oz3_ozzy_app_TEST_SOURCE
   log_view_test.cc
   machine_view_test.cc
   memory_view_test.cc
+  modules_view_test.cc
   off_state_test.cc
   on_state_test.cc
   ozzy_app_test.cc
