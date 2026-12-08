@@ -1477,12 +1477,31 @@ Depends on: CL9 (and CL22 only by the stack).
   with a map, partway through an instruction, and waiting; the address a
   core fetched its instruction from.
 
+### CL24 [x] ozzy/app: The registers view
+
+Depends on: CL23 (and CL11 for the view framework).
+
+- `DebugTarget` (`debug_target.h`): what the debugger's views show, which
+  each reads at its `Update`: the debugger and the processor while the Ozzy
+  is stopped (live), the last stop while it runs on (frozen), or none.
+- `RegistersView`, reading a `DebugTarget`: the current core's registers,
+  flags, banks, and state, and where each other core is, while live; the
+  last lines it read, faint, while frozen; and `The Ozzy isn't stopped.`
+  with none. Nothing constructs it outside its tests until CL12.
+
+**Verify**
+- Standard checks.
+- Unit tests, with `view_testing.h`: the registers view's text at a stop, with
+  one core and with several, cores partway through an instruction, and each
+  core as the current one; faint while frozen, and live again at the next
+  stop; and its one line with none.
+
 ### CL12 [ ] ozzy/app, manual: The registers view
 
-Depends on: CL9, CL11, CL22, CL23.
+Depends on: CL9, CL11, CL22, CL23, CL24.
 
-- `RegistersView`, in `DebuggerViews`, which holds the debugger's views and
-  where each goes: the `Debug` tab on the right, and enables them while
+- `DebuggerViews`, which holds the debugger's views and where each goes: the
+  registers in the `Debug` tab on the right, and enables them while
   `BreakState` has given it a stop. The machine view takes no keys while
   stopped, so F6 passes over it.
 - Manual: the registers view, and the debugger's views in break mode, in the
@@ -1490,10 +1509,9 @@ Depends on: CL9, CL11, CL22, CL23.
 
 **Verify**
 - Standard checks.
-- Unit tests, with `view_testing.h`: the registers view's text at a stop, with
-  one core and with several, and cores partway through an instruction; the
-  view drawn only in break mode; F6 passing over the machine view; and `view`
-  hiding the view through later stops, in and out of break mode.
+- Unit tests: the view drawn only in break mode; F6 passing over the machine
+  view; and `view` hiding the view through later stops, in and out of break
+  mode.
 - By hand: the registers at a stop in `ozzyterm` (left for the user).
 
 ### CL20 [x] program, asm, debugger, ozzy/machine: Built-in source
