@@ -65,10 +65,7 @@ void BreakState::OnEnter() {
   Context().GetPtr<LogView>()->AddLines(absl::StrJoin(lines, "\n"));
 
   machine_view_->SetPaused(true);
-  opened_panel_ = !panel_->IsOpen();
-  if (opened_panel_) {
-    panel_->SetOpen(true);
-  }
+  panel_->OpenTemporarily();
 
   AddCommand({.name = "continue",
               .usage = "continue",
@@ -134,9 +131,6 @@ void BreakState::AddCommand(CommandDef def) {
 }
 
 absl::StatusOr<std::string> BreakState::Resume() {
-  if (opened_panel_) {
-    panel_->SetOpen(false);
-  }
   ChangeState<RunState>();
   return std::string();
 }
@@ -146,6 +140,7 @@ absl::StatusOr<std::string> BreakState::RunContinue(const CommandArgs&) {
     return status;
   }
   debugger_->Continue();
+  panel_->CloseIfTemporary();
   return Resume();
 }
 
