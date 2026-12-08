@@ -207,8 +207,8 @@ TEST_F(PanelTest, OpeningOrClosingEndsATemporaryOpening) {
 }
 
 TEST_F(PanelTest, FocusMainViewOnceItTakesKeys) {
-  // While the panel is open and the main view takes keys, the next frame's
-  // keys go to it.
+  // While the panel is open and the main view takes keys, the next frame's keys
+  // go to it.
   panel_.SetOpen(true);
   panel_.FocusMainViewOnceItTakesKeys();
   EXPECT_EQ(GetFocusName(), "prompt");

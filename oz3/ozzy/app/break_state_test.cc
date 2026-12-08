@@ -151,8 +151,8 @@ TEST_F(BreakStateTest, StepsLeaveThePanelAsItIs) {
   CreateStates();
   StopAtFirstBreak();
 
-  // A step that stops again leaves the panel the stop opened, and its focus,
-  // as they are, at the prompt or another view.
+  // A step that stops again leaves the panel the stop opened, and its focus, as
+  // they are, at the prompt or another view.
   Run("step");
   states_->Update(kFrameTime);
   panel_.HandleKeys({});
