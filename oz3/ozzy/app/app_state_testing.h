@@ -54,6 +54,33 @@ inline constexpr std::string_view kStateTestShutDownWithMinus3 = R"---(
     HALT
 )---";
 
+// Asks the debug port to break core 0, then calls a function, and loops. Core
+// 0 stops at 100Bh, steps to 100Dh, 100Fh (MVQ R0, 1), and 1010h (CALL), whose
+// function is at 1015h, and returns to 1012h (MVQ R0, 2), before the loop at
+// 1013h.
+inline constexpr std::string_view kStateTestBreakThenCall = R"---(
+    .STACK 16
+        MVQ R1, 0
+    start:
+        OUTS.ID 5, 00010003h
+        JC NS, start
+    core:
+        OUTS.IW 5, R1
+        JC NS, core
+    wait:
+        TSTP.I 5
+        JC S, wait
+        MVQ R0, 1
+        CALL function
+        MVQ R0, 2
+    loop:
+        JP loop
+    function:
+        MVQ R2, 3
+        MVQ R2, 4
+        RET
+)---";
+
 // Tests of the app's states, on a state machine whose context the test fills
 // with what the app's would hold, on a host whose file system is in memory,
 // and whose files can be made to fail.

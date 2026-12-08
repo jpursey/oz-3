@@ -165,35 +165,32 @@ void BreakState::AddCommand(CommandDef def) {
       commands_->Register(std::make_unique<CommandDef>(std::move(def))));
 }
 
-void BreakState::Resume() {
+absl::StatusOr<std::string> BreakState::Resume() {
   if (opened_panel_) {
     panel_->SetOpen(false);
   }
   ChangeState<RunState>();
+  return std::string();
 }
 
 absl::StatusOr<std::string> BreakState::RunContinue(const CommandArgs&) {
   debugger_->Continue();
-  Resume();
-  return std::string();
+  return Resume();
 }
 
 absl::StatusOr<std::string> BreakState::RunStep(const CommandArgs&) {
   debugger_->Step(core_);
-  Resume();
-  return std::string();
+  return Resume();
 }
 
 absl::StatusOr<std::string> BreakState::RunOver(const CommandArgs&) {
   debugger_->StepOver(core_);
-  Resume();
-  return std::string();
+  return Resume();
 }
 
 absl::StatusOr<std::string> BreakState::RunOut(const CommandArgs&) {
   debugger_->StepOut(core_);
-  Resume();
-  return std::string();
+  return Resume();
 }
 
 absl::StatusOr<std::string> BreakState::RunCore(const CommandArgs& args) {

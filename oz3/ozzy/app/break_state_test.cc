@@ -28,33 +28,6 @@ using ::testing::IsEmpty;
 // The time of an update, at about 60 frames a second.
 constexpr absl::Duration kFrameTime = absl::Microseconds(16667);
 
-// Asks the debug port to break core 0, then calls a function, and loops. Core
-// 0 stops at 100Bh, steps to 100Dh, 100Fh (MVQ R0, 1), and 1010h (CALL), whose
-// function is at 1015h, and returns to 1012h (MVQ R0, 2), before the loop at
-// 1013h.
-constexpr std::string_view kBreakThenCall = R"---(
-    .STACK 16
-        MVQ R1, 0
-    start:
-        OUTS.ID 5, 00010003h
-        JC NS, start
-    core:
-        OUTS.IW 5, R1
-        JC NS, core
-    wait:
-        TSTP.I 5
-        JC S, wait
-        MVQ R0, 1
-        CALL function
-        MVQ R0, 2
-    loop:
-        JP loop
-    function:
-        MVQ R2, 3
-        MVQ R2, 4
-        RET
-)---";
-
 // Loops, never stopping by itself.
 constexpr std::string_view kLoop = R"---(
     .STACK 0
@@ -75,7 +48,7 @@ class BreakStateTest : public AppStateTest {
   }
 
   // Powers on with `program` on core 0, and runs it to its first stop.
-  void StopAtFirstBreak(std::string_view program = kBreakThenCall) {
+  void StopAtFirstBreak(std::string_view program = kStateTestBreakThenCall) {
     LoadAtFirstPowerOn(program);
     Enter<OnState>();
     states_->Update(kFrameTime);
@@ -84,23 +57,14 @@ class BreakStateTest : public AppStateTest {
 
   // Returns the addresses the log says core 0 is at, in order.
   std::vector<std::string> GetCore0Places() {
+    constexpr std::string_view kPrefix = "Core 0 is at ";
     std::vector<std::string> places;
     for (const std::string& line : GetLog()) {
-      if (line.starts_with("Core 0 is at ")) {
-        places.push_back(line.substr(13));
+      if (line.starts_with(kPrefix)) {
+        places.push_back(line.substr(kPrefix.size()));
       }
     }
     return places;
-  }
-
-  // Returns whether the panel's view named `name` is drawn.
-  bool IsDrawn(std::string_view name) {
-    for (const View* const view : panel_.GetViews()->GetDrawn()) {
-      if (view->GetName() == name) {
-        return true;
-      }
-    }
-    return false;
   }
 };
 
@@ -112,7 +76,7 @@ TEST_F(BreakStateTest, StopEntersBreakState) {
   // panel opens, and the Ozzy gets no keys.
   EXPECT_THAT(GetLog(), ElementsAre("Stopped: core 0 at a break",
                                     "Core 0 is at 0:100B."));
-  EXPECT_FALSE(IsDrawn("log"));
+  EXPECT_FALSE(panel_.GetViews()->IsDrawn(panel_.GetLog()));
   EXPECT_EQ(status_part_.text, ", stopped: core 0 at a break");
   EXPECT_TRUE(panel_.IsOpen());
   EXPECT_FALSE(machine_view_.TakesKeys());

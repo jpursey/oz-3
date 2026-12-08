@@ -36,6 +36,7 @@
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/devices/screen/screen.h"
 #include "oz3/disk/faulty_file_protocol.h"
+#include "oz3/ozzy/app/app_state_testing.h"
 #include "oz3/ozzy/app/fake_frontend.h"
 #include "oz3/ozzy/app/machine_view.h"
 #include "oz3/ozzy/app/prompt_view.h"
@@ -154,33 +155,6 @@ constexpr std::string_view kShutDownWithKeysHeld = R"---(
         MVQ R0, 1
         OUT.ID 0, D0
         HALT
-)---";
-
-// Asks the debug port to break core 0, then calls a function, and loops. Core
-// 0 stops at 100Bh, steps to 100Dh, 100Fh (MVQ R0, 1), and 1010h (CALL), whose
-// function is at 1015h, and returns to 1012h (MVQ R0, 2), before the loop at
-// 1013h.
-constexpr std::string_view kBreakThenCall = R"---(
-    .STACK 16
-        MVQ R1, 0
-    start:
-        OUTS.ID 5, 00010003h
-        JC NS, start
-    core:
-        OUTS.IW 5, R1
-        JC NS, core
-    wait:
-        TSTP.I 5
-        JC S, wait
-        MVQ R0, 1
-        CALL function
-        MVQ R0, 2
-    loop:
-        JP loop
-    function:
-        MVQ R2, 3
-        MVQ R2, 4
-        RET
 )---";
 
 // Breaks core 0, then shuts down with the first key typed as the exit code.
@@ -1407,7 +1381,7 @@ TEST_F(OzzyAppTest, StatusWhileOff) {
 //------------------------------------------------------------------------------
 
 TEST_F(OzzyAppTest, StopOpensThePanelWithoutShowingTheLog) {
-  LoadAtFirstPowerOn(kBreakThenCall);
+  LoadAtFirstPowerOn(kStateTestBreakThenCall);
   AddFrame();
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_EQ(GetViewText("status"),
@@ -1417,7 +1391,7 @@ TEST_F(OzzyAppTest, StopOpensThePanelWithoutShowingTheLog) {
 }
 
 TEST_F(OzzyAppTest, StepAndContinueByHotKey) {
-  LoadAtFirstPowerOn(kBreakThenCall);
+  LoadAtFirstPowerOn(kStateTestBreakThenCall);
   AddFrame({kPanelKey, kLogKey, kPanelKey});  // Shows the log, panel closed.
   AddFrame({kStepKey});
   AddFrame({kStepKey});
@@ -1437,7 +1411,7 @@ TEST_F(OzzyAppTest, StepAndContinueByHotKey) {
 }
 
 TEST_F(OzzyAppTest, StepKeepsThePanelFocusAndPrompt) {
-  LoadAtFirstPowerOn(kBreakThenCall);
+  LoadAtFirstPowerOn(kStateTestBreakThenCall);
   AddFrame();
   AddFrame({'a', 'b', kStepKey});
   EXPECT_EQ(RunAppForFrames({}), 0);
@@ -1451,7 +1425,7 @@ TEST_F(OzzyAppTest, StepKeepsThePanelFocusAndPrompt) {
 }
 
 TEST_F(OzzyAppTest, ContinueClosesThePanelTheStopOpened) {
-  LoadAtFirstPowerOn(kBreakThenCall);
+  LoadAtFirstPowerOn(kStateTestBreakThenCall);
   AddFrame();
   AddFrame({kContinueKey});
   EXPECT_EQ(RunAppForFrames({}), 0);
@@ -1460,7 +1434,7 @@ TEST_F(OzzyAppTest, ContinueClosesThePanelTheStopOpened) {
 }
 
 TEST_F(OzzyAppTest, ContinueKeepsThePanelOpenedBeforeTheStop) {
-  LoadAtFirstPowerOn(kBreakThenCall);
+  LoadAtFirstPowerOn(kStateTestBreakThenCall);
   AddFrame({kPanelKey});
   AddLine("continue");
   EXPECT_EQ(RunAppForFrames({}), 0);
@@ -1510,7 +1484,7 @@ TEST_F(OzzyAppTest, BreakKeysPressesDontReachTheOzzy) {
 }
 
 TEST_F(OzzyAppTest, RestartWhileStoppedRunsAndKeepsThePanel) {
-  LoadAtFirstPowerOn(kBreakThenCall);
+  LoadAtFirstPowerOn(kStateTestBreakThenCall);
   AddFrame();
   AddLine("restart");
   EXPECT_EQ(RunAppForFrames({}), 0);

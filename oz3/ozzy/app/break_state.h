@@ -57,8 +57,9 @@ class BreakState final : public gb::GameState {
   void AddCommand(CommandDef def);
 
   // Closes the panel if this state opened it, and changes to RunState, which
-  // runs the Ozzy to its next stop.
-  void Resume();
+  // runs the Ozzy to its next stop. Returns what the command that resumed
+  // says, which is nothing.
+  absl::StatusOr<std::string> Resume();
 
   // The handlers of the commands, which return what each says.
   absl::StatusOr<std::string> RunContinue(const CommandArgs& args);
