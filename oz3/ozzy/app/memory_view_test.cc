@@ -339,6 +339,16 @@ TEST_F(MemoryViewTest, FrozenKeepsTheStopFaint) {
   EXPECT_TRUE(view.TakesKeys());
 }
 
+TEST_F(MemoryViewTest, FrozenBeforeItWasDrawnKeepsTheStop) {
+  MemoryView view(&target_);
+  view.MoveTo({.bank = 1, .address = 0x2000});
+  GetMem(1, 0x2000, 1)[0] = 0x4241;
+  ShowLive(view);
+  ShowFrozen(view);
+  GetMem(1, 0x2000, 1)[0] = 0;
+  EXPECT_THAT(GetText(view, 1)[0], StartsWith("1:2000  4241 "));
+}
+
 TEST_F(MemoryViewTest, ChangesOnlyWhenWhatItShowsChanges) {
   MemoryView view(&target_);
   ViewInSet in_set(&view);

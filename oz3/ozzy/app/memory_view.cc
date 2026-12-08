@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/log/check.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/types/span.h"
@@ -51,6 +52,10 @@ void AppendByte(std::vector<TextCell>& line, uint8_t byte) {
   }
 }
 
+// The rows a live view reads before it was ever laid out, so it has a stop's
+// lines to keep if it is frozen before it is drawn.
+constexpr int kUnlaidRows = 16;
+
 // Returns the line the view shows with no stop.
 std::vector<TextCell> MakeNoneLine() {
   std::vector<TextCell> line;
@@ -64,6 +69,8 @@ MemoryView::MemoryView(const DebugTarget* target)
     : View("memory"), target_(target), lines_({.lines = {MakeNoneLine()}}) {}
 
 void MemoryView::MoveTo(DebugAddress address) {
+  CHECK(address.bank >= 0 && address.bank < kMaxMemoryBanks)
+      << "Bank " << address.bank << " isn't a memory bank's index";
   home_ = address;
   SetAddress(address);
 }
@@ -81,10 +88,15 @@ void MemoryView::Update() {
       SetFaint(false);
       SetLines({.lines = {MakeNoneLine()}});
       return;
-    case DebugTarget::Mode::kLive:
+    case DebugTarget::Mode::kLive: {
       SetFaint(false);
-      SetLines(ReadLines(GetLaidOutSize().rows));
+      int rows = GetLaidOutSize().rows;
+      if (rows == 0) {
+        rows = kUnlaidRows;
+      }
+      SetLines(ReadLines(rows));
       return;
+    }
     case DebugTarget::Mode::kFrozen:
       SetFaint(true);
       return;

@@ -22,8 +22,9 @@ namespace oz3 {
 // that isn't printable ASCII (20h to 7Eh). A word the bank has no memory for
 // is "----", with no characters. A label in the map of the module that holds
 // a word gets a faint line of its own above the word's row, with the word's
-// address. It shows the bank's own words, so a page a device maps shows the
-// words under the map, not what a program reads there.
+// address (a label at a segment's end, past its words, gets none). It shows the
+// bank's own words, so a page a device maps shows the words under the map, not
+// what a program reads there.
 //
 // ```
 // 0:1000  MAIN:
