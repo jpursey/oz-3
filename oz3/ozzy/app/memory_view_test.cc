@@ -229,6 +229,21 @@ TEST_F(MemoryViewTest, TakesKeysAsSoonAsTheOzzyStops) {
   EXPECT_FALSE(view.TakesKeys());
 }
 
+TEST_F(MemoryViewTest, LaidOutAtANewSizeAfterTheStopEndedKeepsItsLines) {
+  // The stop ends before the view's next Update.
+  MemoryView view(&target_);
+  ShowStopped(view);
+  view.MoveTo({.bank = 1, .address = 0x2000});
+  const std::vector<std::string> stopped = GetText(view, 2);
+  target_.EndStop();
+  EXPECT_EQ(GetText(view, 3),
+            std::vector<std::string>({stopped[0], stopped[1], ""}));
+
+  // The next Update draws them faint.
+  view.Update();
+  EXPECT_THAT(GetAttributes(view, {.columns = 8, .rows = 2}), Each(kTextFaint));
+}
+
 TEST_F(MemoryViewTest, RestartDropsTheOldOzzy) {
   // A restart is off and running again before the view is next updated, so
   // only the view's own Update at off is between them.
