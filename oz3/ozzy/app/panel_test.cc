@@ -225,18 +225,36 @@ TEST_F(PanelTest, AlwaysHotKeyRunsWhileTheMainViewHasTheKeys) {
       RegisterCommand("stop", "Stopped.", {{.key = kKeyF5, .always = true}});
   CommandRegistration other = RegisterCommand("other", "Other.", {{kKeyF7}});
 
-  // The always hot key runs, and its frame's key changes are dropped, so the
-  // main view sees none of the keys that typed it. Other hot keys are the
-  // main view's.
-  Press({kKeyF5, kKeyF7}, {{.key = kPlainKey, .held = true}});
+  // The always hot key runs, and its frame's presses are dropped, so the main
+  // view sees none of the keys that typed it, while a release still reaches
+  // it. Other hot keys are the main view's.
+  Press({kKeyF5, kKeyF7},
+        {{.key = kPlainKey, .held = true}, {.key = 'Y', .held = false}});
   EXPECT_THAT(GetLog(), ElementsAre("Stopped."));
   EXPECT_THAT(main_view_.keys, ElementsAre(kKeyF7));
-  EXPECT_THAT(main_view_.changes, IsEmpty());
-
-  // A frame without it keeps its key changes.
-  Press({kKeyF7}, {{.key = kPlainKey, .held = false}});
   EXPECT_THAT(main_view_.changes,
-              ElementsAre(KeyChange{.key = kPlainKey, .held = false}));
+              ElementsAre(KeyChange{.key = 'Y', .held = false}));
+
+  // A frame without it keeps every key change.
+  Press({kKeyF7}, {{.key = kPlainKey, .held = true}});
+  EXPECT_THAT(main_view_.changes,
+              ElementsAre(KeyChange{.key = 'Y', .held = false},
+                          KeyChange{.key = kPlainKey, .held = true}));
+}
+
+TEST_F(PanelTest, AlwaysHotKeyOnAFocusKeyRunsItsCommand) {
+  CommandRegistration run =
+      RegisterCommand("run", "Ran.", {{.key = kKeyF6, .always = true}});
+
+  // While the main view has the keys, F6 runs the command rather than moving
+  // focus. With the panel open, F6 moves focus, as the panel's own hot key.
+  Press({kKeyF6});
+  EXPECT_THAT(GetLog(), ElementsAre("Ran."));
+  EXPECT_EQ(GetFocusName(), "main");
+  panel_.SetOpen(true);
+  Press({kKeyF6});
+  EXPECT_THAT(GetLog(), ElementsAre("Ran."));
+  EXPECT_NE(GetFocusName(), "prompt");
 }
 
 TEST_F(PanelTest, HotKeysRunWhileTheMainViewTakesNoKeys) {

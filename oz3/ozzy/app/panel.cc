@@ -101,13 +101,19 @@ void Panel::HandleKeys(const FrontendKeys& keys) {
     }
   }
 
-  // In a frame where the typed keys moved focus to another view, or ran a hot
-  // key the main view would have had, key changes are dropped, so the keys that
-  // did it (such as the panel key's tap) don't reach a view.
-  if (views_.GetFocus() == focus && !took_main_view_key) {
-    for (const KeyChange& change : keys.changes) {
-      views_.HandleKeyChange(change);
+  // In a frame where the typed keys moved focus to another view, key changes
+  // are dropped, so the keys that moved it (such as the panel key's tap) don't
+  // reach that view. In a frame where they ran a hot key the main view would
+  // have had, its presses are dropped, so it never sees that key, but its
+  // releases still reach it, so no key it holds stays held.
+  if (views_.GetFocus() != focus) {
+    return;
+  }
+  for (const KeyChange& change : keys.changes) {
+    if (took_main_view_key && change.held) {
+      continue;
     }
+    views_.HandleKeyChange(change);
   }
 }
 
@@ -144,8 +150,15 @@ bool Panel::MainViewHasKeys() const {
 }
 
 bool Panel::RunHotKey(uint16_t key) {
-  if (MainViewHasKeys() && !commands_.IsAlwaysHotKey(key)) {
+  // While the main view has the keys, only a command's hot key marked always
+  // is the panel's, not those that move focus or select tabs.
+  const bool main_view_has_keys = MainViewHasKeys();
+  if (main_view_has_keys && !commands_.IsAlwaysHotKey(key)) {
     return false;
+  }
+  if (main_view_has_keys) {
+    ShowResult(*commands_.RunHotKey(key));
+    return true;
   }
   if (key == kFocusNextKey || key == kFocusPreviousKey) {
     views_.FocusNext(/*backward=*/key == kFocusPreviousKey);

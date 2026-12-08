@@ -73,9 +73,9 @@ class Panel final {
   // focus and select tabs), then the focused view. Hot keys are the panel's
   // while it is open or the main view takes no keys; while the main view has
   // the keys, only those marked `always` are (see CommandHotKey). Key changes
-  // go to the focused view, unless the typed keys moved focus to another view
-  // or ran a hot key the main view would have had. A line entered at the
-  // prompt is run, and added to the log.
+  // go to the focused view, unless the typed keys moved focus to another view,
+  // or, but for releases, ran a hot key the main view would have had. A line
+  // entered at the prompt is run, and added to the log.
   void HandleKeys(const FrontendKeys& keys);
 
   // Returns whether the quit key or the quit command asked to quit, which
