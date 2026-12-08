@@ -57,9 +57,12 @@ namespace {
 void ValidatePlacement(const View& view, const ViewPlacement& placement) {
   CHECK(IsTabbedArea(placement.area) || placement.tab.empty())
       << "View \"" << view.GetName() << "\" has a tab in an area without tabs";
-  CHECK(placement.area == ViewArea::kBottom || !placement.between.has_value())
+  CHECK(
+      !placement.between.has_value() ||
+      (placement.area == ViewArea::kBottom && !placement.between->tab.empty()))
       << "View \"" << view.GetName()
-      << "\" has a placement for the between layout outside the bottom";
+      << "\" has a placement for the between layout outside the bottom, or "
+         "with no tab";
 }
 
 }  // namespace

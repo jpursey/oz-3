@@ -519,6 +519,15 @@ TEST_F(BreakStateTest, MemErrors) {
   EXPECT_EQ(RunError("mem [NOWHERE]"), "No module has [NOWHERE].");
   EXPECT_THAT(RunError("mem 10:0"), HasSubstr("bank"));
   EXPECT_THAT(RunError("mem ["), HasSubstr("Expected label"));
+
+  // A place in more than one module, as a segment's offset is in each.
+  ASSERT_TRUE(host_->GetDebugger()
+                  ->AddModule(5, {.name = "OTHER",
+                                  .segments = {{.bank = 1, .size = 32}}})
+                  .ok());
+  EXPECT_THAT(RunError("mem [0:10]"),
+              HasSubstr(" is in several places: 0:0010, 1:0010. Name its "
+                        "module, or give an address."));
   EXPECT_EQ(FindDrawnView("memory"), nullptr);
 }
 
@@ -582,6 +591,16 @@ TEST_F(BreakStateTest, ViewShowsTheMemoryOpenOrClosed) {
   // And hides it while it is open.
   Run("view memory");
   EXPECT_EQ(FindDrawnView("memory"), nullptr);
+
+  // Shown while the log's tab is selected, it is in its own tab, so it isn't
+  // drawn until that is selected.
+  Run("debug");
+  Run("view log");
+  Run("view memory");
+  Run("debug");
+  EXPECT_TRUE(panel_.GetViews()->IsShown(FindView("memory")));
+  EXPECT_EQ(FindDrawnView("memory"), nullptr);
+  EXPECT_NE(FindDrawnView("log"), nullptr);
 }
 
 }  // namespace

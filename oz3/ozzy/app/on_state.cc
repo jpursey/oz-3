@@ -146,7 +146,8 @@ absl::StatusOr<std::string> OnState::RunBreak(const CommandArgs&) {
 }
 
 absl::StatusOr<std::string> OnState::RunMem(const CommandArgs& args) {
-  if (absl::Status status = debugger_views_->ValidateStop(); !status.ok()) {
+  if (absl::Status status = debugger_views_->ValidateMemoryStop();
+      !status.ok()) {
     return status;
   }
   const std::string_view text = args.GetText("location");
