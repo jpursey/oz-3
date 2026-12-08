@@ -42,15 +42,22 @@ void DebuggerViews::SetOpen(bool open) {
 
 void DebuggerViews::Show(const Debugger* debugger, const Processor* processor,
                          int core) {
-  registers_view_.Show(debugger, processor, core);
+  target_ = {.mode = DebugTarget::Mode::kLive,
+             .debugger = debugger,
+             .processor = processor,
+             .core = core};
   SetOpen(true);
 }
 
-void DebuggerViews::SetCore(int core) { registers_view_.SetCore(core); }
+void DebuggerViews::SetCore(int core) { target_.core = core; }
 
-void DebuggerViews::Freeze() { registers_view_.Freeze(); }
+void DebuggerViews::Freeze() {
+  if (target_.mode == DebugTarget::Mode::kLive) {
+    target_ = {.mode = DebugTarget::Mode::kFrozen, .core = target_.core};
+  }
+}
 
-void DebuggerViews::Clear() { registers_view_.Clear(); }
+void DebuggerViews::Clear() { target_ = {}; }
 
 absl::StatusOr<std::string> DebuggerViews::RunDebug(const CommandArgs&) {
   SetOpen(!open_);

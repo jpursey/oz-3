@@ -12,6 +12,7 @@
 #include "absl/status/statusor.h"
 #include "oz3/core/processor.h"
 #include "oz3/debugger/debugger.h"
+#include "oz3/ozzy/app/debug_target.h"
 #include "oz3/ozzy/app/registers_view.h"
 #include "oz3/ozzy/ui/command_registry.h"
 #include "oz3/ozzy/ui/view.h"
@@ -27,7 +28,8 @@ namespace oz3 {
 //
 // `debug` opens and closes the group, and a stop opens it (see Show). It stays
 // open as the Ozzy runs on, steps, restarts, and powers off, its views showing
-// the last stop faint (see Freeze), or with none, saying so (see Clear).
+// the last stop faint (see Freeze), or with none, saying so (see Clear). Each
+// view shows the group's DebugTarget, which only this changes.
 class DebuggerViews final {
  public:
   // Adds the views to `views`, and `debug` to `commands`, both of which must
@@ -64,7 +66,8 @@ class DebuggerViews final {
   absl::StatusOr<std::string> RunDebug(const CommandArgs& args);
 
   ViewSet* const views_;
-  RegistersView registers_view_;
+  DebugTarget target_;
+  RegistersView registers_view_{&target_};
   bool open_ = false;
 
   // The views, each in the set while this lives, and `debug`.

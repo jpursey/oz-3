@@ -64,8 +64,10 @@ class DebuggerViewsTest : public ::testing::Test {
     return nullptr;
   }
 
-  // Returns the first row of the registers view's text.
+  // Returns the first row of the registers view's text, once the views have
+  // read what they show.
   std::string GetFirstRow() {
+    views_.Update();
     return GetRowText(GetRegisters()->GetText({.columns = 7, .rows = 1}), 0);
   }
 
@@ -128,6 +130,7 @@ TEST_F(DebuggerViewsTest, StopOpensAndStaysThroughRunningOnAndTheOzzyGoing) {
   // Running on, the views keep the stop, faint.
   debugger_views.Freeze();
   EXPECT_TRUE(debugger_views.IsOpen());
+  views_.Update();
   const TextContent& text = registers->GetText({.columns = 7, .rows = 1});
   EXPECT_EQ(GetRowText(text, 0), "Core 1:");
   EXPECT_THAT(GetRowAttributes(text, 0), Each(kTextFaint));
@@ -136,6 +139,13 @@ TEST_F(DebuggerViewsTest, StopOpensAndStaysThroughRunningOnAndTheOzzyGoing) {
   debugger_views.Clear();
   EXPECT_TRUE(debugger_views.IsOpen());
   EXPECT_EQ(GetFirstRow(), "The Ozz");
+
+  // With no stop, there is none to freeze.
+  debugger_views.Freeze();
+  EXPECT_EQ(GetFirstRow(), "The Ozz");
+  EXPECT_THAT(
+      GetRowAttributes(registers->GetText({.columns = 7, .rows = 1}), 0),
+      Each(0));
 
   // A stop opens the views again once they are closed.
   debugger_views.SetOpen(false);

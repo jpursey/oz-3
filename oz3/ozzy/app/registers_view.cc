@@ -14,7 +14,10 @@
 
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "oz3/core/cpu_core.h"
+#include "oz3/core/processor.h"
 #include "oz3/debugger/debug_text.h"
+#include "oz3/debugger/debugger.h"
 
 namespace oz3 {
 
@@ -51,49 +54,34 @@ std::string FormatFlags(uint16_t st) {
 
 }  // namespace
 
-RegistersView::RegistersView()
-    : View("registers"), lines_({std::string(kNotStoppedText)}) {}
-
-void RegistersView::Show(const Debugger* debugger, const Processor* processor,
-                         int core) {
-  debugger_ = debugger;
-  processor_ = processor;
-  core_ = core;
-  SetFrozen(false);
-  Update();
-}
-
-void RegistersView::SetCore(int core) {
-  core_ = core;
-  Update();
-}
-
-void RegistersView::Freeze() {
-  if (processor_ == nullptr) {
-    return;
-  }
-  debugger_ = nullptr;
-  processor_ = nullptr;
-  SetFrozen(true);
-}
-
-void RegistersView::Clear() {
-  debugger_ = nullptr;
-  processor_ = nullptr;
-  SetFrozen(false);
-  SetLines({std::string(kNotStoppedText)});
-}
+RegistersView::RegistersView(const DebugTarget* target)
+    : View("registers"),
+      target_(target),
+      lines_({std::string(kNotStoppedText)}) {}
 
 void RegistersView::Update() {
-  if (processor_ != nullptr) {
-    SetLines(ReadLines());
+  switch (target_->mode) {
+    case DebugTarget::Mode::kNone:
+      SetFaint(false);
+      SetLines({std::string(kNotStoppedText)});
+      return;
+    case DebugTarget::Mode::kLive:
+      SetFaint(false);
+      SetLines(ReadLines());
+      return;
+    case DebugTarget::Mode::kFrozen:
+      SetFaint(true);
+      return;
   }
 }
 
 std::vector<std::string> RegistersView::ReadLines() const {
-  const CpuCore& core = *processor_->GetCore(core_);
+  const Processor& processor = *target_->processor;
+  const Debugger& debugger = *target_->debugger;
+  const int current = target_->core;
+  const CpuCore& core = *processor.GetCore(current);
   std::vector<std::string> lines = {
-      absl::StrCat("Core ", core_, ": ", FormatCoreState(*debugger_, core))};
+      absl::StrCat("Core ", current, ": ", FormatCoreState(debugger, core))};
   CpuCore::Registers r;
   core.GetRegisters(r);
   for (const auto& [left, right] : kRegisterPairs) {
@@ -106,19 +94,19 @@ std::vector<std::string> RegistersView::ReadLines() const {
   const CpuCore::Banks banks = CpuCore::Banks::FromWord(r[CpuCore::MB]);
   lines.push_back(absl::StrFormat("Banks C%X S%X D%X E%X", banks.code,
                                   banks.stack, banks.data, banks.extra));
-  for (int other = 0; other < processor_->GetNumCores(); ++other) {
-    if (other != core_) {
-      lines.push_back(absl::StrCat(
-          "Core ", other, ": ",
-          FormatCoreState(*debugger_, *processor_->GetCore(other))));
+  for (int other = 0; other < processor.GetNumCores(); ++other) {
+    if (other != current) {
+      lines.push_back(
+          absl::StrCat("Core ", other, ": ",
+                       FormatCoreState(debugger, *processor.GetCore(other))));
     }
   }
   return lines;
 }
 
-void RegistersView::SetFrozen(bool frozen) {
-  if (frozen_ != frozen) {
-    frozen_ = frozen;
+void RegistersView::SetFaint(bool faint) {
+  if (faint_ != faint) {
+    faint_ = faint;
     Changed();
   }
 }
@@ -145,7 +133,7 @@ void RegistersView::LayOutText(TextContent& content) const {
   for (int row = 0; row < count; ++row) {
     WriteText(content, {.row = row}, lines_[row]);
   }
-  if (frozen_) {
+  if (faint_) {
     for (int row = 0; row < content.size.rows; ++row) {
       SetTextAttributes(content, row, kTextFaint);
     }

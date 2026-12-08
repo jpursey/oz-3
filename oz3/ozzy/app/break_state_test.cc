@@ -192,9 +192,11 @@ TEST_F(BreakStateTest, DebuggerViewsShowTheStopAndStayAsItRunsOn) {
   ASSERT_NE(registers, nullptr);
   ASSERT_NE(panel_.GetViews()->GetFocus(), nullptr);
   EXPECT_EQ(panel_.GetViews()->GetFocus()->GetName(), "prompt");
+  panel_.GetViews()->Update();
   EXPECT_EQ(GetRowText(registers->GetText({.columns = 17, .rows = 1}), 0),
             "Core 0: at 0:100B");
   Run("core 1");
+  panel_.GetViews()->Update();
   EXPECT_EQ(GetRowText(registers->GetText({.columns = 17, .rows = 1}), 0),
             "Core 1: idle     ");
 
@@ -203,10 +205,12 @@ TEST_F(BreakStateTest, DebuggerViewsShowTheStopAndStayAsItRunsOn) {
   ViewSet* const views = panel_.GetViews();
   const std::string_view right_tab = views->GetSelectedTab(ViewArea::kRight);
   Run("core 0");
+  views->Update();
   Run("continue");
   states_->Update(kFrameTime);
   ASSERT_TRUE(IsActive<RunState>());
   panel_.SetOpen(true);
+  views->Update();
   EXPECT_EQ(FindDrawnView("registers"), registers);
   const TextContent& text = registers->GetText({.columns = 17, .rows = 1});
   EXPECT_EQ(GetRowText(text, 0), "Core 0: at 0:100B");
