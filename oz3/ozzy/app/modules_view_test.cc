@@ -25,6 +25,7 @@
 #include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debugger.h"
 #include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/app/debug_target.h"
 #include "oz3/ozzy/machine/boot_rom.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
@@ -38,6 +39,7 @@ namespace {
 
 using ::testing::ElementsAre;
 using ::testing::IsEmpty;
+using ::testing::StartsWith;
 
 // The size tests lay the view out at.
 constexpr TextSize kSize = {.columns = 24, .rows = 6};
@@ -81,16 +83,17 @@ struct ShownFile {
 
 // Tests of the modules view, of a debugger, attached to an Ozzy, to which
 // Start adds a module, "TEST", for a program of kMainSource and kLibSource,
-// with its map.
+// with its map, and sets the target running.
 class ModulesViewTest : public ::testing::Test {
  protected:
   ModulesViewTest() {
     file_system_.Register(std::make_unique<gb::MemoryFileProtocol>());
   }
 
-  // Creates the Ozzy with the debugger attached, and loads the program as
-  // "TEST".
+  // Creates the Ozzy with the debugger attached, sets the target running, and
+  // loads the program as "TEST".
   void Start() {
+    target_.SetRunning();
     ASSERT_TRUE(file_system_.WriteFile("mem:/main.oza", kMainSource));
     ASSERT_TRUE(file_system_.WriteFile("mem:/lib.oza", kLibSource));
     std::vector<gb::ParseError> errors;
@@ -176,8 +179,9 @@ class ModulesViewTest : public ::testing::Test {
   std::vector<ShownFile> shown_files_;
   std::vector<DebugAddress> shown_addresses_;
 
+  DebugTarget target_;
   ModulesView view_{
-      &debugger_, &source_files_,
+      &target_, &debugger_, &source_files_,
       [this](int module, int file) { shown_files_.push_back({module, file}); },
       [this](DebugAddress address) { shown_addresses_.push_back(address); }};
   ViewInSet in_set_{&view_};
@@ -225,7 +229,8 @@ TEST_F(ModulesViewTest, MarksAreSmallTriangles) {
 
 TEST_F(ModulesViewTest, WithoutSourceFilesEveryFileIsFaint) {
   Start();
-  ModulesView view(&debugger_, nullptr, [](int, int) {}, [](DebugAddress) {});
+  ModulesView view(
+      &target_, &debugger_, nullptr, [](int, int) {}, [](DebugAddress) {});
   view.Update();
   const TextContent& content = view.GetText(kSize);
   EXPECT_EQ(GetRowAttributes(content, 1).front(), kTextFaint);
@@ -375,6 +380,32 @@ TEST_F(ModulesViewTest, EnterShowsAModulesStart) {
                           DebugAddress{.bank = 1,
                                        .address = copy->segments[0].address}));
   EXPECT_THAT(shown_files_, IsEmpty());
+}
+
+TEST_F(ModulesViewTest, OffListsNoneThroughARestart) {
+  Start();
+  AddCopy();
+  Type({kKeyLeft, kKeyDown, kKeyDown});
+
+  // A restart sets the target off while the debugger still has the old Ozzy's
+  // modules, and powers the new one on before the view next updates.
+  target_.SetOff();
+  view_.Update();
+  EXPECT_FALSE(view_.TakesKeys());
+  debugger_.Detach();
+  debugger_.Attach(processor_,
+                   {{.cores = kAllCores, .syntax = &GetDefaultSyntax()}});
+  AddMapless(kDataId, "DATA", 0x3000);
+  ASSERT_TRUE(debugger_.AddModule(kCopyId, module_).ok());
+  target_.SetRunning();
+  EXPECT_THAT(GetRows(view_.GetText(kSize)).front(),
+              StartsWith(ModulesView::kNoModulesText));
+
+  // Updated, it lists the new Ozzy's modules, "TEST" still closed by name, and
+  // the selection back at the first line.
+  EXPECT_THAT(GetText(),
+              ElementsAre(Closed("TEST 3"), "  DATA 2", "", "", "", ""));
+  EXPECT_THAT(GetAttributes(), ElementsAre(kTextInverse, 0, 0, 0, 0, 0));
 }
 
 }  // namespace

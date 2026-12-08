@@ -1831,11 +1831,13 @@ Depends on: CL12, CL25.
 
 Depends on: CL17.
 
-- `ModulesView`, reading the host's `Debugger` and `SourceFiles`, and no
-  `DebugTarget`, as it needs nothing of a stop: the modules in memory order,
-  each with its name and id, and, while open, its map's source files, those
-  that don't read faint, whether or not the Ozzy is stopped; and
-  `No modules are loaded.` with none. It takes keys while there is a module:
+- `ModulesView`, reading the host's `Debugger` and `SourceFiles`, and its
+  `DebugTarget` only for whether the Ozzy is off, as it needs nothing of a
+  stop: the modules in memory order, each with its name and id, and, while
+  open, its map's source files, those that don't read faint, whether or not
+  the Ozzy is stopped; and `No modules are loaded.` with none, or while the
+  Ozzy is off, as a restart sets the target off before the host drops the old
+  Ozzy's modules. It takes keys while there is a module:
   Up and Down, Right and Left to open and close a module (kept closed by
   name), and Enter, which calls back to show a file or a module's start.
   Nothing constructs it outside its tests until CL15.
@@ -1845,7 +1847,8 @@ Depends on: CL17.
 - Unit tests, with `view_testing.h`: modules with and without maps, opened
   and closed, a file that doesn't read, the selection moving and scrolling,
   the list following modules added, replaced, and removed, its one line with
-  none, and Enter on a file and on a module.
+  none, the old Ozzy's modules gone through a restart, and Enter on a file and
+  on a module.
 
 ### CL15 [ ] ozzy/app, manual: The modules view
 

@@ -16,14 +16,16 @@
 #include "oz3/debugger/debug_files.h"
 #include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debugger.h"
+#include "oz3/ozzy/app/debug_target.h"
 #include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
 
 namespace oz3 {
 
 // The modules of a debugger ("modules"), each with its id and, while open, its
-// map's source files, to find code by, whether or not the Ozzy is stopped.
-// Enter asks for the selected file or module to be shown, through callbacks.
+// map's source files, to find code by, whether or not the Ozzy is stopped. It
+// lists none while its DebugTarget is off. Enter asks for the selected file or
+// module to be shown, through callbacks.
 //
 // ```
 // ▾ <BOOTROM> 0
@@ -48,16 +50,18 @@ class ModulesView final : public View {
   using ShowFileCallback = absl::AnyInvocable<void(int module, int file)>;
   using ShowAddressCallback = absl::AnyInvocable<void(DebugAddress address)>;
 
-  // Creates the view of the modules of `debugger`, the host's, whose source
-  // files are read from `source_files`, if it isn't null. Each must outlive
-  // this. Enter calls `show_file` or `show_address`, which must be set.
-  ModulesView(const Debugger* debugger, SourceFiles* source_files,
-              ShowFileCallback show_file, ShowAddressCallback show_address);
+  // Creates the view of the modules of `debugger`, the host's, while `target`
+  // isn't off, whose source files are read from `source_files`, if it isn't
+  // null. Each must outlive this. Enter calls `show_file` or `show_address`,
+  // which must be set.
+  ModulesView(const DebugTarget* target, const Debugger* debugger,
+              SourceFiles* source_files, ShowFileCallback show_file,
+              ShowAddressCallback show_address);
 
   // Reads the modules, a change only if what the view shows differs.
   void Update() override;
 
-  // Takes keys while the debugger has a module.
+  // Takes keys while it lists a module.
   bool TakesKeys() const override;
   bool HandleKey(uint16_t key) override;
 
@@ -79,6 +83,9 @@ class ModulesView final : public View {
     bool operator==(const Line&) const = default;
   };
 
+  // Returns the ids of the modules the view lists, in memory order.
+  std::vector<int> GetModuleIds() const;
+
   // Returns the first line to show in `rows` rows, which is the top line kept
   // while the selected line is in view, and otherwise puts the selected line
   // at the top or bottom, whichever is nearer, leaving no rows empty that
@@ -94,6 +101,7 @@ class ModulesView final : public View {
   // Shows the selected file, or the selected module's start.
   void ShowSelected();
 
+  const DebugTarget* const target_;
   const Debugger* const debugger_;
   SourceFiles* const source_files_;
   ShowFileCallback show_file_;
