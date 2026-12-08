@@ -6,6 +6,8 @@
 #ifndef OZ3_OZZY_APP_DEBUG_TARGET_H_
 #define OZ3_OZZY_APP_DEBUG_TARGET_H_
 
+#include <string_view>
+
 #include "absl/log/check.h"
 #include "oz3/core/processor.h"
 #include "oz3/debugger/debugger.h"
@@ -19,10 +21,13 @@ namespace oz3 {
 class DebugTarget final {
  public:
   enum class Mode {
-    kNone,    // No stop: a view says so.
+    kNone,    // No stop: a view says so, with kNoneText.
     kLive,    // The Ozzy is stopped: a view reads the processor.
     kFrozen,  // The Ozzy runs on: a view keeps the last stop's, faint.
   };
+
+  // The line a view shows with no stop.
+  static constexpr std::string_view kNoneText = "The Ozzy isn't stopped.";
 
   DebugTarget() = default;
 

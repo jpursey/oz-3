@@ -57,13 +57,13 @@ std::string FormatFlags(uint16_t st) {
 RegistersView::RegistersView(const DebugTarget* target)
     : View("registers"),
       target_(target),
-      lines_({std::string(kNotStoppedText)}) {}
+      lines_({std::string(DebugTarget::kNoneText)}) {}
 
 void RegistersView::Update() {
   switch (target_->GetMode()) {
     case DebugTarget::Mode::kNone:
       SetFaint(false);
-      SetLines({std::string(kNotStoppedText)});
+      SetLines({std::string(DebugTarget::kNoneText)});
       return;
     case DebugTarget::Mode::kLive:
       SetFaint(false);
