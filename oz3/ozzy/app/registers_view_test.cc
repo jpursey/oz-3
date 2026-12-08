@@ -479,6 +479,13 @@ TEST_F(RegistersViewTest, FollowsTheCurrentCoreWhenItChangesOrIsChosen) {
   ShowStopped(view, 2);
   EXPECT_EQ(GetText(view)[0], "Core 2: idle");
 
+  // So do stops on another core and back again before the view updates.
+  ASSERT_TRUE(view.HandleKey(kKeyLeft));
+  ASSERT_EQ(GetText(view)[0], "Core 1: idle");
+  target_.SetStopped(&debugger_, processor_, 0);
+  ShowStopped(view, 2);
+  EXPECT_EQ(GetText(view)[0], "Core 2: idle");
+
   // Choosing a core shows it, even the one that is already current.
   ASSERT_TRUE(view.HandleKey(kKeyLeft));
   ASSERT_EQ(GetText(view)[0], "Core 1: idle");

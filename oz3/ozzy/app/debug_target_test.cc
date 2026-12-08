@@ -64,22 +64,25 @@ TEST_F(DebugTargetTest, OffRunningAndStopped) {
   EXPECT_EQ(target_.GetCore(), 0);
 }
 
-TEST_F(DebugTargetTest, CountsOnlyTheCoresSetCoreChooses) {
-  // A stop sets the current core without choosing it.
+TEST_F(DebugTargetTest, CountsTheCurrentCoresMoves) {
+  // A stop moves the current core only to another core.
+  target_.SetStopped(&debugger_, processor_, 0);
+  EXPECT_EQ(target_.GetCoreMoves(), 0);
   target_.SetStopped(&debugger_, processor_, 1);
-  EXPECT_EQ(target_.GetCoreChoices(), 0);
+  EXPECT_EQ(target_.GetCoreMoves(), 1);
+  target_.EndStop();
+  target_.SetStopped(&debugger_, processor_, 1);
+  EXPECT_EQ(target_.GetCoreMoves(), 1);
 
-  // Each choice counts, even of the core that is current already.
+  // SetCore moves it each time, even to the core that is current already.
   target_.SetCore(1);
-  EXPECT_EQ(target_.GetCoreChoices(), 1);
+  EXPECT_EQ(target_.GetCoreMoves(), 2);
   target_.SetCore(0);
-  EXPECT_EQ(target_.GetCoreChoices(), 2);
-  target_.SetStopped(&debugger_, processor_, 1);
-  EXPECT_EQ(target_.GetCoreChoices(), 2);
+  EXPECT_EQ(target_.GetCoreMoves(), 3);
 
   // Off starts the count again.
   target_.SetOff();
-  EXPECT_EQ(target_.GetCoreChoices(), 0);
+  EXPECT_EQ(target_.GetCoreMoves(), 0);
 }
 
 TEST_F(DebugTargetTest, EndStopOnlyEndsAStop) {

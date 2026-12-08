@@ -92,14 +92,12 @@ void RegistersView::Update() {
 void RegistersView::FollowCurrentCore() {
   // A stop on the core that was already current leaves the view on its own
   // core, and `core N` moves it to core N even if that was already current.
-  const int core = target_->GetCore();
-  const int choices = target_->GetCoreChoices();
+  const int moves = target_->GetCoreMoves();
   if (target_->GetState() == DebugTarget::State::kOff ||
-      core != followed_core_ || choices != followed_choices_) {
-    core_ = core;
+      moves != followed_moves_) {
+    core_ = target_->GetCore();
   }
-  followed_core_ = core;
-  followed_choices_ = choices;
+  followed_moves_ = moves;
 }
 
 bool RegistersView::TakesKeys() const {
@@ -111,7 +109,8 @@ bool RegistersView::HandleKey(uint16_t key) {
     return false;
   }
 
-  // A core chosen since the view's last Update is the one the keys start from.
+  // A core the current core moved to since the view's last Update is the one
+  // the keys start from.
   FollowCurrentCore();
 
   // Keys scroll by the lines as they were last laid out, from where they were

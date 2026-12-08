@@ -34,13 +34,13 @@ class DebugTarget final {
   const Debugger* GetDebugger() const { return debugger_; }
   const Processor* GetProcessor() const { return processor_; }
 
-  // The current core, which steps run and the views show.
+  // The current core, which steps run and the code view shows.
   int GetCore() const { return core_; }
 
-  // How many times SetCore has chosen the current core, which a view showing a
-  // core of its own follows, as it does a change of the current core. A stop
-  // doesn't count.
-  int GetCoreChoices() const { return core_choices_; }
+  // How many times the current core has moved since the Ozzy was last off: at
+  // each stop on another core, and each SetCore, even of the current core. A
+  // view showing a core of its own follows it when it moves.
+  int GetCoreMoves() const { return core_moves_; }
 
   // Sets the Ozzy off, with core 0 the current core.
   void SetOff() { *this = DebugTarget(); }
@@ -61,7 +61,11 @@ class DebugTarget final {
     state_ = State::kStopped;
     debugger_ = debugger;
     processor_ = processor;
-    DoSetCore(core);
+    ValidateCore(core);
+    if (core != core_) {
+      core_ = core;
+      ++core_moves_;
+    }
   }
 
   // Sets a stopped Ozzy running, as its stop ends. An Ozzy that is off stays
@@ -75,23 +79,23 @@ class DebugTarget final {
   // Chooses `core` as the current core, as `core N` does, which must be one of
   // a stopped processor's cores.
   void SetCore(int core) {
-    DoSetCore(core);
-    ++core_choices_;
+    ValidateCore(core);
+    core_ = core;
+    ++core_moves_;
   }
 
  private:
-  void DoSetCore(int core) {
+  void ValidateCore(int core) const {
     CHECK(processor_ == nullptr ||
           (core >= 0 && core < processor_->GetNumCores()))
         << "Core " << core << " isn't one of the processor's";
-    core_ = core;
   }
 
   State state_ = State::kOff;
   const Debugger* debugger_ = nullptr;
   const Processor* processor_ = nullptr;
   int core_ = 0;
-  int core_choices_ = 0;
+  int core_moves_ = 0;
 };
 
 }  // namespace oz3
