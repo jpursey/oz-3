@@ -166,6 +166,46 @@ TEST_F(PanelTest, OpenShowsTheStatusAndPromptWithFocus) {
   EXPECT_FALSE(IsDrawn("status"));
 }
 
+TEST_F(PanelTest, OpenTemporarilyClosesOnlyWhatItOpened) {
+  // Opened temporarily, it closes again.
+  panel_.OpenTemporarily();
+  EXPECT_TRUE(panel_.IsOpen());
+  EXPECT_EQ(GetFocusName(), "prompt");
+  panel_.OpenTemporarily();
+  panel_.CloseIfTemporary();
+  EXPECT_FALSE(panel_.IsOpen());
+
+  // Open already, it stays open, with its focus.
+  panel_.SetOpen(true);
+  panel_.GetViews()->SetFocus(&main_view_);
+  panel_.OpenTemporarily();
+  EXPECT_EQ(GetFocusName(), "main");
+  panel_.CloseIfTemporary();
+  EXPECT_TRUE(panel_.IsOpen());
+}
+
+TEST_F(PanelTest, OpeningOrClosingEndsATemporaryOpening) {
+  // By the panel key, closing and opening it again.
+  panel_.OpenTemporarily();
+  Press({kPanelKey, kPanelKey});
+  panel_.CloseIfTemporary();
+  EXPECT_TRUE(panel_.IsOpen());
+
+  // By SetOpen.
+  panel_.SetOpen(false);
+  panel_.OpenTemporarily();
+  panel_.SetOpen(true);
+  panel_.CloseIfTemporary();
+  EXPECT_TRUE(panel_.IsOpen());
+
+  // By ForgetTemporary.
+  panel_.SetOpen(false);
+  panel_.OpenTemporarily();
+  panel_.ForgetTemporary();
+  panel_.CloseIfTemporary();
+  EXPECT_TRUE(panel_.IsOpen());
+}
+
 TEST_F(PanelTest, OpeningAnOpenPanelFocusesThePrompt) {
   panel_.SetOpen(true);
   panel_.GetViews()->SetFocus(&main_view_);

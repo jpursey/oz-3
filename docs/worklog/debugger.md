@@ -1045,15 +1045,19 @@ What follows from it:
 - **Break mode** is `BreakState`, a child of `OnState` (see The app's
   structure), in its own files. Its contract is the host, for the debugger and
   the processor, and the panel, command registry, log, machine view, and the
-  status's part. As it enters, it writes where each core that stopped is to
-  the log, without showing the log, pauses the machine view, opens the panel
-  if it is closed, and registers its commands and hot keys through
-  `CommandRegistration`; as it exits, it drops them. `continue` and the steps
-  arm the debugger, close the panel if the state opened it, and change to
-  `RunState`, which runs the Ozzy until the next stop. A restart leaves the
-  new Ozzy unstopped, so at its next update `BreakState` changes to
-  `RunState`, leaving the panel as it is. `break` is `OnState`'s, as it
-  applies while the Ozzy runs.
+  status's part. As it enters, it writes where each core that stopped is to the
+  log, without showing the log, pauses the machine view, opens the panel if it
+  is closed (`Panel::OpenTemporarily`), and registers its commands and hot keys
+  through `CommandRegistration`; as it exits, it drops them. `continue` and the
+  steps arm the debugger and change to `RunState`, which runs the Ozzy until the
+  next stop. A step leaves the panel as it is, however long it runs. `continue`
+  also closes the panel if a stop opened it and it has stayed open since: the
+  panel remembers that it opened temporarily until anything opens or closes it,
+  by hand too, or a restart forgets it (`Panel::CloseIfTemporary` and
+  `ForgetTemporary`), so it outlives each `BreakState` through a run of steps. A
+  restart leaves the new Ozzy unstopped, so at its next update `BreakState`
+  changes to `RunState`, leaving the panel as it is. `break` is `OnState`'s, as
+  it applies while the Ozzy runs.
 - **Hot keys while the panel is closed:** a hot key is the panel's while the
   panel is open, or while the main view takes no keys, as when the Ozzy is
   stopped. While the Ozzy has the keys, only a hot key marked for it

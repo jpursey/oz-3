@@ -80,6 +80,9 @@ void OnState::OnExit() {
 }
 
 absl::Status OnState::Restart() {
+  // A stop that opened the panel ends with the old Ozzy, so the panel is left
+  // as it is.
+  panel_->ForgetTemporary();
   PowerOff();
   return PowerOn();
 }

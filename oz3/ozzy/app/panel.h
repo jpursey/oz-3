@@ -94,9 +94,18 @@ class Panel final {
   //----------------------------------------------------------------------------
 
   // Opens or closes the panel, its views being the set's tool views (see
-  // ViewSet::SetToolViewsShown), focusing the prompt or the main view.
+  // ViewSet::SetToolViewsShown), focusing the prompt or the main view. Ends a
+  // temporary opening (see OpenTemporarily), as does the panel key.
   void SetOpen(bool open);
   bool IsOpen() const { return views_.AreToolViewsShown(); }
+
+  // Opens the panel for a while, as a stop in the debugger does: if it is
+  // closed, it opens it, and CloseIfTemporary closes it again, unless anything
+  // opens or closes it in between (SetOpen, or the panel key), or
+  // ForgetTemporary is called. If it is open, it does nothing.
+  void OpenTemporarily();
+  void CloseIfTemporary();
+  void ForgetTemporary() { temporary_ = false; }
 
  private:
   //----------------------------------------------------------------------------
@@ -156,6 +165,10 @@ class Panel final {
   // Set by the quit key and the quit command, which end the app once the
   // frame's keys are handled.
   bool quit_ = false;
+
+  // Whether OpenTemporarily opened the panel, and nothing has opened or closed
+  // it since.
+  bool temporary_ = false;
 };
 
 }  // namespace oz3
