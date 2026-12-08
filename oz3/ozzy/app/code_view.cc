@@ -25,6 +25,9 @@ namespace oz3 {
 
 namespace {
 
+// What the view says with nothing to show.
+constexpr std::string_view kNothingText = "The Ozzy isn't stopped.";
+
 // The cells of an address, and the space after it.
 constexpr int kAddressCells = 5;
 
@@ -79,7 +82,7 @@ void CodeView::ShowNextInstruction() {
 }
 
 std::optional<DebugAddress> CodeView::ReadNextAddress() const {
-  if (target_->GetMode() != DebugTarget::Mode::kLive) {
+  if (target_->GetState() != DebugTarget::State::kStopped) {
     return std::nullopt;
   }
   const CpuCore* const core =
@@ -145,7 +148,7 @@ void CodeView::ClearSource() {
 }
 
 void CodeView::ShowSourceGone() {
-  if (target_->GetMode() == DebugTarget::Mode::kLive) {
+  if (target_->GetState() == DebugTarget::State::kStopped) {
     ShowNextInstruction();
   } else {
     ShowNothing();
@@ -203,6 +206,12 @@ void CodeView::ReadLineCode(const DebugModule& module) {
 //------------------------------------------------------------------------------
 
 void CodeView::Update() {
+  // Nothing of an Ozzy that is gone is kept, not even source, as the Ozzy a
+  // restart powers on may not load it again.
+  if (target_->GetState() == DebugTarget::State::kOff) {
+    ShowNothing();
+    selected_address_ = {};
+  }
   const std::optional<DebugAddress> next = ReadNextAddress();
   if (next != next_) {
     next_ = next;
@@ -228,14 +237,9 @@ void CodeView::ReadModules() {
   modules_ = std::move(modules);
   Changed();
 
-  // Code with no source may have it now, or nothing to show once the Ozzy is
-  // gone.
+  // Code with no source may have it now.
   if (content_ == Content::kNoSource) {
     ShowAddress(selected_address_);
-    if (content_ == Content::kNoSource &&
-        target_->GetMode() == DebugTarget::Mode::kNone) {
-      ShowNothing();
-    }
     return;
   }
   if (content_ != Content::kSource) {
@@ -336,7 +340,8 @@ void CodeView::LayOutText(TextContent& content) const {
   }
   switch (content_) {
     case Content::kNothing:
-      WriteText(content, {}, DebugTarget::kNoneText);
+      WriteText(content, {}, kNothingText);
+      SetTextAttributes(content, 0, kTextFaint);
       return;
     case Content::kNoSource:
       WriteText(
