@@ -96,6 +96,7 @@ absl::Status OnState::PowerOn() {
     ChangeState<OffState>();
     return status;
   }
+  debugger_views_->SetRunning();
   Ozzy* const ozzy = host_->GetOzzy();
   (*power_on_callback_)(*ozzy);
   machine_view_->Attach(ozzy);
@@ -103,10 +104,10 @@ absl::Status OnState::PowerOn() {
 }
 
 void OnState::PowerOff() {
-  // The Ozzy is gone, so the debugger's views are cleared of its stop, and a
-  // resume that asked for the machine view's focus ends with it, so the panel
+  // The Ozzy is gone, so the debugger's views drop what they showed of it, and
+  // a resume that asked for the machine view's focus ends with it, so the panel
   // is left as it is.
-  debugger_views_->Clear();
+  debugger_views_->SetOff();
   panel_->CancelFocusMainView();
   if (!host_->IsOn()) {
     return;

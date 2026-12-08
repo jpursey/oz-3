@@ -34,8 +34,8 @@ class MemoryView final : public View {
   explicit MemoryView(const DebugTarget* target);
 
   // Shows memory from `address`, whose bank must be a memory bank's index,
-  // and makes it where Home goes back to. A view that isn't live shows it
-  // once it is.
+  // and makes it where Home goes back to. Unless the Ozzy is stopped, it is
+  // shown from the next stop, and an Ozzy off goes back to 0:0000.
   void MoveTo(DebugAddress address);
 
   // Returns the address of the first row.
@@ -67,7 +67,7 @@ class MemoryView final : public View {
   };
 
   // Returns the first `count` lines of the target's memory from the view's
-  // address. The target must be live.
+  // address. The target must be stopped.
   Lines ReadLines(int count) const;
 
   // Appends a line to `lines` for each label at `address` in its module's map.
@@ -76,19 +76,18 @@ class MemoryView final : public View {
   // Moves the first row to `address`, if it isn't there.
   void SetAddress(DebugAddress address);
 
-  // Sets whether the lines are drawn faint, a change only if it differs.
-  void SetFaint(bool faint);
-
   // Sets the lines, a change only if they differ.
   void SetLines(Lines lines);
 
   const DebugTarget* const target_;
   DebugAddress address_;
   DebugAddress home_;
-  bool faint_ = false;
+  // The target's state at the last Update, which the view is drawn by.
+  DebugTarget::State state_ = DebugTarget::State::kOff;
 
-  // The lines last read, or the none line, which a live view reads again as
-  // it lays them out at a new size. Their rows of words are a page.
+  // The lines last read, or the not stopped line, which the view reads again
+  // as it lays them out at a new size at a stop. Their rows of words are a
+  // page.
   mutable Lines lines_;
 };
 
