@@ -51,12 +51,17 @@ void AppendByte(std::vector<TextCell>& line, uint8_t byte) {
   }
 }
 
+// Returns the line the view shows with no stop.
+std::vector<TextCell> MakeNoneLine() {
+  std::vector<TextCell> line;
+  AppendText(line, DebugTarget::kNoneText);
+  return line;
+}
+
 }  // namespace
 
 MemoryView::MemoryView(const DebugTarget* target)
-    : View("memory"), target_(target) {
-  AppendText(lines_.lines.emplace_back(), DebugTarget::kNoneText);
-}
+    : View("memory"), target_(target), lines_({.lines = {MakeNoneLine()}}) {}
 
 void MemoryView::MoveTo(DebugAddress address) {
   home_ = address;
@@ -72,13 +77,10 @@ void MemoryView::SetAddress(DebugAddress address) {
 
 void MemoryView::Update() {
   switch (target_->GetMode()) {
-    case DebugTarget::Mode::kNone: {
+    case DebugTarget::Mode::kNone:
       SetFaint(false);
-      Lines lines;
-      AppendText(lines.lines.emplace_back(), DebugTarget::kNoneText);
-      SetLines(std::move(lines));
+      SetLines({.lines = {MakeNoneLine()}});
       return;
-    }
     case DebugTarget::Mode::kLive:
       SetFaint(false);
       SetLines(ReadLines(GetLaidOutSize().rows));
@@ -157,7 +159,10 @@ TextSize MemoryView::GetPreferredTextSize(TextSize max) const {
 }
 
 void MemoryView::LayOutText(TextContent& content) const {
-  if (target_->GetMode() == DebugTarget::Mode::kLive) {
+  // Update reads a live view at the size it was last laid out, so it is read
+  // here only at a new size.
+  if (target_->GetMode() == DebugTarget::Mode::kLive &&
+      static_cast<int>(lines_.lines.size()) != content.size.rows) {
     lines_ = ReadLines(content.size.rows);
   }
   const int count =

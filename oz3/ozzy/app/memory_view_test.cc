@@ -21,6 +21,7 @@
 #include "oz3/core/memory_bank.h"
 #include "oz3/core/processor.h"
 #include "oz3/debugger/debug_location.h"
+#include "oz3/debugger/debug_text.h"
 #include "oz3/debugger/debugger.h"
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/debug_target.h"
@@ -125,8 +126,7 @@ class MemoryViewTest : public ::testing::Test {
 
   // Returns the address of the view's first row as text.
   static std::string GetAddressText(const MemoryView& view) {
-    return absl::StrFormat("%X:%04X", view.GetAddress().bank,
-                           view.GetAddress().address);
+    return FormatLocation(view.GetAddress());
   }
 
   Debugger debugger_;
