@@ -240,6 +240,19 @@ TEST_F(DebuggerViewsTest, OffDropsTheStopBeforeTheNextUpdate) {
   debugger_views.SetOff();
   debugger_views.SetRunning();
   EXPECT_EQ(GetFirstRow(), "Core 0: running");
+
+  // The memory view too, though `mem` had moved it.
+  debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
+  ASSERT_TRUE(debugger_views.ShowMemory({.bank = 0, .address = 0x1000}).ok());
+  debugger_views.EndStop();
+  debugger_views.SetOff();
+  debugger_views.SetRunning();
+  EXPECT_EQ(GetRowText(GetMemory()->GetText({.columns = 23, .rows = 1}), 0),
+            "The Ozzy isn't stopped.");
+  debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
+  views_.Update();
+  EXPECT_EQ(GetRowText(GetMemory()->GetText({.columns = 8, .rows = 1}), 0),
+            "0:0000  ");
 }
 
 }  // namespace
