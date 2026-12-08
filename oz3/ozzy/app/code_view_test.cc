@@ -456,11 +456,13 @@ TEST_F(CodeViewTest, NoSourceWhileTheOzzyRuns) {
   ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
   EXPECT_THAT(GetText(), Contains("   1001     CALL FUNC"));
 
-  // Without one again, and the Ozzy gone, there is nothing to show.
+  // The line stays as the modules change, and goes with the Ozzy.
   view_->ShowAddress({.bank = 0, .address = 0x2000});
   EXPECT_THAT(GetText(), Contains("No source at 0:2000."));
   target_.Clear();
   debugger_.Detach();
+  EXPECT_THAT(GetText(), Contains("No source at 0:2000."));
+  view_->ForgetNoSource();
   EXPECT_THAT(GetText(), Contains(std::string(DebugTarget::kNoneText)));
 }
 

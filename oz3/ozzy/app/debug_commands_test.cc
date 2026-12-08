@@ -543,6 +543,15 @@ TEST_F(CodeCommandTest, ShowsThatAnAddressHasNoSource) {
   EXPECT_EQ(Run("bp toggle"), "Breakpoint 1: 1:3000, set at 1:3000.");
 }
 
+TEST_F(CodeCommandTest, NoSourceLineGoesWithTheOzzy) {
+  // A restart powers the Ozzy off and on at once.
+  Run("code 1:3000");
+  Run("restart");
+  states_->Update(absl::ZeroDuration());
+  EXPECT_EQ(GetCodeRow(0), "The Ozzy isn't stopped. ");
+  EXPECT_EQ(RunError("bp toggle"), "The code view shows no code.");
+}
+
 TEST_F(CodeCommandTest, Errors) {
   EXPECT_EQ(RunError("code [NOWHERE]"), "No module has [NOWHERE].");
   EXPECT_THAT(RunError("code ["), HasSubstr("[ isn't a location: "));

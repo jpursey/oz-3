@@ -1747,18 +1747,19 @@ Depends on: CL13.
   (`DebuggerViews::GetSelectedCode`, which is `CodeView::GetSelectedLocation`
   while the debugger is open). The hot keys are `bp`'s, so they are there
   whenever it is.
-- The code view's line saying code has no source gives way to nothing only
-  once the debugger is detached (the Ozzy is gone), not whenever the target
-  has no stop, so `code` at such an address works while the Ozzy runs.
+- The code view's line saying code has no source gives way to nothing when
+  the Ozzy is gone (`DebuggerViews::Clear` calls `CodeView::ForgetNoSource`,
+  at a power off and in a restart), not whenever the target has no stop, so
+  `code` at such an address works while the Ozzy runs.
 - Manual: `code`, and the keys, beside `bp`, `module`, and `mem`.
 
 **Verify**
 - Standard checks.
-- Unit tests: `code` only while the Ozzy is on; at a label while the Ozzy
-  runs, selecting its tab; at a source line that writes nothing; at an address
-  with no source; its errors; F9 and Ctrl+F9 at a source line and at a label
-  in disassembly, and `bp toggle` at an address; and the keys with the
-  debugger closed or the view showing no code.
+- Unit tests: `code` only while the Ozzy is on; at a label while the Ozzy runs,
+  selecting its tab; at a source line that writes nothing; at an address with no
+  source, kept as the Ozzy runs and gone at a restart; its errors; F9 and
+  Ctrl+F9 at a source line and at a label in disassembly, and `bp toggle` at an
+  address; and the keys with the debugger closed or the view showing no code.
 - By hand: setting breakpoints from the code view in `ozzyterm` (left for the
   user).
 

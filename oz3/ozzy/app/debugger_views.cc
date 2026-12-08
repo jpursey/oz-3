@@ -63,7 +63,10 @@ void DebuggerViews::SetCore(int core) {
 
 void DebuggerViews::Freeze() { target_.Freeze(); }
 
-void DebuggerViews::Clear() { target_.Clear(); }
+void DebuggerViews::Clear() {
+  target_.Clear();
+  code_view_.ForgetNoSource();
+}
 
 absl::Status DebuggerViews::ValidateMemoryStop() const {
   if (target_.GetMode() != DebugTarget::Mode::kLive) {

@@ -210,8 +210,10 @@ DebugCommands::DebugCommands(OzzyHost* host, DebuggerViews* debugger_views,
                  .usage = "code <location>",
                  .summary = "Shows a location in the code view.",
                  .description =
-                     "It shows the location's source line, or its disassembly "
-                     "at a stop, whether or not the Ozzy is stopped.",
+                     "It shows the location's source line whether or not the "
+                     "Ozzy is stopped, and code with no source as "
+                     "disassembly at a stop, or as a line saying so while the "
+                     "Ozzy runs.",
                  .run = std::bind_front(&DebugCommands::RunCode, this)})));
 }
 

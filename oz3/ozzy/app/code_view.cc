@@ -99,6 +99,12 @@ void CodeView::ShowNextInstruction() {
   }
 }
 
+void CodeView::ForgetNoSource() {
+  if (content_ == Content::kNoSource) {
+    ShowNothing();
+  }
+}
+
 std::optional<DebugAddress> CodeView::ReadNextAddress() const {
   if (target_->GetMode() != DebugTarget::Mode::kLive) {
     return std::nullopt;
@@ -350,9 +356,7 @@ void CodeView::ReadModules() {
   modules_ = std::move(modules);
   Changed();
 
-  // Code with no source may have it now. Disassembly is kept otherwise, and
-  // code with no source has nothing to show once the Ozzy is gone, as the
-  // debugger is detached then.
+  // Code with no source may have it now. Disassembly is kept otherwise.
   if (content_ == Content::kDisassembly) {
     const std::optional<SourceLine> line = FindSourceLine(selected_address_);
     if (line.has_value()) {
@@ -362,9 +366,6 @@ void CodeView::ReadModules() {
   }
   if (content_ == Content::kNoSource) {
     ShowAddress(selected_address_);
-    if (content_ == Content::kNoSource && !debugger_->IsAttached()) {
-      ShowNothing();
-    }
     return;
   }
   if (content_ != Content::kSource) {

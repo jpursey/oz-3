@@ -72,6 +72,11 @@ class CodeView final : public View {
   // live.
   void ShowNextInstruction();
 
+  // Shows nothing in place of the line saying an address has no source, as
+  // the Ozzy it was of is gone. Source and disassembly follow the modules and
+  // the target by themselves.
+  void ForgetNoSource();
+
   // Shows the code at `address`, selecting it: its source line, where its
   // module has a map that says which and the file reads, or else its
   // disassembly at a stop, or that it has no source.
