@@ -1607,3 +1607,22 @@ Depends on: CL13.
   Enter on a file and on a module.
 - By hand: finding and stepping through the OS's files in `ozzyterm` (left for
   the user).
+
+### CL31 [ ] ozzy/app, manual: The registers view's keys
+
+Depends on: CL24, and CL15 (it is built at the top of the stack: a view that
+takes keys joins the focus order, which the focus tests and the manual of
+every CL above CL24 cover, and the code view's core exists only there).
+
+- While the registers view has focus, Left and Right change the core it
+  shows, and only that: the view's core is its own. It shows the debugger's
+  current core again whenever that changes (a stop on another core, or `core
+  N`, which changes both).
+- Up and Down, and Page Up and Page Down, scroll it when it doesn't fit, as
+  the log view.
+- Manual: the registers paragraph, and its keys.
+
+**Verify**
+- Standard checks.
+- Unit tests: the keys, the view following the current core when it changes,
+  scrolling at a size too small, and the focus order with the view in it.
