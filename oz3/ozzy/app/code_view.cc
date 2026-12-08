@@ -181,17 +181,26 @@ void CodeView::ReadLineCode(const DebugModule& module) {
   for (const ProgramMap::Statement& statement : map_->GetStatements()) {
     const int line = statement.location.line;
     if (statement.location.file != file_ || line < 0 ||
-        line >= static_cast<int>(line_code_.size()) ||
+        line >= static_cast<int>(line_code_.size()) || statement.segment < 0 ||
         statement.segment >= static_cast<int>(module.segments.size())) {
       continue;
     }
     const DebugAddress address =
         GetSegmentAddress(module.segments[statement.segment], statement.offset);
+    const int end = address.address + statement.size;
     line_code_[line].push_back({.bank = address.bank,
                                 .begin = address.address,
-                                .end = address.address + statement.size,
+                                .end = std::min(end, 0x10000),
                                 .starts = !statement.continues});
+
+    // Words past the end of the bank wrap to its start.
+    if (end > 0x10000) {
+      line_code_[line].push_back(
+          {.bank = address.bank, .begin = 0, .end = end - 0x10000});
+    }
   }
+  selected_line_ =
+      std::clamp(selected_line_, 0, static_cast<int>(line_code_.size()) - 1);
 }
 
 //------------------------------------------------------------------------------
@@ -205,9 +214,7 @@ void CodeView::Update() {
     Changed();
   }
   ReadModules();
-  if (content_ == Content::kSource && GetLines().empty()) {
-    ShowSourceGone();
-  }
+  ReadLines();
   ReadBreakpoints();
 }
 
@@ -216,13 +223,26 @@ void CodeView::ReadModules() {
   // and the host reads every source file again then.
   std::vector<ModuleMap> modules;
   for (const int id : debugger_->GetModuleIds()) {
-    modules.push_back({.id = id, .map = debugger_->GetModule(id)->map});
+    const DebugModule* const module = debugger_->GetModule(id);
+    modules.push_back(
+        {.id = id, .segments = module->segments, .map = module->map});
   }
   if (modules == modules_) {
     return;
   }
   modules_ = std::move(modules);
   Changed();
+
+  // Code with no source may have it now, or nothing to show once the Ozzy is
+  // gone.
+  if (content_ == Content::kNoSource) {
+    ShowAddress(selected_address_);
+    if (content_ == Content::kNoSource &&
+        target_->GetMode() == DebugTarget::Mode::kNone) {
+      ShowNothing();
+    }
+    return;
+  }
   if (content_ != Content::kSource) {
     return;
   }
@@ -231,9 +251,24 @@ void CodeView::ReadModules() {
     ShowSourceGone();
     return;
   }
+  module_name_ = module->name;
   ReadLineCode(*module);
-  selected_line_ =
-      std::clamp(selected_line_, 0, static_cast<int>(line_code_.size()) - 1);
+}
+
+void CodeView::ReadLines() {
+  if (content_ != Content::kSource) {
+    return;
+  }
+  const absl::Span<const std::string> lines = GetLines();
+  if (lines.empty()) {
+    ShowSourceGone();
+    return;
+  }
+  const DebugModule* const module = debugger_->GetModule(module_);
+  if (module != nullptr && lines.size() != line_code_.size()) {
+    ReadLineCode(*module);
+    Changed();
+  }
 }
 
 void CodeView::ReadBreakpoints() {

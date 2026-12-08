@@ -303,6 +303,35 @@ TEST_F(CodeViewTest, ModuleWithANewMapOrGone) {
   EXPECT_THAT(GetText(), Contains("No source at 0:1000."));
 }
 
+TEST_F(CodeViewTest, ModuleMovedWithTheSameMap) {
+  Start();
+  RunTo("[MAIN]");
+  GetText();
+  DebugModule module = *debugger_.GetModule(1);
+  module.segments.front().address = 0x3000;
+  ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
+  EXPECT_THAT(GetText(), Contains("   3001     CALL FUNC"));
+}
+
+TEST_F(CodeViewTest, NoSourceFollowsTheModules) {
+  Start(/*with_map=*/false);
+  RunTo("\"TEST\"[0:1]");
+  GetText();
+
+  // Given a map, the code has source.
+  DebugModule module = *debugger_.GetModule(1);
+  module.map = std::make_shared<ProgramMap>(program_->GetMap());
+  ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
+  EXPECT_THAT(GetText(), Contains(Utf8(U" \u2192 1001     CALL FUNC")));
+
+  // Without one again, and the Ozzy gone, there is nothing to show.
+  view_->ShowAddress({.bank = 0, .address = 0x2000});
+  GetText();
+  target_.Clear();
+  debugger_.Detach();
+  EXPECT_THAT(GetText(), Contains(std::string(CodeView::kNotStoppedText)));
+}
+
 TEST_F(CodeViewTest, SourceReadAgainWhenTheModulesChange) {
   Start();
   RunTo("[MAIN]");

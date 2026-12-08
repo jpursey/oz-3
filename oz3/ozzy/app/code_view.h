@@ -103,9 +103,10 @@ class CodeView final : public View {
     bool operator==(const BreakpointMark&) const = default;
   };
 
-  // A module's id and map.
+  // A module's id, where it is, and its map.
   struct ModuleMap {
     int id = 0;
+    std::vector<DebugSegment> segments;
     std::shared_ptr<const ProgramMap> map;
 
     bool operator==(const ModuleMap&) const = default;
@@ -130,7 +131,8 @@ class CodeView final : public View {
   // file doesn't read.
   absl::Span<const std::string> GetLines() const;
 
-  // Reads which words each line of the file shown, of `module`, wrote.
+  // Reads which words each line of the file shown, of `module`, wrote, keeping
+  // the selected line in the file.
   void ReadLineCode(const DebugModule& module);
 
   // Shows the core's next instruction if the target is live, or else nothing,
@@ -139,6 +141,7 @@ class CodeView final : public View {
 
   // Each reads part of Update.
   void ReadModules();
+  void ReadLines();
   void ReadBreakpoints();
 
   // Returns the current core's next instruction, if the target is live.
