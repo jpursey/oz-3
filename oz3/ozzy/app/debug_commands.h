@@ -23,8 +23,9 @@ namespace oz3 {
 // DebugCommands
 //==============================================================================
 
-// The commands of a host's debugger, `bp`, for its breakpoints, registered
-// while this lives. Its owner keeps it while the host's Ozzy is on.
+// The commands of a host's debugger, `bp` for its breakpoints and `module` for
+// its modules, registered while this lives. Its owner keeps it while the
+// host's Ozzy is on.
 class DebugCommands final {
  public:
   // Registers the commands in `commands`. The host's Ozzy must be on, and
