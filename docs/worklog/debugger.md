@@ -1068,18 +1068,13 @@ What follows from it:
   structure), in its own files. Its contract is the host, for the debugger and
   the processor, and the panel, command registry, log, machine view, the
   status's part, and the debugger's views. As it enters, it writes where each
-  core that stopped is to the log, without showing the log, pauses the
-  machine view, opens the panel if it is closed (`Panel::OpenTemporarily`),
-  and registers its commands and hot keys through `CommandRegistration`; as
-  it exits, it drops them. `continue` and the steps arm the debugger and
-  change to `RunState`, which runs the Ozzy until the next stop. A step
-  leaves the panel as it is, however long it runs. `continue` also closes the
-  panel if a stop opened it and it has stayed open since: the panel
-  remembers that it opened temporarily until anything opens or closes it, by
-  hand too, or the Ozzy powers off, as at a restart
-  (`Panel::CloseIfTemporary` and `ForgetTemporary`), so it outlives each
-  `BreakState` through a run of steps. Each resume also asks the panel to give
-  the machine view focus once it takes keys
+  core that stopped is to the log, without showing the log, pauses the machine
+  view, opens the panel if it is closed, and registers its commands and hot keys
+  through `CommandRegistration`; as it exits, it drops them. `continue` and the
+  steps arm the debugger and change to `RunState`, which runs the Ozzy until the
+  next stop. Neither closes the panel: once open, it stays open until it is
+  closed by hand, and nothing tracks what opened it. Each resume also asks the
+  panel to give the machine view focus once it takes keys
   (`Panel::FocusMainViewOnceItTakesKeys`), which the panel settles as it takes
   the next frame's keys: if the Ozzy ran on, the machine view takes keys and
   gets focus, and if the step stopped again, it is paused, and focus stays. A
@@ -1087,8 +1082,8 @@ What follows from it:
   (`MoveFocusOffMainView`). Power changes move no focus. A restart leaves the
   new Ozzy unstopped, so at its next update `BreakState` changes to `RunState`,
   leaving the panel as it is. It gives the debugger's views the stop as it
-  enters, and freezes them as it exits (see The views). `break` is
-  `OnState`'s, as it applies while the Ozzy runs.
+  enters, and freezes them as it exits (see The views). `break` is `OnState`'s,
+  as it applies while the Ozzy runs.
 - **Hot keys while the panel is closed:** a hot key is the panel's while the
   panel is open, or while the main view takes no keys, as when the Ozzy is
   stopped. While the Ozzy has the keys, only a hot key marked for it
