@@ -67,7 +67,7 @@ void DebuggerViews::SetOff() {
 }
 
 absl::Status DebuggerViews::ValidateMemoryStop() const {
-  if (target_.GetMode() != DebugTarget::Mode::kLive) {
+  if (target_.GetState() != DebugTarget::State::kStopped) {
     return absl::FailedPreconditionError(
         "The memory view needs a stop: the Ozzy isn't stopped.");
   }
