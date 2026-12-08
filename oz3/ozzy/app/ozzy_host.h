@@ -147,10 +147,8 @@ class OzzyHost final {
 
   // Returns the source files of the debugger's modules' maps: the boot ROM's
   // and the default loader's, and files read in the context's file system, if
-  // it has one. A file that doesn't read at its path is looked for by name in
-  // the settings' debug maps' folders (the folder of each that ends in .oz3m,
-  // as a map file). Every file is read again once a module is given a new map,
-  // or the Ozzy powers on, as the files may have changed.
+  // it has one. The lines it returns are valid until a module is given a new
+  // map or the Ozzy powers on, when every file is read again.
   SourceFiles* GetSourceFiles() { return &source_files_; }
 
   //----------------------------------------------------------------------------

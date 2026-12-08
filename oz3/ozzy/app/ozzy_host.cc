@@ -138,6 +138,8 @@ absl::Status OzzyHost::PowerOn() {
     return ozzy.status();
   }
   ozzy_ = *std::move(ozzy);
+
+  // The source files may have changed since they were read.
   source_files_.ForgetFiles();
   const DebugSyntax syntax = {.cores = kAllCores,
                               .syntax = &GetDefaultSyntax()};

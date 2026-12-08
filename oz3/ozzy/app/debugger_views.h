@@ -45,9 +45,8 @@ class DebuggerViews final {
 
   // Opens the group, and shows `processor`, stopped in `debugger`, with `core`
   // the current core. Both must outlive the views, or the views must be frozen
-  // or cleared first (see Freeze and Clear). It shows the code view at the
-  // core's next instruction, selecting its tab, the only view a stop shows,
-  // and returns it, as the view a stop gives focus to (see
+  // or cleared first (see Freeze and Clear). Returns the code view, which it
+  // shows at the core's next instruction, for the stop to focus (see
   // Panel::OpenForStop).
   View* Show(const Debugger* debugger, const Processor* processor, int core);
 

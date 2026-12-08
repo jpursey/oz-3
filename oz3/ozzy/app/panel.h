@@ -101,7 +101,7 @@ class Panel final {
   // Opens the panel if it is closed, as a stop does, and gives `view` focus,
   // or the prompt if `view` isn't drawn or takes no keys, where the Ozzy had
   // the keys: the panel was closed or the main view had focus. Focus anywhere
-  // else stays. This is the one rule for where focus goes at a stop.
+  // else stays.
   void OpenForStop(View* view);
 
   // Asks for the main view to have focus once it takes keys, as when the app
