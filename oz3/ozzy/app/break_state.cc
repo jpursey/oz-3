@@ -55,8 +55,7 @@ void BreakState::OnEnter() {
   status_part_->text = absl::StrCat(", stopped", why);
 
   // The log keeps where each core that stopped is, as the views show only the
-  // latest stop. It isn't shown: a stop shows only the panel and the
-  // debugger.
+  // latest stop. It isn't shown: a stop shows only the code view.
   const Processor* const processor = host_->GetOzzy()->GetProcessor();
   std::vector<std::string> lines = {absl::StrCat("Stopped", why)};
   for (const DebugStop& stop : stops) {
@@ -65,11 +64,9 @@ void BreakState::OnEnter() {
         FormatCoreState(*debugger_, *processor->GetCore(stop.core)), "."));
   }
   Context().GetPtr<LogView>()->AddLines(absl::StrJoin(lines, "\n"));
-  debugger_views_->Show(debugger_, processor, core_);
 
   machine_view_->SetPaused(true);
-  panel_->OpenTemporarily();
-  panel_->MoveFocusOffMainView();
+  panel_->OpenForStop(debugger_views_->Show(debugger_, processor, core_));
 
   AddCommand({.name = "continue",
               .usage = "continue",

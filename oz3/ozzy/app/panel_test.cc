@@ -288,6 +288,45 @@ TEST_F(PanelTest, MoveFocusOffMainView) {
   EXPECT_EQ(GetFocusName(), "main");
 }
 
+TEST_F(PanelTest, OpenForStopFocusesTheViewWhereTheOzzyHadTheKeys) {
+  FakeView code("code");
+  ViewSet* const views = panel_.GetViews();
+  ViewRegistration code_registration =
+      views->Add(&code, {.area = ViewArea::kRight});
+  views->SetShown(&code, true);
+  views->SetAreaShown(ViewArea::kRight, true);
+
+  // A closed panel opens for a while, with the view focused.
+  panel_.OpenForStop(&code);
+  EXPECT_TRUE(panel_.IsOpen());
+  EXPECT_EQ(GetFocusName(), "code");
+  panel_.CloseIfTemporary();
+  EXPECT_FALSE(panel_.IsOpen());
+
+  // An open panel stays open, and the view takes focus from the main view.
+  panel_.SetOpen(true);
+  views->SetFocus(&main_view_);
+  panel_.OpenForStop(&code);
+  EXPECT_EQ(GetFocusName(), "code");
+  panel_.CloseIfTemporary();
+  EXPECT_TRUE(panel_.IsOpen());
+
+  // Focus on another view stays.
+  views->Reveal(panel_.GetLog());
+  views->SetFocus(panel_.GetLog());
+  panel_.OpenForStop(&code);
+  EXPECT_EQ(GetFocusName(), "log");
+  panel_.SetOpen(true);  // Focuses the prompt.
+  panel_.OpenForStop(&code);
+  EXPECT_EQ(GetFocusName(), "prompt");
+
+  // A view that isn't drawn leaves the prompt focused instead.
+  views->SetShown(&code, false);
+  views->SetFocus(&main_view_);
+  panel_.OpenForStop(&code);
+  EXPECT_EQ(GetFocusName(), "prompt");
+}
+
 TEST_F(PanelTest, OpeningAnOpenPanelFocusesThePrompt) {
   panel_.SetOpen(true);
   panel_.GetViews()->SetFocus(&main_view_);

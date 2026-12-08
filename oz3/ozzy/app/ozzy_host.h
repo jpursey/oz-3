@@ -145,13 +145,13 @@ class OzzyHost final {
   // modules are the host's, which the caller must not add or remove.
   Debugger* GetDebugger() { return &debugger_; }
 
-  // Returns the source files of the debugger's modules' maps, read in the
-  // context's file system, or null if it has none. A file that doesn't read at
-  // its path is looked for by name in the settings' debug maps' folders (the
-  // folder of each that ends in .oz3m, as a map file). Every file is read
-  // again once a module is given a new map, or the Ozzy powers on, as the
-  // files may have changed.
-  SourceFiles* GetSourceFiles() { return source_files_.get(); }
+  // Returns the source files of the debugger's modules' maps: the boot ROM's
+  // and the default loader's, and files read in the context's file system, if
+  // it has one. A file that doesn't read at its path is looked for by name in
+  // the settings' debug maps' folders (the folder of each that ends in .oz3m,
+  // as a map file). Every file is read again once a module is given a new map,
+  // or the Ozzy powers on, as the files may have changed.
+  SourceFiles* GetSourceFiles() { return &source_files_; }
 
   //----------------------------------------------------------------------------
   // Operations
@@ -232,9 +232,6 @@ class OzzyHost final {
   // the Ozzy is off.
   DiskDrive* GetRunningDrive(int drive);
 
-  // Forgets the source files read, if there are any, so each is read again.
-  void ForgetSourceFiles();
-
   // Called by the power control, from inside Ozzy::Run.
   void OnPowerRequest(PowerRequest request);
 
@@ -269,7 +266,7 @@ class OzzyHost final {
   std::optional<PowerRequest> power_request_;
 
   Debugger debugger_;
-  std::unique_ptr<SourceFiles> source_files_;  // Null without a file system.
+  SourceFiles source_files_;
 
   // The boot ROM's module, with its own map, added at each power on.
   const DebugModule boot_rom_;

@@ -107,6 +107,12 @@ class Panel final {
   void CloseIfTemporary();
   void ForgetTemporary() { temporary_ = false; }
 
+  // Opens the panel for a stop (see OpenTemporarily), and gives `view` focus,
+  // or the prompt if `view` isn't drawn or takes no keys, where the Ozzy had
+  // the keys: the panel was closed or the main view had focus. Focus anywhere
+  // else stays. This is the one rule for where focus goes at a stop.
+  void OpenForStop(View* view);
+
   // Asks for the main view to have focus once it takes keys, as when the app
   // runs on from a stop: as the next frame's keys are handled, before any is
   // given to a view, the main view gets focus if the panel is open and the main

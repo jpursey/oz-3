@@ -413,7 +413,7 @@ class MemCommandTest : public DebugCommandsTest {
   // Gives the debugger's views the processor, as a stop does, and opens the
   // panel.
   void ShowStop() {
-    debugger_views_.Show(debugger(), host_->GetOzzy()->GetProcessor(), 0);
+    debugger_views_->Show(debugger(), host_->GetOzzy()->GetProcessor(), 0);
     panel_.SetOpen(true);
   }
 

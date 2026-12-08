@@ -1071,8 +1071,8 @@ What follows from it:
   the processor, and the panel, command registry, log, machine view, the
   status's part, and the debugger's views. As it enters, it writes where each
   core that stopped is to the log, without showing the log, pauses the
-  machine view, opens the panel if it is closed (`Panel::OpenTemporarily`),
-  and registers its commands and hot keys through `CommandRegistration`; as
+  machine view, opens the panel if it is closed (`Panel::OpenTemporarily`,
+  through `Panel::OpenForStop` from CL13), and registers its commands and hot keys through `CommandRegistration`; as
   it exits, it drops them. `continue` and the steps arm the debugger and
   change to `RunState`, which runs the Ozzy until the next stop. A step
   leaves the panel as it is, however long it runs. `continue` also closes the
@@ -1085,8 +1085,10 @@ What follows from it:
   (`Panel::FocusMainViewOnceItTakesKeys`), which the panel settles as it takes
   the next frame's keys: if the Ozzy ran on, the machine view takes keys and
   gets focus, and if the step stopped again, it is paused, and focus stays. A
-  stop moves focus off the paused machine view to the prompt
-  (`MoveFocusOffMainView`). Power changes move no focus. A restart leaves the
+  stop moves focus off the paused machine view to the prompt, and from CL13
+  to the code view, as it does from a panel the stop opens
+  (`Panel::OpenForStop`, the one rule for focus at a stop). Power changes
+  move no focus. A restart leaves the
   new Ozzy unstopped, so at its next update `BreakState` changes to `RunState`,
   leaving the panel as it is. It gives the debugger's views the stop as it
   enters, and freezes them as it exits (see The views). `break` is
@@ -1129,9 +1131,10 @@ What follows from it:
   Ozzy's stops in three calls, which set it:
   - `Show(debugger, processor, core)`, from `BreakState` as it enters: opens
     the debugger if it is closed, and makes the target live; from CL13, it
-    also shows and focuses the code view at the stopped line, the only view
-    a stop shows or focuses. `SetCore(core)`, from `core`, makes another
-    core the current one.
+    also shows the code view at the stopped line, the only view a stop
+    shows, and returns it for `Panel::OpenForStop`, which focuses it where
+    the Ozzy had the keys. `SetCore(core)`, from `core`, makes another core
+    the current one.
   - `Freeze()`, from `BreakState` as it exits: the target is frozen, so the
     views keep what they show, and the registers and memory views draw it
     faint and take no keys, as the Ozzy runs on.
@@ -1695,33 +1698,37 @@ Depends on: CL28.
   while the Ozzy runs; the selected location at a source line, a label, and
   an address, in several places, and of a file named by part of its path.
 
-### CL13 [ ] ozzy/app, manual: The code view
+### CL13 [x] ozzy/app, manual: The code view in the debugger
 
-Depends on: CL12, CL16, CL20.
+Depends on: CL14, CL29.
 
-- `CodeView`, reading the `DebugTarget` (as `RegistersView` does), and added
-  by `DebuggerViews` in the `Debug` tab, above the registers, with its keys,
-  `bp toggle` (F9) and `bp switch` (Ctrl+F9) at its selected line, and
-  `code`, which `OnState` registers. It works while the Ozzy runs too, to
-  browse files and set breakpoints, with no next instruction marked. A stop
-  (`DebuggerViews::Show`) shows it and gives it focus at the stopped line,
-  the only view a stop shows or focuses. It may be split as CL24 and CL12
-  were: the view and its tests first, then its wiring.
-- The host's `SourceFiles`, with the boot ROM's and the default loader's
-  source added to it.
-- Manual: the code view, in the Debugging section.
+- `DebuggerViews` owns CL27's code view, and adds it in the `Debug` tab,
+  above the registers. A stop (`DebuggerViews::Show`) shows it at the stopped
+  line, with its area and tab, even where `view` or `area` hid them, the only
+  view a stop shows, and returns it for the panel to focus. `SetCore` shows
+  the new current core's next instruction. As the view reads the host's
+  debugger and `SourceFiles`, `OzzyApp` creates `DebuggerViews` after the
+  host, and destroys it first.
+- Focus at a stop is one rule in one place, `Panel::OpenForStop`, which
+  `BreakState` calls as it enters, in place of CL9's `OpenTemporarily` and
+  `MoveFocusOffMainView`: it opens the panel if it is closed, for a while
+  (as `OpenTemporarily`), and gives the code view focus where the Ozzy had
+  the keys (the panel was closed, or the main view had focus), or the prompt
+  where the view isn't drawn or takes no keys. Focus anywhere else stays, so a
+  `step` typed at the prompt that stops again leaves focus there.
+- The host's `SourceFiles` is always there, with the boot ROM's and the
+  default loader's source added, and reads files only with a file system.
+- Manual: the code view, and focus at a stop, in the Debugging section.
 
 **Verify**
 - Standard checks.
-- Unit tests, with `view_testing.h`: the code view's text at a stop, with
-  source, without a map, and with breakpoints enabled and disabled; scrolling
-  through source and disassembly, moving between a module's files, and
-  switching to disassembly; `code` at a file, a line, a label, and an address;
-  F9 and Ctrl+F9 at a source line, a label, and an address; shown and
-  focused at a stop, when hidden or another tab is selected; browsing and
-  setting breakpoints while the Ozzy runs;
-  the boot ROM's and the default loader's source shown with no map or source
-  file on the host.
+- Unit tests: the code view drawn with the debugger, and shown with its tab
+  selected at a stop when hidden or another tab is selected; focus at a stop
+  to the code view from the machine view and from a closed panel, and staying
+  on the prompt and the log; nothing else shown or hidden at a stop; the view
+  with no stop after a restart and a power off; the boot ROM's source at a
+  break with no map or source file on the host; `OpenForStop`; and the host's
+  boot ROM and loader source without a file system, kept through power on.
 - By hand: stepping through the boot ROM and the loader in `ozzyterm` (left for
   the user).
 

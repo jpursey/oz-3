@@ -12,8 +12,10 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "oz3/core/processor.h"
+#include "oz3/debugger/debug_files.h"
 #include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debugger.h"
+#include "oz3/ozzy/app/code_view.h"
 #include "oz3/ozzy/app/debug_target.h"
 #include "oz3/ozzy/app/memory_view.h"
 #include "oz3/ozzy/app/registers_view.h"
@@ -23,13 +25,13 @@
 
 namespace oz3 {
 
-// The debugger: a group of views (the registers, in a Debug tab on the right,
-// and the memory, on the bottom: in a Memory tab in the full layout, and in
-// the log's tab, before the log, in the between layout), open or closed,
-// closed at first. They are in a view set for this one's life, all shown at
-// first, and enabled only while the group is open, so `view` shows and hides
-// each, open or closed, and opening or closing the group changes no view's
-// shown state, area, tab, or focus.
+// The debugger: a group of views (the code above the registers, in a Debug tab
+// on the right, and the memory, on the bottom: in a Memory tab in the full
+// layout, and in the log's tab, before the log, in the between layout), open or
+// closed, closed at first. They are in a view set for this one's life, all
+// shown at first, and enabled only while the group is open, so `view` shows and
+// hides each, open or closed, and opening or closing the group changes no
+// view's shown state, area, tab, or focus.
 //
 // `debug` opens and closes the group, and a stop opens it (see Show). It stays
 // open as the Ozzy runs on, steps, restarts, and powers off, its views showing
@@ -37,9 +39,11 @@ namespace oz3 {
 // view shows the group's DebugTarget, which only this changes.
 class DebuggerViews final {
  public:
-  // Adds the views to `views`, and `debug` to `commands`, both of which must
-  // outlive this.
-  DebuggerViews(ViewSet* views, CommandRegistry* commands);
+  // Adds the views to `views`, and `debug` to `commands`. The code view reads
+  // the modules and breakpoints of `debugger`, the host's, and the source
+  // lines of `source_files`, which may be null. Each must outlive this.
+  DebuggerViews(ViewSet* views, CommandRegistry* commands,
+                const Debugger* debugger, SourceFiles* source_files);
   DebuggerViews(const DebuggerViews&) = delete;
   DebuggerViews& operator=(const DebuggerViews&) = delete;
   ~DebuggerViews() = default;
@@ -50,10 +54,14 @@ class DebuggerViews final {
 
   // Opens the group, and shows `processor`, stopped in `debugger`, with `core`
   // the current core. Both must outlive the views, or the views must be frozen
-  // or cleared first (see Freeze and Clear).
-  void Show(const Debugger* debugger, const Processor* processor, int core);
+  // or cleared first (see Freeze and Clear). It shows the code view at the
+  // core's next instruction, selecting its tab, the only view a stop shows,
+  // and returns it, as the view a stop gives focus to (see
+  // Panel::OpenForStop).
+  View* Show(const Debugger* debugger, const Processor* processor, int core);
 
-  // Makes `core` the current core, while the views show a stop.
+  // Makes `core` the current core, while the views show a stop, and shows its
+  // next instruction in the code view.
   void SetCore(int core);
 
   // Keeps the stop the views show, faint, and drops the processor, as it runs
@@ -83,6 +91,7 @@ class DebuggerViews final {
 
   ViewSet* const views_;
   DebugTarget target_;
+  CodeView code_view_;
   RegistersView registers_view_{&target_};
   MemoryView memory_view_{&target_};
   bool open_ = false;

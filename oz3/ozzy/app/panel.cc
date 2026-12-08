@@ -254,6 +254,19 @@ void Panel::OpenTemporarily() {
   temporary_ = true;
 }
 
+void Panel::OpenForStop(View* view) {
+  const bool ozzy_had_keys = !IsOpen() || views_.GetFocus() == main_view_;
+  OpenTemporarily();
+  if (!ozzy_had_keys) {
+    return;
+  }
+  if (views_.IsDrawn(view) && view->TakesKeys()) {
+    views_.SetFocus(view);
+  } else {
+    views_.SetFocus(&prompt_view_);
+  }
+}
+
 void Panel::MoveFocusOffMainView() {
   if (IsOpen() && views_.GetFocus() == main_view_) {
     views_.SetFocus(&prompt_view_);

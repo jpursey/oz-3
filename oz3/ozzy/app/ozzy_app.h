@@ -171,10 +171,6 @@ class OzzyApp final : public gb::Game {
   Panel panel_{&machine_view_};
   CommandRegistration stats_registration_;
 
-  // The debugger's views, and `debug`, in the panel while the app lives, which
-  // show the stops the states give them.
-  DebuggerViews debugger_views_{panel_.GetViews(), panel_.GetCommands()};
-
   // What the states write, which the app reads.
   OzzyAppStats stats_;
   OzzySpeed speed_;
@@ -183,6 +179,10 @@ class OzzyApp final : public gb::Game {
   // Set by Start, once it has created them. The disk commands and the states
   // use the host, so they are reset before it.
   std::unique_ptr<OzzyHost> host_;
+
+  // The debugger's views, and `debug`, in the panel once the host is created,
+  // which show the stops the states give them, and the host's modules.
+  std::unique_ptr<DebuggerViews> debugger_views_;
   std::unique_ptr<DiskCommands> disk_commands_;
   std::unique_ptr<Frontend> frontend_;
   std::unique_ptr<gb::GameStateMachine> states_;

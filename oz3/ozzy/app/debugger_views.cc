@@ -12,8 +12,11 @@
 
 namespace oz3 {
 
-DebuggerViews::DebuggerViews(ViewSet* views, CommandRegistry* commands)
-    : views_(views) {
+DebuggerViews::DebuggerViews(ViewSet* views, CommandRegistry* commands,
+                             const Debugger* debugger,
+                             SourceFiles* source_files)
+    : views_(views), code_view_(&target_, debugger, source_files) {
+  AddView(&code_view_, {.area = ViewArea::kRight, .tab = "Debug", .order = 0});
   AddView(&registers_view_,
           {.area = ViewArea::kRight, .tab = "Debug", .order = 1});
   AddView(&memory_view_,
@@ -44,13 +47,19 @@ void DebuggerViews::SetOpen(bool open) {
   }
 }
 
-void DebuggerViews::Show(const Debugger* debugger, const Processor* processor,
-                         int core) {
+View* DebuggerViews::Show(const Debugger* debugger, const Processor* processor,
+                          int core) {
   target_.SetLive(debugger, processor, core);
   SetOpen(true);
+  code_view_.ShowNextInstruction();
+  views_->Reveal(&code_view_);
+  return &code_view_;
 }
 
-void DebuggerViews::SetCore(int core) { target_.SetCore(core); }
+void DebuggerViews::SetCore(int core) {
+  target_.SetCore(core);
+  code_view_.ShowNextInstruction();
+}
 
 void DebuggerViews::Freeze() { target_.Freeze(); }
 

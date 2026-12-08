@@ -101,6 +101,9 @@ class AppStateTest : public ::testing::Test {
         gb::ContextBuilder().SetPtr<gb::FileSystem>(&file_system_).Build());
     ASSERT_TRUE(host.ok()) << host.status();
     host_ = *std::move(host);
+    debugger_views_ = std::make_unique<DebuggerViews>(
+        panel_.GetViews(), panel_.GetCommands(), host_->GetDebugger(),
+        host_->GetSourceFiles());
     states_ = gb::GameStateMachine::Create(
         gb::ContextBuilder()
             .SetPtr<OzzyHost>(host_.get())
@@ -111,7 +114,7 @@ class AppStateTest : public ::testing::Test {
             .SetPtr<OzzyAppStats>(&stats_)
             .SetPtr<OzzySpeed>(&speed_)
             .SetPtr<OzzyStatusPart>(&status_part_)
-            .SetPtr<DebuggerViews>(&debugger_views_)
+            .SetPtr<DebuggerViews>(debugger_views_.get())
             .SetPtr<OzzyPowerOnCallback>(&power_on_callback_)
             .Build());
     states_->Register<OffState>();
@@ -192,7 +195,6 @@ class AppStateTest : public ::testing::Test {
   FaultyFileProtocol* protocol_ = nullptr;  // Owned by file_system_.
   MachineView machine_view_;
   Panel panel_{&machine_view_};
-  DebuggerViews debugger_views_{panel_.GetViews(), panel_.GetCommands()};
   OzzyAppStats stats_;
   OzzySpeed speed_;
   OzzyStatusPart status_part_;
@@ -203,6 +205,7 @@ class AppStateTest : public ::testing::Test {
     }
   };
   std::unique_ptr<OzzyHost> host_;
+  std::unique_ptr<DebuggerViews> debugger_views_;  // Created with the host.
   std::unique_ptr<gb::GameStateMachine> states_;
 };
 
