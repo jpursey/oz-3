@@ -97,8 +97,10 @@ absl::Status OnState::PowerOn() {
 }
 
 void OnState::PowerOff() {
-  // The Ozzy is gone, so the debugger's views let go of any stop of its.
+  // The Ozzy is gone, so the debugger's views let go of any stop of its, and a
+  // stop that opened the panel ends with it, so the panel is left as it is.
   debugger_views_->Clear();
+  panel_->ForgetTemporary();
   if (!host_->IsOn()) {
     return;
   }
