@@ -203,10 +203,9 @@ class CodeView final : public View {
   int GetTopLine(int rows) const;
 
   // Moves the selected line by `lines`, back if negative, and the top line
-  // with it by `scroll`, in `rows` rows. Disassembly moves only at a stop:
-  // returns whether it moved.
+  // with it by `scroll`, in `rows` rows. Disassembly moves only at a stop.
   void MoveSource(int lines, int scroll, int rows);
-  bool MoveDisassembly(int lines, int scroll, int rows);
+  void MoveDisassembly(int lines, int scroll, int rows);
 
   // Goes to the start or end of the file or, in disassembly, of the segment.
   void GoToEnd(bool end);

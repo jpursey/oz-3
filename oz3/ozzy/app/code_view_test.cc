@@ -632,10 +632,32 @@ TEST_F(CodeViewTest, KeysWhileTheOzzyRuns) {
   Type({kKeyHome, kKeyTab});
   target_.Freeze();
   GetText();
-  EXPECT_FALSE(view_->HandleKey(kKeyDown));
+  EXPECT_TRUE(view_->HandleKey(kKeyDown));
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[MAIN]");
   EXPECT_TRUE(view_->HandleKey(kKeyTab));
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":3]");
+}
+
+TEST_F(CodeViewTest, KeysOnCodeWithNoSource) {
+  Start(/*with_map=*/false);
+  RunTo("\"TEST\"[0:1]");
+  target_.Freeze();
+  view_->ShowAddress({.bank = 0, .address = 0x1003});
+  EXPECT_EQ(GetSelectedText(), "0:1003");
+
+  // At a stop, it is disassembled to move through.
+  target_.SetLive(&debugger_, processor_, 0);
+  Type({kKeyDown});
+  EXPECT_EQ(GetSelectedText(), "0:1005");
+  EXPECT_THAT(GetText(), Contains("\"TEST\" disassembly"));
+}
+
+TEST_F(CodeViewTest, AnotherFileStartsAtItsTop) {
+  Start();
+  RunTo("[MAIN]");
+  Type({kKeyEnd | kKeyCtrl, kKeyRight | kKeyCtrl});
+  EXPECT_THAT(GetText(), ElementsAre("\"TEST\" lib.oza", "        FUNC:", _, _,
+                                     "", "", ""));
 }
 
 TEST_F(CodeViewTest, SelectedLocationInSeveralPlacesIsItsAddress) {

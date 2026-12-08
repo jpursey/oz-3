@@ -141,6 +141,7 @@ bool CodeView::ShowFile(int module, int file, int line) {
       map_ != debug_module->map || line_code_.size() != lines.size()) {
     content_ = Content::kSource;
     ClearDisassembly();
+    top_line_ = 0;
     module_ = module;
     module_name_ = debug_module->name;
     map_ = debug_module->map;
@@ -209,6 +210,9 @@ absl::StatusOr<DebugLocation> CodeView::GetSelectedLocation() const {
   if (content_ == Content::kNothing) {
     return absl::FailedPreconditionError("The code view shows no code.");
   }
+  if (content_ == Content::kNoSource) {
+    return selected_address_;
+  }
   if (content_ == Content::kDisassembly) {
     const std::optional<DebugAddressInfo> info =
         debugger_->FindAddress(selected_address_);
@@ -243,9 +247,13 @@ absl::StatusOr<DebugLocation> CodeView::GetSelectedLocation() const {
     if (name.size() == path.size()) {
       return *address;
     }
-    const size_t separator =
-        path.substr(0, path.size() - name.size() - 1).find_last_of("/:");
-    if (separator == std::string_view::npos) {
+    // The name widens to the folder before it, or to the whole path where
+    // what is before it is a protocol or the root.
+    const std::string_view before =
+        path.substr(0, path.size() - name.size() - 1);
+    const auto separator = before.find_last_of("/:");
+    if (separator == std::string_view::npos || path[separator] == ':' ||
+        separator == 0) {
       name = path;
     } else {
       name = path.substr(separator + 1);
@@ -497,6 +505,11 @@ bool CodeView::HandleKey(uint16_t key) {
     return false;
   }
 
+  // Code with no source is shown as disassembly at a stop, to move through.
+  if (content_ == Content::kNoSource) {
+    ShowDisassembly(selected_address_);
+  }
+
   // Keys move through the code as it was last laid out, below its title.
   const int rows = GetShownRows();
   const int page = std::max(rows - 1, 1);
@@ -540,9 +553,10 @@ bool CodeView::HandleKey(uint16_t key) {
   }
   if (content_ == Content::kSource) {
     MoveSource(lines, scroll, rows);
-    return true;
+  } else {
+    MoveDisassembly(lines, scroll, rows);
   }
-  return MoveDisassembly(lines, scroll, rows);
+  return true;
 }
 
 //------------------------------------------------------------------------------
@@ -562,20 +576,22 @@ void CodeView::MoveSource(int lines, int scroll, int rows) {
   Changed();
 }
 
-bool CodeView::MoveDisassembly(int lines, int scroll, int rows) {
-  if (target_->GetMode() != DebugTarget::Mode::kLive) {
-    return false;
+void CodeView::MoveDisassembly(int lines, int scroll, int rows) {
+  if (content_ != Content::kDisassembly ||
+      target_->GetMode() != DebugTarget::Mode::kLive) {
+    return;
   }
   DebugAddress top = StepAddress(top_address_, scroll);
   selected_address_ = StepAddress(selected_address_, lines);
 
   // The selected instruction is kept in view, at the top if it moved above
-  // it, or at the bottom if below.
+  // it, or at the bottom if below, the top moving on from where it was, so
+  // it stays where instructions start.
   const std::vector<DebugInstruction> shown =
       target_->GetDebugger()->Disassemble(target_->GetCore(), top, rows);
   if (FindInstruction(shown, selected_address_) == nullptr) {
     if (lines > 0) {
-      top = StepAddress(selected_address_, -(rows - 1));
+      top = StepAddress(top, lines - scroll);
     } else {
       top = selected_address_;
     }
@@ -583,7 +599,6 @@ bool CodeView::MoveDisassembly(int lines, int scroll, int rows) {
   top_address_ = top;
   ReadDisassembly();
   Changed();
-  return true;
 }
 
 void CodeView::GoToEnd(bool end) {
@@ -632,6 +647,10 @@ void CodeView::GoToFile(bool next) {
 }
 
 void CodeView::SwitchMode() {
+  if (content_ == Content::kNoSource) {
+    ShowDisassembly(selected_address_);
+    return;
+  }
   if (content_ == Content::kDisassembly) {
     ShowAddress(selected_address_);
     return;
@@ -688,10 +707,10 @@ int CodeView::GetShownRows() const {
 }
 
 int CodeView::GetTopLine(int rows) const {
-  if (selected_line_ >= top_line_ && selected_line_ < top_line_ + rows) {
-    return top_line_;
-  }
   const int count = static_cast<int>(GetLines().size());
+  if (selected_line_ >= top_line_ && selected_line_ < top_line_ + rows) {
+    return std::min(top_line_, std::max(count - rows, 0));
+  }
   return std::clamp(selected_line_ - rows / 3, 0, std::max(count - rows, 0));
 }
 
