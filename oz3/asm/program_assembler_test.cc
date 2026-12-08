@@ -231,6 +231,18 @@ TEST_F(ProgramAssemblerTest, ErrorsAreReplaced) {
   EXPECT_THAT(errors, IsEmpty());
 }
 
+TEST_F(ProgramAssemblerTest, TextErrorsAreInItsFile) {
+  // Errors are in "program" for text with no path, or in the path given.
+  std::vector<gb::ParseError> errors;
+  EXPECT_EQ(AssembleProgram(*syntax_, ".STACK 1\nFOO\n", &errors), nullptr);
+  ASSERT_THAT(errors, SizeIs(1));
+  EXPECT_EQ(errors[0].GetLocation().filename, "program");
+  EXPECT_EQ(AssembleProgram(*syntax_, "<main.oza>", ".STACK 1\nFOO\n", &errors),
+            nullptr);
+  ASSERT_THAT(errors, SizeIs(1));
+  EXPECT_EQ(errors[0].GetLocation().filename, "<main.oza>");
+}
+
 TEST_F(ProgramAssemblerTest, DefaultProgramSize) {
   // The contents and the stack, rounded up to whole pages.
   EXPECT_EQ(Assemble(".STACK 1").segments[0].page_count, 1);
@@ -2991,6 +3003,20 @@ TEST_F(ProgramAssemblerTest, MapOfTextProgram) {
                                        .location = {.file = 0, .line = 1}}));
   EXPECT_THAT(map.GetLabels(), IsEmpty());
   EXPECT_THAT(map.GetConstants(), IsEmpty());
+}
+
+TEST_F(ProgramAssemblerTest, MapOfNamedTextProgram) {
+  // Text given a path is that file in the map, as it is given.
+  std::unique_ptr<AsmProgram> program =
+      AssembleProgram(*syntax_, "<os/Main.oza>", ".STACK 1\nNOP\n");
+  ASSERT_NE(program, nullptr);
+  const ProgramMap& map = program->GetMap();
+  EXPECT_THAT(map.GetFiles(), ElementsAre("<os/Main.oza>"));
+  EXPECT_THAT(map.GetStatements(),
+              ElementsAre(MapStatement{.segment = 0,
+                                       .offset = 0,
+                                       .size = 1,
+                                       .location = {.file = 0, .line = 1}}));
 }
 
 TEST_F(ProgramAssemblerTest, MapStatements) {

@@ -342,6 +342,17 @@ TEST_F(LoaderTest, FillsTheBootArea) {
   EXPECT_EQ(boot_area[DiskSuperblock::kBootAreaWords - 1], kBootSignature[1]);
 }
 
+TEST_F(LoaderTest, MapNamesBuiltInSource) {
+  // The map names the built-in file, whose text is what was assembled.
+  EXPECT_THAT(GetDefaultLoader().GetMap().GetFiles(),
+              ::testing::ElementsAre(kDefaultLoaderFile));
+  std::unique_ptr<AsmProgram> program =
+      AssembleTestProgram(GetDefaultLoaderSource());
+  ASSERT_NE(program, nullptr);
+  EXPECT_EQ(program->GetProgram().segments,
+            GetDefaultLoader().GetProgram().segments);
+}
+
 TEST_F(LoaderTest, SourceKnowsTheBootRom) {
   ExpectSourceConstants({
       {"LOADER_START", kLoaderStart},

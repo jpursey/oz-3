@@ -7,26 +7,17 @@
 #define OZ3_OZZY_APP_REGISTERS_VIEW_H_
 
 #include <string>
+#include <string_view>
 #include <vector>
 
-#include "oz3/core/cpu_core.h"
-#include "oz3/core/processor.h"
-#include "oz3/debugger/debugger.h"
+#include "oz3/ozzy/app/debug_target.h"
 #include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
 
 namespace oz3 {
 
-// Returns where `core` of the processor `debugger` is attached to is, for the
-// user, while the processor is stopped: at an address while it is before an
-// instruction ("at \"OZOS.SYS\"[MAIN+2] (2:1012), main.oza:12", the address
-// as in its module if it is in one, and the source line that wrote it if its
-// module's map says), partway through the instruction at an address, idle,
-// waiting, starting an interrupt, or returning from one.
-std::string DescribeCore(const Debugger& debugger, const CpuCore& core);
-
 // The registers of a stopped processor's current core ("registers"): where it
-// is (see DescribeCore), its registers in hexadecimal, its status flags, and
+// is (see FormatCoreState), its registers in hexadecimal, its status flags, and
 // its banks, then a line for each other core saying where it is. It takes no
 // keys.
 //
@@ -45,21 +36,18 @@ std::string DescribeCore(const Debugger& debugger, const CpuCore& core);
 // Core 1: idle
 // ```
 //
-// The flags are ZSCOIWN, each its letter while set, or "-".
+// The flags are ZSCOIWN, each its letter while set, or "-". It shows what its
+// DebugTarget does, at each Update: the stop's lines while live, the last
+// lines it read, faint, while frozen, and with none, kNotStoppedText.
 class RegistersView final : public View {
  public:
-  RegistersView();
+  // The line the view shows with no stop.
+  static constexpr std::string_view kNotStoppedText = "The Ozzy isn't stopped.";
 
-  // Shows `core` of `processor`, as it is now and at each Update, with
-  // addresses in `debugger`'s modules. The processor must be stopped (see
-  // Debugger), and both must outlive the view, or be cleared first (see
-  // Clear).
-  void Show(const Debugger* debugger, const Processor* processor, int core);
+  // Creates the view of `target`, which must outlive this.
+  explicit RegistersView(const DebugTarget* target);
 
-  // Shows nothing, and forgets the processor.
-  void Clear();
-
-  // Reads the core again, a change only if its text differs.
+  // Reads the target, a change only if what the view shows differs.
   void Update() override;
 
   // As wide as the widest line and as tall as the lines, within `max`.
@@ -69,9 +57,17 @@ class RegistersView final : public View {
   void LayOutText(TextContent& content) const override;
 
  private:
-  const Debugger* debugger_ = nullptr;
-  const Processor* processor_ = nullptr;
-  int core_ = 0;
+  // Returns the lines of the target's stop, which must be live.
+  std::vector<std::string> ReadLines() const;
+
+  // Sets whether the lines are drawn faint, a change only if it differs.
+  void SetFaint(bool faint);
+
+  // Sets the lines, a change only if they differ.
+  void SetLines(std::vector<std::string> lines);
+
+  const DebugTarget* const target_;
+  bool faint_ = false;
   std::vector<std::string> lines_;
 };
 

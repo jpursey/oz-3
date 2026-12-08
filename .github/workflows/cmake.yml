@@ -98,8 +98,11 @@ jobs:
         path: game-bits
         submodules: "recursive"
 
-    - name: Install Ninja
-      run: sudo apt-get update && sudo apt-get install -y ninja-build
+    # Game Bits' own script installs what its Linux build needs, which
+    # configuring OZ-3 needs too: SDL, which Game Bits configures whether or not
+    # a project uses it, fails to configure without the windowing headers.
+    - name: Install packages
+      run: sudo game-bits/tools/install-linux-packages.sh
 
     - name: Build and test OZ-3
       working-directory: ${{github.workspace}}/oz-3

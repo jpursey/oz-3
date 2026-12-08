@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -18,7 +19,6 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
-#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
@@ -26,6 +26,7 @@
 #include "oz3/core/core_types.h"
 #include "oz3/core/processor.h"
 #include "oz3/debugger/debug_text.h"
+#include "oz3/ozzy/machine/ozzy.h"
 
 namespace oz3 {
 
@@ -38,9 +39,9 @@ namespace {
 // The arguments of `bp`: what to do, then its arguments.
 constexpr std::string_view kBpArgs = R"(
   ($action="set" $where=Text:"Expected a location"
-       [("core" $core=%number:"Expected a core" | $all="all")] |
+       [("core" $core=%int:"Expected a core" | $all="all")] |
    $action=("clear" | "enable" | "disable")
-       ($id=%number | $all="all"):"Expected a breakpoint's id, or all" |
+       ($id=%int | $all="all"):"Expected a breakpoint's id, or all" |
    $action=("toggle" | "switch") $where=Text:"Expected a location" |
    $action="list"
   ):"Expected set, clear, toggle, enable, disable, switch, or list"
@@ -127,23 +128,6 @@ std::optional<DebugBreakpoint> FindBreakpoint(const Debugger& debugger,
     }
   }
   return std::nullopt;
-}
-
-// Returns `address` for the user: where it is in its module, if it is in one,
-// and the address ("\"OZOS.SYS\"[MAIN+2] (2:1012)").
-std::string DescribeAddress(const Debugger& debugger, DebugAddress address) {
-  std::string text = FormatAddress(debugger, address);
-  const std::string absolute = FormatLocation(address);
-  if (text != absolute) {
-    absl::StrAppend(&text, " (", absolute, ")");
-  }
-  return text;
-}
-
-// Returns `name` as a location writes a module's name: in double quotes, with
-// "" for a '"'.
-std::string QuoteName(std::string_view name) {
-  return absl::StrCat("\"", absl::StrReplaceAll(name, {{"\"", "\"\""}}), "\"");
 }
 
 // Returns `segment` for the user, as the words it covers ("2:1000-101F").
@@ -255,16 +239,12 @@ absl::StatusOr<std::vector<int>> DebugCommands::GetBreakpointIds(
     }
     return ids;
   }
-  const std::string_view text = args.GetString("id");
-  int id = 0;
-  if (!absl::SimpleAtoi(text, &id)) {
-    return CommandError(
-        absl::StrFormat("\"%s\" isn't a breakpoint's id.", text));
-  }
-  if (!FindBreakpoint(*debugger_, id).has_value()) {
+  const int64_t id = args.GetInt("id");
+  if (id > std::numeric_limits<int>::max() ||
+      !FindBreakpoint(*debugger_, static_cast<int>(id)).has_value()) {
     return CommandError(absl::StrCat("There is no breakpoint ", id, "."));
   }
-  ids.push_back(id);
+  ids.push_back(static_cast<int>(id));
   return ids;
 }
 
@@ -329,14 +309,17 @@ absl::StatusOr<std::string> DebugCommands::RunBpSet(const CommandArgs& args) {
   std::optional<uint8_t> cores;
   if (args.GetItem("all") != nullptr) {
     cores = kAllCores;
-  } else if (const std::string_view text = args.GetString("core");
-             !text.empty()) {
-    const int count = host_->GetOzzy()->GetProcessor()->GetNumCores();
-    int core = 0;
-    if (!absl::SimpleAtoi(text, &core) || core < 0 || core >= count) {
-      return CommandError(
-          absl::StrFormat("\"%s\" isn't a core. The Ozzy's cores are 0 to %d.",
-                          text, count - 1));
+  } else if (args.GetItem("core") != nullptr) {
+    // A restart that failed leaves the Ozzy off until the state changes.
+    Ozzy* const ozzy = host_->GetOzzy();
+    if (ozzy == nullptr) {
+      return CommandError("The Ozzy is off.");
+    }
+    const int64_t core = args.GetInt("core");
+    const int count = ozzy->GetProcessor()->GetNumCores();
+    if (core >= count) {
+      return CommandError(absl::StrFormat(
+          "%d isn't a core. The Ozzy's cores are 0 to %d.", core, count - 1));
     }
     cores = static_cast<uint8_t>(1 << core);
   }
@@ -435,8 +418,8 @@ absl::StatusOr<std::string> DebugCommands::RunModuleList() {
     const std::string_view map =
         module->map != nullptr ? "with a map" : "no map";
     lines.push_back(absl::StrCat(
-        id, ": ", QuoteName(module->name), ", ", DescribeCores(module->cores),
-        ", at ",
+        id, ": ", FormatModuleName(module->name), ", ",
+        DescribeCores(module->cores), ", at ",
         absl::StrJoin(module->segments, ", ",
                       [](std::string* out, const DebugSegment& segment) {
                         absl::StrAppend(out, DescribeSegment(segment));
@@ -455,11 +438,11 @@ absl::StatusOr<std::string> DebugCommands::RunModuleMap(
   const std::string_view path = args.GetString("map");
   if (const absl::Status status = host_->SetModuleMap(name, path);
       !status.ok()) {
-    return CommandError(absl::StrCat("Failed to give ", QuoteName(name),
+    return CommandError(absl::StrCat("Failed to give ", FormatModuleName(name),
                                      " a map: ", status.message()));
   }
-  return absl::StrCat("Modules named ", QuoteName(name), " have the map ", path,
-                      ", now and whenever one loads.");
+  return absl::StrCat("Modules named ", FormatModuleName(name),
+                      " have the map ", path, ", now and whenever one loads.");
 }
 
 }  // namespace oz3

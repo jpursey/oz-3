@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "absl/status/statusor.h"
+#include "oz3/core/cpu_core.h"
 #include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debugger.h"
 
@@ -51,10 +52,26 @@ std::string FormatLocation(const DebugLocation& location);
 // printable ASCII, is written as an absolute address (0:1200).
 std::string FormatAddress(const Debugger& debugger, DebugAddress address);
 
-// Returns why each core in `stops` stopped, as a line: "Stopped: " and each
-// core's reason ("Stopped: core 0 at breakpoint 2, core 2 stepped, core 3 at
-// a break"), or "Running" if there are none.
+// Returns `address` for the user: as FormatAddress writes it, then the
+// absolute address if that differs ("\"OZOS.SYS\"[MAIN+2] (2:1012)"), and the
+// source line that wrote it, if its module's map says (", main.oza:12").
+std::string DescribeAddress(const Debugger& debugger, DebugAddress address);
+
+// Returns a module's name as a location writes it: in double quotes, with ""
+// for a '"' ("\"OZOS.SYS\"").
+std::string FormatModuleName(std::string_view name);
+
+// Returns why each core in `stops` stopped ("core 0 at breakpoint 2, core 2
+// stepped, core 3 at a break"), or empty if there are none.
 std::string FormatStops(const DebugStops& stops);
+
+// Returns where `core` of the processor `debugger` is attached to is, while
+// the processor is stopped: at an address while it is before an instruction
+// ("at \"OZOS.SYS\"[MAIN+2] (2:1012), main.oza:12", the address as in its
+// module if it is in one, and the source line that wrote it if its module's
+// map says), partway through the instruction at an address, idle, waiting,
+// starting an interrupt, or returning from one.
+std::string FormatCoreState(const Debugger& debugger, const CpuCore& core);
 
 }  // namespace oz3
 

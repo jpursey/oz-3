@@ -24,6 +24,7 @@
 #include "oz3/core/processor.h"
 #include "oz3/debugger/debug_text.h"
 #include "oz3/debugger/debugger.h"
+#include "oz3/ozzy/app/debug_target.h"
 #include "oz3/ozzy/machine/boot_rom.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
@@ -38,6 +39,7 @@ namespace oz3 {
 namespace {
 
 using ::testing::ContainsRegex;
+using ::testing::Each;
 using ::testing::ElementsAre;
 
 // The most cycles a test runs the processor for to reach a stop.
@@ -135,6 +137,25 @@ class RegistersViewTest : public ::testing::Test {
     ASSERT_FALSE(debugger_.GetStops().empty());
   }
 
+  // Sets the target live, the processor stopped with `core` the current core,
+  // and updates `view`.
+  void ShowLive(RegistersView& view, int core) {
+    target_.SetLive(&debugger_, processor_, core);
+    view.Update();
+  }
+
+  // Sets the target frozen, as the processor runs on, and updates `view`.
+  void ShowFrozen(RegistersView& view) {
+    target_.Freeze();
+    view.Update();
+  }
+
+  // Sets the target to none, and updates `view`.
+  void ShowNone(RegistersView& view) {
+    target_.Clear();
+    view.Update();
+  }
+
   // Returns the registers of `core`.
   CpuCore::Registers GetRegisters(int core) {
     CpuCore::Registers registers;
@@ -159,23 +180,27 @@ class RegistersViewTest : public ::testing::Test {
   std::unique_ptr<AsmProgram> program_;
   std::unique_ptr<ProgramLoader> loader_;
   ProgramLoader::Handle handle_ = ProgramLoader::kInvalidHandle;
+  DebugTarget target_;
 };
 
 TEST_F(RegistersViewTest, Properties) {
-  RegistersView view;
+  RegistersView view(&target_);
   EXPECT_EQ(view.GetName(), "registers");
   EXPECT_EQ(view.GetBorder(), ViewBorder::kNone);
   EXPECT_FALSE(view.IsModal());
   EXPECT_FALSE(view.TakesKeys());
+
+  // With no stop, it says so.
   EXPECT_EQ(view.GetPreferredTextSize({.columns = 80, .rows = 25}),
-            (TextSize{.columns = 0, .rows = 0}));
+            (TextSize{.columns = 23, .rows = 1}));
+  EXPECT_THAT(GetText(view), ElementsAre("The Ozzy isn't stopped."));
 }
 
 TEST_F(RegistersViewTest, OneCoreAtAStop) {
   Start(1, kSetProgram);
   RunToLabel("STOP");
-  RegistersView view;
-  view.Show(&debugger_, processor_, 0);
+  RegistersView view(&target_);
+  ShowLive(view, 0);
 
   const CpuCore::Registers r = GetRegisters(0);
   const CpuCore::Banks banks = CpuCore::Banks::FromWord(r[CpuCore::MB]);
@@ -211,8 +236,8 @@ TEST_F(RegistersViewTest, SeveralCores) {
   const std::string core_1_at =
       absl::StrFormat("Core 1: partway through the instruction at 1:%04X",
                       core_1->GetInstructionAddress());
-  RegistersView view;
-  view.Show(&debugger_, processor_, 0);
+  RegistersView view(&target_);
+  ShowLive(view, 0);
   std::vector<std::string> rows = GetText(view);
   ASSERT_EQ(rows.size(), 13);
   EXPECT_THAT(rows[0], ContainsRegex("^Core 0: at \"TEST\"\\[LOOP\\] "));
@@ -221,7 +246,7 @@ TEST_F(RegistersViewTest, SeveralCores) {
 
   // Core 1 as the current core, its IP past the instruction it is in.
   const CpuCore::Registers r = GetRegisters(1);
-  view.Show(&debugger_, processor_, 1);
+  ShowLive(view, 1);
   rows = GetText(view);
   ASSERT_EQ(rows.size(), 13);
   EXPECT_EQ(rows[0], core_1_at);
@@ -232,7 +257,7 @@ TEST_F(RegistersViewTest, SeveralCores) {
   EXPECT_EQ(rows[12], "Core 2: idle");
 
   // Core 2 as the current core.
-  view.Show(&debugger_, processor_, 2);
+  ShowLive(view, 2);
   rows = GetText(view);
   ASSERT_EQ(rows.size(), 13);
   EXPECT_EQ(rows[0], "Core 2: idle");
@@ -243,8 +268,8 @@ TEST_F(RegistersViewTest, SeveralCores) {
 TEST_F(RegistersViewTest, PreferredSizeIsTheLines) {
   Start(2, kSetProgram);
   RunToLabel("STOP");
-  RegistersView view;
-  view.Show(&debugger_, processor_, 1);
+  RegistersView view(&target_);
+  ShowLive(view, 1);
 
   // The widest line is core 0's.
   const std::vector<std::string> rows = GetText(view);
@@ -261,18 +286,18 @@ TEST_F(RegistersViewTest, PreferredSizeIsTheLines) {
 TEST_F(RegistersViewTest, ChangesOnlyWhenTheTextDiffers) {
   Start(2, kCountProgram);
   RunToLabel("LOOP");
-  RegistersView view;
+  RegistersView view(&target_);
   ViewInSet in_set(&view);
   in_set.Changed();
-  view.Show(&debugger_, processor_, 0);
+  ShowLive(view, 0);
   EXPECT_TRUE(in_set.Changed());
   view.Update();
   EXPECT_FALSE(in_set.Changed());
-  view.Show(&debugger_, processor_, 0);
+  ShowLive(view, 0);
   EXPECT_FALSE(in_set.Changed());
-  view.Show(&debugger_, processor_, 1);
+  ShowLive(view, 1);
   EXPECT_TRUE(in_set.Changed());
-  view.Show(&debugger_, processor_, 0);
+  ShowLive(view, 0);
   in_set.Changed();
 
   // A step changes core 0's registers, which the next Update shows.
@@ -284,10 +309,47 @@ TEST_F(RegistersViewTest, ChangesOnlyWhenTheTextDiffers) {
   EXPECT_TRUE(in_set.Changed());
   EXPECT_EQ(GetText(view)[1], "R0 0001  R1 0000");
 
-  view.Clear();
+  ShowNone(view);
   EXPECT_TRUE(in_set.Changed());
-  EXPECT_EQ(view.GetPreferredTextSize({.columns = 80, .rows = 25}),
-            (TextSize{.columns = 0, .rows = 0}));
+  EXPECT_THAT(GetText(view), ElementsAre("The Ozzy isn't stopped."));
+}
+
+TEST_F(RegistersViewTest, FrozenKeepsTheStopFaint) {
+  Start(1, kCountProgram);
+  RunToLabel("LOOP");
+  RegistersView view(&target_);
+  ViewInSet in_set(&view);
+  ShowLive(view, 0);
+  const std::vector<std::string> stopped = GetText(view);
+  in_set.Changed();
+
+  // Frozen, the lines stay as they were, faint, as the processor runs on.
+  ShowFrozen(view);
+  EXPECT_TRUE(in_set.Changed());
+  debugger_.Continue();
+  processor_->Execute(100);
+  view.Update();
+  EXPECT_EQ(GetText(view), stopped);
+  const TextContent& text =
+      view.GetText(view.GetPreferredTextSize({.columns = 80, .rows = 25}));
+  for (int row = 0; row < text.size.rows; ++row) {
+    EXPECT_THAT(GetRowAttributes(text, row), Each(kTextFaint)) << row;
+  }
+  ShowFrozen(view);
+  EXPECT_FALSE(in_set.Changed());
+
+  // The next stop is live again, and not faint.
+  RunToLabel("LOOP");
+  ShowLive(view, 0);
+  EXPECT_TRUE(in_set.Changed());
+  EXPECT_THAT(GetRowAttributes(view.GetText({.columns = 16, .rows = 1}), 0),
+              Each(0));
+
+  // With no stop, it says so, not faint.
+  ShowNone(view);
+  EXPECT_THAT(GetText(view), ElementsAre("The Ozzy isn't stopped."));
+  EXPECT_THAT(GetRowAttributes(view.GetText({.columns = 23, .rows = 1}), 0),
+              Each(0));
 }
 
 }  // namespace
