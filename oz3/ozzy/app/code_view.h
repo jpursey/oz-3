@@ -23,9 +23,10 @@
 
 namespace oz3 {
 
-// The code of the debugger's modules ("code"): a module's source, a line each,
-// marking the current core's next instruction and the breakpoints. It shows
-// its DebugTarget, and the modules, maps, and breakpoints of its Debugger.
+// The code of the debugger's modules ("code"): a module's source, or its
+// disassembly at a stop, a line each, marking the current core's next
+// instruction and the breakpoints. It shows its DebugTarget, and the modules,
+// maps, and breakpoints of its Debugger.
 //
 // ```
 // "TEST" main.oza
