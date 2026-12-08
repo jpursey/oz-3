@@ -51,13 +51,18 @@ std::string FormatFlags(uint16_t st) {
 
 }  // namespace
 
-RegistersView::RegistersView() : View("registers") {}
+RegistersView::RegistersView()
+    : View("registers"), lines_({std::string(kNotStoppedText)}) {}
 
 void RegistersView::Show(const Debugger* debugger, const Processor* processor,
                          int core) {
   debugger_ = debugger;
   processor_ = processor;
   core_ = core;
+  if (frozen_) {
+    frozen_ = false;
+    Changed();
+  }
   Update();
 }
 
@@ -66,38 +71,59 @@ void RegistersView::SetCore(int core) {
   Update();
 }
 
+void RegistersView::Freeze() {
+  if (processor_ == nullptr) {
+    return;
+  }
+  debugger_ = nullptr;
+  processor_ = nullptr;
+  frozen_ = true;
+  Changed();
+}
+
 void RegistersView::Clear() {
   debugger_ = nullptr;
   processor_ = nullptr;
-  Update();
+  if (frozen_) {
+    frozen_ = false;
+    Changed();
+  }
+  SetLines({std::string(kNotStoppedText)});
 }
 
 void RegistersView::Update() {
-  std::vector<std::string> lines;
   if (processor_ != nullptr) {
-    const CpuCore& core = *processor_->GetCore(core_);
-    lines.push_back(
-        absl::StrCat("Core ", core_, ": ", FormatCoreState(*debugger_, core)));
-    CpuCore::Registers r;
-    core.GetRegisters(r);
-    for (const auto& [left, right] : kRegisterPairs) {
-      lines.push_back(
-          absl::StrFormat("%s %04X  %s %04X", CpuCore::GetWordRegName(left),
-                          r[left], CpuCore::GetWordRegName(right), r[right]));
-    }
-    lines.push_back(absl::StrFormat("ST %04X  %s", r[CpuCore::ST],
-                                    FormatFlags(r[CpuCore::ST])));
-    const CpuCore::Banks banks = CpuCore::Banks::FromWord(r[CpuCore::MB]);
-    lines.push_back(absl::StrFormat("Banks C%X S%X D%X E%X", banks.code,
-                                    banks.stack, banks.data, banks.extra));
-    for (int other = 0; other < processor_->GetNumCores(); ++other) {
-      if (other != core_) {
-        lines.push_back(absl::StrCat(
-            "Core ", other, ": ",
-            FormatCoreState(*debugger_, *processor_->GetCore(other))));
-      }
+    SetLines(ReadLines());
+  }
+}
+
+std::vector<std::string> RegistersView::ReadLines() const {
+  const CpuCore& core = *processor_->GetCore(core_);
+  std::vector<std::string> lines = {
+      absl::StrCat("Core ", core_, ": ", FormatCoreState(*debugger_, core))};
+  CpuCore::Registers r;
+  core.GetRegisters(r);
+  for (const auto& [left, right] : kRegisterPairs) {
+    lines.push_back(absl::StrFormat("%s %04X  %s %04X",
+                                    CpuCore::GetWordRegName(left), r[left],
+                                    CpuCore::GetWordRegName(right), r[right]));
+  }
+  lines.push_back(absl::StrFormat("ST %04X  %s", r[CpuCore::ST],
+                                  FormatFlags(r[CpuCore::ST])));
+  const CpuCore::Banks banks = CpuCore::Banks::FromWord(r[CpuCore::MB]);
+  lines.push_back(absl::StrFormat("Banks C%X S%X D%X E%X", banks.code,
+                                  banks.stack, banks.data, banks.extra));
+  for (int other = 0; other < processor_->GetNumCores(); ++other) {
+    if (other != core_) {
+      lines.push_back(absl::StrCat(
+          "Core ", other, ": ",
+          FormatCoreState(*debugger_, *processor_->GetCore(other))));
     }
   }
+  return lines;
+}
+
+void RegistersView::SetLines(std::vector<std::string> lines) {
   if (lines != lines_) {
     lines_ = std::move(lines);
     Changed();
@@ -118,6 +144,11 @@ void RegistersView::LayOutText(TextContent& content) const {
       std::min(content.size.rows, static_cast<int>(lines_.size()));
   for (int row = 0; row < count; ++row) {
     WriteText(content, {.row = row}, lines_[row]);
+  }
+  if (frozen_) {
+    for (int row = 0; row < content.size.rows; ++row) {
+      SetTextAttributes(content, row, kTextFaint);
+    }
   }
 }
 

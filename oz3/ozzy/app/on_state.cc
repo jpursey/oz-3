@@ -81,7 +81,6 @@ void OnState::OnExit() {
 }
 
 absl::Status OnState::Restart() {
-  debugger_views_->Clear();
   PowerOff();
   return PowerOn();
 }
@@ -98,6 +97,8 @@ absl::Status OnState::PowerOn() {
 }
 
 void OnState::PowerOff() {
+  // The Ozzy is gone, so the debugger's views let go of any stop of its.
+  debugger_views_->Clear();
   if (!host_->IsOn()) {
     return;
   }

@@ -38,6 +38,7 @@ namespace oz3 {
 namespace {
 
 using ::testing::ContainsRegex;
+using ::testing::Each;
 using ::testing::ElementsAre;
 
 // The most cycles a test runs the processor for to reach a stop.
@@ -167,8 +168,11 @@ TEST_F(RegistersViewTest, Properties) {
   EXPECT_EQ(view.GetBorder(), ViewBorder::kNone);
   EXPECT_FALSE(view.IsModal());
   EXPECT_FALSE(view.TakesKeys());
+
+  // With no stop, it says so.
   EXPECT_EQ(view.GetPreferredTextSize({.columns = 80, .rows = 25}),
-            (TextSize{.columns = 0, .rows = 0}));
+            (TextSize{.columns = 23, .rows = 1}));
+  EXPECT_THAT(GetText(view), ElementsAre("The Ozzy isn't stopped."));
 }
 
 TEST_F(RegistersViewTest, OneCoreAtAStop) {
@@ -286,8 +290,46 @@ TEST_F(RegistersViewTest, ChangesOnlyWhenTheTextDiffers) {
 
   view.Clear();
   EXPECT_TRUE(in_set.Changed());
-  EXPECT_EQ(view.GetPreferredTextSize({.columns = 80, .rows = 25}),
-            (TextSize{.columns = 0, .rows = 0}));
+  EXPECT_THAT(GetText(view), ElementsAre("The Ozzy isn't stopped."));
+}
+
+TEST_F(RegistersViewTest, FrozenKeepsTheStopFaint) {
+  Start(1, kCountProgram);
+  RunToLabel("LOOP");
+  RegistersView view;
+  ViewInSet in_set(&view);
+  view.Show(&debugger_, processor_, 0);
+  const std::vector<std::string> stopped = GetText(view);
+  in_set.Changed();
+
+  // Frozen, the lines stay as they were, faint, as the processor runs on.
+  view.Freeze();
+  EXPECT_TRUE(in_set.Changed());
+  debugger_.Continue();
+  processor_->Execute(100);
+  view.Update();
+  EXPECT_EQ(GetText(view), stopped);
+  const TextContent& text =
+      view.GetText(view.GetPreferredTextSize({.columns = 80, .rows = 25}));
+  for (int row = 0; row < text.size.rows; ++row) {
+    EXPECT_THAT(GetRowAttributes(text, row), Each(kTextFaint)) << row;
+  }
+  view.Freeze();
+  EXPECT_FALSE(in_set.Changed());
+
+  // The next stop is live again, and not faint.
+  RunToLabel("LOOP");
+  view.Show(&debugger_, processor_, 0);
+  EXPECT_TRUE(in_set.Changed());
+  EXPECT_THAT(GetRowAttributes(view.GetText({.columns = 16, .rows = 1}), 0),
+              Each(0));
+
+  // Cleared, there is no stop to freeze.
+  view.Clear();
+  view.Freeze();
+  EXPECT_THAT(GetText(view), ElementsAre("The Ozzy isn't stopped."));
+  EXPECT_THAT(GetRowAttributes(view.GetText({.columns = 23, .rows = 1}), 0),
+              Each(0));
 }
 
 }  // namespace

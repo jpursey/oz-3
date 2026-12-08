@@ -17,6 +17,8 @@
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
+#include "oz3/ozzy/ui/command_registry.h"
+#include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
 #include "oz3/ozzy/ui/view_set.h"
 #include "oz3/ozzy/ui/view_testing.h"
@@ -24,8 +26,8 @@
 namespace oz3 {
 namespace {
 
+using ::testing::Each;
 using ::testing::ElementsAre;
-using ::testing::StartsWith;
 
 // A view the set's focus is on, which takes keys.
 class FocusView final : public View {
@@ -72,39 +74,74 @@ class DebuggerViewsTest : public ::testing::Test {
   ViewSet views_;
   FocusView focus_;
   ViewRegistration focus_registration_;
+  CommandRegistry commands_;
 };
 
-TEST_F(DebuggerViewsTest, AddedShownAndDisabled) {
+TEST_F(DebuggerViewsTest, ClosedAtFirst) {
   {
-    DebuggerViews debugger_views(&views_);
+    DebuggerViews debugger_views(&views_, &commands_);
     View* const registers = GetRegisters();
     ASSERT_NE(registers, nullptr);
+    EXPECT_FALSE(debugger_views.IsOpen());
     EXPECT_EQ(
         views_.GetPlacement(registers),
         (ViewPlacement{.area = ViewArea::kRight, .tab = "Debug", .order = 1}));
     EXPECT_TRUE(views_.IsShown(registers));
     EXPECT_FALSE(views_.IsEnabled(registers));
     EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_));
+    EXPECT_TRUE(commands_.GetHelp("debug").ok());
   }
   EXPECT_EQ(GetRegisters(), nullptr);
+  EXPECT_FALSE(commands_.GetHelp("debug").ok());
 }
 
-TEST_F(DebuggerViewsTest, EnabledWhileTheyHaveAStop) {
-  DebuggerViews debugger_views(&views_);
+TEST_F(DebuggerViewsTest, DebugOpensAndCloses) {
+  DebuggerViews debugger_views(&views_, &commands_);
   View* const registers = GetRegisters();
-  debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
-  EXPECT_TRUE(views_.IsEnabled(registers));
+  EXPECT_TRUE(commands_.Run("debug").ok());
+  EXPECT_TRUE(debugger_views.IsOpen());
   EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_, registers));
   EXPECT_EQ(views_.GetFocus(), &focus_);
-  EXPECT_THAT(GetFirstRow(), StartsWith("Core 0:"));
+  EXPECT_EQ(GetFirstRow(), "The Ozz");
 
-  debugger_views.SetCore(1);
-  EXPECT_THAT(GetFirstRow(), StartsWith("Core 1:"));
-
-  debugger_views.Clear();
-  EXPECT_FALSE(views_.IsEnabled(registers));
+  // A view `view` hid stays hidden through opening and closing.
+  EXPECT_TRUE(commands_.Run("debug").ok());
+  EXPECT_FALSE(debugger_views.IsOpen());
   EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_));
-  EXPECT_EQ(GetFirstRow(), "       ");
+  views_.SetShown(registers, false);
+  debugger_views.SetOpen(true);
+  EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_));
+  EXPECT_FALSE(views_.IsShown(registers));
+}
+
+TEST_F(DebuggerViewsTest, StopOpensAndStaysThroughRunningOnAndTheOzzyGoing) {
+  DebuggerViews debugger_views(&views_, &commands_);
+  View* const registers = GetRegisters();
+  debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
+  EXPECT_TRUE(debugger_views.IsOpen());
+  EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_, registers));
+  EXPECT_EQ(views_.GetFocus(), &focus_);
+  EXPECT_EQ(GetFirstRow(), "Core 0:");
+  debugger_views.SetCore(1);
+  EXPECT_EQ(GetFirstRow(), "Core 1:");
+
+  // Running on, the views keep the stop, faint.
+  debugger_views.Freeze();
+  EXPECT_TRUE(debugger_views.IsOpen());
+  const TextContent& text = registers->GetText({.columns = 7, .rows = 1});
+  EXPECT_EQ(GetRowText(text, 0), "Core 1:");
+  EXPECT_THAT(GetRowAttributes(text, 0), Each(kTextFaint));
+
+  // With the Ozzy gone, they say they have no stop.
+  debugger_views.Clear();
+  EXPECT_TRUE(debugger_views.IsOpen());
+  EXPECT_EQ(GetFirstRow(), "The Ozz");
+
+  // A stop opens the views again once they are closed.
+  debugger_views.SetOpen(false);
+  debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
+  EXPECT_TRUE(debugger_views.IsOpen());
+  EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_, registers));
 }
 
 }  // namespace

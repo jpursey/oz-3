@@ -6,52 +6,71 @@
 #ifndef OZ3_OZZY_APP_DEBUGGER_VIEWS_H_
 #define OZ3_OZZY_APP_DEBUGGER_VIEWS_H_
 
+#include <string>
 #include <vector>
 
+#include "absl/status/statusor.h"
 #include "oz3/core/processor.h"
 #include "oz3/debugger/debugger.h"
 #include "oz3/ozzy/app/registers_view.h"
+#include "oz3/ozzy/ui/command_registry.h"
 #include "oz3/ozzy/ui/view.h"
 #include "oz3/ozzy/ui/view_set.h"
 
 namespace oz3 {
 
-// The debugger's views: the registers, in a Debug tab on the right. They are
-// in a view set for this one's life, shown at first, and enabled only while
-// they have a stop to show (see Show), so `view` shows and hides them in or
-// out of break mode, as it does any view.
+// The debugger: a group of views (the registers, in a Debug tab on the right),
+// open or closed, closed at first. They are in a view set for this one's
+// life, all shown at first, and enabled only while the group is open, so
+// `view` shows and hides each, open or closed, and opening or closing the
+// group changes no view's shown state, area, tab, or focus.
+//
+// `debug` opens and closes the group, and a stop opens it (see Show). It stays
+// open as the Ozzy runs on, steps, restarts, and powers off, its views showing
+// the last stop faint (see Freeze), or with none, saying so (see Clear).
 class DebuggerViews final {
  public:
-  // Adds the views to `views`, which must outlive this, disabled.
-  explicit DebuggerViews(ViewSet* views);
+  // Adds the views to `views`, and `debug` to `commands`, both of which must
+  // outlive this.
+  DebuggerViews(ViewSet* views, CommandRegistry* commands);
   DebuggerViews(const DebuggerViews&) = delete;
   DebuggerViews& operator=(const DebuggerViews&) = delete;
   ~DebuggerViews() = default;
 
-  // Shows `processor`, stopped in `debugger`, with `core` the current core,
-  // and enables the views, which takes no focus. Both must outlive the views,
-  // or be taken back first (see Clear).
+  // Opens or closes the group, as `debug` does.
+  void SetOpen(bool open);
+  bool IsOpen() const { return open_; }
+
+  // Opens the group, and shows `processor`, stopped in `debugger`, with `core`
+  // the current core. Both must outlive the views, or be let go of first (see
+  // Freeze and Clear).
   void Show(const Debugger* debugger, const Processor* processor, int core);
 
-  // Makes `core` the current core, while the views have a stop.
+  // Makes `core` the current core, while the views show a stop.
   void SetCore(int core);
 
-  // Takes the stop back, and disables the views.
+  // Keeps the stop the views show, faint, letting go of the processor, as it
+  // runs on.
+  void Freeze();
+
+  // Lets go of any stop, as the Ozzy is gone, so the views say they have none.
   void Clear();
 
  private:
   // Adds `view` to the view set at `placement`, shown and disabled.
   void AddView(View* view, ViewPlacement placement);
 
-  // Enables or disables every view.
-  void SetEnabled(bool enabled);
+  // The handler of `debug`.
+  absl::StatusOr<std::string> RunDebug(const CommandArgs& args);
 
   ViewSet* const views_;
   RegistersView registers_view_;
+  bool open_ = false;
 
-  // The views, each in the set while this lives.
+  // The views, each in the set while this lives, and `debug`.
   std::vector<View*> added_views_;
   std::vector<ViewRegistration> view_registrations_;
+  CommandRegistration debug_registration_;
 };
 
 }  // namespace oz3

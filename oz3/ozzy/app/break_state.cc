@@ -109,7 +109,7 @@ void BreakState::OnEnter() {
 
 void BreakState::OnExit() {
   command_registrations_.clear();
-  debugger_views_->Clear();
+  debugger_views_->Freeze();
   machine_view_->SetPaused(false);
   status_part_->text.clear();
 }

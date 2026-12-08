@@ -5,13 +5,25 @@
 
 #include "oz3/ozzy/app/debugger_views.h"
 
+#include <functional>
+#include <memory>
+#include <string>
 #include <utility>
 
 namespace oz3 {
 
-DebuggerViews::DebuggerViews(ViewSet* views) : views_(views) {
+DebuggerViews::DebuggerViews(ViewSet* views, CommandRegistry* commands)
+    : views_(views) {
   AddView(&registers_view_,
           {.area = ViewArea::kRight, .tab = "Debug", .order = 1});
+  debug_registration_ =
+      commands->Register(std::make_unique<CommandDef>(CommandDef{
+          .name = "debug",
+          .usage = "debug",
+          .summary = "Opens or closes the debugger's views.",
+          .description = "A stop opens them, and they stay open until this "
+                         "closes them.",
+          .run = std::bind_front(&DebuggerViews::RunDebug, this)}));
 }
 
 void DebuggerViews::AddView(View* view, ViewPlacement placement) {
@@ -21,23 +33,28 @@ void DebuggerViews::AddView(View* view, ViewPlacement placement) {
   added_views_.push_back(view);
 }
 
+void DebuggerViews::SetOpen(bool open) {
+  open_ = open;
+  for (View* const view : added_views_) {
+    views_->SetEnabled(view, open);
+  }
+}
+
 void DebuggerViews::Show(const Debugger* debugger, const Processor* processor,
                          int core) {
   registers_view_.Show(debugger, processor, core);
-  SetEnabled(true);
+  SetOpen(true);
 }
 
 void DebuggerViews::SetCore(int core) { registers_view_.SetCore(core); }
 
-void DebuggerViews::Clear() {
-  SetEnabled(false);
-  registers_view_.Clear();
-}
+void DebuggerViews::Freeze() { registers_view_.Freeze(); }
 
-void DebuggerViews::SetEnabled(bool enabled) {
-  for (View* const view : added_views_) {
-    views_->SetEnabled(view, enabled);
-  }
+void DebuggerViews::Clear() { registers_view_.Clear(); }
+
+absl::StatusOr<std::string> DebuggerViews::RunDebug(const CommandArgs&) {
+  SetOpen(!open_);
+  return std::string();
 }
 
 }  // namespace oz3

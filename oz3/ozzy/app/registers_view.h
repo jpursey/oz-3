@@ -7,6 +7,7 @@
 #define OZ3_OZZY_APP_REGISTERS_VIEW_H_
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "oz3/core/cpu_core.h"
@@ -37,24 +38,35 @@ namespace oz3 {
 // Core 1: idle
 // ```
 //
-// The flags are ZSCOIWN, each its letter while set, or "-".
+// The flags are ZSCOIWN, each its letter while set, or "-". Its lines are live
+// only at a stop (see Show). Once the processor runs on, it keeps them, faint
+// (see Freeze), and with no stop to show, at first or once the processor is
+// gone (see Clear), it says so in one line (kNotStoppedText).
 class RegistersView final : public View {
  public:
+  // The line the view shows with no stop.
+  static constexpr std::string_view kNotStoppedText = "The Ozzy isn't stopped.";
+
   RegistersView();
 
   // Shows `core` of `processor`, as it is now and at each Update, with
   // addresses in `debugger`'s modules. The processor must be stopped (see
-  // Debugger), and both must outlive the view, or be cleared first (see
-  // Clear).
+  // Debugger), and both must outlive the view, or be let go of first (see
+  // Freeze and Clear).
   void Show(const Debugger* debugger, const Processor* processor, int core);
 
-  // Makes `core` the current core, while the view shows a processor.
+  // Makes `core` the current core, while the view shows a stop.
   void SetCore(int core);
 
-  // Shows nothing, and forgets the processor.
+  // Keeps the lines of the stop the view shows, if it shows one, faint, and
+  // lets go of the processor, as it runs on.
+  void Freeze();
+
+  // Lets go of any stop, and shows kNotStoppedText, as the processor is gone.
   void Clear();
 
-  // Reads the core again, a change only if its text differs.
+  // Reads the stop again, if the view shows one, a change only if its text
+  // differs.
   void Update() override;
 
   // As wide as the widest line and as tall as the lines, within `max`.
@@ -64,9 +76,16 @@ class RegistersView final : public View {
   void LayOutText(TextContent& content) const override;
 
  private:
+  // Returns the lines of the stop the view shows.
+  std::vector<std::string> ReadLines() const;
+
+  // Sets the lines, a change only if they differ.
+  void SetLines(std::vector<std::string> lines);
+
   const Debugger* debugger_ = nullptr;
   const Processor* processor_ = nullptr;
   int core_ = 0;
+  bool frozen_ = false;
   std::vector<std::string> lines_;
 };
 

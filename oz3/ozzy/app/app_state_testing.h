@@ -192,7 +192,7 @@ class AppStateTest : public ::testing::Test {
   FaultyFileProtocol* protocol_ = nullptr;  // Owned by file_system_.
   MachineView machine_view_;
   Panel panel_{&machine_view_};
-  DebuggerViews debugger_views_{panel_.GetViews()};
+  DebuggerViews debugger_views_{panel_.GetViews(), panel_.GetCommands()};
   OzzyAppStats stats_;
   OzzySpeed speed_;
   OzzyStatusPart status_part_;

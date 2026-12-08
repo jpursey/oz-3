@@ -33,9 +33,10 @@ absl::Status PowerOnHost(OzzyHost* host);
 // already. If that fails, it shows the error and changes to OffState. Otherwise
 // it calls the power on callback, attaches the Ozzy to the machine view,
 // registers `off`, `restart`, and `break` (Ctrl+Alt+B, a hot key with the panel
-// open or closed), and enters RunState. As it exits, it detaches the Ozzy and
-// powers it off, and drops its commands. So everything that exists only while
-// the Ozzy is on is in this state.
+// open or closed), and enters RunState. As it exits, it lets the debugger's
+// views go of any stop, detaches the Ozzy and powers it off, and drops its
+// commands. So everything that exists only while the Ozzy is on is in this
+// state.
 class OnState final : public gb::GameState {
  public:
   using Contract =
@@ -49,8 +50,7 @@ class OnState final : public gb::GameState {
   OnState() = default;
 
   // Powers the Ozzy off and on again, staying in this state and its child, so
-  // its commands stay registered. The debugger's views give back any stop
-  // first, as it is the old Ozzy's. If it doesn't power on, it changes to
+  // its commands stay registered. If it doesn't power on, it changes to
   // OffState, and returns the error for the user, which the caller shows.
   absl::Status Restart();
 
@@ -64,7 +64,8 @@ class OnState final : public gb::GameState {
   // OffState, and returns the error for the user.
   absl::Status PowerOn();
 
-  // Detaches the Ozzy from the machine view, and powers it off, if it is on.
+  // Lets the debugger's views go of any stop, then detaches the Ozzy from the
+  // machine view, and powers it off, if it is on.
   void PowerOff();
 
   // The handlers of the commands, which return what each says.

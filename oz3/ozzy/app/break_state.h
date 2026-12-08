@@ -33,10 +33,10 @@ namespace oz3 {
 // machine view, so the Ozzy gets no keys, opens the panel if it is closed, and
 // registers `continue`, `step`, `over`, `out`, and `core`, with their hot keys.
 // The first core that stopped is the current core, which steps run. It gives
-// the debugger's views the stop, which enables them, moving no focus.
-// `continue` and the steps close the panel if this state opened it, and change
-// to RunState. As it exits, it drops its commands, takes the stop back from the
-// debugger's views, and resumes the machine view.
+// the debugger's views the stop, which opens them if they are closed, moving
+// no focus. `continue` and the steps close the panel if this state opened it,
+// and change to RunState. As it exits, it drops its commands, freezes the
+// debugger's views, which keep the stop faint, and resumes the machine view.
 // If the Ozzy isn't stopped at an update, as after a restart, it changes to
 // RunState, leaving the panel as it is.
 class BreakState final : public gb::GameState {
