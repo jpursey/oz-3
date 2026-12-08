@@ -90,6 +90,13 @@ Panel::~Panel() = default;
 //------------------------------------------------------------------------------
 
 void Panel::HandleKeys(const FrontendKeys& keys) {
+  if (focus_main_view_) {
+    focus_main_view_ = false;
+    if (IsOpen() && main_view_->TakesKeys()) {
+      views_.SetFocus(main_view_);
+    }
+  }
+
   const View* const focus = views_.GetFocus();
   bool took_main_view_key = false;
   for (const uint16_t key : keys.typed) {
@@ -220,6 +227,12 @@ void Panel::OpenTemporarily() {
   }
   SetOpen(true);
   temporary_ = true;
+}
+
+void Panel::MoveFocusOffMainView() {
+  if (IsOpen() && views_.GetFocus() == main_view_) {
+    views_.SetFocus(&prompt_view_);
+  }
 }
 
 void Panel::CloseIfTemporary() {

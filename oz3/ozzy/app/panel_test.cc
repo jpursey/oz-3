@@ -206,6 +206,52 @@ TEST_F(PanelTest, OpeningOrClosingEndsATemporaryOpening) {
   EXPECT_TRUE(panel_.IsOpen());
 }
 
+TEST_F(PanelTest, FocusMainViewOnceItTakesKeys) {
+  // While the panel is open and the main view takes keys, the next frame's
+  // keys go to it.
+  panel_.SetOpen(true);
+  panel_.FocusMainViewOnceItTakesKeys();
+  EXPECT_EQ(GetFocusName(), "prompt");
+  Press({kPlainKey});
+  EXPECT_EQ(GetFocusName(), "main");
+  EXPECT_TRUE(panel_.IsOpen());
+  EXPECT_THAT(main_view_.keys, ElementsAre(kPlainKey));
+
+  // While it takes none, focus stays, and the request is dropped.
+  panel_.SetOpen(true);
+  main_view_.takes_keys = false;
+  panel_.FocusMainViewOnceItTakesKeys();
+  Press({});
+  EXPECT_EQ(GetFocusName(), "prompt");
+  main_view_.takes_keys = true;
+  Press({});
+  EXPECT_EQ(GetFocusName(), "prompt");
+
+  // While the panel is closed, nothing changes.
+  panel_.SetOpen(false);
+  panel_.FocusMainViewOnceItTakesKeys();
+  Press({});
+  EXPECT_FALSE(panel_.IsOpen());
+}
+
+TEST_F(PanelTest, MoveFocusOffMainView) {
+  panel_.SetOpen(true);
+  panel_.GetViews()->SetFocus(&main_view_);
+  panel_.MoveFocusOffMainView();
+  EXPECT_EQ(GetFocusName(), "prompt");
+
+  // Focus on another view stays.
+  panel_.GetViews()->Reveal(panel_.GetLog());
+  panel_.GetViews()->SetFocus(panel_.GetLog());
+  panel_.MoveFocusOffMainView();
+  EXPECT_EQ(GetFocusName(), "log");
+
+  // With the panel closed, the main view keeps focus.
+  panel_.SetOpen(false);
+  panel_.MoveFocusOffMainView();
+  EXPECT_EQ(GetFocusName(), "main");
+}
+
 TEST_F(PanelTest, OpeningAnOpenPanelFocusesThePrompt) {
   panel_.SetOpen(true);
   panel_.GetViews()->SetFocus(&main_view_);
