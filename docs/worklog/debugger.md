@@ -1638,17 +1638,19 @@ Depends on: CL4, CL8.
 
 Depends on: CL20, CL24.
 
-- `CodeView`, reading a `DebugTarget` for the stop and the current core, and
-  the host's `Debugger` (modules, maps, and breakpoints) and `SourceFiles`
-  for the rest. It shows a module's source where its map and file allow,
-  whether or not the Ozzy is stopped, with the next instruction marked while
-  live and each line's breakpoints, enabled or disabled. Code with no source
-  is one line saying so (`No source at 0:2000.`), and with nothing to show,
-  `The Ozzy isn't stopped.`. It shows the next instruction, an address, or a
-  file's line when asked (`ShowNextInstruction`, `ShowAddress`, and
-  `ShowFile`), and selects it. Source whose module goes, or gets a new map,
-  or whose file no longer reads, gives way to the next instruction, or to
-  nothing. Nothing constructs it outside its tests until CL13.
+- `CodeView`, reading a `DebugTarget` for the Ozzy's state and the current core,
+  and the host's `Debugger` (modules, maps, and breakpoints) and `SourceFiles`
+  for the rest. It shows a module's source where its map and file allow, whether
+  the Ozzy is stopped or running, with the next instruction marked while stopped
+  and each line's breakpoints, enabled or disabled. Code with no source is one
+  line saying so (`No source at 0:2000.`), and with nothing to show,
+  `The Ozzy isn't stopped.`, faint. It shows the next instruction, an address,
+  or a file's line when asked (`ShowNextInstruction`, `ShowAddress`, and
+  `ShowFile`), and selects it. Source whose module goes, or gets a new map, or
+  whose file no longer reads, gives way to the next instruction, or to nothing.
+  Off, it drops everything it shows at its own `Update`, as a restart powers the
+  Ozzy on again before the view set next updates it. Nothing constructs it
+  outside its tests until CL13.
 
 **Verify**
 - Standard checks.
@@ -1656,7 +1658,9 @@ Depends on: CL20, CL24.
   map, and without source files; breakpoints enabled and disabled; an
   address and a file shown; source while the Ozzy runs and with no stop; a
   module with a new map or removed; source read again when the modules
-  change; a file that no longer reads.
+  change; a file that no longer reads; and off, running before a stop,
+  stopped, running on, off after a stop (dropped), and a restart (off and
+  running with only the view's own Update between).
 
 ### CL13 [ ] ozzy/app, manual: The code view
 
