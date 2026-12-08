@@ -61,6 +61,17 @@ class BreakStateTest : public AppStateTest {
     ASSERT_TRUE(IsActive<BreakState>());
   }
 
+  // Returns the name of the view that has focus.
+  std::string_view GetFocus() {
+    return panel_.GetViews()->GetFocus()->GetName();
+  }
+
+  // Shows the log, and gives it focus.
+  void RevealLogWithFocus() {
+    panel_.GetViews()->Reveal(panel_.GetLog());
+    panel_.GetViews()->SetFocus(panel_.GetLog());
+  }
+
   // Returns the addresses the log says core 0 is at, in order.
   std::vector<std::string> GetCore0Places() {
     constexpr std::string_view kPrefix = "Core 0 is at ";
@@ -113,33 +124,48 @@ TEST_F(BreakStateTest, ContinueRunsAndClosesThePanelItOpened) {
 TEST_F(BreakStateTest, ContinueKeepsAPanelThatWasOpen) {
   CreateStates();
   panel_.SetOpen(true);
-  panel_.GetViews()->SetFocus(&machine_view_);
+  RevealLogWithFocus();
   StopAtFirstBreak();
 
   // The stop leaves the panel and its focus as they were.
-  EXPECT_EQ(panel_.GetViews()->GetFocus(), &machine_view_);
+  EXPECT_EQ(GetFocus(), "log");
   Run("continue");
   states_->Update(kFrameTime);
   EXPECT_TRUE(IsActive<RunState>());
   EXPECT_TRUE(panel_.IsOpen());
-  EXPECT_EQ(panel_.GetViews()->GetFocus(), &machine_view_);
+
+  // The Ozzy runs on, so the machine view has focus by the next frame's keys.
+  panel_.HandleKeys({});
+  EXPECT_EQ(GetFocus(), "machine");
+}
+
+TEST_F(BreakStateTest, StopTakesFocusFromTheMachineView) {
+  CreateStates();
+  panel_.SetOpen(true);
+  panel_.GetViews()->SetFocus(&machine_view_);
+  StopAtFirstBreak();
+  EXPECT_EQ(GetFocus(), "prompt");
 }
 
 TEST_F(BreakStateTest, StepsLeaveThePanelAsItIs) {
   CreateStates();
   StopAtFirstBreak();
 
-  // A step leaves the panel the stop opened, and its focus, as they are.
-  panel_.GetViews()->SetFocus(&machine_view_);
+  // A step that stops again leaves the panel the stop opened, and its focus, as
+  // they are, at the prompt or another view.
   Run("step");
   states_->Update(kFrameTime);
+  panel_.HandleKeys({});
   ASSERT_TRUE(IsActive<BreakState>());
   EXPECT_TRUE(panel_.IsOpen());
-  EXPECT_EQ(panel_.GetViews()->GetFocus(), &machine_view_);
-
-  // Two steps and continue close the panel the first stop opened.
+  EXPECT_EQ(GetFocus(), "prompt");
+  RevealLogWithFocus();
   Run("step");
   states_->Update(kFrameTime);
+  panel_.HandleKeys({});
+  EXPECT_EQ(GetFocus(), "log");
+
+  // Continue closes the panel the first stop opened.
   Run("continue");
   states_->Update(kFrameTime);
   EXPECT_TRUE(IsActive<RunState>());
@@ -164,21 +190,88 @@ TEST_F(BreakStateTest, StepThatRunsOnKeepsThePanelOpen) {
   CreateStates(std::move(settings));
   StopAtFirstBreak();
 
-  // A step on idle core 1 runs on, with the panel open, and the next stop
-  // changes nothing in it. Continue then closes the panel the first stop
-  // opened.
+  // A step on idle core 1 runs on, with the panel open, and the machine view
+  // has focus by the next frame's keys. The next stop gives the prompt focus,
+  // and changes nothing else in the panel. Continue then closes the panel the
+  // first stop opened.
   Run("core 1");
   Run("step");
   states_->Update(kFrameTime);
   ASSERT_TRUE(IsActive<RunState>());
+  panel_.HandleKeys({});
   EXPECT_TRUE(panel_.IsOpen());
+  EXPECT_EQ(GetFocus(), "machine");
   Run("break");
   states_->Update(kFrameTime);
   ASSERT_TRUE(IsActive<BreakState>());
   EXPECT_TRUE(panel_.IsOpen());
+  EXPECT_EQ(GetFocus(), "prompt");
   Run("continue");
   states_->Update(kFrameTime);
   EXPECT_FALSE(panel_.IsOpen());
+}
+
+TEST_F(BreakStateTest, FocusMovedWhileRunningStaysAtTheNextStop) {
+  CreateStates();
+  panel_.SetOpen(true);
+  LoadAtFirstPowerOn(kLoop);
+  Enter<OnState>();
+  states_->Update(kFrameTime);
+  Run("break");
+  states_->Update(kFrameTime);
+  Run("continue");
+  states_->Update(kFrameTime);
+  panel_.HandleKeys({});
+  ASSERT_EQ(GetFocus(), "machine");
+  RevealLogWithFocus();
+  Run("break");
+  states_->Update(kFrameTime);
+  ASSERT_TRUE(IsActive<BreakState>());
+  EXPECT_EQ(GetFocus(), "log");
+}
+
+TEST_F(BreakStateTest, PowerChangesMoveNoFocus) {
+  CreateStates();
+  panel_.SetOpen(true);
+  LoadAtFirstPowerOn(kLoop);
+  Enter<OnState>();
+  states_->Update(kFrameTime);
+  panel_.HandleKeys({});
+  ASSERT_EQ(GetFocus(), "prompt");
+
+  // A restart, while running or while stopped.
+  Run("restart");
+  states_->Update(kFrameTime);
+  panel_.HandleKeys({});
+  EXPECT_EQ(GetFocus(), "prompt");
+  Run("break");
+  states_->Update(kFrameTime);
+  ASSERT_TRUE(IsActive<BreakState>());
+  Run("restart");
+  states_->Update(kFrameTime);
+  panel_.HandleKeys({});
+  EXPECT_TRUE(IsActive<RunState>());
+  EXPECT_EQ(GetFocus(), "prompt");
+
+  // A resume that a restart in the same frame overtakes.
+  Run("break");
+  states_->Update(kFrameTime);
+  ASSERT_TRUE(IsActive<BreakState>());
+  Run("step");
+  Run("restart");
+  states_->Update(kFrameTime);
+  panel_.HandleKeys({});
+  EXPECT_TRUE(IsActive<RunState>());
+  EXPECT_EQ(GetFocus(), "prompt");
+
+  // Off and on.
+  Run("off");
+  states_->Update(kFrameTime);
+  Run("on");
+  states_->Update(kFrameTime);
+  panel_.HandleKeys({});
+  EXPECT_TRUE(IsActive<RunState>());
+  EXPECT_EQ(GetFocus(), "prompt");
 }
 
 TEST_F(BreakStateTest, PanelClosedAndOpenedByHandStaysOpen) {

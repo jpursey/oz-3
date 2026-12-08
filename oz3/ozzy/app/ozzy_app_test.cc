@@ -1429,6 +1429,42 @@ TEST_F(OzzyAppTest, StepKeepsThePanelFocusAndPrompt) {
   EXPECT_THAT(GetViewText("prompt"), HasSubstr("> ab"));
 }
 
+TEST_F(OzzyAppTest, ContinueWithThePanelOpenGivesTheOzzyTheKeys) {
+  LoadAtFirstPowerOn(kBreakThenShutDownWithTypedKey);
+  AddFrame({kPanelKey});  // Open before the stop.
+  AddFrame({'a', kContinueKey});
+  AddFrame({'y'});
+  AddFrame({kLogKey});
+  EXPECT_EQ(RunAppForFrames({}), 0);
+
+  // The panel stays open, and the key typed next goes to the Ozzy, which shuts
+  // down with it, not to the prompt.
+  EXPECT_THAT(GetShownNames(1), Contains("prompt"));
+  EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kFooter);
+  EXPECT_THAT(GetViewText("prompt", 2), HasSubstr("> a"));
+  EXPECT_THAT(GetViewText("prompt", 2), Not(HasSubstr("> ay")));
+  EXPECT_THAT(GetLogLines(), Contains("The Ozzy shut down, exit code 121."));
+}
+
+TEST_F(OzzyAppTest, StepThatRunsOnGivesTheOzzyFocusUntilTheNextStop) {
+  WriteConfig("cores: 2");
+  LoadAtFirstPowerOn(kStateTestBreakThenCall);
+  AddFrame();
+  AddLine("core 1");
+  AddFrame({'a', 'b', kStepKey});  // Core 1 is idle, so the step runs on.
+  AddFrame();
+  AddFrame({kBreakKey});
+  EXPECT_EQ(RunAppForFrames({kConfigPath}), 0);
+
+  // The panel stays open, the machine view has focus while the Ozzy runs, and
+  // the next stop gives the prompt focus, with its line as it was.
+  EXPECT_THAT(GetShownNames(3), Contains("prompt"));
+  EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kMain);
+  EXPECT_EQ(GetFrame(-1).focus_area, ViewArea::kFooter);
+  EXPECT_THAT(GetViewText("prompt"), HasSubstr("> ab"));
+  EXPECT_THAT(GetViewText("status"), HasSubstr("stopped: core 0 at a break"));
+}
+
 TEST_F(OzzyAppTest, ContinueClosesThePanelTheStopOpened) {
   LoadAtFirstPowerOn(kStateTestBreakThenCall);
   AddFrame();
