@@ -1122,7 +1122,10 @@ What follows from it:
   `DebuggerViews` owns, and each view is given at its construction and reads
   at its `Update`: the debugger and the processor while the Ozzy is stopped
   (live), the last stop while it runs on (frozen), or none, and the current
-  core. No view keeps a copy of the stop. `DebuggerViews` is given the
+  core. No view keeps a copy of the stop. The code view is also given the
+  host's debugger, for its modules, maps, and breakpoints, and the host's
+  `SourceFiles`, as its source needs no stop: only its disassembly and its
+  next instruction read the target's processor. `DebuggerViews` is given the
   Ozzy's stops in three calls, which set it:
   - `Show(debugger, processor, core)`, from `BreakState` as it enters: opens
     the debugger if it is closed, and makes the target live; from CL13, it
@@ -1618,6 +1621,31 @@ Depends on: CL4, CL8.
   is still "program"; the boot ROM's and the default loader's maps name their
   files; an added file's lines returned for its path, ahead of a file of that
   path in the file system, and after `ForgetFiles`.
+
+### CL27 [x] ozzy/app: The code view
+
+Depends on: CL20, CL24.
+
+- `CodeView`, reading a `DebugTarget` for the stop and the current core, and
+  the host's `Debugger` (modules, maps, and breakpoints) and `SourceFiles`
+  for the rest: a module's source where its map and file allow, with the
+  next instruction marked while live and each line's breakpoints, enabled or
+  disabled; or else its disassembly, read only while live, kept faint while
+  frozen, and with none, `The Ozzy isn't stopped.`. It shows the next
+  instruction, an address, or a file's line when asked (`ShowNextInstruction`,
+  `ShowAddress`, and `ShowFile`), and selects it. Source whose module goes, or
+  gets a new map, or whose file no longer reads, gives way to the next
+  instruction, or to nothing. Nothing constructs it outside its tests until
+  CL13.
+
+**Verify**
+- Standard checks.
+- Unit tests, with `view_testing.h`: the text at a stop with source, without a
+  map, and with a map and no source; breakpoints enabled and disabled; an
+  address and a file shown; source while the Ozzy runs and once it is gone;
+  disassembly faint while frozen, live again at the next stop, and gone with
+  none; a module with a new map or removed; source read again when the
+  modules change; a file that no longer reads.
 
 ### CL13 [ ] ozzy/app, manual: The code view
 

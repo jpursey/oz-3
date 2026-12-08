@@ -1,0 +1,210 @@
+// Copyright (c) 2026 John Pursey
+//
+// Use of this source code is governed by an MIT-style License that can be found
+// in the LICENSE file or at https://opensource.org/licenses/MIT.
+
+#ifndef OZ3_OZZY_APP_CODE_VIEW_H_
+#define OZ3_OZZY_APP_CODE_VIEW_H_
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/types/span.h"
+#include "oz3/debugger/debug_files.h"
+#include "oz3/debugger/debug_location.h"
+#include "oz3/debugger/debugger.h"
+#include "oz3/ozzy/app/debug_target.h"
+#include "oz3/ozzy/ui/text_content.h"
+#include "oz3/ozzy/ui/view.h"
+#include "oz3/program/program_map.h"
+
+namespace oz3 {
+
+// The code of the debugger's modules ("code"), a line each, with a column of
+// marks: "→" at the current core's next instruction (or the one it is partway
+// through) while the Ozzy is stopped, and "●" at a breakpoint, or "○" where
+// every breakpoint is disabled. The first line names the module and the file.
+//
+// Where the code's module has a map and the source file reads, the lines are
+// the source file's: those that wrote nothing are faint, and each that wrote
+// code starts with its address. Source needs only the modules' maps, so it
+// shows whether or not the Ozzy is stopped. Otherwise the lines are the code's
+// disassembly, with the current core's instruction set, an instruction a line,
+// with its address and any label there. Disassembly reads memory, so it is
+// read only at a stop: as the Ozzy runs on, the view keeps the rows it last
+// read, faint, and with no stop at all, it shows kNotStoppedText.
+//
+// ```
+// "TEST" main.oza
+// ●→ 1000     MVQ R0, 1
+//    1001     CALL FUNC
+// ```
+//
+// The selected line is inverse.
+class CodeView final : public View {
+ public:
+  // The line the view shows when it has nothing to show.
+  static constexpr std::string_view kNotStoppedText = "The Ozzy isn't stopped.";
+
+  // The columns the view prefers, within the most it is given.
+  static constexpr int kPreferredColumns = 60;
+
+  // Creates the view of `target`'s stops, and of the modules, maps, and
+  // breakpoints of `debugger`, the host's, whose code is read only through
+  // the target while it is live. Source lines are read from `source_files`,
+  // if it isn't null. Each must outlive this.
+  CodeView(const DebugTarget* target, const Debugger* debugger,
+           SourceFiles* source_files);
+
+  // Shows the current core's next instruction, selecting it, if the target is
+  // live.
+  void ShowNextInstruction();
+
+  // Shows the code at `address`, selecting it: its source line, where its
+  // module has a map that says which and the file reads, or else its
+  // disassembly, if the target is live. Returns whether it shows it.
+  bool ShowAddress(DebugAddress address);
+
+  // Shows line `line` (from 0) of file `file` of the map of module `module`,
+  // selecting it, if the module has that file and it reads. Returns whether it
+  // does.
+  bool ShowFile(int module, int file, int line);
+
+  // Reads the target, the modules, and the breakpoints, a change only if what
+  // the view shows differs. Source whose module is gone, or has a new map, or
+  // whose file no longer reads, gives way to the next instruction, or to
+  // nothing.
+  void Update() override;
+
+  // kPreferredColumns wide, and as tall as it can be, within `max`.
+  TextSize GetPreferredTextSize(TextSize max) const override;
+
+ protected:
+  void LayOutText(TextContent& content) const override;
+
+ private:
+  // What the view shows.
+  enum class Content { kNothing, kSource, kDisassembly };
+
+  // The words a source line wrote: one of its statements, from `begin` up to
+  // `end` in `bank`. `starts` is set where the statement is the first the line
+  // wrote at that place (not ProgramMap::Statement::continues).
+  struct LineCode {
+    int bank = 0;
+    int begin = 0;
+    int end = 0;  // Exclusive, so up to 64 Ki.
+    bool starts = false;
+  };
+
+  // A breakpoint's address, and whether the breakpoint is enabled.
+  struct BreakpointMark {
+    DebugAddress address;
+    bool enabled = true;
+
+    bool operator==(const BreakpointMark&) const = default;
+  };
+
+  // A module's id and map.
+  struct ModuleMap {
+    int id = 0;
+    std::shared_ptr<const ProgramMap> map;
+
+    bool operator==(const ModuleMap&) const = default;
+  };
+
+  // A source line of a module: the module, the file, and the line.
+  struct SourceLine {
+    int module = 0;
+    int file = 0;
+    int line = 0;
+  };
+
+  // Shows nothing.
+  void ShowNothing();
+
+  // Shows the disassembly at `address`, selecting it, if the target is live.
+  // Returns whether it does.
+  bool ShowDisassembly(DebugAddress address);
+
+  // Returns the source line the word at `address` is in, if its module has a
+  // map that says.
+  std::optional<SourceLine> FindSourceLine(DebugAddress address) const;
+
+  // Returns the lines of the file shown, or none if it shows no source or the
+  // file doesn't read.
+  absl::Span<const std::string> GetLines() const;
+
+  // Reads which words each line of the file shown, of `module`, wrote.
+  void ReadLineCode(const DebugModule& module);
+
+  // Shows the core's next instruction if the target is live, or else nothing,
+  // as the source shown is gone.
+  void ShowSourceGone();
+
+  // Each reads part of Update.
+  void ReadModules();
+  void ReadDisassembly();
+  void ReadBreakpoints();
+
+  // Returns the rows the view's lines have below its title, as last laid
+  // out, or a default before it is.
+  int GetShownRows() const;
+
+  // Returns the first line or instruction to show in `rows` rows: the top
+  // kept while the selected one is in view, and otherwise the selected one a
+  // third of the way down.
+  int GetTopLine(int rows) const;
+  DebugAddress GetTopAddress(int rows) const;
+
+  // Returns the address of the instruction before the one at `address`: the
+  // start of the statement that wrote the word before it, or that word.
+  DebugAddress GetPreviousAddress(DebugAddress address) const;
+
+  // Returns the marks of a line that wrote `code`, and the space after them:
+  // the breakpoint's mark and the arrow, each a cell, or a space.
+  std::string GetMarks(absl::Span<const LineCode> code) const;
+
+  // Returns the first line of the view's text.
+  std::string GetTitle() const;
+
+  void LayOutSource(TextContent& content) const;
+  void LayOutDisassembly(TextContent& content) const;
+
+  const DebugTarget* const target_;
+  const Debugger* const debugger_;
+  SourceFiles* const source_files_;
+
+  Content content_ = Content::kNothing;
+
+  // In source, the module's id, its name, and its map as it was when the file
+  // was shown, which is kept so the view stays valid if the module is removed
+  // or given another map, until Update reads it. Then the file, the top and
+  // selected lines, and what each line wrote.
+  int module_ = -1;
+  std::string module_name_;
+  std::shared_ptr<const ProgramMap> map_;
+  int file_ = -1;
+  int top_line_ = 0;
+  int selected_line_ = 0;
+  std::vector<std::vector<LineCode>> line_code_;
+
+  // In disassembly, the top and selected instructions, and the instructions
+  // last read, at a stop, which are faint while the Ozzy runs.
+  DebugAddress top_address_;
+  DebugAddress selected_address_;
+  std::vector<DebugInstruction> instructions_;
+  bool faint_ = false;
+
+  // What the view last read, to know when it changes: the current core's next
+  // instruction while the target is live, the breakpoints, and the modules.
+  std::optional<DebugAddress> next_;
+  std::vector<BreakpointMark> breakpoints_;
+  std::vector<ModuleMap> modules_;
+};
+
+}  // namespace oz3
+
+#endif  // OZ3_OZZY_APP_CODE_VIEW_H_
