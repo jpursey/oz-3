@@ -7,6 +7,7 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "gmock/gmock.h"
@@ -54,15 +55,21 @@ class DebuggerViewsTest : public ::testing::Test {
     views_.SetFocus(&focus_);
   }
 
-  // Returns the registers view, or null if it isn't in the set.
-  View* GetRegisters() {
+  // Returns the view named `name`, or null if it isn't in the set.
+  View* FindView(std::string_view name) {
     for (View* const view : views_.GetViews()) {
-      if (view->GetName() == "registers") {
+      if (view->GetName() == name) {
         return view;
       }
     }
     return nullptr;
   }
+
+  // Returns the registers view, or null if it isn't in the set.
+  View* GetRegisters() { return FindView("registers"); }
+
+  // Returns the memory view, or null if it isn't in the set.
+  View* GetMemory() { return FindView("memory"); }
 
   // Returns the first row of the registers view's text, once the views have
   // read what they show.
@@ -152,6 +159,63 @@ TEST_F(DebuggerViewsTest, StopOpensAndStaysThroughRunningOnAndTheOzzyGoing) {
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
   EXPECT_TRUE(debugger_views.IsOpen());
   EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_, registers));
+}
+
+TEST_F(DebuggerViewsTest, MemoryOnTheBottomShownAtFirst) {
+  DebuggerViews debugger_views(&views_, &commands_);
+  View* const memory = GetMemory();
+  ASSERT_NE(memory, nullptr);
+  EXPECT_EQ(views_.GetPlacement(memory),
+            (ViewPlacement{
+                .area = ViewArea::kBottom,
+                .tab = "Memory",
+                .between = ViewPlacement::InTab{.tab = "Log", .order = -1}}));
+  EXPECT_TRUE(views_.IsShown(memory));
+  EXPECT_FALSE(views_.IsEnabled(memory));
+
+  // Opened, it is in its own tab, which isn't selected, so it isn't drawn.
+  debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
+  EXPECT_TRUE(views_.IsEnabled(memory));
+  EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_, GetRegisters()));
+
+  // Hidden, it stays hidden through closing, opening, and stops.
+  views_.SetShown(memory, false);
+  debugger_views.SetOpen(false);
+  debugger_views.SetOpen(true);
+  debugger_views.Freeze();
+  debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
+  EXPECT_FALSE(views_.IsShown(memory));
+}
+
+TEST_F(DebuggerViewsTest, ShowMemoryNeedsAStop) {
+  DebuggerViews debugger_views(&views_, &commands_);
+  View* const memory = GetMemory();
+  EXPECT_EQ(debugger_views.ShowMemory({.bank = 0, .address = 0x1000}).message(),
+            "The memory view needs a stop: the Ozzy isn't stopped.");
+  debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
+  debugger_views.Freeze();
+  EXPECT_FALSE(debugger_views.ShowMemory({.bank = 0, .address = 0x1000}).ok());
+  EXPECT_FALSE(memory->TakesKeys());
+}
+
+TEST_F(DebuggerViewsTest, ShowMemoryOpensAndShowsItsTab) {
+  DebuggerViews debugger_views(&views_, &commands_);
+  View* const memory = GetMemory();
+  debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
+  debugger_views.SetOpen(false);
+  EXPECT_TRUE(debugger_views.ShowMemory({.bank = 0, .address = 0x1000}).ok());
+  EXPECT_TRUE(debugger_views.IsOpen());
+  EXPECT_EQ(views_.GetSelectedTab(ViewArea::kBottom), "Memory");
+  EXPECT_THAT(views_.GetDrawn(), ElementsAre(GetRegisters(), memory));
+  EXPECT_EQ(views_.GetFocus(), memory);
+  views_.Update();
+  EXPECT_EQ(GetRowText(memory->GetText({.columns = 8, .rows = 1}), 0),
+            "0:1000  ");
+
+  // In the between layout, it is beside the focus view, in its tab.
+  views_.SetBottomLayout(ViewBottomLayout::kBetween);
+  EXPECT_THAT(views_.GetDrawnIn(ViewArea::kBottom),
+              ElementsAre(memory, &focus_));
 }
 
 }  // namespace

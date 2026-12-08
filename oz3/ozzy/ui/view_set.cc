@@ -52,10 +52,17 @@ void ViewRegistration::Reset() {
 
 namespace {
 
-// Validates that only a view in a tabbed area has a tab.
+// Validates that only a view in a tabbed area has a tab, and only one in the
+// bottom has a placement for the between layout.
 void ValidatePlacement(const View& view, const ViewPlacement& placement) {
   CHECK(IsTabbedArea(placement.area) || placement.tab.empty())
       << "View \"" << view.GetName() << "\" has a tab in an area without tabs";
+  CHECK(
+      !placement.between.has_value() ||
+      (placement.area == ViewArea::kBottom && !placement.between->tab.empty()))
+      << "View \"" << view.GetName()
+      << "\" has a placement for the between layout outside the bottom, or "
+         "with no tab";
 }
 
 }  // namespace
@@ -139,10 +146,10 @@ void ViewSet::Reveal(View* view) {
   const int index = FindIndex(view);
   CHECK(index >= 0) << "View is not in this ViewSet";
   SetShown(view, true);
-  const ViewPlacement placement = entries_[index].placement;
-  if (entries_[index].enabled && IsTabbedArea(placement.area)) {
-    SetAreaShown(placement.area, true);
-    SelectTab(placement.area, placement.tab);
+  const Entry& entry = entries_[index];
+  if (entry.enabled && IsTabbedArea(entry.placement.area)) {
+    SetAreaShown(entry.placement.area, true);
+    SelectTab(entry.placement.area, GetTab(entry));
   }
 }
 
@@ -192,6 +199,25 @@ void ViewSet::SetToolViewsShown(bool shown) {
   UpdateFocus();
 }
 
+bool ViewSet::IsPlacedBetween(const Entry& entry) const {
+  return bottom_layout_ == ViewBottomLayout::kBetween &&
+         entry.placement.between.has_value();
+}
+
+const std::string& ViewSet::GetTab(const Entry& entry) const {
+  if (IsPlacedBetween(entry)) {
+    return entry.placement.between->tab;
+  }
+  return entry.placement.tab;
+}
+
+int ViewSet::GetOrder(const Entry& entry) const {
+  if (IsPlacedBetween(entry)) {
+    return entry.placement.between->order;
+  }
+  return entry.placement.order;
+}
+
 bool ViewSet::IsAvailable(const Entry& entry) {
   return entry.shown && entry.enabled;
 }
@@ -208,7 +234,7 @@ bool ViewSet::IsDrawn(const Entry& entry) const {
   }
   const ViewArea area = entry.placement.area;
   return !IsTabbedArea(area) || (tabbed_areas_[GetTabbedIndex(area)].shown &&
-                                 entry.placement.tab == GetSelectedTab(area));
+                                 GetTab(entry) == GetSelectedTab(area));
 }
 
 bool ViewSet::IsFocusable(const Entry& entry) const {
@@ -266,9 +292,9 @@ View* ViewSet::FindFocusIn(ViewArea area) const {
     if (entry.placement.area != area || !IsFocusable(entry)) {
       continue;
     }
-    if (found == nullptr || entry.placement.order < found_order) {
+    if (found == nullptr || GetOrder(entry) < found_order) {
       found = entry.view;
-      found_order = entry.placement.order;
+      found_order = GetOrder(entry);
     }
   }
   return found;
@@ -392,6 +418,7 @@ void ViewSet::SetBottomLayout(ViewBottomLayout layout) {
   }
   bottom_layout_ = layout;
   NextStamp();
+  UpdateFocus();
 }
 
 std::vector<std::string_view> ViewSet::GetTabs(ViewArea area) const {
@@ -410,15 +437,14 @@ std::vector<std::string_view> ViewSet::GetTabs(ViewArea area) const {
     if (entry.placement.area != area || !IsAvailable(entry)) {
       continue;
     }
-    auto it = absl::c_find_if(tabs, [&entry](const Tab& tab) {
-      return tab.name == entry.placement.tab;
-    });
+    const std::string_view name = GetTab(entry);
+    const int order = GetOrder(entry);
+    auto it = absl::c_find_if(
+        tabs, [name](const Tab& tab) { return tab.name == name; });
     if (it == tabs.end()) {
-      tabs.push_back({.name = entry.placement.tab,
-                      .order = entry.placement.order,
-                      .index = index});
-    } else if (entry.placement.order < it->order) {
-      it->order = entry.placement.order;
+      tabs.push_back({.name = name, .order = order, .index = index});
+    } else if (order < it->order) {
+      it->order = order;
       it->index = index;
     }
   }
@@ -461,8 +487,8 @@ std::string_view ViewSet::GetSelectedTab(ViewArea area) const {
       tabbed_areas_[GetTabbedIndex(area)].selected_tab;
   for (const Entry& entry : entries_) {
     if (entry.placement.area == area && IsAvailable(entry) &&
-        entry.placement.tab == selected) {
-      return entry.placement.tab;
+        GetTab(entry) == selected) {
+      return selected;
     }
   }
   const std::vector<std::string_view> tabs = GetTabs(area);
@@ -479,8 +505,8 @@ std::vector<const View*> ViewSet::GetDrawnIn(ViewArea area) const {
       drawn.push_back(&entry);
     }
   }
-  absl::c_stable_sort(drawn, [](const Entry* a, const Entry* b) {
-    return a->placement.order < b->placement.order;
+  absl::c_stable_sort(drawn, [this](const Entry* a, const Entry* b) {
+    return GetOrder(*a) < GetOrder(*b);
   });
   std::vector<const View*> views;
   views.reserve(drawn.size());

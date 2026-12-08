@@ -15,6 +15,7 @@
 
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "gb/base/unicode.h"
 #include "gb/file/path.h"
 #include "oz3/core/cpu_core.h"
 #include "oz3/debugger/debug_text.h"
@@ -23,13 +24,6 @@
 namespace oz3 {
 
 namespace {
-
-// The marks, each a cell, in UTF-8 bytes, so they don't depend on how a
-// compiler reads the source or encodes its strings: an arrow (U+2192), a
-// filled circle (U+25CF), and an empty circle (U+25CB).
-constexpr std::string_view kNextMark = "\xE2\x86\x92";
-constexpr std::string_view kBreakpointMark = "\xE2\x97\x8F";
-constexpr std::string_view kDisabledMark = "\xE2\x97\x8B";
 
 // The cells of an address, and the space after it.
 constexpr int kAddressCells = 5;
@@ -60,6 +54,20 @@ std::string ExpandTabs(std::string_view line) {
     }
   }
   return text;
+}
+
+// Returns the instruction of `instructions` that holds the word at `address`,
+// or null if none does.
+const DebugInstruction* FindInstruction(
+    absl::Span<const DebugInstruction> instructions, DebugAddress address) {
+  for (const DebugInstruction& instruction : instructions) {
+    if (instruction.address.bank == address.bank &&
+        address.address >= instruction.address.address &&
+        address.address < instruction.address.address + instruction.size) {
+      return &instruction;
+    }
+  }
+  return nullptr;
 }
 
 // Returns the address `offset` words into `segment`.
@@ -107,6 +115,7 @@ void CodeView::ShowAddress(DebugAddress address) {
   }
   content_ = Content::kNoSource;
   ClearSource();
+  ClearDisassembly();
   selected_address_ = address;
   Changed();
 }
@@ -128,6 +137,7 @@ bool CodeView::ShowFile(int module, int file, int line) {
   if (content_ != Content::kSource || module_ != module || file_ != file ||
       map_ != debug_module->map || line_code_.size() != lines.size()) {
     content_ = Content::kSource;
+    ClearDisassembly();
     module_ = module;
     module_name_ = debug_module->name;
     map_ = debug_module->map;
@@ -145,8 +155,8 @@ bool CodeView::ShowDisassembly(DebugAddress address) {
   }
   content_ = Content::kDisassembly;
   ClearSource();
+  ClearDisassembly();
   selected_address_ = address;
-  read_.reset();
   ReadDisassembly();
   Changed();
   return true;
@@ -158,8 +168,14 @@ void CodeView::ShowNothing() {
   }
   content_ = Content::kNothing;
   ClearSource();
-  instructions_.clear();
+  ClearDisassembly();
   Changed();
+}
+
+void CodeView::ClearDisassembly() {
+  instructions_.clear();
+  read_.reset();
+  faint_ = false;
 }
 
 void CodeView::ClearSource() {
@@ -257,7 +273,7 @@ void CodeView::ReadModules() {
 
   // Code with no source may have it now, or nothing to show once the Ozzy is
   // gone.
-  if (content_ == Content::kNoSource) {
+  if (content_ == Content::kNoSource || content_ == Content::kDisassembly) {
     ShowAddress(selected_address_);
     if (content_ == Content::kNoSource &&
         target_->GetMode() == DebugTarget::Mode::kNone) {
@@ -325,31 +341,26 @@ void CodeView::ReadDisassembly() {
   const Debugger& debugger = *target_->GetDebugger();
   std::vector<DebugInstruction> instructions =
       debugger.Disassemble(read.core, top_address_, read.rows);
-  if (!IsSelectedIn(instructions)) {
+  const DebugInstruction* selected =
+      FindInstruction(instructions, selected_address_);
+  if (selected == nullptr) {
     top_address_ = selected_address_;
     for (int row = 0; row < read.rows / 3; ++row) {
       top_address_ = GetPreviousAddress(top_address_);
     }
     instructions = debugger.Disassemble(read.core, top_address_, read.rows);
+    selected = FindInstruction(instructions, selected_address_);
+  }
+
+  // A word partway through an instruction selects the instruction.
+  if (selected != nullptr) {
+    selected_address_ = selected->address;
+    read_->selected = selected_address_;
   }
   if (instructions != instructions_) {
     instructions_ = std::move(instructions);
     Changed();
   }
-}
-
-bool CodeView::IsSelectedIn(absl::Span<const DebugInstruction> instructions) {
-  // A selected word partway through an instruction selects the instruction.
-  for (const DebugInstruction& instruction : instructions) {
-    const DebugAddress& address = instruction.address;
-    if (address.bank == selected_address_.bank &&
-        selected_address_.address >= address.address &&
-        selected_address_.address < address.address + instruction.size) {
-      selected_address_ = address;
-      return true;
-    }
-  }
-  return false;
 }
 
 void CodeView::ReadBreakpoints() {
@@ -409,29 +420,26 @@ std::string CodeView::GetMarks(absl::Span<const LineCode> code) const {
   bool next = false;
   std::optional<bool> enabled;
   for (const LineCode& words : code) {
-    const auto contains = [&words](DebugAddress address) {
-      return address.bank == words.bank && address.address >= words.begin &&
-             address.address < words.end;
-    };
-    if (next_.has_value() && contains(*next_)) {
+    if (next_.has_value() && words.Contains(*next_)) {
       next = true;
     }
     for (const BreakpointMark& breakpoint : breakpoints_) {
-      if (contains(breakpoint.address)) {
+      if (words.Contains(breakpoint.address)) {
         enabled = enabled.value_or(false) || breakpoint.enabled;
       }
     }
   }
-  std::string marks;
-  if (!enabled.has_value()) {
-    marks = " ";
-  } else if (*enabled) {
-    marks = kBreakpointMark;
-  } else {
-    marks = kDisabledMark;
+  char32_t breakpoint_mark = U' ';
+  if (enabled.has_value() && *enabled) {
+    breakpoint_mark = kBreakpointMark;
+  } else if (enabled.has_value()) {
+    breakpoint_mark = kDisabledMark;
   }
-  const std::string_view arrow = next ? kNextMark : " ";
-  absl::StrAppend(&marks, arrow, " ");
+  const char32_t next_mark = next ? kNextMark : U' ';
+  std::string marks;
+  gb::AppendUtf8(&marks, breakpoint_mark);
+  gb::AppendUtf8(&marks, next_mark);
+  marks.push_back(' ');
   return marks;
 }
 
@@ -456,7 +464,7 @@ void CodeView::LayOutText(TextContent& content) const {
   }
   switch (content_) {
     case Content::kNothing:
-      WriteText(content, {}, kNotStoppedText);
+      WriteText(content, {}, DebugTarget::kNoneText);
       return;
     case Content::kNoSource:
       WriteText(
@@ -509,15 +517,22 @@ void CodeView::LayOutDisassembly(TextContent& content) const {
   // The instructions were read for the size last laid out, so at another size
   // they start where the selected one is in view.
   const int rows = content.size.rows - 1;
-  const int total = static_cast<int>(instructions_.size());
+  const auto selected =
+      std::find_if(instructions_.begin(), instructions_.end(),
+                   [this](const DebugInstruction& instruction) {
+                     return instruction.address == selected_address_;
+                   });
+  const int index = static_cast<int>(selected - instructions_.begin());
   int first = 0;
-  for (int index = 0; index < total; ++index) {
-    if (instructions_[index].address == selected_address_ && index >= rows) {
-      first = index - rows / 3;
-    }
+  if (selected != instructions_.end() && index >= rows) {
+    first = index - rows / 3;
   }
   const absl::Span<const DebugInstruction> instructions =
       absl::MakeConstSpan(instructions_).subspan(first);
+
+  // While the Ozzy runs, the rows last read are faint, title too.
+  const uint8_t base = faint_ ? kTextFaint : 0;
+  SetTextAttributes(content, 0, base);
   const int count = std::min(rows, static_cast<int>(instructions.size()));
 
   // Labels are written in a column as wide as the widest shown.
@@ -548,17 +563,11 @@ void CodeView::LayOutDisassembly(TextContent& content) const {
     text.append(label_cells - GetTextCellCount(labels[row]), ' ');
     absl::StrAppend(&text, instruction.text);
     WriteText(content, {.row = row + 1}, text);
-    uint8_t attributes = 0;
+    uint8_t attributes = base;
     if (instruction.address == selected_address_) {
       attributes |= kTextInverse;
     }
-    if (faint_) {
-      attributes |= kTextFaint;
-    }
     SetTextAttributes(content, row + 1, attributes);
-  }
-  if (faint_) {
-    SetTextAttributes(content, 0, kTextFaint);
   }
 }
 

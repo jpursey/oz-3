@@ -1152,12 +1152,13 @@ What follows from it:
 - **Placing them:** the modules view is on the left; the code and registers
   views in a `Debug` tab on the right; and the memory view on the bottom, in a
   `Memory` tab of its own in the full layout, or in the log's tab beside it in
-  the between layout. A `ViewPlacement` may name another placement for the
-  between layout, which the view set uses while that is the layout, so
-  nothing places a view again when the layout changes.
+  the between layout, before the log. A `ViewPlacement` may name another tab
+  and order in its area for the between layout (`between`), which the view
+  set uses while that is the layout, so nothing places a view again when the
+  layout changes.
 - `break`, `bp`, `module`, `code`, and `mem` are registered by `OnState`,
-  while the Ozzy is on (`bp` and `module` as `DebugCommands`, which it
-  creates), as they only read the debugger (`mem` says it needs a stop while
+  while the Ozzy is on (`bp`, `module`, and `mem` as `DebugCommands`, which
+  it creates), as they only read the debugger (`mem` says it needs a stop while
   the Ozzy runs); `debug` by `DebuggerViews`, for the app's life; and the
   others by `BreakState`, only in break mode.
 
@@ -1695,29 +1696,53 @@ Depends on: CL12, CL16, CL20.
 - By hand: stepping through the boot ROM and the loader in `ozzyterm` (left for
   the user).
 
-### CL14 [ ] ozzy/app, manual: The memory view
+### CL25 [x] ozzy/app: The memory view
 
-Depends on: CL12.
+Depends on: CL24.
 
-- `MemoryView`, reading the `DebugTarget`, and added by `DebuggerViews` on
-  the bottom, with its keys, `mem`, which `OnState` registers, and a
-  `ViewPlacement`'s placement for the between layout. As the registers view
-  does, it is live only at a stop, keeps the last stop's rows faint while
-  the Ozzy runs, and says it has no stop before one and once the Ozzy is
-  gone. Its keys and `mem` work only at a stop, and `mem` says so otherwise.
-  It may be split as CL24 and CL12 were: the view and its tests first, then
-  its wiring.
-- Manual: the memory view, in the Debugging section.
+- `MemoryView`, reading a `DebugTarget`: 8 words a row from its address,
+  with their bytes as characters and the labels in its modules' maps, while
+  live; the last lines it read, faint, while frozen; and the one line of
+  `DebugTarget::kNoneText` with none, which the registers view shows too. It
+  keeps the address of its first row, and takes keys only while live: rows,
+  pages, memory pages (1000h words), banks, and Home. Nothing constructs it
+  outside its tests until CL14.
 
 **Verify**
 - Standard checks.
-- Unit tests, with `view_testing.h`: the memory view's text at a stop, with
-  memory across a module's end, labels, and words of single and packed
-  characters; scrolling by rows, pages, memory pages, and banks, and Home;
-  `mem` moving it and selecting its tab, and saying it needs a stop while the
-  Ozzy runs; faint and taking no keys while the Ozzy runs; the view in its
-  own tab in the full layout and beside the log in the between layout,
-  following layout changes.
+- Unit tests, with `view_testing.h`: the view's text with memory across a
+  module's end, labels, words of single and packed characters, and words with
+  no memory; scrolling by rows, pages, memory pages, and banks, and Home;
+  faint and taking no keys while frozen, and live again at the next stop; its
+  one line with none; and its address kept through them all.
+
+### CL14 [x] ozzy/ui, ozzy/app, manual: The memory view in the debugger
+
+Depends on: CL12, CL25.
+
+- `ViewPlacement` (ozzy/ui) gains `between`, a tab and order in the view's
+  area that the view set uses while the bottom's layout is between, so
+  nothing places a view again when the layout changes.
+- `DebuggerViews` adds CL25's memory view on the bottom, in its own `Memory`
+  tab in the full layout, and in the log's tab, before the log, in the between
+  layout, shown at first as the debugger's views are; and `ShowMemory`, which
+  `mem` calls. `mem`, one of `DebugCommands` beside `bp` and `module`, moves
+  the view at a stop, opening the debugger and showing the view and its tab,
+  and says it needs a stop otherwise. Its location is held to one address by
+  the member `bp toggle` and `bp switch` use, so the error is the same text.
+- Manual: the memory view and `mem`, in the Debugging section.
+
+**Verify**
+- Standard checks.
+- Unit tests: a view placed for the between layout, following layout changes,
+  with focus moving off it where it is no longer drawn; the memory view on the
+  bottom, shown at first, and kept hidden by `view` through stops and
+  `debug`; `mem` at a
+  stop moving it and selecting its tab without showing the log, with an
+  absolute and a relative location, and its errors; `mem` saying it needs a
+  stop while the Ozzy runs, with the view faint and passed over by F6; the
+  view saying it has no stop after a restart; `view memory` with the debugger
+  closed and open; and `mem` only while the Ozzy is on.
 - By hand: the memory view in `ozzyterm`'s layouts (left for the user).
 
 ### CL15 [ ] ozzy/app, manual: The modules view

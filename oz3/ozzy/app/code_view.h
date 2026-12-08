@@ -33,7 +33,7 @@ namespace oz3 {
 // stopped. Otherwise they are its disassembly, an instruction a line, read only
 // at a stop: as the Ozzy runs on, the view keeps the rows it last read, faint.
 // Code with no source while the Ozzy runs is one line saying so, and with
-// nothing to show, the view shows kNotStoppedText.
+// nothing to show, the view shows DebugTarget::kNoneText.
 //
 // ```
 // "TEST" main.oza
@@ -44,8 +44,11 @@ namespace oz3 {
 // The selected line is inverse.
 class CodeView final : public View {
  public:
-  // The line the view shows when it has nothing to show.
-  static constexpr std::string_view kNotStoppedText = "The Ozzy isn't stopped.";
+  // The marks: an arrow at the next instruction, and a filled circle at a
+  // breakpoint, or an empty one where every breakpoint is disabled.
+  static constexpr char32_t kNextMark = U'\u2192';
+  static constexpr char32_t kBreakpointMark = U'\u25CF';
+  static constexpr char32_t kDisabledMark = U'\u25CB';
 
   // The columns the view prefers, within the most it is given.
   static constexpr int kPreferredColumns = 60;
@@ -95,6 +98,11 @@ class CodeView final : public View {
     int begin = 0;
     int end = 0;  // Exclusive, so up to 64 Ki.
     bool starts = false;
+
+    bool Contains(DebugAddress address) const {
+      return address.bank == bank && address.address >= begin &&
+             address.address < end;
+    }
   };
 
   // A breakpoint's address, and whether the breakpoint is enabled.
@@ -121,9 +129,10 @@ class CodeView final : public View {
     int line = 0;
   };
 
-  // Shows nothing, or no source.
+  // Shows nothing, or no source or disassembly.
   void ShowNothing();
   void ClearSource();
+  void ClearDisassembly();
 
   // Shows the disassembly at `address`, selecting it, if the target is live.
   // Returns whether it does.
@@ -161,10 +170,6 @@ class CodeView final : public View {
   // Returns the first line to show in `rows` rows, which puts the selected
   // one a third of the way down.
   int GetTopLine(int rows) const;
-
-  // Returns whether the selected word is in one of `instructions`, which it
-  // selects.
-  bool IsSelectedIn(absl::Span<const DebugInstruction> instructions);
 
   // Returns the address of the instruction before the one at `address`: the
   // start of the statement that wrote the word before it, or that word.

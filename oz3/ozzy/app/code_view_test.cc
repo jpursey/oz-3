@@ -67,6 +67,12 @@ constexpr std::string_view kLibSource =
     "\tMOV R1, 1234h\n"
     "    RET\n";
 
+// Returns the marks the view writes before a line's address: `breakpoint`
+// and `next`, each a mark or a space, and a space.
+std::string Marks(char32_t breakpoint, char32_t next) {
+  return Utf8(std::u32string({breakpoint, next, U' '}));
+}
+
 // Tests of the code view, of an Ozzy whose debugger has a module, "TEST", for
 // a program of kMainSource and kLibSource, on core 0.
 class CodeViewTest : public ::testing::Test {
@@ -177,12 +183,12 @@ class CodeViewTest : public ::testing::Test {
 
 TEST_F(CodeViewTest, NothingToShowWithNoStop) {
   Start();
-  EXPECT_THAT(GetText(), ElementsAre(std::string(CodeView::kNotStoppedText), "",
+  EXPECT_THAT(GetText(), ElementsAre(std::string(DebugTarget::kNoneText), "",
                                      "", "", "", "", ""));
 
   // The next instruction needs a stop.
   view_->ShowNextInstruction();
-  EXPECT_THAT(GetText(), Contains(std::string(CodeView::kNotStoppedText)));
+  EXPECT_THAT(GetText(), Contains(std::string(DebugTarget::kNoneText)));
 }
 
 TEST_F(CodeViewTest, PrefersItsColumnsAndEveryRow) {
@@ -196,11 +202,12 @@ TEST_F(CodeViewTest, PrefersItsColumnsAndEveryRow) {
 TEST_F(CodeViewTest, SourceAtAStop) {
   Start();
   RunTo("[MAIN]");
-  EXPECT_THAT(GetText(),
-              ElementsAre("\"TEST\" main.oza", "            .STACK 16",
-                          "        MAIN:", Utf8(U" \u2192 1000     MVQ R0, 1"),
-                          "   1001     CALL FUNC", "        ; Loops forever.",
-                          "        STOP:"));
+  EXPECT_THAT(
+      GetText(),
+      ElementsAre("\"TEST\" main.oza", "            .STACK 16", "        MAIN:",
+                  Marks(U' ', CodeView::kNextMark) + "1000     MVQ R0, 1",
+                  "   1001     CALL FUNC", "        ; Loops forever.",
+                  "        STOP:"));
 
   // Lines that wrote nothing are faint, and the selected line is inverse.
   EXPECT_THAT(GetAttributes(),
@@ -217,17 +224,23 @@ TEST_F(CodeViewTest, BreakpointsEnabledAndDisabled) {
       debugger_.AddBreakpoint(DebugLabel{.module = "TEST", .label = "MAIN"});
   ASSERT_TRUE(call.ok() && main.ok());
   debugger_.EnableBreakpoint(*call, false);
-  EXPECT_THAT(GetText(),
-              ElementsAre(_, _, _, Utf8(U"\u25CF\u2192 1000     MVQ R0, 1"),
-                          Utf8(U"\u25CB  1001     CALL FUNC"), _, _));
+  EXPECT_THAT(
+      GetText(),
+      ElementsAre(_, _, _,
+                  Marks(CodeView::kBreakpointMark, CodeView::kNextMark) +
+                      "1000     MVQ R0, 1",
+                  Marks(CodeView::kDisabledMark, U' ') + "1001     CALL FUNC",
+                  _, _));
   EXPECT_TRUE(in_set_->Changed());
 
   // A line with an enabled and a disabled breakpoint shows the enabled one.
   ASSERT_TRUE(debugger_.AddBreakpoint(GetAddress("[MAIN]")).ok());
   debugger_.EnableBreakpoint(*main, false);
-  EXPECT_THAT(
-      GetText(),
-      ElementsAre(_, _, _, Utf8(U"\u25CF\u2192 1000     MVQ R0, 1"), _, _, _));
+  EXPECT_THAT(GetText(), ElementsAre(_, _, _,
+                                     Marks(CodeView::kBreakpointMark,
+                                           CodeView::kNextMark) +
+                                         "1000     MVQ R0, 1",
+                                     _, _, _));
 
   // Nothing changed since, so the view didn't.
   in_set_->Changed();
@@ -243,8 +256,9 @@ TEST_F(CodeViewTest, DisassemblyWithoutAMap) {
   EXPECT_THAT(
       GetText(),
       ElementsAre("\"TEST\" disassembly", "   0FFF NOP", "   1000 MVQ.LW R0, 1",
-                  Utf8(U" \u2192 1001 CALL 0005h"), "   1003 JP 0003h",
-                  "   1005 MOV.LW R1, 1234h", "   1007 RET"));
+                  Marks(U' ', CodeView::kNextMark) + "1001 CALL 0005h",
+                  "   1003 JP 0003h", "   1005 MOV.LW R1, 1234h",
+                  "   1007 RET"));
   EXPECT_EQ(GetAttributes()[3], kTextInverse);
 }
 
@@ -254,7 +268,8 @@ TEST_F(CodeViewTest, WordPartwayThroughAnInstructionSelectsIt) {
 
   // CALL's second word.
   view_->ShowAddress({.bank = 0, .address = 0x1002});
-  EXPECT_THAT(GetText(), Contains(Utf8(U" \u2192 1001 CALL 0005h")));
+  EXPECT_THAT(GetText(),
+              Contains(Marks(U' ', CodeView::kNextMark) + "1001 CALL 0005h"));
   EXPECT_EQ(GetAttributes()[3], kTextInverse);
 }
 
@@ -264,7 +279,8 @@ TEST_F(CodeViewTest, DisassemblyWithAMapAndNoSource) {
   EXPECT_THAT(
       GetText(),
       ElementsAre("\"TEST\" disassembly", "   0FFE       NOP",
-                  "   0FFF       NOP", Utf8(U" \u2192 1000 MAIN: MVQ.LW R0, 1"),
+                  "   0FFF       NOP",
+                  Marks(U' ', CodeView::kNextMark) + "1000 MAIN: MVQ.LW R0, 1",
                   "   1001       CALL 0005h", "   1003 STOP: JP 0003h",
                   "   1005 FUNC: MOV.LW R1, 1234h"));
 }
@@ -304,7 +320,7 @@ TEST_F(CodeViewTest, SourceWhileTheOzzyRuns) {
   target_.Clear();
   EXPECT_THAT(GetText(), Contains("   1003     JP STOP"));
   debugger_.Detach();
-  EXPECT_THAT(GetText(), Contains(std::string(CodeView::kNotStoppedText)));
+  EXPECT_THAT(GetText(), Contains(std::string(DebugTarget::kNoneText)));
 }
 
 TEST_F(CodeViewTest, DisassemblyWhileTheOzzyRuns) {
@@ -325,7 +341,7 @@ TEST_F(CodeViewTest, DisassemblyWhileTheOzzyRuns) {
   EXPECT_EQ(GetText(), stopped);
   EXPECT_EQ(GetAttributes()[3], kTextInverse);
   target_.Clear();
-  EXPECT_THAT(GetText(), Contains(std::string(CodeView::kNotStoppedText)));
+  EXPECT_THAT(GetText(), Contains(std::string(DebugTarget::kNoneText)));
 }
 
 TEST_F(CodeViewTest, ModuleWithANewMapOrGone) {
@@ -338,13 +354,15 @@ TEST_F(CodeViewTest, ModuleWithANewMapOrGone) {
   DebugModule module = *debugger_.GetModule(1);
   module.map = std::make_shared<ProgramMap>(*module.map);
   ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
-  EXPECT_THAT(GetText(), Contains(Utf8(U" \u2192 1000     MVQ R0, 1")));
+  EXPECT_THAT(GetText(), Contains(Marks(U' ', CodeView::kNextMark) +
+                                  "1000     MVQ R0, 1"));
 
   // Gone, it shows the next instruction's disassembly.
   debugger_.RemoveModule(1);
-  EXPECT_THAT(GetText(),
-              ElementsAre("Disassembly", _, _,
-                          Utf8(U" \u2192 1000 MVQ.LW R0, 1"), _, _, _));
+  EXPECT_THAT(GetText(), ElementsAre("Disassembly", _, _,
+                                     Marks(U' ', CodeView::kNextMark) +
+                                         "1000 MVQ.LW R0, 1",
+                                     _, _, _));
 }
 
 TEST_F(CodeViewTest, ModuleMovedWithTheSameMap) {
@@ -355,6 +373,17 @@ TEST_F(CodeViewTest, ModuleMovedWithTheSameMap) {
   module.segments.front().address = 0x3000;
   ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
   EXPECT_THAT(GetText(), Contains("   3001     CALL FUNC"));
+}
+
+TEST_F(CodeViewTest, DisassemblyGivesWayToSourceWhenGivenAMap) {
+  Start(/*with_map=*/false);
+  RunTo("\"TEST\"[0:1]");
+  GetText();
+  DebugModule module = *debugger_.GetModule(1);
+  module.map = std::make_shared<ProgramMap>(program_->GetMap());
+  ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
+  EXPECT_THAT(GetText(), Contains(Marks(U' ', CodeView::kNextMark) +
+                                  "1001     CALL FUNC"));
 }
 
 TEST_F(CodeViewTest, NoSourceWhileTheOzzyRuns) {
@@ -378,7 +407,7 @@ TEST_F(CodeViewTest, NoSourceWhileTheOzzyRuns) {
   EXPECT_THAT(GetText(), Contains("No source at 0:2000."));
   target_.Clear();
   debugger_.Detach();
-  EXPECT_THAT(GetText(), Contains(std::string(CodeView::kNotStoppedText)));
+  EXPECT_THAT(GetText(), Contains(std::string(DebugTarget::kNoneText)));
 }
 
 TEST_F(CodeViewTest, SourceReadAgainWhenTheModulesChange) {
@@ -404,9 +433,10 @@ TEST_F(CodeViewTest, FileThatNoLongerReads) {
   GetText();
   ASSERT_TRUE(file_system_.DeleteFile("mem:/main.oza"));
   source_files_.ForgetFiles();
-  EXPECT_THAT(GetText(),
-              ElementsAre("\"TEST\" disassembly", _, _,
-                          Utf8(U" \u2192 1000 MAIN: MVQ.LW R0, 1"), _, _, _));
+  EXPECT_THAT(GetText(), ElementsAre("\"TEST\" disassembly", _, _,
+                                     Marks(U' ', CodeView::kNextMark) +
+                                         "1000 MAIN: MVQ.LW R0, 1",
+                                     _, _, _));
 }
 
 }  // namespace
