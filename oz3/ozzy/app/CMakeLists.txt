@@ -5,6 +5,7 @@
 
 set(oz3_ozzy_app_SOURCE
   app_state_context.h
+  break_state.cc break_state.h
   character_code_point.cc character_code_point.h
   disk_commands.cc disk_commands.h
   error_view.cc error_view.h
@@ -58,6 +59,7 @@ set(oz3_ozzy_app_LIBS
 )
 set(oz3_ozzy_app_TEST_SOURCE
   app_state_testing.h
+  break_state_test.cc
   character_code_point_test.cc
   disk_commands_test.cc
   error_view_test.cc

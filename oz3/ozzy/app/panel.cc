@@ -91,6 +91,12 @@ Panel::~Panel() = default;
 
 void Panel::HandleKeys(const FrontendKeys& keys) {
   const View* const focus = views_.GetFocus();
+  if (focus_main_view_) {
+    focus_main_view_ = false;
+    if (IsOpen() && main_view_->TakesKeys()) {
+      views_.SetFocus(main_view_);
+    }
+  }
   bool took_main_view_key = false;
   for (const uint16_t key : keys.typed) {
     if (HandleKey(key)) {
@@ -101,11 +107,19 @@ void Panel::HandleKeys(const FrontendKeys& keys) {
     }
   }
 
-  // In a frame where the typed keys moved focus to another view, key changes
-  // are dropped, so the keys that moved it (such as the panel key's tap) don't
-  // reach that view. In a frame where they ran a hot key the main view would
-  // have had, its presses are dropped, so it never sees that key, but its
-  // releases still reach it, so no key it holds stays held.
+  // A main view left with focus while it takes no keys, as when a modal view
+  // closed gives focus back to it, gives it to the prompt while the panel is
+  // open.
+  if (IsOpen() && views_.GetFocus() == main_view_ && !main_view_->TakesKeys()) {
+    views_.SetFocus(&prompt_view_);
+  }
+
+  // In a frame where focus moved to another view, key changes are dropped, so
+  // the keys that moved it (such as the panel key's tap, or the hot key that
+  // asked for the main view's focus) don't reach that view. In a frame where
+  // they ran a hot key the main view would have had, its presses are dropped,
+  // so it never sees that key, but its releases still reach it, so no key it
+  // holds stays held.
   if (views_.GetFocus() != focus) {
     return;
   }
@@ -211,6 +225,12 @@ void Panel::SetOpen(bool open) {
   // focus.
   views_.SetToolViewsShown(open);
   views_.SetFocus(open ? &prompt_view_ : main_view_);
+}
+
+void Panel::MoveFocusOffMainView() {
+  if (IsOpen() && views_.GetFocus() == main_view_) {
+    views_.SetFocus(&prompt_view_);
+  }
 }
 
 //------------------------------------------------------------------------------

@@ -27,6 +27,7 @@
 #include "gb/cli/run_command_line.h"
 #include "gb/file/file_system.h"
 #include "gb/file/path.h"
+#include "oz3/ozzy/app/break_state.h"
 #include "oz3/ozzy/app/off_state.h"
 #include "oz3/ozzy/app/on_state.h"
 #include "oz3/ozzy/app/run_state.h"
@@ -318,6 +319,7 @@ void OzzyApp::StartStates() {
   states_->Register<OffState>();
   states_->Register<OnState>();
   states_->Register<RunState>();
+  states_->Register<BreakState>();
 
   // The Ozzy powers on as the app starts, in an update of no time, which runs
   // nothing.

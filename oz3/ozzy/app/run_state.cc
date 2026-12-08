@@ -10,6 +10,7 @@
 
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
+#include "oz3/ozzy/app/break_state.h"
 #include "oz3/ozzy/app/off_state.h"
 
 namespace oz3 {
@@ -39,8 +40,13 @@ void RunState::OnUpdate(absl::Duration delta_time) {
   stats_->time += delta_time;
   stats_->cycles += result.cycles;
   UpdateSpeed();
+
+  // A power request replaces or ends the Ozzy, which ends a stop in the same
+  // run.
   if (result.power_request.has_value()) {
     DoPowerRequest(*result.power_request);
+  } else if (result.stopped) {
+    ChangeState<BreakState>();
   }
 }
 

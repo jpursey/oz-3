@@ -5,6 +5,7 @@
 
 #include "oz3/ozzy/app/on_state.h"
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -12,10 +13,20 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "oz3/debugger/debugger.h"
+#include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/off_state.h"
 #include "oz3/ozzy/app/run_state.h"
+#include "oz3/ozzy/ui/keys.h"
 
 namespace oz3 {
+
+namespace {
+
+// The hot key that stops the Ozzy.
+constexpr uint16_t kBreakKey = CtrlKey('B') | kKeyAlt;
+
+}  // namespace
 
 absl::Status PowerOnHost(OzzyHost* host) {
   if (const absl::Status status = host->PowerOn(); !status.ok()) {
@@ -50,6 +61,16 @@ void OnState::OnEnter() {
           .summary = "Powers the Ozzy off, then on.",
           .run = std::bind_front(&OnState::RunRestart, this),
       })));
+  command_registrations_.push_back(
+      commands->Register(std::make_unique<CommandDef>(CommandDef{
+          .name = "break",
+          .usage = "break",
+          .summary =
+              "Stops the Ozzy before the next instruction any core runs.",
+          .description = "Ctrl+Alt+B stops it with the panel open or closed.",
+          .hot_keys = {{.key = kBreakKey, .always = true}},
+          .run = std::bind_front(&OnState::RunBreak, this),
+      })));
   ChangeChildState<RunState>();
 }
 
@@ -75,6 +96,9 @@ absl::Status OnState::PowerOn() {
 }
 
 void OnState::PowerOff() {
+  // A resume that asked for the machine view's focus ends with the Ozzy, so the
+  // panel is left as it is.
+  panel_->CancelFocusMainView();
   if (!host_->IsOn()) {
     return;
   }
@@ -85,6 +109,18 @@ void OnState::PowerOff() {
 absl::StatusOr<std::string> OnState::RunOff(const CommandArgs&) {
   ChangeState<OffState>();
   return "The Ozzy is off.";
+}
+
+absl::StatusOr<std::string> OnState::RunBreak(const CommandArgs&) {
+  if (!host_->IsOn()) {
+    return absl::FailedPreconditionError("The Ozzy is off.");
+  }
+  Debugger* const debugger = host_->GetDebugger();
+  if (!debugger->GetStops().empty()) {
+    return absl::FailedPreconditionError("The Ozzy is stopped already.");
+  }
+  debugger->BreakAll();
+  return std::string();
 }
 
 absl::StatusOr<std::string> OnState::RunRestart(const CommandArgs&) {

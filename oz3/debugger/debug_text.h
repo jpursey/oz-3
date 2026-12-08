@@ -51,6 +51,10 @@ std::string FormatLocation(const DebugLocation& location);
 // printable ASCII, is written as an absolute address (0:1200).
 std::string FormatAddress(const Debugger& debugger, DebugAddress address);
 
+// Returns why each core in `stops` stopped ("core 0 at breakpoint 2, core 2
+// stepped, core 3 at a break"), or empty if there are none.
+std::string FormatStops(const DebugStops& stops);
+
 }  // namespace oz3
 
 #endif  // OZ3_DEBUGGER_DEBUG_TEXT_H_

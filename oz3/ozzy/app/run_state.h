@@ -27,7 +27,7 @@ namespace oz3 {
 // it has run for a second, it measures the speed each second, which is the
 // status's part. A program's shutdown logs its exit code and changes to
 // OffState, and its restart restarts OnState (see OnState::Restart), and logs
-// it.
+// it. A stop in the debugger changes to BreakState.
 class RunState final : public gb::GameState {
  public:
   // The most time an update runs the Ozzy for.

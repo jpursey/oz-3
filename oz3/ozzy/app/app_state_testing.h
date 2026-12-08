@@ -23,6 +23,7 @@
 #include "gtest/gtest.h"
 #include "oz3/disk/faulty_file_protocol.h"
 #include "oz3/ozzy/app/app_state_context.h"
+#include "oz3/ozzy/app/break_state.h"
 #include "oz3/ozzy/app/machine_view.h"
 #include "oz3/ozzy/app/off_state.h"
 #include "oz3/ozzy/app/on_state.h"
@@ -51,6 +52,33 @@ inline constexpr std::string_view kStateTestShutDownWithMinus3 = R"---(
     .STACK 0
     OUT.ID 0, 0FFFD0001h
     HALT
+)---";
+
+// Asks the debug port to break core 0, then calls a function, and loops. Core 0
+// stops at 100Bh, steps to 100Dh, 100Fh (MVQ R0, 1), and 1010h (CALL), whose
+// function is at 1015h, and returns to 1012h (MVQ R0, 2), before the loop at
+// 1013h.
+inline constexpr std::string_view kStateTestBreakThenCall = R"---(
+    .STACK 16
+        MVQ R1, 0
+    start:
+        OUTS.ID 5, 00010003h
+        JC NS, start
+    core:
+        OUTS.IW 5, R1
+        JC NS, core
+    wait:
+        TSTP.I 5
+        JC S, wait
+        MVQ R0, 1
+        CALL function
+        MVQ R0, 2
+    loop:
+        JP loop
+    function:
+        MVQ R2, 3
+        MVQ R2, 4
+        RET
 )---";
 
 // Tests of the app's states, on a state machine whose context the test fills
@@ -88,6 +116,7 @@ class AppStateTest : public ::testing::Test {
     states_->Register<OffState>();
     states_->Register<OnState>();
     states_->Register<RunState>();
+    states_->Register<BreakState>();
   }
 
   // Creates the host with drive A: holding kStateTestImagePath, and the state

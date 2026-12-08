@@ -1044,14 +1044,23 @@ What follows from it:
   for a loader that is the default one and has no other map.
 - **Break mode** is `BreakState`, a child of `OnState` (see The app's
   structure), in its own files. Its contract is the host, for the debugger and
-  the processor, and the panel, view set, command registry, log, and machine
-  view. As it enters, it writes where each core that stopped is to the log,
-  without showing the log, pauses the machine view, opens the panel, and
-  registers its commands and hot keys through `CommandRegistration`; as it
-  exits, it drops them, and closes the panel if it opened it. `continue` and
-  the steps arm the debugger and change to `RunState`, which runs the Ozzy
-  until the next stop. `break` is `OnState`'s, as it applies while the Ozzy
-  runs.
+  the processor, and the panel, command registry, log, machine view, and the
+  status's part. As it enters, it writes where each core that stopped is to the
+  log, without showing the log, pauses the machine view, opens the panel if it
+  is closed, and registers its commands and hot keys through
+  `CommandRegistration`; as it exits, it drops them. `continue` and the steps
+  arm the debugger and change to `RunState`, which runs the Ozzy until the next
+  stop. Neither closes the panel: once open, it stays open until it is closed by
+  hand, and nothing tracks what opened it. Each resume also asks the panel to
+  give the machine view focus once it takes keys
+  (`Panel::FocusMainViewOnceItTakesKeys`), which the panel settles as it takes
+  the next frame's keys: if the Ozzy ran on, the machine view takes keys and
+  gets focus, and if the step stopped again, it is paused, and focus stays. A
+  stop moves focus off the paused machine view to the prompt
+  (`MoveFocusOffMainView`). Power changes move no focus. A restart leaves the
+  new Ozzy unstopped, so at its next update `BreakState` changes to `RunState`,
+  leaving the panel as it is. `break` is `OnState`'s, as it applies while the
+  Ozzy runs.
 - **Hot keys while the panel is closed:** a hot key is the panel's while the
   panel is open, or while the main view takes no keys, as when the Ozzy is
   stopped. While the Ozzy has the keys, only a hot key marked for it
@@ -1348,12 +1357,12 @@ Depends on: CL18.
 - Unit tests: the lexer's new symbols and integers, `Text`, and the panel's
   hot keys with a main view that takes keys and one that doesn't.
 
-### CL9 [ ] ozzy/app, manual: Break mode and stepping
+### CL9 [x] ozzy/app, manual: Break mode and stepping
 
 Depends on: CL8, CL19, CL21.
 
 - `BreakState`, in its own files, and the status's stop. Without the views
-  yet, a stop shows where it is in the log.
+  yet, a stop writes where it is to the log, without showing the log.
 - `break`, registered by `OnState`, and `continue`, `step`, `over`, `out`, and
   `core`, by `BreakState`, with their hot keys.
 - Manual: a Debugging section in Ozzy Computer, with stops and stepping.
