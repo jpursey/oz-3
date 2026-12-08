@@ -1491,22 +1491,30 @@ Depends on: CL9 (and CL22 only by the stack).
 
 Depends on: CL23 (and CL11 for the view framework).
 
-- `DebugTarget` (`debug_target.h`): what the debugger's views show, which
-  each reads at its `Update`: the debugger and the processor while the Ozzy
-  is stopped (live), the last stop while it runs on (frozen), or none. Its
-  owner sets it with `SetLive`, `Freeze`, and `Clear`.
-- `RegistersView`, reading a `DebugTarget`: the current core's registers,
-  flags, banks, and state, and where each other core is, while live; the
-  last lines it read, faint, while frozen; and `The Ozzy isn't stopped.`
-  with none. Nothing constructs it outside its tests until CL12.
+- `DebugTarget` (`debug_target.h`): the Ozzy as the debugger's views see it,
+  which each reads at its `Update`: off, running, or stopped in the debugger
+  (the only state with the debugger and the processor), and the current core.
+  Its owner sets it with `SetOff`, `SetRunning`, `SetStopped`, and `EndStop`
+  (which leaves an Ozzy that is off, off), and updates the views each time it
+  sets the Ozzy off.
+- `IsBetweenInstructions` (`debug_text.h`), on the same split as
+  `FormatCoreState`: a core before an instruction, idle, or waiting.
+- `RegistersView`, reading a `DebugTarget`: the current core's state,
+  registers, flags, and banks, the registers four to a row where its width
+  allows and otherwise two. At a stop it reads them, with `????` for a core
+  that isn't between instructions; while the Ozzy runs on it keeps them,
+  faint; and off, or running before a stop, it shows `????`, faint. Nothing
+  constructs it outside its tests until CL12. Left and Right, a core of its
+  own, and scrolling are CL31.
 
 **Verify**
 - Standard checks.
-- Unit tests, with `view_testing.h`: the registers view's text at a stop, with
-  one core and with several, cores partway through an instruction, and each
-  core as the current one; faint while frozen, and live again at the next
-  stop; and its one line with none. A `DebugTarget` made live, frozen (only
-  from live), and none.
+- Unit tests, with `view_testing.h`: the registers view off and running before
+  a stop, at a stop in both layouts, its preferred size by width, a core
+  partway through an instruction and an idle one, faint while running on and
+  read again at the next stop, and back to `????` when off. A `DebugTarget`
+  off, running, and stopped, and a stop that ends after off.
+  `IsBetweenInstructions` with `FormatCoreState`'s tests.
 
 ### CL12 [ ] ozzy/app, manual: The registers view
 

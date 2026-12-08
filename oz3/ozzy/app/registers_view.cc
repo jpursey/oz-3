@@ -7,8 +7,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <iterator>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -34,12 +34,12 @@ constexpr Flag kFlags[] = {
     {CpuCore::I, 'I'}, {CpuCore::W, 'W'}, {CpuCore::N, 'N'},
 };
 
-// The registers the view writes, two to a line.
-constexpr int kRegisterPairs[][2] = {
-    {CpuCore::R0, CpuCore::R1}, {CpuCore::R2, CpuCore::R3},
-    {CpuCore::R4, CpuCore::R5}, {CpuCore::R6, CpuCore::R7},
-    {CpuCore::IP, CpuCore::SP}, {CpuCore::FP, CpuCore::MB},
-    {CpuCore::BC, CpuCore::BS}, {CpuCore::BD, CpuCore::BE},
+// The registers the view writes, in order, two or four to a row.
+constexpr int kRegisters[] = {
+    CpuCore::R0, CpuCore::R1, CpuCore::R2, CpuCore::R3,
+    CpuCore::R4, CpuCore::R5, CpuCore::R6, CpuCore::R7,
+    CpuCore::IP, CpuCore::SP, CpuCore::FP, CpuCore::MB,
+    CpuCore::BC, CpuCore::BS, CpuCore::BD, CpuCore::BE,
 };
 
 // Returns the flags of `st` as the view writes them.
@@ -55,85 +55,104 @@ std::string FormatFlags(uint16_t st) {
 }  // namespace
 
 RegistersView::RegistersView(const DebugTarget* target)
-    : View("registers"),
-      target_(target),
-      lines_({std::string(kNotStoppedText)}) {}
+    : View("registers"), target_(target) {}
 
 void RegistersView::Update() {
-  switch (target_->GetMode()) {
-    case DebugTarget::Mode::kNone:
-      SetFaint(false);
-      SetLines({std::string(kNotStoppedText)});
+  switch (target_->GetState()) {
+    case DebugTarget::State::kOff:
+      Show({.core = target_->GetCore(), .where = "off"});
       return;
-    case DebugTarget::Mode::kLive:
-      SetFaint(false);
-      SetLines(ReadLines());
+    case DebugTarget::State::kRunning:
+      if (shown_.read) {
+        Shown kept = shown_;
+        kept.faint = true;
+        Show(std::move(kept));
+      } else {
+        Show({.core = target_->GetCore(), .where = "running"});
+      }
       return;
-    case DebugTarget::Mode::kFrozen:
-      SetFaint(true);
+    case DebugTarget::State::kStopped:
+      Show(ReadStop());
       return;
   }
 }
 
-std::vector<std::string> RegistersView::ReadLines() const {
-  const Processor& processor = *target_->GetProcessor();
-  const Debugger& debugger = *target_->GetDebugger();
-  const int current = target_->GetCore();
-  const CpuCore& core = *processor.GetCore(current);
-  std::vector<std::string> lines = {
-      absl::StrCat("Core ", current, ": ", FormatCoreState(debugger, core))};
-  CpuCore::Registers r;
-  core.GetRegisters(r);
-  for (const auto& [left, right] : kRegisterPairs) {
-    lines.push_back(absl::StrFormat("%s %04X  %s %04X",
-                                    CpuCore::GetWordRegName(left), r[left],
-                                    CpuCore::GetWordRegName(right), r[right]));
+RegistersView::Shown RegistersView::ReadStop() const {
+  const Processor* const processor = target_->GetProcessor();
+  const Debugger* const debugger = target_->GetDebugger();
+  const int index = target_->GetCore();
+  const CpuCore* const core = processor->GetCore(index);
+  Shown shown = {.core = index,
+                 .where = FormatCoreState(*debugger, *core),
+                 .read = true,
+                 .faint = false};
+  if (IsBetweenInstructions(*core)) {
+    CpuCore::Registers registers;
+    core->GetRegisters(registers);
+    shown.registers = registers;
   }
-  lines.push_back(absl::StrFormat("ST %04X  %s", r[CpuCore::ST],
-                                  FormatFlags(r[CpuCore::ST])));
-  const CpuCore::Banks banks = CpuCore::Banks::FromWord(r[CpuCore::MB]);
+  return shown;
+}
+
+std::vector<std::string> RegistersView::GetLines(bool wide) const {
+  std::vector<std::string> lines = {
+      absl::StrCat("Core ", shown_.core, ": ", shown_.where)};
+  const int per_row = wide ? 4 : 2;
+  for (int first = 0; first < std::ssize(kRegisters); first += per_row) {
+    std::string row;
+    for (int index = first; index < first + per_row; ++index) {
+      const int reg = kRegisters[index];
+      if (index != first) {
+        row += "  ";
+      }
+      absl::StrAppend(&row, CpuCore::GetWordRegName(reg), " ");
+      if (shown_.registers.has_value()) {
+        absl::StrAppendFormat(&row, "%04X", (*shown_.registers)[reg]);
+      } else {
+        row += "????";
+      }
+    }
+    lines.push_back(std::move(row));
+  }
+  if (!shown_.registers.has_value()) {
+    lines.push_back("ST ????  ???????");
+    lines.push_back("Banks C? S? D? E?");
+    return lines;
+  }
+  const uint16_t st = (*shown_.registers)[CpuCore::ST];
+  lines.push_back(absl::StrFormat("ST %04X  %s", st, FormatFlags(st)));
+  const CpuCore::Banks banks =
+      CpuCore::Banks::FromWord((*shown_.registers)[CpuCore::MB]);
   lines.push_back(absl::StrFormat("Banks C%X S%X D%X E%X", banks.code,
                                   banks.stack, banks.data, banks.extra));
-  for (int other = 0; other < processor.GetNumCores(); ++other) {
-    if (other != current) {
-      lines.push_back(
-          absl::StrCat("Core ", other, ": ",
-                       FormatCoreState(debugger, *processor.GetCore(other))));
-    }
-  }
   return lines;
 }
 
-void RegistersView::SetFaint(bool faint) {
-  if (faint_ != faint) {
-    faint_ = faint;
-    Changed();
-  }
-}
-
-void RegistersView::SetLines(std::vector<std::string> lines) {
-  if (lines != lines_) {
-    lines_ = std::move(lines);
+void RegistersView::Show(Shown shown) {
+  if (shown != shown_) {
+    shown_ = std::move(shown);
     Changed();
   }
 }
 
 TextSize RegistersView::GetPreferredTextSize(TextSize max) const {
+  const std::vector<std::string> lines = GetLines(max.columns >= kWideColumns);
   int columns = 0;
-  for (const std::string& line : lines_) {
+  for (const std::string& line : lines) {
     columns = std::max(columns, GetTextCellCount(line));
   }
   return {.columns = std::min(max.columns, columns),
-          .rows = std::min(max.rows, static_cast<int>(lines_.size()))};
+          .rows = std::min(max.rows, static_cast<int>(lines.size()))};
 }
 
 void RegistersView::LayOutText(TextContent& content) const {
-  const int count =
-      std::min(content.size.rows, static_cast<int>(lines_.size()));
+  const std::vector<std::string> lines =
+      GetLines(content.size.columns >= kWideColumns);
+  const int count = std::min(content.size.rows, static_cast<int>(lines.size()));
   for (int row = 0; row < count; ++row) {
-    WriteText(content, {.row = row}, lines_[row]);
+    WriteText(content, {.row = row}, lines[row]);
   }
-  if (faint_) {
+  if (shown_.faint) {
     for (int row = 0; row < content.size.rows; ++row) {
       SetTextAttributes(content, row, kTextFaint);
     }

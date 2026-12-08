@@ -6,6 +6,7 @@
 #include "oz3/ozzy/app/registers_view.h"
 
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -137,22 +138,21 @@ class RegistersViewTest : public ::testing::Test {
     ASSERT_FALSE(debugger_.GetStops().empty());
   }
 
-  // Sets the target live, the processor stopped with `core` the current core,
-  // and updates `view`.
-  void ShowLive(RegistersView& view, int core) {
-    target_.SetLive(&debugger_, processor_, core);
+  // Sets the Ozzy stopped, with `core` the current core, and updates `view`.
+  void ShowStopped(RegistersView& view, int core) {
+    target_.SetStopped(&debugger_, processor_, core);
     view.Update();
   }
 
-  // Sets the target frozen, as the processor runs on, and updates `view`.
-  void ShowFrozen(RegistersView& view) {
-    target_.Freeze();
+  // Ends the stop, as the Ozzy runs on, and updates `view`.
+  void ShowEndStop(RegistersView& view) {
+    target_.EndStop();
     view.Update();
   }
 
-  // Sets the target to none, and updates `view`.
-  void ShowNone(RegistersView& view) {
-    target_.Clear();
+  // Sets the Ozzy off, and updates `view`.
+  void ShowOff(RegistersView& view) {
+    target_.SetOff();
     view.Update();
   }
 
@@ -163,15 +163,28 @@ class RegistersViewTest : public ::testing::Test {
     return registers;
   }
 
-  // Returns the view's rows at its preferred size within 80 by 25, without
-  // trailing spaces.
-  std::vector<std::string> GetText(const RegistersView& view) {
-    std::vector<std::string> rows =
-        GetRows(view.GetText(view.GetPreferredTextSize({80, 25})));
+  // Returns the view's rows at its preferred size within `columns` by 25,
+  // without trailing spaces.
+  std::vector<std::string> GetText(const RegistersView& view,
+                                   int columns = 80) {
+    std::vector<std::string> rows = GetRows(view.GetText(
+        view.GetPreferredTextSize({.columns = columns, .rows = 25})));
     for (std::string& row : rows) {
       row.erase(row.find_last_not_of(' ') + 1);
     }
     return rows;
+  }
+
+  // Returns the attributes of every cell of the view at its preferred size
+  // within 80 by 25.
+  std::vector<uint8_t> GetAttributes(const RegistersView& view) {
+    const TextContent& text =
+        view.GetText(view.GetPreferredTextSize({.columns = 80, .rows = 25}));
+    std::vector<uint8_t> attributes;
+    for (int row = 0; row < text.size.rows; ++row) {
+      absl::c_copy(GetRowAttributes(text, row), std::back_inserter(attributes));
+    }
+    return attributes;
   }
 
   Debugger debugger_;
@@ -189,27 +202,78 @@ TEST_F(RegistersViewTest, Properties) {
   EXPECT_EQ(view.GetBorder(), ViewBorder::kNone);
   EXPECT_FALSE(view.IsModal());
   EXPECT_FALSE(view.TakesKeys());
-
-  // With no stop, it says so.
-  EXPECT_EQ(view.GetPreferredTextSize({.columns = 80, .rows = 25}),
-            (TextSize{.columns = 23, .rows = 1}));
-  EXPECT_THAT(GetText(view), ElementsAre("The Ozzy isn't stopped."));
 }
 
-TEST_F(RegistersViewTest, OneCoreAtAStop) {
+TEST_F(RegistersViewTest, OffShowsNoValuesFaint) {
+  RegistersView view(&target_);
+  view.Update();
+  EXPECT_THAT(GetText(view),
+              ElementsAre("Core 0: off", "R0 ????  R1 ????  R2 ????  R3 ????",
+                          "R4 ????  R5 ????  R6 ????  R7 ????",
+                          "IP ????  SP ????  FP ????  MB ????",
+                          "BC ????  BS ????  BD ????  BE ????",
+                          "ST ????  ???????", "Banks C? S? D? E?"));
+  EXPECT_THAT(GetAttributes(view), Each(kTextFaint));
+  EXPECT_THAT(
+      GetText(view, RegistersView::kWideColumns - 1),
+      ElementsAre("Core 0: off", "R0 ????  R1 ????", "R2 ????  R3 ????",
+                  "R4 ????  R5 ????", "R6 ????  R7 ????", "IP ????  SP ????",
+                  "FP ????  MB ????", "BC ????  BS ????", "BD ????  BE ????",
+                  "ST ????  ???????", "Banks C? S? D? E?"));
+}
+
+TEST_F(RegistersViewTest, RunningBeforeAStopShowsNoValuesFaint) {
+  RegistersView view(&target_);
+  target_.SetRunning();
+  view.Update();
+  const std::vector<std::string> rows = GetText(view);
+  ASSERT_EQ(rows.size(), 7);
+  EXPECT_EQ(rows[0], "Core 0: running");
+  EXPECT_EQ(rows[1], "R0 ????  R1 ????  R2 ????  R3 ????");
+  EXPECT_THAT(GetAttributes(view), Each(kTextFaint));
+}
+
+TEST_F(RegistersViewTest, StoppedFourToARow) {
   Start(1, kSetProgram);
   RunToLabel("STOP");
   RegistersView view(&target_);
-  ShowLive(view, 0);
+  ShowStopped(view, 0);
 
   const CpuCore::Registers r = GetRegisters(0);
   const CpuCore::Banks banks = CpuCore::Banks::FromWord(r[CpuCore::MB]);
   const std::vector<std::string> rows = GetText(view);
-  ASSERT_EQ(rows.size(), 11);
+  ASSERT_EQ(rows.size(), 7);
   EXPECT_THAT(rows[0], ContainsRegex(absl::StrFormat(
                            "^Core 0: at \"TEST\"\\[STOP\\] \\(%X:%04X\\), "
                            "[^:]*:15$",
                            banks.code, r[CpuCore::BC] + r[CpuCore::IP])));
+  EXPECT_THAT(
+      std::vector<std::string>(rows.begin() + 1, rows.end()),
+      ElementsAre(
+          "R0 0001  R1 0002  R2 0003  R3 0004",
+          "R4 0005  R5 0006  R6 0007  R7 0008",
+          absl::StrFormat("IP %04X  SP %04X  FP %04X  MB %04X", r[CpuCore::IP],
+                          r[CpuCore::SP], r[CpuCore::FP], r[CpuCore::MB]),
+          absl::StrFormat("BC %04X  BS %04X  BD %04X  BE %04X", r[CpuCore::BC],
+                          r[CpuCore::BS], r[CpuCore::BD], r[CpuCore::BE]),
+          "ST 0011  Z---I--",
+          absl::StrFormat("Banks C%X S%X D%X E%X", banks.code, banks.stack,
+                          banks.data, banks.extra)));
+  EXPECT_THAT(GetAttributes(view), Each(0));
+}
+
+TEST_F(RegistersViewTest, StoppedTwoToARow) {
+  Start(1, kSetProgram);
+  RunToLabel("STOP");
+  RegistersView view(&target_);
+  ShowStopped(view, 0);
+
+  const CpuCore::Registers r = GetRegisters(0);
+  const CpuCore::Banks banks = CpuCore::Banks::FromWord(r[CpuCore::MB]);
+  const std::vector<std::string> rows =
+      GetText(view, RegistersView::kWideColumns - 1);
+  ASSERT_EQ(rows.size(), 11);
+  EXPECT_THAT(rows[0], ContainsRegex("^Core 0: at \"TEST\"\\[STOP\\] "));
   EXPECT_THAT(
       std::vector<std::string>(rows.begin() + 1, rows.end()),
       ElementsAre(
@@ -224,7 +288,36 @@ TEST_F(RegistersViewTest, OneCoreAtAStop) {
                           banks.data, banks.extra)));
 }
 
-TEST_F(RegistersViewTest, SeveralCores) {
+TEST_F(RegistersViewTest, LaysOutForItsSize) {
+  RegistersView view(&target_);
+  view.Update();
+
+  // Four to a row where they fit, and otherwise two.
+  EXPECT_EQ(view.GetPreferredTextSize({.columns = 80, .rows = 25}),
+            (TextSize{.columns = RegistersView::kWideColumns, .rows = 7}));
+  EXPECT_EQ(view.GetPreferredTextSize(
+                {.columns = RegistersView::kWideColumns - 1, .rows = 25}),
+            (TextSize{.columns = 17, .rows = 11}));
+  EXPECT_EQ(view.GetPreferredTextSize({.columns = 10, .rows = 5}),
+            (TextSize{.columns = 10, .rows = 5}));
+  EXPECT_THAT(GetRows(view.GetText({.columns = 8, .rows = 3})),
+              ElementsAre("Core 0: ", "R0 ???? ", "R2 ???? "));
+  EXPECT_THAT(GetRows(view.GetText(
+                  {.columns = RegistersView::kWideColumns, .rows = 2})),
+              ElementsAre("Core 0: off                       ",
+                          "R0 ????  R1 ????  R2 ????  R3 ????"));
+
+  // A stop's first line can be wider.
+  Start(1, kSetProgram);
+  RunToLabel("STOP");
+  ShowStopped(view, 0);
+  const std::vector<std::string> rows = GetText(view);
+  ASSERT_GT(static_cast<int>(rows[0].size()), RegistersView::kWideColumns);
+  EXPECT_EQ(view.GetPreferredTextSize({.columns = 80, .rows = 25}),
+            (TextSize{.columns = static_cast<int>(rows[0].size()), .rows = 7}));
+}
+
+TEST_F(RegistersViewTest, OnlyACoreBetweenInstructionsHasValues) {
   // Core 1 counts too, in bank 1, so it runs on while core 0 is stopped, and
   // it is partway through an instruction, as it runs ahead of the processor.
   // Core 2 never started.
@@ -233,54 +326,29 @@ TEST_F(RegistersViewTest, SeveralCores) {
   RunToLabel("LOOP");
   const CpuCore* const core_1 = processor_->GetCore(1);
   ASSERT_EQ(core_1->GetState(), CpuCore::State::kRunInstruction);
-  const std::string core_1_at =
-      absl::StrFormat("Core 1: partway through the instruction at 1:%04X",
-                      core_1->GetInstructionAddress());
   RegistersView view(&target_);
-  ShowLive(view, 0);
-  std::vector<std::string> rows = GetText(view);
-  ASSERT_EQ(rows.size(), 13);
-  EXPECT_THAT(rows[0], ContainsRegex("^Core 0: at \"TEST\"\\[LOOP\\] "));
-  EXPECT_EQ(rows[11], core_1_at);
-  EXPECT_EQ(rows[12], "Core 2: idle");
 
-  // Core 1 as the current core, its IP past the instruction it is in.
-  const CpuCore::Registers r = GetRegisters(1);
-  ShowLive(view, 1);
-  rows = GetText(view);
-  ASSERT_EQ(rows.size(), 13);
-  EXPECT_EQ(rows[0], core_1_at);
-  EXPECT_EQ(rows[5], absl::StrFormat("IP %04X  SP %04X", r[CpuCore::IP],
-                                     r[CpuCore::SP]));
-  EXPECT_THAT(rows[10], ContainsRegex("^Banks C1 "));
-  EXPECT_THAT(rows[11], ContainsRegex("^Core 0: at \"TEST\"\\[LOOP\\] "));
-  EXPECT_EQ(rows[12], "Core 2: idle");
+  // Partway through an instruction, it has no values, and isn't faint.
+  ShowStopped(view, 1);
+  EXPECT_THAT(
+      GetText(view),
+      ElementsAre(
+          absl::StrFormat("Core 1: partway through the instruction at 1:%04X",
+                          core_1->GetInstructionAddress()),
+          "R0 ????  R1 ????  R2 ????  R3 ????",
+          "R4 ????  R5 ????  R6 ????  R7 ????",
+          "IP ????  SP ????  FP ????  MB ????",
+          "BC ????  BS ????  BD ????  BE ????", "ST ????  ???????",
+          "Banks C? S? D? E?"));
+  EXPECT_THAT(GetAttributes(view), Each(0));
 
-  // Core 2 as the current core.
-  ShowLive(view, 2);
-  rows = GetText(view);
-  ASSERT_EQ(rows.size(), 13);
-  EXPECT_EQ(rows[0], "Core 2: idle");
-  EXPECT_EQ(rows[1], "R0 0000  R1 0000");
-  EXPECT_EQ(rows[12], core_1_at);
-}
-
-TEST_F(RegistersViewTest, PreferredSizeIsTheLines) {
-  Start(2, kSetProgram);
-  RunToLabel("STOP");
-  RegistersView view(&target_);
-  ShowLive(view, 1);
-
-  // The widest line is core 0's.
+  // Idle, it has its values.
+  ShowStopped(view, 2);
   const std::vector<std::string> rows = GetText(view);
-  ASSERT_EQ(rows.size(), 12);
-  EXPECT_EQ(
-      view.GetPreferredTextSize({.columns = 80, .rows = 25}),
-      (TextSize{.columns = static_cast<int>(rows[11].size()), .rows = 12}));
-  EXPECT_EQ(view.GetPreferredTextSize({.columns = 10, .rows = 5}),
-            (TextSize{.columns = 10, .rows = 5}));
-  EXPECT_THAT(GetRows(view.GetText({.columns = 8, .rows = 2})),
-              ElementsAre("Core 1: ", "R0 0000 "));
+  ASSERT_EQ(rows.size(), 7);
+  EXPECT_EQ(rows[0], "Core 2: idle");
+  EXPECT_EQ(rows[1], "R0 0000  R1 0000  R2 0000  R3 0000");
+  EXPECT_EQ(rows[5], "ST 0000  -------");
 }
 
 TEST_F(RegistersViewTest, ChangesOnlyWhenTheTextDiffers) {
@@ -289,15 +357,19 @@ TEST_F(RegistersViewTest, ChangesOnlyWhenTheTextDiffers) {
   RegistersView view(&target_);
   ViewInSet in_set(&view);
   in_set.Changed();
-  ShowLive(view, 0);
+
+  // Off at first, as it was created.
+  view.Update();
+  EXPECT_FALSE(in_set.Changed());
+  ShowStopped(view, 0);
   EXPECT_TRUE(in_set.Changed());
   view.Update();
   EXPECT_FALSE(in_set.Changed());
-  ShowLive(view, 0);
+  ShowStopped(view, 0);
   EXPECT_FALSE(in_set.Changed());
-  ShowLive(view, 1);
+  ShowStopped(view, 1);
   EXPECT_TRUE(in_set.Changed());
-  ShowLive(view, 0);
+  ShowStopped(view, 0);
   in_set.Changed();
 
   // A step changes core 0's registers, which the next Update shows.
@@ -307,49 +379,49 @@ TEST_F(RegistersViewTest, ChangesOnlyWhenTheTextDiffers) {
   EXPECT_FALSE(in_set.Changed());
   view.Update();
   EXPECT_TRUE(in_set.Changed());
-  EXPECT_EQ(GetText(view)[1], "R0 0001  R1 0000");
-
-  ShowNone(view);
-  EXPECT_TRUE(in_set.Changed());
-  EXPECT_THAT(GetText(view), ElementsAre("The Ozzy isn't stopped."));
+  EXPECT_EQ(GetText(view)[1], "R0 0001  R1 0000  R2 0000  R3 0000");
 }
 
-TEST_F(RegistersViewTest, FrozenKeepsTheStopFaint) {
+TEST_F(RegistersViewTest, RunningKeepsTheStopFaintUntilOff) {
   Start(1, kCountProgram);
   RunToLabel("LOOP");
   RegistersView view(&target_);
   ViewInSet in_set(&view);
-  ShowLive(view, 0);
+  ShowStopped(view, 0);
   const std::vector<std::string> stopped = GetText(view);
   in_set.Changed();
 
-  // Frozen, the lines stay as they were, faint, as the processor runs on.
-  ShowFrozen(view);
+  // Running, the lines stay as they were, faint, as the processor runs on.
+  ShowEndStop(view);
   EXPECT_TRUE(in_set.Changed());
   debugger_.Continue();
   processor_->Execute(100);
   view.Update();
-  EXPECT_EQ(GetText(view), stopped);
-  const TextContent& text =
-      view.GetText(view.GetPreferredTextSize({.columns = 80, .rows = 25}));
-  for (int row = 0; row < text.size.rows; ++row) {
-    EXPECT_THAT(GetRowAttributes(text, row), Each(kTextFaint)) << row;
-  }
-  ShowFrozen(view);
   EXPECT_FALSE(in_set.Changed());
+  EXPECT_EQ(GetText(view), stopped);
+  EXPECT_THAT(GetAttributes(view), Each(kTextFaint));
 
-  // The next stop is live again, and not faint.
+  // The next stop is read again, and not faint.
   RunToLabel("LOOP");
-  ShowLive(view, 0);
+  ShowStopped(view, 0);
   EXPECT_TRUE(in_set.Changed());
-  EXPECT_THAT(GetRowAttributes(view.GetText({.columns = 16, .rows = 1}), 0),
-              Each(0));
+  EXPECT_THAT(GetAttributes(view), Each(0));
 
-  // With no stop, it says so, not faint.
-  ShowNone(view);
-  EXPECT_THAT(GetText(view), ElementsAre("The Ozzy isn't stopped."));
-  EXPECT_THAT(GetRowAttributes(view.GetText({.columns = 23, .rows = 1}), 0),
-              Each(0));
+  // Off, it has no values again, and running on doesn't bring them back.
+  ShowEndStop(view);
+  ShowOff(view);
+  EXPECT_TRUE(in_set.Changed());
+  std::vector<std::string> rows = GetText(view);
+  ASSERT_EQ(rows.size(), 7);
+  EXPECT_EQ(rows[0], "Core 0: off");
+  EXPECT_EQ(rows[1], "R0 ????  R1 ????  R2 ????  R3 ????");
+  EXPECT_THAT(GetAttributes(view), Each(kTextFaint));
+  target_.SetRunning();
+  view.Update();
+  rows = GetText(view);
+  ASSERT_EQ(rows.size(), 7);
+  EXPECT_EQ(rows[0], "Core 0: running");
+  EXPECT_EQ(rows[1], "R0 ????  R1 ????  R2 ????  R3 ????");
 }
 
 }  // namespace
