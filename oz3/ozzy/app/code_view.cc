@@ -183,6 +183,10 @@ void CodeView::ShowNothing() {
     return;
   }
   content_ = Content::kNothing;
+  selected_address_ = {};
+  selected_line_ = 0;
+  top_address_ = {};
+  top_line_ = 0;
   ClearSource();
   ClearDisassembly();
   Changed();
@@ -329,10 +333,6 @@ void CodeView::Update() {
   // restart powers on may not load it again.
   if (target_->GetState() == DebugTarget::State::kOff) {
     ShowNothing();
-    selected_address_ = {};
-    selected_line_ = 0;
-    top_address_ = {};
-    top_line_ = 0;
   }
   const std::optional<DebugAddress> next = ReadNextAddress();
   if (next != next_) {
