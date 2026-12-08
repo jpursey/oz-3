@@ -46,7 +46,7 @@ void DebuggerViews::Show(const Debugger* debugger, const Processor* processor,
   SetOpen(true);
 }
 
-void DebuggerViews::SetCore(int core) { target_.core = core; }
+void DebuggerViews::SetCore(int core) { target_.SetCore(core); }
 
 void DebuggerViews::Freeze() { target_.Freeze(); }
 
