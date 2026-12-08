@@ -57,8 +57,8 @@ std::string DescribeAddress(const Debugger& debugger, DebugAddress address) {
 }
 
 // Returns where `core` is, for the user: at an address while it is stopped
-// before an instruction, or else idle, waiting, or running (partway through
-// an instruction or an interrupt's start).
+// before an instruction, or else idle, waiting, or running (partway through an
+// instruction or an interrupt's start).
 std::string DescribeCore(const Debugger& debugger, const CpuCore& core) {
   const CpuCore::State state = core.GetState();
   if (state == CpuCore::State::kTrap) {
@@ -96,8 +96,8 @@ void BreakState::OnEnter() {
   }
   status_part_->text = absl::StrCat(", stopped", why);
 
-  // The log says where each core that stopped is, until views show it. It
-  // isn't shown, so the stop shows no view but the panel.
+  // The log says where each core that stopped is, until views show it. It isn't
+  // shown, so the stop shows no view but the panel.
   const Processor* const processor = host_->GetOzzy()->GetProcessor();
   std::vector<std::string> lines = {absl::StrCat("Stopped", why)};
   for (const DebugStop& stop : stops) {

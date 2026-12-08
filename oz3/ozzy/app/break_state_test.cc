@@ -37,8 +37,8 @@ constexpr std::string_view kLoop = R"---(
 
 class BreakStateTest : public AppStateTest {
  protected:
-  // Loads `program` on core 0 at the first power on, leaving the Ozzys of
-  // later ones to boot as they would.
+  // Loads `program` on core 0 at the first power on, leaving the Ozzys of later
+  // ones to boot as they would.
   void LoadAtFirstPowerOn(std::string_view program) {
     on_power_on_ = [this, program](Ozzy& ozzy) {
       if (power_on_count_ == 1) {

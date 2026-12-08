@@ -31,11 +31,11 @@ namespace oz3 {
 // without showing the log, and the stop is the status's part. It pauses the
 // machine view, so the Ozzy gets no keys, opens the panel if it is closed, and
 // registers `continue`, `step`, `over`, `out`, and `core`, with their hot keys.
-// The first core that stopped is the current core, which steps run.
-// `continue` and the steps close the panel if this state opened it, and change
-// to RunState. As it exits, it drops its commands, and resumes the machine
-// view. If the Ozzy isn't stopped at an update, as after a restart, it changes
-// to RunState, leaving the panel as it is.
+// The first core that stopped is the current core, which steps run. `continue`
+// and the steps close the panel if this state opened it, and change to
+// RunState. As it exits, it drops its commands, and resumes the machine view.
+// If the Ozzy isn't stopped at an update, as after a restart, it changes to
+// RunState, leaving the panel as it is.
 class BreakState final : public gb::GameState {
  public:
   using Contract =
@@ -53,16 +53,16 @@ class BreakState final : public gb::GameState {
   void OnUpdate(absl::Duration delta_time) override;
 
  private:
-  // Returns an error for a command that needs the Ozzy stopped if it isn't,
-  // as after a restart that the state hasn't left for yet.
+  // Returns an error for a command that needs the Ozzy stopped if it isn't, as
+  // after a restart that the state hasn't left for yet.
   absl::Status ValidateStopped();
 
   // Registers `def` until the state exits.
   void AddCommand(CommandDef def);
 
   // Closes the panel if this state opened it, and changes to RunState, which
-  // runs the Ozzy to its next stop. Returns what the command that resumed
-  // says, which is nothing.
+  // runs the Ozzy to its next stop. Returns what the command that resumed says,
+  // which is nothing.
   absl::StatusOr<std::string> Resume();
 
   // The handlers of the commands, which return what each says.

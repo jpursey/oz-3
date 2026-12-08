@@ -29,12 +29,12 @@ absl::Status PowerOnHost(OzzyHost* host);
 // app_state_context.h), with RunState as its child.
 //
 // As it enters, it powers the Ozzy on (see PowerOnHost), unless it is on
-// already. If that fails, it shows the error and changes to OffState.
-// Otherwise it calls the power on callback, attaches the Ozzy to the machine
-// view, registers `off`, `restart`, and `break` (Ctrl+Alt+B, a hot key with
-// the panel open or closed), and enters RunState. As it exits, it
-// detaches the Ozzy and powers it off, and drops its commands. So everything
-// that exists only while the Ozzy is on is in this state.
+// already. If that fails, it shows the error and changes to OffState. Otherwise
+// it calls the power on callback, attaches the Ozzy to the machine view,
+// registers `off`, `restart`, and `break` (Ctrl+Alt+B, a hot key with the panel
+// open or closed), and enters RunState. As it exits, it detaches the Ozzy and
+// powers it off, and drops its commands. So everything that exists only while
+// the Ozzy is on is in this state.
 class OnState final : public gb::GameState {
  public:
   using Contract =

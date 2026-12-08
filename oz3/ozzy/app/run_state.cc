@@ -40,6 +40,7 @@ void RunState::OnUpdate(absl::Duration delta_time) {
   stats_->time += delta_time;
   stats_->cycles += result.cycles;
   UpdateSpeed();
+
   // A power request replaces or ends the Ozzy, which ends a stop in the same
   // run.
   if (result.power_request.has_value()) {
