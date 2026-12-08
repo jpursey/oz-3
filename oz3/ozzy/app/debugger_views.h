@@ -39,21 +39,24 @@ class DebuggerViews final {
   void SetOpen(bool open);
   bool IsOpen() const { return open_; }
 
-  // Opens the group, and shows `processor`, stopped in `debugger`, with `core`
-  // the current core. Both must outlive the views, or the views must be frozen
-  // or cleared first (see Freeze and Clear).
+  // Sets the Ozzy running, as it powers on.
+  void SetRunning();
+
+  // Opens the group, and sets the Ozzy stopped: `processor`, stopped in
+  // `debugger`, with `core` the current core. Both must outlive the views, or
+  // the stop must end first (see EndStop and SetOff).
   void Show(const Debugger* debugger, const Processor* processor, int core);
 
-  // Makes `core` the current core, while the views show a stop.
+  // Makes `core` the current core, while the Ozzy is stopped.
   void SetCore(int core);
 
-  // Keeps the stop the views show, faint, and drops the processor, as it runs
-  // on.
-  void Freeze();
+  // Sets a stopped Ozzy running, as its stop ends. An Ozzy that is off stays
+  // off.
+  void EndStop();
 
-  // Clears the views of any stop, as the Ozzy is gone, so they say they have
-  // none.
-  void Clear();
+  // Sets the Ozzy off, and updates the views, so none keeps what it showed of
+  // the Ozzy that was on.
+  void SetOff();
 
   // Validates that the views show a stop, which the memory view needs to move,
   // returning an error for the user if not.

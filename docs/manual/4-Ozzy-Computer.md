@@ -386,8 +386,8 @@ Each of the left, right, and bottom is as big as its views want, up to a quarter
 | ------- | ------------------------- | --------------------------------------------------------------------------------------------------------- |
 | status  | The header, in inverse    | Whether the Ozzy is on, its clock rate, its speed over the last second (once one has run) or why it stopped (see [Debugging](#debugging)), and each drive's disk |
 | log     | The bottom, in a Log tab  | What commands said and what the Ozzy did, the last 1000 lines, newest at the bottom; hidden until `view log` or `help` shows it, each of which shows the bottom and selects the log's tab too |
-| registers | The right, in a Debug tab | While the debugger is open, the current core's registers at a stop, and where each core is (see [Debugging](#debugging)) |
-| memory  | The bottom, in a Memory tab, or in the log's tab in the between layout | While the debugger is open, memory from an address at a stop (see [Debugging](#debugging)) |
+| registers | The right, in a Debug tab | While the debugger is open, the current core's registers, read at a stop (see [Debugging](#debugging)) |
+| memory  | The bottom, in a Memory tab, or in the log's tab in the between layout | While the debugger is open, memory from an address, read at a stop (see [Debugging](#debugging)) |
 | prompt  | The footer                | `> ` and the command being typed                                                                          |
 | error   | Over everything, framed   | A command's error, or why a power on failed, until Enter or Escape dismisses it, open panel or not        |
 
@@ -423,25 +423,19 @@ The debugger **stops** the whole Ozzy at once: every core and device, before the
 
 The **debugger** is a group of views in the panel: the registers, in a `Debug` tab on the right, and the memory, on the bottom. The bottom is short in the full layout, so there the memory is in a `Memory` tab of its own, beside the log's, and narrow in the between layout, so there it is in the log's tab, to the left of the log. It is closed at first, and `debug` opens and closes it. A stop opens it if it is closed, and it stays open as the Ozzy runs on, steps, restarts, and powers off, until `debug` closes it. Within it, each view is shown or hidden as `view` last set it, open or closed, and all are shown at first. Opening or closing it changes no other view, area, tab, or focus, and a stop that opens it moves no focus of its own: the right holds nothing else, so it appears with the debugger, unless `area right` hid it.
 
-The **registers** view shows the current core at a stop: where it is, as the log says, its registers in hexadecimal, two to a line, its status flags, and its banks. Then it says where each other core is. The flags are `ZSCOIWN` (see [Flags](2-Specifications.md#flags)), each its letter while set, or `-`, and the banks are the core's `CODE`, `STACK`, `DATA`, and `EXTRA` banks, from `MB`. While the Ozzy runs, it keeps what it showed at the last stop, faint, so the panel doesn't move and the last values stay readable. Before the first stop, and once a restart or power off ends the Ozzy it showed, it says `The Ozzy isn't stopped.` It takes no keys.
+The **registers** view shows the current core: where it is, as the log says, its registers in hexadecimal, its status flags, and its banks. Where the view is wide enough (34 columns), its sixteen registers are four to a row (`R0` to `R3`, `R4` to `R7`, `IP SP FP MB`, and `BC BS BD BE`), and otherwise two. The flags are `ZSCOIWN` (see [Flags](2-Specifications.md#flags)), each its letter while set, or `-`, and the banks are the core's `CODE`, `STACK`, `DATA`, and `EXTRA` banks, from `MB`. It reads them at a stop, when a core between instructions (before one, idle, or waiting) has its values. A core partway through an instruction, starting an interrupt, or returning from one shows `????` in place of each value, as its registers are partway changed. While the Ozzy runs, the view keeps what it showed at the last stop, faint, so the panel doesn't move and the last values stay readable. Before any stop, and once a restart or power off ends the Ozzy it showed, it shows `????` for every value, faint, and says the core is `running` or `off`. It takes no keys.
 
 ```
 Core 0: at "OZOS.SYS"[MAIN+4] (2:1004), kernel.oza:12
-R0 0000  R1 0001
-R2 0000  R3 0000
-R4 0000  R5 0000
-R6 0000  R7 0000
-IP 0004  SP FFF2
-FP 0000  MB 0222
-BC 1000  BS 2000
-BD 3000  BE 0000
+R0 0000  R1 0001  R2 0000  R3 0000
+R4 0000  R5 0000  R6 0000  R7 0000
+IP 0004  SP FFF2  FP 0000  MB 0222
+BC 1000  BS 2000  BD 3000  BE 0000
 ST 0011  Z---I--
 Banks C2 S2 D2 E0
-Core 1: partway through the instruction at "OZOS.SYS"[MAIN@LOOP+2] (2:1012), kernel.oza:42
-Core 2: idle
 ```
 
-The **memory** view shows a bank's memory at a stop, 8 words a row, from an address: each row's address, its words in hexadecimal, and the words' bytes as characters, low byte first, as packed strings are, with a faint `.` for a byte that isn't printable ASCII (20h to 7Eh). So a string of a character a word reads `H.e.l.l.o.`, and a packed one `Hello.`. A word the bank has no memory for is `----`, and a page a device maps, such as the screen's, shows the bank's own words under the map, not the device's. A label in the map of the module that holds a word gets a faint line of its own above the word's row, with the word's address. `mem <location>` shows memory from a location (see below) at a stop, opening the debugger, showing the view, and selecting its tab; while the Ozzy runs, it says it needs a stop. The view keeps its address through stops, starting at `0:0000`. Like the registers, it keeps the last stop's memory, faint, while the Ozzy runs, and says `The Ozzy isn't stopped.` with no stop.
+The **memory** view shows a bank's memory at a stop, 8 words a row, from an address: each row's address, its words in hexadecimal, and the words' bytes as characters, low byte first, as packed strings are, with a faint `.` for a byte that isn't printable ASCII (20h to 7Eh). So a string of a character a word reads `H.e.l.l.o.`, and a packed one `Hello.`. A word the bank has no memory for is `----`, and a page a device maps, such as the screen's, shows the bank's own words under the map, not the device's. A label in the map of the module that holds a word gets a faint line of its own above the word's row, with the word's address. `mem <location>` shows memory from a location (see below) at a stop, opening the debugger, showing the view, and selecting its tab; while the Ozzy runs, it says it needs a stop. The view keeps its address through stops. Like the registers, it keeps the last stop's memory, faint, while the Ozzy runs. Before the first stop, and once a restart or power off ends the Ozzy it showed, it says `The Ozzy isn't stopped.`, faint, and the next Ozzy's memory is shown from `0:0000` again.
 
 ```
 0:1000  MAIN:
