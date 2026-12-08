@@ -10,11 +10,19 @@
 #include <string>
 #include <string_view>
 
+#include "absl/algorithm/container.h"
+#include "absl/log/check.h"
+#include "absl/strings/str_format.h"
+#include "absl/types/span.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "oz3/core/cpu_core.h"
+#include "oz3/core/memory_bank.h"
 #include "oz3/core/processor.h"
 #include "oz3/core/processor_config.h"
 #include "oz3/debugger/debugger.h"
+#include "oz3/debugger/debugger_testing.h"
+#include "oz3/program/program_loader.h"
 #include "oz3/program/program_map.h"
 
 namespace oz3 {
@@ -242,6 +250,99 @@ TEST(DebugTextTest, FormatStops) {
                          {.core = 2, .reason = DebugStop::Reason::kStep},
                          {.core = 3, .reason = DebugStop::Reason::kBreak}}),
             "core 0 at breakpoint 2, core 2 stepped, core 3 at a break");
+}
+
+//==============================================================================
+// FormatCoreState
+//==============================================================================
+
+class FormatCoreStateTest : public DebuggerTestBase {
+ protected:
+  // Copies the words of the program loaded as `handle` to the same address in
+  // bank 1, and starts `core` running them there, so it never waits for a
+  // core stopped in bank 0.
+  void StartInBank1(int core, ProgramLoader::Handle handle) {
+    CpuCore::ResetParams params = loader_->GetResetParams(handle);
+    const absl::Span<const uint16_t> code =
+        processor_->GetMemory(0)->GetMem(params.bc, kCopiedWords);
+    absl::c_copy(
+        code,
+        processor_->GetMemory(1)->GetMem(params.bc, kCopiedWords).begin());
+    params.mb = CpuCore::Banks::FromWord(params.mb).SetCode(1).ToWord();
+    Start(core, params);
+  }
+
+  // Starts `core` with `params`.
+  void Start(int core, const CpuCore::ResetParams& params) {
+    CpuCore* const cpu_core = processor_->GetCore(core);
+    std::unique_ptr<Lock> lock = cpu_core->RequestLock();
+    CHECK(lock->IsLocked());
+    cpu_core->Reset(*lock, params);
+  }
+
+  // The words StartInBank1 copies, more than any test's program.
+  static constexpr int kCopiedWords = 64;
+};
+
+TEST_F(FormatCoreStateTest, IdleAtAnAddressAndPartway) {
+  Attach();
+  std::unique_ptr<AsmProgram> program = Assemble(
+      ".STACK 32\n"
+      "LOOP: ADQ.W R0, 1\n"
+      "  JP LOOP\n");
+  const ProgramLoader::Handle handle = LoadProgram(*program);
+  ASSERT_TRUE(debugger_
+                  .AddModule(1, MakeModule(*program, handle, "A",
+                                           /*cores=*/0b01))
+                  .ok());
+  EXPECT_EQ(FormatCoreState(debugger_, *processor_->GetCore(1)), "idle");
+
+  // Core 0 stops at its breakpoint, while core 1 runs on in bank 1, partway
+  // through an instruction, as it runs ahead of the processor.
+  Start(0, loader_->GetResetParams(handle));
+  StartInBank1(1, handle);
+  ASSERT_TRUE(debugger_.AddBreakpoint(DebugLabel{.label = "LOOP"}).ok());
+  processor_->Execute(10000);
+  ASSERT_FALSE(debugger_.GetStops().empty());
+  CpuCore::Registers registers;
+  processor_->GetCore(0)->GetRegisters(registers);
+  EXPECT_EQ(FormatCoreState(debugger_, *processor_->GetCore(0)),
+            absl::StrFormat("at \"A\"[LOOP] (0:%04X), program:2",
+                            registers[CpuCore::BC] + registers[CpuCore::IP]));
+  const CpuCore* const core_1 = processor_->GetCore(1);
+  ASSERT_EQ(core_1->GetState(), CpuCore::State::kRunInstruction);
+  EXPECT_EQ(FormatCoreState(debugger_, *core_1),
+            absl::StrFormat("partway through the instruction at 1:%04X",
+                            core_1->GetInstructionAddress()));
+}
+
+TEST_F(FormatCoreStateTest, Waiting) {
+  Attach();
+  std::unique_ptr<AsmProgram> program = Assemble(
+      ".STACK 32\n"
+      "  NOP\n"
+      "  NOP\n"
+      "  NOP\n"
+      "  NOP\n"
+      "  NOP\n"
+      "  NOP\n"
+      "STOP: JP STOP\n");
+  std::unique_ptr<AsmProgram> wait = Assemble(
+      ".STACK 32\n"
+      "  MOV.LW R1, 60000\n"
+      "  WAIT R1\n"
+      "  HALT\n");
+  const ProgramLoader::Handle handle = LoadProgram(*program);
+  ASSERT_TRUE(debugger_
+                  .AddModule(1, MakeModule(*program, handle, "A",
+                                           /*cores=*/0b01))
+                  .ok());
+  Start(0, loader_->GetResetParams(handle));
+  Start(1, loader_->GetResetParams(LoadProgram(*wait)));
+  ASSERT_TRUE(debugger_.AddBreakpoint(DebugLabel{.label = "STOP"}).ok());
+  processor_->Execute(10000);
+  ASSERT_FALSE(debugger_.GetStops().empty());
+  EXPECT_EQ(FormatCoreState(debugger_, *processor_->GetCore(1)), "waiting");
 }
 
 }  // namespace
