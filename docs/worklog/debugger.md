@@ -401,11 +401,10 @@ only view a stop shows or focuses, and a stop never shows or hides any other
 view (the log included). F6 moves focus to the prompt and the other views, as
 it does now. The hot keys work whatever has focus, and keys never reach the
 machine while it is stopped. The left and right hold nothing but the
-debugger's views, so they appear as it opens, unless `area` hid them. A step
-leaves the panel as it is, and continuing closes break mode, and the panel
-with it if a stop opened it and it has stayed open since; either way, the
-debugger stays open. A view of the breakpoints is in the backlog
-(*Breakpoints view*), as another tab on the left.
+debugger's views, so they appear as it opens, unless `area` hid them.
+Continuing and steps leave break mode, and leave the panel and the debugger
+open: only the user closes either. A view of the breakpoints is in the
+backlog (*Breakpoints view*), as another tab on the left.
 
 Commands that do several things for one part of the debugger are one command,
 with the thing to do as its first argument (`bp set`, `bp list`), so the
