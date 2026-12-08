@@ -1113,8 +1113,7 @@ What follows from it:
   with the rest. `DebuggerViews` owns them, and the debugger's open or closed
   state, closed at first, and registers `debug`, which opens and closes it,
   for its life. It adds the views to the view set for the app's life, all
-  shown but the memory view, which `mem` or `view` shows, and enables them
-  while the debugger is open (`ViewSet::SetEnabled`):
+  shown, and enables them while the debugger is open (`ViewSet::SetEnabled`):
   a disabled view isn't drawn and takes no focus, whatever `view` last set,
   so opening and closing changes no view's own shown state, area, tab, or
   focus. What the views show is one `DebugTarget` (`debug_target.h`), which
@@ -1660,8 +1659,8 @@ Depends on: CL12, CL25.
   nothing places a view again when the layout changes.
 - `DebuggerViews` adds CL25's memory view on the bottom, in its own `Memory`
   tab in the full layout, and in the log's tab, before the log, in the between
-  layout, hidden at first, so a stop shows no more than it did; and
-  `ShowMemory`, which `mem` calls. `mem`, which `OnState` registers, moves the
+  layout, shown at first as the debugger's views are; and `ShowMemory`, which
+  `mem` calls. `mem`, which `OnState` registers, moves the
   view at a stop, opening the debugger and showing the view and its tab, and
   says it needs a stop otherwise.
 - Manual: the memory view, `mem`, and locations, in the Debugging section.
@@ -1670,7 +1669,8 @@ Depends on: CL12, CL25.
 - Standard checks.
 - Unit tests: a view placed for the between layout, following layout changes,
   with focus moving off it where it is no longer drawn; the memory view on the
-  bottom, hidden at first, and left hidden by opening and a stop; `mem` at a
+  bottom, shown at first, and kept hidden by `view` through stops and
+  `debug`; `mem` at a
   stop moving it and selecting its tab without showing the log, with an
   absolute and a relative location, and its errors; `mem` saying it needs a
   stop while the Ozzy runs, with the view faint and passed over by F6; the

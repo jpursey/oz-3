@@ -26,10 +26,10 @@ namespace oz3 {
 // The debugger: a group of views (the registers, in a Debug tab on the right,
 // and the memory, on the bottom: in a Memory tab in the full layout, and in
 // the log's tab, before the log, in the between layout), open or closed,
-// closed at first. They are in a view set for this one's life, shown at first
-// but for the memory, which `mem` or `view` shows, and enabled only while the
-// group is open, so `view` shows and hides each, open or closed, and opening
-// or closing the group changes no view's shown state, area, tab, or focus.
+// closed at first. They are in a view set for this one's life, all shown at
+// first, and enabled only while the group is open, so `view` shows and hides
+// each, open or closed, and opening or closing the group changes no view's
+// shown state, area, tab, or focus.
 //
 // `debug` opens and closes the group, and a stop opens it (see Show). It stays
 // open as the Ozzy runs on, steps, restarts, and powers off, its views showing
@@ -75,9 +75,8 @@ class DebuggerViews final {
   absl::Status ShowMemory(DebugAddress address);
 
  private:
-  // Adds `view` to the view set at `placement`, shown or hidden as `shown`
-  // says, and disabled.
-  void AddView(View* view, ViewPlacement placement, bool shown);
+  // Adds `view` to the view set at `placement`, shown and disabled.
+  void AddView(View* view, ViewPlacement placement);
 
   // The handler of `debug`.
   absl::StatusOr<std::string> RunDebug(const CommandArgs& args);

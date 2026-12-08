@@ -484,10 +484,11 @@ TEST_F(BreakStateTest, MemIsACommandWhileTheOzzyIsOn) {
   EXPECT_FALSE(HasCommand("mem"));
 }
 
-TEST_F(BreakStateTest, StopLeavesTheMemoryHidden) {
+TEST_F(BreakStateTest, StopDrawsTheMemoryWithTheDebuggerTakingNoFocus) {
+  // With the log hidden, the memory's is the bottom's only tab.
   CreateStates();
   StopAtFirstBreak();
-  EXPECT_EQ(FindDrawnView("memory"), nullptr);
+  EXPECT_NE(FindDrawnView("memory"), nullptr);
   EXPECT_EQ(GetFocus(), "prompt");
 }
 
@@ -519,6 +520,7 @@ TEST_F(BreakStateTest, MemErrors) {
   EXPECT_EQ(RunError("mem [NOWHERE]"), "No module has [NOWHERE].");
   EXPECT_THAT(RunError("mem 10:0"), HasSubstr("bank"));
   EXPECT_THAT(RunError("mem ["), HasSubstr("Expected label"));
+  EXPECT_EQ(panel_.GetViews()->GetSelectedTab(ViewArea::kBottom), "Memory");
 
   // A place in more than one module, as a segment's offset is in each.
   ASSERT_TRUE(host_->GetDebugger()
@@ -528,7 +530,6 @@ TEST_F(BreakStateTest, MemErrors) {
   EXPECT_THAT(RunError("mem [0:10]"),
               HasSubstr(" is in several places: 0:0010, 1:0010. Name its "
                         "module, or give an address."));
-  EXPECT_EQ(FindDrawnView("memory"), nullptr);
 }
 
 TEST_F(BreakStateTest, MemoryIsFaintAndTakesNoKeysWhileTheOzzyRuns) {
@@ -575,27 +576,35 @@ TEST_F(BreakStateTest, MemorySaysThereIsNoStopAfterARestart) {
             "The Ozzy isn't stopped.");
 }
 
-TEST_F(BreakStateTest, ViewShowsTheMemoryOpenOrClosed) {
-  // `view` shows it while the debugger is closed, for when it opens.
+TEST_F(BreakStateTest, MemoryHiddenByViewStaysHiddenThroughStopsAndDebug) {
+  // `view` hides it while the debugger is closed, for when it opens.
   CreateStates();
   LoadAtFirstPowerOn(kStateTestBreakThenCall);
   Enter<OnState>();
   panel_.SetOpen(true);
   Run("view memory");
-  EXPECT_TRUE(panel_.GetViews()->IsShown(FindView("memory")));
-  EXPECT_EQ(FindDrawnView("memory"), nullptr);
+  EXPECT_FALSE(panel_.GetViews()->IsShown(FindView("memory")));
   states_->Update(kFrameTime);
   ASSERT_TRUE(IsActive<BreakState>());
-  EXPECT_NE(FindDrawnView("memory"), nullptr);
-
-  // And hides it while it is open.
-  Run("view memory");
   EXPECT_EQ(FindDrawnView("memory"), nullptr);
+
+  // It stays hidden through closing and opening the debugger, and later stops.
+  Run("debug");
+  Run("debug");
+  Run("step");
+  states_->Update(kFrameTime);
+  ASSERT_TRUE(IsActive<BreakState>());
+  EXPECT_EQ(FindDrawnView("memory"), nullptr);
+
+  // `view` shows it again, at a stop.
+  Run("view memory");
+  EXPECT_NE(FindDrawnView("memory"), nullptr);
 
   // Shown while the log's tab is selected, it is in its own tab, so it isn't
   // drawn until that is selected.
-  Run("debug");
+  Run("view memory");
   Run("view log");
+  Run("debug");
   Run("view memory");
   Run("debug");
   EXPECT_TRUE(panel_.GetViews()->IsShown(FindView("memory")));

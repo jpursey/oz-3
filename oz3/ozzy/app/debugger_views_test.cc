@@ -161,7 +161,7 @@ TEST_F(DebuggerViewsTest, StopOpensAndStaysThroughRunningOnAndTheOzzyGoing) {
   EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_, registers));
 }
 
-TEST_F(DebuggerViewsTest, MemoryOnTheBottomHiddenAtFirst) {
+TEST_F(DebuggerViewsTest, MemoryOnTheBottomShownAtFirst) {
   DebuggerViews debugger_views(&views_, &commands_);
   View* const memory = GetMemory();
   ASSERT_NE(memory, nullptr);
@@ -170,15 +170,21 @@ TEST_F(DebuggerViewsTest, MemoryOnTheBottomHiddenAtFirst) {
                 .area = ViewArea::kBottom,
                 .tab = "Memory",
                 .between = ViewPlacement::InTab{.tab = "Log", .order = -1}}));
-  EXPECT_FALSE(views_.IsShown(memory));
+  EXPECT_TRUE(views_.IsShown(memory));
   EXPECT_FALSE(views_.IsEnabled(memory));
 
-  // Opening the views, and a stop, leave it hidden.
-  debugger_views.SetOpen(true);
+  // Opened, it is in its own tab, which isn't selected, so it isn't drawn.
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
-  EXPECT_FALSE(views_.IsShown(memory));
   EXPECT_TRUE(views_.IsEnabled(memory));
   EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_, GetRegisters()));
+
+  // Hidden, it stays hidden through closing, opening, and stops.
+  views_.SetShown(memory, false);
+  debugger_views.SetOpen(false);
+  debugger_views.SetOpen(true);
+  debugger_views.Freeze();
+  debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
+  EXPECT_FALSE(views_.IsShown(memory));
 }
 
 TEST_F(DebuggerViewsTest, ShowMemoryNeedsAStop) {
@@ -189,7 +195,6 @@ TEST_F(DebuggerViewsTest, ShowMemoryNeedsAStop) {
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
   debugger_views.Freeze();
   EXPECT_FALSE(debugger_views.ShowMemory({.bank = 0, .address = 0x1000}).ok());
-  EXPECT_FALSE(views_.IsShown(memory));
   EXPECT_FALSE(memory->TakesKeys());
 }
 

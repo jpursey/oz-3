@@ -1394,8 +1394,8 @@ TEST_F(OzzyAppTest, StopOpensThePanelWithoutShowingTheLog) {
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_EQ(GetViewText("status"),
             "Ozzy: on, 1 MHz, stopped: core 0 at a break");
-  EXPECT_THAT(GetShownNames(),
-              ElementsAre("machine", "status", "prompt", "registers"));
+  EXPECT_THAT(GetShownNames(), ElementsAre("machine", "status", "prompt",
+                                           "registers", "memory"));
   EXPECT_EQ(GetFrame(-1).focus_area, ViewArea::kFooter);
 }
 
@@ -1428,8 +1428,8 @@ TEST_F(OzzyAppTest, StepKeepsThePanelFocusAndPrompt) {
   // The step leaves the panel the stop opened as it is, with its focus and the
   // prompt's line.
   EXPECT_EQ(GetViewText("status"), "Ozzy: on, 1 MHz, stopped: core 0 stepped");
-  EXPECT_THAT(GetShownNames(),
-              ElementsAre("machine", "status", "prompt", "registers"));
+  EXPECT_THAT(GetShownNames(), ElementsAre("machine", "status", "prompt",
+                                           "registers", "memory"));
   EXPECT_EQ(GetFrame(-1).focus_area, ViewArea::kFooter);
   EXPECT_THAT(GetViewText("prompt"), HasSubstr("> ab"));
 }

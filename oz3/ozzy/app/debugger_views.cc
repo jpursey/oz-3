@@ -15,13 +15,11 @@ namespace oz3 {
 DebuggerViews::DebuggerViews(ViewSet* views, CommandRegistry* commands)
     : views_(views) {
   AddView(&registers_view_,
-          {.area = ViewArea::kRight, .tab = "Debug", .order = 1},
-          /*shown=*/true);
+          {.area = ViewArea::kRight, .tab = "Debug", .order = 1});
   AddView(&memory_view_,
           {.area = ViewArea::kBottom,
            .tab = "Memory",
-           .between = ViewPlacement::InTab{.tab = "Log", .order = -1}},
-          /*shown=*/false);
+           .between = ViewPlacement::InTab{.tab = "Log", .order = -1}});
   debug_registration_ =
       commands->Register(std::make_unique<CommandDef>(CommandDef{
           .name = "debug",
@@ -32,10 +30,10 @@ DebuggerViews::DebuggerViews(ViewSet* views, CommandRegistry* commands)
           .run = std::bind_front(&DebuggerViews::RunDebug, this)}));
 }
 
-void DebuggerViews::AddView(View* view, ViewPlacement placement, bool shown) {
+void DebuggerViews::AddView(View* view, ViewPlacement placement) {
   view_registrations_.push_back(views_->Add(view, std::move(placement)));
   views_->SetEnabled(view, false);
-  views_->SetShown(view, shown);
+  views_->SetShown(view, true);
   added_views_.push_back(view);
 }
 
