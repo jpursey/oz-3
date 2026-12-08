@@ -44,18 +44,19 @@ class DebuggerViews final {
   bool IsOpen() const { return open_; }
 
   // Opens the group, and shows `processor`, stopped in `debugger`, with `core`
-  // the current core. Both must outlive the views, or be let go of first (see
-  // Freeze and Clear).
+  // the current core. Both must outlive the views, or the views must be frozen
+  // or cleared first (see Freeze and Clear).
   void Show(const Debugger* debugger, const Processor* processor, int core);
 
   // Makes `core` the current core, while the views show a stop.
   void SetCore(int core);
 
-  // Keeps the stop the views show, faint, letting go of the processor, as it
-  // runs on.
+  // Keeps the stop the views show, faint, and drops the processor, as it runs
+  // on.
   void Freeze();
 
-  // Lets go of any stop, as the Ozzy is gone, so the views say they have none.
+  // Clears the views of any stop, as the Ozzy is gone, so they say they have
+  // none.
   void Clear();
 
  private:

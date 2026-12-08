@@ -97,7 +97,7 @@ absl::Status OnState::PowerOn() {
 }
 
 void OnState::PowerOff() {
-  // The Ozzy is gone, so the debugger's views let go of any stop of its, and a
+  // The Ozzy is gone, so the debugger's views are cleared of its stop, and a
   // stop that opened the panel, or a resume that asked for the machine view's
   // focus, ends with it, so the panel is left as it is.
   debugger_views_->Clear();
