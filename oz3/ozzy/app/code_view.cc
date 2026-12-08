@@ -61,9 +61,9 @@ std::string ExpandTabs(std::string_view line) {
 const DebugInstruction* FindInstruction(
     absl::Span<const DebugInstruction> instructions, DebugAddress address) {
   for (const DebugInstruction& instruction : instructions) {
-    if (instruction.address.bank == address.bank &&
-        address.address >= instruction.address.address &&
-        address.address < instruction.address.address + instruction.size) {
+    const int offset =
+        static_cast<uint16_t>(address.address - instruction.address.address);
+    if (instruction.address.bank == address.bank && offset < instruction.size) {
       return &instruction;
     }
   }
@@ -90,7 +90,9 @@ CodeView::CodeView(const DebugTarget* target, const Debugger* debugger,
 //------------------------------------------------------------------------------
 
 void CodeView::ShowNextInstruction() {
+  // Memory is read again at each stop.
   next_ = ReadNextAddress();
+  read_.reset();
   if (next_.has_value()) {
     ShowAddress(*next_);
   }
@@ -150,15 +152,23 @@ bool CodeView::ShowFile(int module, int file, int line) {
 }
 
 bool CodeView::ShowDisassembly(DebugAddress address) {
-  if (target_->GetMode() != DebugTarget::Mode::kLive) {
+  if (target_->GetMode() != DebugTarget::Mode::kLive || address.bank < 0 ||
+      address.bank >= kMaxMemoryBanks) {
     return false;
   }
-  content_ = Content::kDisassembly;
-  ClearSource();
-  ClearDisassembly();
-  selected_address_ = address;
+
+  // Memory already read is kept, as ReadDisassembly reads it again only when
+  // it needs to.
+  if (content_ != Content::kDisassembly) {
+    content_ = Content::kDisassembly;
+    ClearSource();
+    ClearDisassembly();
+  }
+  if (address != selected_address_) {
+    selected_address_ = address;
+    Changed();
+  }
   ReadDisassembly();
-  Changed();
   return true;
 }
 
@@ -247,7 +257,9 @@ void CodeView::ReadLineCode(const DebugModule& module) {
 void CodeView::Update() {
   const std::optional<DebugAddress> next = ReadNextAddress();
   if (next != next_) {
+    // Another next instruction is another stop, so memory is read again.
     next_ = next;
+    read_.reset();
     Changed();
   }
   ReadModules();
@@ -271,9 +283,16 @@ void CodeView::ReadModules() {
   modules_ = std::move(modules);
   Changed();
 
-  // Code with no source may have it now, or nothing to show once the Ozzy is
-  // gone.
-  if (content_ == Content::kNoSource || content_ == Content::kDisassembly) {
+  // Code with no source may have it now. Disassembly is kept otherwise, and
+  // code with no source has nothing to show once the Ozzy is gone.
+  if (content_ == Content::kDisassembly) {
+    const std::optional<SourceLine> line = FindSourceLine(selected_address_);
+    if (line.has_value()) {
+      ShowFile(line->module, line->file, line->line);
+    }
+    return;
+  }
+  if (content_ == Content::kNoSource) {
     ShowAddress(selected_address_);
     if (content_ == Content::kNoSource &&
         target_->GetMode() == DebugTarget::Mode::kNone) {
@@ -338,22 +357,12 @@ void CodeView::ReadDisassembly() {
     return;
   }
   read_ = read;
-  const Debugger& debugger = *target_->GetDebugger();
-  std::vector<DebugInstruction> instructions =
-      debugger.Disassemble(read.core, top_address_, read.rows);
-  const DebugInstruction* selected =
-      FindInstruction(instructions, selected_address_);
-  if (selected == nullptr) {
-    top_address_ = selected_address_;
-    for (int row = 0; row < read.rows / 3; ++row) {
-      top_address_ = GetPreviousAddress(top_address_);
-    }
-    instructions = debugger.Disassemble(read.core, top_address_, read.rows);
-    selected = FindInstruction(instructions, selected_address_);
-  }
+  std::vector<DebugInstruction> instructions = ReadInstructions(read.rows);
 
   // A word partway through an instruction selects the instruction.
-  if (selected != nullptr) {
+  if (const DebugInstruction* const selected =
+          FindInstruction(instructions, selected_address_);
+      selected != nullptr) {
     selected_address_ = selected->address;
     read_->selected = selected_address_;
   }
@@ -361,6 +370,53 @@ void CodeView::ReadDisassembly() {
     instructions_ = std::move(instructions);
     Changed();
   }
+}
+
+std::vector<DebugInstruction> CodeView::ReadInstructions(int rows) {
+  const Debugger& debugger = *target_->GetDebugger();
+  const int core = target_->GetCore();
+
+  // Where the selected address is known to start an instruction (the next
+  // one, or a statement's), decoding must reach that start, as data before
+  // it, or a word partway through an instruction, can decode as others that
+  // pass over it. Otherwise it is a word of whichever instruction holds it.
+  const std::optional<DebugAddressInfo> info =
+      debugger_->FindAddress(selected_address_);
+  const bool starts = (next_.has_value() && *next_ == selected_address_) ||
+                      (info.has_value() && info->statement != nullptr &&
+                       info->statement->offset == info->offset);
+
+  // The top is kept while decoding from it reaches the selected instruction,
+  // and otherwise steps back from it, a third of the rows at most, and less
+  // where decoding from there doesn't.
+  std::vector<DebugInstruction> instructions =
+      debugger.Disassemble(core, top_address_, rows);
+  if (Reaches(instructions, starts)) {
+    return instructions;
+  }
+  for (int steps = rows / 3; steps >= 0; --steps) {
+    DebugAddress top = selected_address_;
+    for (int step = 0; step < steps; ++step) {
+      top = GetPreviousAddress(top);
+    }
+    instructions = debugger.Disassemble(core, top, rows);
+    if (Reaches(instructions, starts)) {
+      top_address_ = top;
+      return instructions;
+    }
+  }
+  top_address_ = selected_address_;
+  return debugger.Disassemble(core, top_address_, rows);
+}
+
+bool CodeView::Reaches(absl::Span<const DebugInstruction> instructions,
+                       bool starts) const {
+  const DebugInstruction* const found =
+      FindInstruction(instructions, selected_address_);
+  if (found == nullptr) {
+    return false;
+  }
+  return !starts || found->address == selected_address_;
 }
 
 void CodeView::ReadBreakpoints() {
@@ -552,12 +608,17 @@ void CodeView::LayOutDisassembly(TextContent& content) const {
 
   for (int row = 0; row < count; ++row) {
     const DebugInstruction& instruction = instructions[row];
-    const LineCode code = {
-        .bank = instruction.address.bank,
-        .begin = instruction.address.address,
-        .end = instruction.address.address + instruction.size,
-        .starts = true};
-    std::string text = GetMarks(absl::MakeConstSpan(&code, 1));
+    const int begin = instruction.address.address;
+    const int end = begin + instruction.size;
+    std::vector<LineCode> code = {{.bank = instruction.address.bank,
+                                   .begin = begin,
+                                   .end = std::min(end, 0x10000),
+                                   .starts = true}};
+    if (end > 0x10000) {
+      code.push_back(
+          {.bank = instruction.address.bank, .begin = 0, .end = end - 0x10000});
+    }
+    std::string text = GetMarks(code);
     absl::StrAppendFormat(&text, "%04X %s", instruction.address.address,
                           labels[row]);
     text.append(label_cells - GetTextCellCount(labels[row]), ' ');
