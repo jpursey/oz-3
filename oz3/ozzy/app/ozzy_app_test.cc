@@ -1470,23 +1470,18 @@ TEST_F(OzzyAppTest, StepThatRunsOnGivesTheOzzyFocusUntilTheNextStop) {
   EXPECT_THAT(GetViewText("status"), HasSubstr("stopped: core 0 at a break"));
 }
 
-TEST_F(OzzyAppTest, ContinueClosesThePanelTheStopOpened) {
+TEST_F(OzzyAppTest, ContinueLeavesThePanelTheStopOpened) {
   LoadAtFirstPowerOn(kStateTestBreakThenCall);
   AddFrame();
   AddFrame({kContinueKey});
+  AddFrame();
   EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_THAT(GetShownNames(0), Contains("prompt"));
-  EXPECT_THAT(GetShownNames(), ElementsAre("machine"));
-}
 
-TEST_F(OzzyAppTest, ContinueKeepsThePanelOpenedBeforeTheStop) {
-  LoadAtFirstPowerOn(kStateTestBreakThenCall);
-  AddFrame({kPanelKey});
-  AddLine("continue");
-  EXPECT_EQ(RunAppForFrames({}), 0);
+  // The panel stays open, and the Ozzy has focus once it runs on.
   EXPECT_EQ(GetViewText("status", 0),
             "Ozzy: on, 1 MHz, stopped: core 0 at a break");
   EXPECT_THAT(GetShownNames(), Contains("prompt"));
+  EXPECT_EQ(GetFrame(-1).focus_area, ViewArea::kMain);
   EXPECT_THAT(GetViewText("status"), Not(HasSubstr("stopped")));
 }
 
@@ -1523,6 +1518,7 @@ TEST_F(OzzyAppTest, BreakKeysPressesDontReachTheOzzy) {
   LoadAtFirstPowerOn(kShutDownWithKeysHeld);
   AddFrame({kBreakKey}, {{.key = 2, .held = true}});
   AddFrame({kContinueKey}, {{.key = 2, .held = false}});
+  AddFrame();  // The machine view gets focus, which drops the frame's keys.
   AddFrame({}, {{.key = 3, .held = true}});
   AddFrame({kLogKey});
   EXPECT_EQ(RunAppForFrames({}), 0);
