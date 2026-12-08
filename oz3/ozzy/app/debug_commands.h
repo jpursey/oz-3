@@ -25,8 +25,7 @@ namespace oz3 {
 
 // The commands of a host's debugger that are there whenever its Ozzy is on,
 // registered while this lives: `bp`, which sets, clears, enables, disables,
-// and lists breakpoints, and `module`, which lists the modules and gives one a
-// map. Each is one command whose first argument is the thing to do.
+// and lists breakpoints, with the thing to do as its first argument.
 //
 // A location is written as the debugger's text functions read it (see
 // ParseLocation), with nothing between its parts. A command that acts on the
@@ -69,11 +68,12 @@ class DebugCommands final {
   absl::StatusOr<std::string> AddBreakpoint(DebugLocation location,
                                             std::optional<uint8_t> cores);
 
-  // Removes the breakpoints `ids`, and returns what a command says of it.
+  // Removes the breakpoints `ids`, and returns what a command says of it,
+  // which says there are none if `ids` is empty.
   std::string ClearBreakpoints(const std::vector<int>& ids);
 
   // Enables or disables the breakpoints `ids`, and returns what a command says
-  // of it.
+  // of it, which says there are none if `ids` is empty.
   std::string EnableBreakpoints(const std::vector<int>& ids, bool enabled);
 
   //----------------------------------------------------------------------------
@@ -88,9 +88,6 @@ class DebugCommands final {
                                           bool enabled);
   absl::StatusOr<std::string> RunBpSwitch(const CommandArgs& args);
   absl::StatusOr<std::string> RunBpList();
-  absl::StatusOr<std::string> RunModule(const CommandArgs& args);
-  absl::StatusOr<std::string> RunModuleList();
-  absl::StatusOr<std::string> RunModuleMap(const CommandArgs& args);
 
   OzzyHost* const host_;
   Debugger* const debugger_;

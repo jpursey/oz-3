@@ -622,9 +622,8 @@ The library has two parts, kept apart:
   values to text and back: `ParseLocation` and `FormatLocation` (in the
   syntax above), `FormatAddress` (`"OZOS.SYS"[MAIN@LOOP+2]`, or `0:1234` outside
   every module), `DescribeAddress` (that, the absolute address, and the source
-  line), `FormatModuleName` (a name as a location writes it), and
-  `FormatStops`. Commands themselves, with their names, grammar, help, and hot
-  keys, are the host's: in the Ozzy, `ozzy/app`'s.
+  line), and `FormatStops`. Commands themselves, with their names, grammar,
+  help, and hot keys, are the host's: in the Ozzy, `ozzy/app`'s.
 
 ```
 // A physical address: a memory bank's index, and an address in it.
@@ -1431,26 +1430,42 @@ Depends on: CL8, CL19, CL21.
 - By hand: stopping and stepping through the boot ROM and the default loader in
   `ozzyterm` (left for the user, and said so in the PR).
 
-### CL16 [x] debugger, ozzy/app, manual: Breakpoint and module commands
+### CL16 [x] debugger, ozzy/app, manual: Breakpoint commands
 
 Depends on: CL9.
 
 - `bp`'s sub-commands (`set`, `clear`, `toggle`, `enable`, `disable`, `switch`,
-  and `list`), and `module`'s (`list` and `map`). Without the code view yet,
-  `bp toggle` and `bp switch` need their location. A location in several
-  places fails a command that needs one, listing them. They are
-  `DebugCommands`, which `OnState` creates as it enters.
-- `debugger`: `DescribeAddress` and `FormatModuleName` in `debug_text.h`, for
-  the commands' text, so `ozzy/app` keeps no copy of the library's.
+  and `list`). Without the code view yet, `bp toggle` and `bp switch` need
+  their location. A location in several places fails a command that needs
+  one, listing them. They are `DebugCommands`, which `OnState` creates as it
+  enters.
+- `debugger`: `DescribeAddress` in `debug_text.h`, for the commands' text, so
+  `ozzy/app` keeps no copy of the library's.
 - Manual: the commands, in the Debugging section.
 
 **Verify**
 - Standard checks.
 - Unit tests, with the fake frontend: each sub-command, `bp toggle` setting and
   clearing, `bp switch` disabling and enabling, a location in several places,
-  and `module map` kept through a power cycle.
+  and `bp` while the Ozzy runs and while it is stopped.
 - By hand: setting breakpoints in the boot ROM and the default loader in
   `ozzyterm` (left for the user, and said so in the PR).
+
+### CL26 [ ] debugger, ozzy/app, manual: Module commands
+
+Depends on: CL16.
+
+- `module`'s sub-commands (`list` and `map`), in `DebugCommands`. `module map`
+  calls `OzzyHost::SetModuleMap`, and refuses the boot ROM, whose map is built
+  in.
+- `debugger`: `FormatModuleName` in `debug_text.h`, a name as a location
+  writes it.
+- Manual: the commands, in the Debugging section.
+
+**Verify**
+- Standard checks.
+- Unit tests, with the fake frontend: each sub-command, and `module map` kept
+  through a power cycle.
 
 ### CL10 [x] ozzy/ui, ozzy/app, ozzy/term, manual: Areas and tabs
 

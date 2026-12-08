@@ -6,7 +6,6 @@
 #include "oz3/ozzy/app/debug_commands.h"
 
 #include <memory>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -26,7 +25,6 @@
 #include "oz3/ozzy/machine/ozzy_settings.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
 #include "oz3/program/program_map.h"
-#include "oz3/program/program_map_file.h"
 
 namespace oz3 {
 namespace {
@@ -43,35 +41,6 @@ constexpr std::string_view kModuleSource = R"(
     LOOP:
         JP LOOP
 )";
-
-// A program with two segments, whose map fits none of the test's modules.
-constexpr std::string_view kTwoSegmentSource = R"(
-    .SEGMENT code CODE
-        HALT
-    .SEGMENT data DATA
-        .DW 0
-)";
-
-// Tells the debug port of module 5, "AB", at 0:2000, then halts.
-constexpr std::string_view kAnnounceAb = R"---(
-    .SEGMENT main CODE
-    start:
-        OUTS.ID 5, 00010001h    ; Start a loaded record
-        JC NS, start
-        MOV R1, record
-        MVQ R7, 15
-    send:
-        OUTR.IW 5, (R1)
-        JC NS, send
-    wait:
-        TSTP.I 5
-        JC S, wait
-        HALT
-    .SEGMENT vars DATA
-    record:
-        .DW 5, 0FFFFh, 4241h, 0, 0, 0, 0, 0, 0, 0, 1, 1
-        .DW 0, 2000h, 10h
-)---";
 
 // The time of an update, at about 60 frames a second.
 constexpr absl::Duration kFrameTime = absl::Microseconds(16667);
@@ -104,25 +73,6 @@ class DebugCommandsTest : public AppStateTest {
     ASSERT_TRUE(status.ok()) << status;
   }
 
-  // Writes the map of the program `source` to `path`.
-  void WriteMap(std::string_view path, std::string_view source) {
-    std::unique_ptr<AsmProgram> program = AssembleTestProgram(source);
-    ASSERT_NE(program, nullptr);
-    const absl::Status status =
-        WriteProgramMapFile(file_system_, path, program->GetMap());
-    ASSERT_TRUE(status.ok()) << status;
-  }
-
-  // Powers the Ozzy off, then on, with the commands, as `off` and `on` do.
-  void PowerCycle() {
-    Run("off");
-    states_->Update(absl::ZeroDuration());
-    ASSERT_TRUE(IsActive<OffState>());
-    Run("on");
-    states_->Update(absl::ZeroDuration());
-    ASSERT_TRUE(IsActive<OnState>());
-  }
-
   Debugger* debugger() { return host_->GetDebugger(); }
 
   std::unique_ptr<AsmProgram> program_;
@@ -136,9 +86,6 @@ TEST_F(DebugCommandsTest, HelpListsWhatEachDoes) {
   absl::StatusOr<std::string> help = panel_.GetCommands()->GetHelp("bp");
   ASSERT_TRUE(help.ok()) << help.status();
   EXPECT_THAT(*help, HasSubstr("\nbp toggle <location>: "));
-  help = panel_.GetCommands()->GetHelp("module");
-  ASSERT_TRUE(help.ok()) << help.status();
-  EXPECT_THAT(*help, HasSubstr("\nmodule map \"<name>\" \"<map>\": "));
 }
 
 TEST_F(DebugCommandsTest, BpWithoutWhatToDo) {
@@ -301,87 +248,15 @@ TEST_F(DebugCommandsTest, BreakpointsStopTheOzzyAndWorkWhileItIsStopped) {
   ASSERT_TRUE(IsActive<BreakState>());
   EXPECT_EQ(status_part_.text, ", stopped: core 0 at breakpoint 1");
   EXPECT_EQ(Run("bp list"), "1: 0:0000, set at 0:0000");
-  EXPECT_THAT(Run("module list"), StartsWith("0: \"<BOOTROM>\""));
   EXPECT_EQ(Run("bp clear 1"), "Cleared breakpoint 1.");
 }
 
 TEST_F(DebugCommandsTest, ThereOnlyWhileTheOzzyIsOn) {
   EXPECT_TRUE(HasCommand("bp"));
-  EXPECT_TRUE(HasCommand("module"));
   Run("off");
   states_->Update(absl::ZeroDuration());
   ASSERT_TRUE(IsActive<OffState>());
   EXPECT_FALSE(HasCommand("bp"));
-  EXPECT_FALSE(HasCommand("module"));
-}
-
-//==============================================================================
-// module
-//==============================================================================
-
-TEST_F(DebugCommandsTest, ModuleWithoutWhatToDo) {
-  EXPECT_THAT(RunError("module"), HasSubstr("Expected list or map"));
-  EXPECT_THAT(RunError("module map \"A\""), HasSubstr("Expected the map's"));
-  EXPECT_THAT(RunError("module map A \"a.oz3m\""),
-              HasSubstr("Expected the module's name"));
-}
-
-TEST_F(DebugCommandsTest, ModuleList) {
-  ASSERT_TRUE(debugger()
-                  ->AddModule(3, {.name = "C\"D",
-                                  .cores = 0x05,
-                                  .segments = {{.bank = 2, .size = 0x10000},
-                                               {.bank = 3, .size = 1}}})
-                  .ok());
-  ASSERT_TRUE(debugger()
-                  ->AddModule(4, {.name = "E",
-                                  .cores = 0,
-                                  .segments = {{.bank = 4, .size = 1}}})
-                  .ok());
-  EXPECT_EQ(Run("module list"),
-            "0: \"<BOOTROM>\", core 0, at 0:0000-0FFF, 0:10E0-11FF, with a "
-            "map\n"
-            "1: \"A\", all cores, at 1:1000-100F, with a map\n"
-            "2: \"B\", all cores, at 1:2000-200F, with a map\n"
-            "3: \"C\"\"D\", cores 0, 2, at 2:0000-FFFF, 3:0000-0000, no map\n"
-            "4: \"E\", no cores, at 4:0000-0000, no map");
-}
-
-TEST_F(DebugCommandsTest, ModuleMapIsKeptThroughAPowerCycle) {
-  ASSERT_NO_FATAL_FAILURE(WriteMap("mem:/ab.oz3m", kModuleSource));
-  on_power_on_ = [](Ozzy& ozzy) {
-    EXPECT_TRUE(LoadOnCore0(ozzy, kAnnounceAb));
-  };
-  PowerCycle();
-  states_->Update(kFrameTime);
-  ASSERT_NE(debugger()->GetModule(5), nullptr);
-  EXPECT_EQ(debugger()->GetModule(5)->map, nullptr);
-
-  EXPECT_EQ(Run("module map \"ab\" \"mem:/ab.oz3m\""),
-            "Modules named \"ab\" have the map mem:/ab.oz3m, now and "
-            "whenever one loads.");
-  EXPECT_EQ(Run("bp set \"AB\"[LOOP]"),
-            "Breakpoint 1: \"AB\"[LOOP], set at 0:2001.");
-
-  // The module is announced again after the power cycle, and given the map.
-  PowerCycle();
-  EXPECT_EQ(Run("bp list"), "1: \"AB\"[LOOP], pending");
-  states_->Update(kFrameTime);
-  EXPECT_EQ(Run("bp list"), "1: \"AB\"[LOOP], set at 0:2001");
-}
-
-TEST_F(DebugCommandsTest, ModuleMapErrors) {
-  EXPECT_THAT(RunError("module map \"A\" \"mem:/none.oz3m\""),
-              StartsWith("Failed to give \"A\" a map: "));
-
-  // The test's modules have one segment, and the map two.
-  ASSERT_NO_FATAL_FAILURE(WriteMap("mem:/two.oz3m", kTwoSegmentSource));
-  EXPECT_THAT(RunError("module map \"A\" \"mem:/two.oz3m\""),
-              HasSubstr("has 2 segments"));
-
-  // The boot ROM's map is built in.
-  EXPECT_THAT(RunError("module map \"<BOOTROM>\" \"mem:/two.oz3m\""),
-              HasSubstr("built in"));
 }
 
 }  // namespace
