@@ -716,6 +716,18 @@ TEST_F(CodeViewTest, KeysBeforeAStopAndOff) {
             "The code view shows no code.");
 }
 
+TEST_F(CodeViewTest, RestartDropsWhereTheViewWasScrolled) {
+  Start(/*with_map=*/false);
+  RunTo("\"TEST\"[0:1]");
+  const std::vector<std::string> stopped = GetText();
+  Type({kKeyUp, kKeyUp, kKeyUp});
+  ASSERT_NE(GetText(), stopped);
+  ShowOff();
+  ShowRunning();
+  ShowStopped();
+  EXPECT_EQ(GetText(), stopped);
+}
+
 TEST_F(CodeViewTest, KeysOnCodeWithNoSource) {
   Start(/*with_map=*/false);
   RunTo("\"TEST\"[0:1]");

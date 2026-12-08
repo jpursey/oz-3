@@ -48,13 +48,13 @@ class CodeView final : public View {
 
   // Creates the view of `target`'s stops, and of the modules, maps, and
   // breakpoints of `debugger`, the host's, whose code is read only through
-  // the target while it is live. Source lines are read from `source_files`,
+  // the target while it is stopped. Source lines are read from `source_files`,
   // if it isn't null. Each must outlive this.
   CodeView(const DebugTarget* target, const Debugger* debugger,
            SourceFiles* source_files);
 
   // Shows the current core's next instruction, selecting it, if the target is
-  // live.
+  // stopped.
   void ShowNextInstruction();
 
   // Shows the code at `address`, selecting it: its source line, where its
@@ -148,7 +148,8 @@ class CodeView final : public View {
   void ClearSource();
   void ClearDisassembly();
 
-  // Shows the disassembly at `address`, selecting it, if the target is live.
+  // Shows the disassembly at `address`, selecting it, if the target is
+  // stopped.
   // Returns whether it does.
   bool ShowDisassembly(DebugAddress address);
 
@@ -164,8 +165,8 @@ class CodeView final : public View {
   // the selected line in the file.
   void ReadLineCode(const DebugModule& module);
 
-  // Shows the core's next instruction if the target is live, or else nothing,
-  // as the source shown is gone.
+  // Shows the core's next instruction if the target is stopped, or else
+  // nothing, as the source shown is gone.
   void ShowSourceGone();
 
   // Each reads part of Update.
@@ -187,7 +188,7 @@ class CodeView final : public View {
   // out, or a default before it is.
   int GetShownRows() const;
 
-  // Returns the current core's next instruction, if the target is live.
+  // Returns the current core's next instruction, if the target is stopped.
   std::optional<DebugAddress> ReadNextAddress() const;
 
   // Returns the first line to show in `rows` rows: the top kept while the
@@ -263,7 +264,7 @@ class CodeView final : public View {
   bool faint_ = false;
 
   // What the view last read, to know when it changes: the current core's next
-  // instruction while the target is live, the breakpoints, and the modules.
+  // instruction while the target is stopped, the breakpoints, and the modules.
   std::optional<DebugAddress> next_;
   std::vector<BreakpointMark> breakpoints_;
   std::vector<ModuleMap> modules_;
