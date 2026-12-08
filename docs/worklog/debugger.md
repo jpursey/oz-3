@@ -1457,9 +1457,29 @@ Depends on: CL9.
   enabled, and revealed while disabled; `view` naming only the views in the
   header and the tabbed areas, listing them, and on a disabled view.
 
+### CL23 [x] core, debugger, ozzy/app, manual: Where a core is, as text
+
+Depends on: CL9 (and CL22 only by the stack).
+
+- `debugger`: `FormatCoreState` (`debug_text.h`), where a core is while the
+  processor is stopped: at an address while it is before an instruction (as
+  in its module, with its source line), partway through the instruction at
+  an address, idle, waiting, starting an interrupt, or returning from one.
+  Break mode's log and `core` say it, in place of break mode's own copy.
+- `core`: where a core partway through an instruction fetched it
+  (`CpuCore::GetInstructionBank` and `GetInstructionAddress`), as its `IP`
+  has moved past it.
+- Manual: what `core` says of a core, in the Debugging section.
+
+**Verify**
+- Standard checks.
+- Unit tests: `FormatCoreState` for a core idle, at an address in a module
+  with a map, partway through an instruction, and waiting; the address a
+  core fetched its instruction from.
+
 ### CL12 [ ] ozzy/app, manual: The registers view
 
-Depends on: CL9, CL11, CL22.
+Depends on: CL9, CL11, CL22, CL23.
 
 - `RegistersView`, in `DebuggerViews`, which holds the debugger's views and
   where each goes: the `Debug` tab on the right, and enables them while
@@ -1471,10 +1491,9 @@ Depends on: CL9, CL11, CL22.
 **Verify**
 - Standard checks.
 - Unit tests, with `view_testing.h`: the registers view's text at a stop, with
-  one core and with several, cores partway through an instruction, and each
-  core's state; the view drawn only in break mode; F6 passing over the machine
-  view; and `view` hiding the view through later stops, in and out of break
-  mode.
+  one core and with several, and cores partway through an instruction; the
+  view drawn only in break mode; F6 passing over the machine view; and `view`
+  hiding the view through later stops, in and out of break mode.
 - By hand: the registers at a stop in `ozzyterm` (left for the user).
 
 ### CL20 [x] program, asm, debugger, ozzy/machine: Built-in source

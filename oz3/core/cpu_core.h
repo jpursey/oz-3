@@ -571,6 +571,19 @@ class CpuCore final : public ExecutionComponent {
     return static_cast<uint16_t>(r_[BC] + r_[IP]);
   }
 
+  // Returns the physical memory bank and address of the instruction a core in
+  // kRunInstruction is partway through: BC + IP in its CODE bank as they were
+  // when it fetched it, as IP has moved past it since. Only valid in
+  // kRunInstruction.
+  int GetInstructionBank() const {
+    DCHECK(state_ == State::kRunInstruction);
+    return instruction_bank_;
+  }
+  uint16_t GetInstructionAddress() const {
+    DCHECK(state_ == State::kRunInstruction);
+    return instruction_address_;
+  }
+
   // Ends the trap of a core in kTrap, so its next step fetches the instruction
   // it trapped before. Only the Processor ends a trap.
   void EndTrap(CoreInternal) {
@@ -642,6 +655,11 @@ class CpuCore final : public ExecutionComponent {
   State resume_state_ = State::kIdle;
 
   Cycles fetch_start_ = 0;  // Cycle count when fetch started
+
+  // The CODE bank and BC + IP of the instruction last fetched (see
+  // GetInstructionAddress), as microcode may change MB and BC before it ends.
+  int instruction_bank_ = 0;
+  uint16_t instruction_address_ = 0;
 
   // Wait state
   Cycles wait_end_ = 0;    // Cycle count when wait should end

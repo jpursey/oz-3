@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -17,14 +16,11 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
-#include "gb/file/path.h"
 #include "oz3/core/cpu_core.h"
 #include "oz3/core/processor.h"
-#include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debug_text.h"
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/run_state.h"
-#include "oz3/program/program_map.h"
 
 namespace oz3 {
 
@@ -35,45 +31,6 @@ constexpr uint16_t kContinueKey = kKeyF5;
 constexpr uint16_t kStepKey = kKeyF11;
 constexpr uint16_t kOverKey = kKeyF10;
 constexpr uint16_t kOutKey = kKeyF11 | kKeyShift;
-
-// Returns `address` for the user: where it is in its module, if it is in one,
-// and the address ("\"OZOS.SYS\"[MAIN+2] (2:1012)"), and the source line that
-// wrote it, if its module's map says (", main.oza:12").
-std::string DescribeAddress(const Debugger& debugger, DebugAddress address) {
-  std::string text = FormatAddress(debugger, address);
-  const std::string absolute = FormatLocation(address);
-  if (text != absolute) {
-    absl::StrAppend(&text, " (", absolute, ")");
-  }
-  const std::optional<DebugAddressInfo> info = debugger.FindAddress(address);
-  if (!info.has_value() || info->statement == nullptr) {
-    return text;
-  }
-  const ProgramMap* const map = debugger.GetModule(info->module)->map.get();
-  const ProgramMap::Location& location = info->statement->location;
-  absl::StrAppend(&text, ", ", gb::RemoveFolder(map->GetFiles()[location.file]),
-                  ":", location.line + 1);
-  return text;
-}
-
-// Returns where `core` is, for the user: at an address while it is stopped
-// before an instruction, or else idle, waiting, or running (partway through an
-// instruction or an interrupt's start).
-std::string DescribeCore(const Debugger& debugger, const CpuCore& core) {
-  const CpuCore::State state = core.GetState();
-  if (state == CpuCore::State::kTrap) {
-    return absl::StrCat(
-        "at ", DescribeAddress(debugger, {.bank = core.GetTrapBank(),
-                                          .address = core.GetTrapAddress()}));
-  }
-  if (state == CpuCore::State::kIdle) {
-    return "idle";
-  }
-  if (state == CpuCore::State::kWaiting) {
-    return "waiting";
-  }
-  return "running";
-}
 
 }  // namespace
 
@@ -103,7 +60,7 @@ void BreakState::OnEnter() {
   for (const DebugStop& stop : stops) {
     lines.push_back(absl::StrCat(
         "Core ", stop.core, " is ",
-        DescribeCore(*debugger_, *processor->GetCore(stop.core)), "."));
+        FormatCoreState(*debugger_, *processor->GetCore(stop.core)), "."));
   }
   Context().GetPtr<LogView>()->AddLines(absl::StrJoin(lines, "\n"));
 
@@ -229,7 +186,7 @@ absl::StatusOr<std::string> BreakState::RunCore(const CommandArgs& args) {
   }
   core_ = static_cast<int>(value);
   return absl::StrCat("Core ", core_, " is the current core, ",
-                      DescribeCore(*debugger_, *processor->GetCore(core_)),
+                      FormatCoreState(*debugger_, *processor->GetCore(core_)),
                       ".");
 }
 

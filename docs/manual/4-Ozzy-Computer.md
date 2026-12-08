@@ -429,6 +429,8 @@ While it is stopped, the Ozzy stays where it stopped, its view showing what it l
 | `out`      | Shift+F11 | Runs the current core until the function it is in returns (see below)                      |
 | `core <n>` |           | Makes core `n` the current core, and says where it is                                      |
 
+`core` says where the core is: at an address while it is before an instruction (as the log writes one), or else partway through the instruction at an address, idle, waiting, starting an interrupt, or returning from one. A core partway through an instruction has run some of its microcode: its `IP` is already past the instruction, and its registers, `ST` included, are as that microcode left them.
+
 These commands, and their hot keys, are only there in break mode. A step stops the core before the instruction after the one it runs next, wherever it is: a core partway through an instruction finishes it, and an idle or waiting core runs nothing until it is woken, so the Ozzy runs on until then.
 
 `over` and `out` don't know which instructions call or return, as instruction sets differ, so they go by what each instruction does to the stack:
