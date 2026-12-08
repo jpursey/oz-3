@@ -18,6 +18,7 @@
 #include "oz3/core/processor.h"
 #include "oz3/debugger/debug_text.h"
 #include "oz3/debugger/debugger.h"
+#include "oz3/devices/keyboard/keyboard.h"
 
 namespace oz3 {
 
@@ -52,19 +53,31 @@ std::string FormatFlags(uint16_t st) {
   return text;
 }
 
+// Returns the most lines a view of `lines` lines can be scrolled down in
+// `rows` rows.
+int GetMaxScroll(int lines, int rows) {
+  if (rows <= 0) {
+    return 0;
+  }
+  return std::max(lines - rows, 0);
+}
+
 }  // namespace
 
 RegistersView::RegistersView(const DebugTarget* target)
     : View("registers"), target_(target) {}
 
 void RegistersView::Update() {
+  FollowCurrentCore();
   switch (target_->GetState()) {
     case DebugTarget::State::kOff:
-      Show({.core = target_->GetCore(), .where = "off"});
+      // The next Ozzy is shown from the view's first line.
+      SetScroll(0);
+      Show({.core = core_, .where = "off"});
       return;
     case DebugTarget::State::kRunning:
       if (!shown_.read) {
-        Show({.core = target_->GetCore(), .where = "running"});
+        Show({.core = core_, .where = "running"});
       } else if (!shown_.faint) {
         shown_.faint = true;
         Changed();
@@ -76,12 +89,79 @@ void RegistersView::Update() {
   }
 }
 
+void RegistersView::FollowCurrentCore() {
+  // A stop on the core that was already current leaves the view on its own
+  // core, and `core N` moves it to core N even if that was already current.
+  const int core = target_->GetCore();
+  const int choices = target_->GetCoreChoices();
+  if (target_->GetState() == DebugTarget::State::kOff ||
+      core != followed_core_ || choices != followed_choices_) {
+    core_ = core;
+  }
+  followed_core_ = core;
+  followed_choices_ = choices;
+}
+
+bool RegistersView::TakesKeys() const {
+  return target_->GetState() == DebugTarget::State::kStopped;
+}
+
+bool RegistersView::HandleKey(uint16_t key) {
+  if (!TakesKeys()) {
+    return false;
+  }
+
+  // A core chosen since the view's last Update is the one the keys start from.
+  FollowCurrentCore();
+
+  // Keys scroll by the lines as they were last laid out, from where they were
+  // shown, which the layout kept within them.
+  const TextSize size = GetLaidOutSize();
+  const int max_scroll = GetMaxScroll(
+      static_cast<int>(GetLines(size.columns >= kWideColumns).size()),
+      size.rows);
+  const int page = std::max(size.rows - 1, 1);
+  int core = core_;
+  int scroll = std::min(scroll_, max_scroll);
+  switch (key) {
+    case kKeyLeft:
+      core = std::max(core - 1, 0);
+      break;
+    case kKeyRight:
+      core = std::min(core + 1, target_->GetProcessor()->GetNumCores() - 1);
+      break;
+    case kKeyUp:
+      --scroll;
+      break;
+    case kKeyDown:
+      ++scroll;
+      break;
+    case kKeyPageUp:
+      scroll -= page;
+      break;
+    case kKeyPageDown:
+      scroll += page;
+      break;
+    case kKeyHome:
+      scroll = 0;
+      break;
+    case kKeyEnd:
+      scroll = max_scroll;
+      break;
+    default:
+      return false;
+  }
+  core_ = core;
+  SetScroll(std::clamp(scroll, 0, max_scroll));
+  Show(ReadStop());
+  return true;
+}
+
 RegistersView::Shown RegistersView::ReadStop() const {
   const Processor* const processor = target_->GetProcessor();
   const Debugger* const debugger = target_->GetDebugger();
-  const int index = target_->GetCore();
-  const CpuCore* const core = processor->GetCore(index);
-  Shown shown = {.core = index,
+  const CpuCore* const core = processor->GetCore(core_);
+  Shown shown = {.core = core_,
                  .where = FormatCoreState(*debugger, *core),
                  .read = true,
                  .faint = false};
@@ -135,6 +215,13 @@ void RegistersView::Show(Shown shown) {
   }
 }
 
+void RegistersView::SetScroll(int scroll) {
+  if (scroll != scroll_) {
+    scroll_ = scroll;
+    Changed();
+  }
+}
+
 TextSize RegistersView::GetPreferredTextSize(TextSize max) const {
   const std::vector<std::string> lines = GetLines(max.columns >= kWideColumns);
   int columns = 0;
@@ -148,9 +235,12 @@ TextSize RegistersView::GetPreferredTextSize(TextSize max) const {
 void RegistersView::LayOutText(TextContent& content) const {
   const std::vector<std::string> lines =
       GetLines(content.size.columns >= kWideColumns);
-  const int count = std::min(content.size.rows, static_cast<int>(lines.size()));
+  const int line_count = static_cast<int>(lines.size());
+  const int first =
+      std::min(scroll_, GetMaxScroll(line_count, content.size.rows));
+  const int count = std::min(content.size.rows, line_count - first);
   for (int row = 0; row < count; ++row) {
-    WriteText(content, {.row = row}, lines[row]);
+    WriteText(content, {.row = row}, lines[first + row]);
   }
   if (shown_.faint) {
     for (int row = 0; row < content.size.rows; ++row) {

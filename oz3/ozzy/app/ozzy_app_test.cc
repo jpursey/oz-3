@@ -1692,21 +1692,51 @@ TEST_F(OzzyAppTest, FocusPassesOverTheMachineWhileStopped) {
   AddFrame({kPanelKey, kLogKey, kPanelKey});
   AddFrame({kKeyF6});
   AddFrame({kKeyF6});
+  AddFrame({kKeyF6});
+  AddFrame({kKeyF6 | kKeyShift});
   AddFrame({kKeyF6 | kKeyShift});
   AddFrame({kKeyF6 | kKeyShift});
   AddFrame({kKeyF6 | kKeyShift});
   AddFrame({kKeyF6 | kKeyShift});
   EXPECT_EQ(RunAppForFrames({}), 0);
 
-  // The prompt, the modules, the code view, and the log take keys, and the
-  // machine and the registers don't.
+  // The prompt, the modules, the code view, the registers, and the log take
+  // keys, and the machine doesn't.
   EXPECT_EQ(GetFrame(0).focus_area, ViewArea::kRight);
-  EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kBottom);
-  EXPECT_EQ(GetFrame(2).focus_area, ViewArea::kFooter);
-  EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kBottom);
-  EXPECT_EQ(GetFrame(4).focus_area, ViewArea::kRight);
-  EXPECT_EQ(GetFrame(5).focus_area, ViewArea::kLeft);
-  EXPECT_EQ(GetFrame(6).focus_area, ViewArea::kFooter);
+  EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kRight);
+  EXPECT_EQ(GetFrame(2).focus_area, ViewArea::kBottom);
+  EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kFooter);
+  EXPECT_EQ(GetFrame(4).focus_area, ViewArea::kBottom);
+  EXPECT_EQ(GetFrame(5).focus_area, ViewArea::kRight);
+  EXPECT_EQ(GetFrame(6).focus_area, ViewArea::kRight);
+  EXPECT_EQ(GetFrame(7).focus_area, ViewArea::kLeft);
+  EXPECT_EQ(GetFrame(8).focus_area, ViewArea::kFooter);
+}
+
+TEST_F(OzzyAppTest, RegistersKeysShowAnotherCoreUntilCoreChoosesOne) {
+  WriteConfig("cores: 2");
+  LoadAtFirstPowerOn(kStateTestBreakThenCall);
+  AddFrame();
+  AddFrame({kKeyF6, kKeyRight});
+  AddFrame({kStepKey});
+  AddFrame({kKeyLeft});
+  AddFrame({kKeyRight, kKeyF6, kKeyF6});
+  AddLine("core 0");
+  EXPECT_EQ(RunAppForFrames({kConfigPath}), 0);
+
+  // F6 from the code view gives the registers focus, and Right shows core 1
+  // there, which a step on core 0 keeps.
+  EXPECT_THAT(GetViewText("registers", 0), StartsWith("Core 0: at 0:100B\n"));
+  EXPECT_THAT(GetViewText("registers", 1), StartsWith("Core 1: idle\n"));
+  EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kRight);
+  EXPECT_THAT(GetViewText("registers", 2), StartsWith("Core 1: idle\n"));
+  EXPECT_THAT(GetViewText("registers", 3), StartsWith("Core 0: at 0:100D\n"));
+
+  // F6 twice from the registers goes to the prompt, past the memory, and
+  // `core 0` shows core 0 again, though it was already the current core.
+  EXPECT_THAT(GetViewText("registers", 4), StartsWith("Core 1: idle\n"));
+  EXPECT_EQ(GetFrame(4).focus_area, ViewArea::kFooter);
+  EXPECT_THAT(GetViewText("registers"), StartsWith("Core 0: at 0:100D\n"));
 }
 
 TEST_F(OzzyAppTest, ViewHidesTheRegistersThroughLaterStops) {

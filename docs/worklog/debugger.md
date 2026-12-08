@@ -1873,7 +1873,7 @@ Depends on: CL30.
 - By hand: finding and stepping through the OS's files in `ozzyterm` (left for
   the user).
 
-### CL31 [ ] ozzy/app, manual: The registers view's keys
+### CL31 [x] ozzy/app, manual: The registers view's keys
 
 Depends on: CL24, and CL15 (it is built at the top of the stack: a view that
 takes keys joins the focus order, which the focus tests and the manual of

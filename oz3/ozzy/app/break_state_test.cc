@@ -13,6 +13,7 @@
 #include "absl/time/time.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/app_state_testing.h"
 #include "oz3/ozzy/app/off_state.h"
 #include "oz3/ozzy/app/on_state.h"
@@ -407,7 +408,7 @@ TEST_F(BreakStateTest, DebuggerViewsShowTheStopAndStayAsItRunsOn) {
   CreateStates(std::move(settings));
   StopAtFirstBreak();
 
-  // The registers are drawn, taking no focus, and follow the current core.
+  // The registers are drawn, without focus, and follow the current core.
   const View* const registers = FindDrawnView("registers");
   ASSERT_NE(registers, nullptr);
   ASSERT_NE(panel_.GetViews()->GetFocus(), nullptr);
@@ -438,6 +439,65 @@ TEST_F(BreakStateTest, DebuggerViewsShowTheStopAndStayAsItRunsOn) {
   EXPECT_EQ(views->GetFocus()->GetName(), "prompt");
   EXPECT_EQ(views->GetSelectedTab(ViewArea::kRight), right_tab);
   EXPECT_FALSE(views->IsDrawn(panel_.GetLog()));
+}
+
+TEST_F(BreakStateTest, FocusMovesThroughTheDebuggerAtAStop) {
+  // With the log hidden, the memory's is the bottom's only tab.
+  CreateStates();
+  StopAtFirstBreak();
+  ASSERT_EQ(GetFocus(), "code");
+  ViewSet* const views = panel_.GetViews();
+  std::vector<std::string> forward;
+  for (int i = 0; i < 5; ++i) {
+    views->FocusNext(/*backward=*/false);
+    forward.emplace_back(GetFocus());
+  }
+  EXPECT_THAT(forward,
+              ElementsAre("registers", "memory", "prompt", "modules", "code"));
+  std::vector<std::string> backward;
+  for (int i = 0; i < 5; ++i) {
+    views->FocusNext(/*backward=*/true);
+    backward.emplace_back(GetFocus());
+  }
+  EXPECT_THAT(backward,
+              ElementsAre("modules", "prompt", "memory", "registers", "code"));
+}
+
+TEST_F(BreakStateTest, RegistersTakeKeysOnlyAtAStop) {
+  OzzySettings settings;
+  settings.cores = 2;
+  CreateStates(std::move(settings));
+  StopAtFirstBreak();
+  ViewSet* const views = panel_.GetViews();
+  View* const registers = FindView("registers");
+  views->SetFocus(registers);
+  ASSERT_EQ(GetFocus(), "registers");
+
+  // Right shows core 1 there, leaving core 0 the current core, so a step runs
+  // core 0, and the stop after it keeps the view on core 1, and its focus.
+  EXPECT_TRUE(views->HandleKey(kKeyRight));
+  EXPECT_EQ(GetRowText(registers->GetText({.columns = 12, .rows = 1}), 0),
+            "Core 1: idle");
+  Run("step");
+  states_->Update(kFrameTime);
+  panel_.HandleKeys({});
+  ASSERT_TRUE(IsActive<BreakState>());
+  EXPECT_EQ(GetFocus(), "registers");
+  views->Update();
+  EXPECT_EQ(GetRowText(registers->GetText({.columns = 12, .rows = 1}), 0),
+            "Core 1: idle");
+
+  // Running on, it takes no keys, and F6 passes over it.
+  Run("continue");
+  states_->Update(kFrameTime);
+  ASSERT_TRUE(IsActive<RunState>());
+  panel_.SetOpen(true);
+  views->Update();
+  EXPECT_FALSE(views->HandleKey(kKeyLeft));
+  for (int i = 0; i < 4; ++i) {
+    views->FocusNext(/*backward=*/false);
+    EXPECT_NE(views->GetFocus(), registers);
+  }
 }
 
 TEST_F(BreakStateTest, BreakStopsEveryCore) {
