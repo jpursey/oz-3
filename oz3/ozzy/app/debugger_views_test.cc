@@ -5,6 +5,7 @@
 
 #include "oz3/ozzy/app/debugger_views.h"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -64,12 +65,28 @@ class DebuggerViewsTest : public ::testing::Test {
     return nullptr;
   }
 
-  // Returns the first row of the registers view's text, once the views have
-  // read what they show.
+  // Returns the first row of the registers view's text, without trailing
+  // spaces, once the views have read what they show.
   std::string GetFirstRow() {
     views_.Update();
-    return GetRowText(GetRegisters()->GetText({.columns = 7, .rows = 1}), 0);
+    std::string row = GetRowText(GetRegisters()->GetText(kFirstRowSize), 0);
+    row.erase(row.find_last_not_of(' ') + 1);
+    return row;
   }
+
+  // Returns whether the first row of the registers view's text is faint.
+  bool IsFirstRowFaint() {
+    for (const uint8_t attributes :
+         GetRowAttributes(GetRegisters()->GetText(kFirstRowSize), 0)) {
+      if (attributes != kTextFaint) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // The size GetFirstRow reads.
+  static constexpr TextSize kFirstRowSize = {.columns = 20, .rows = 1};
 
   Debugger debugger_;
   std::unique_ptr<Ozzy> ozzy_;
@@ -104,7 +121,7 @@ TEST_F(DebuggerViewsTest, DebugOpensAndCloses) {
   EXPECT_TRUE(debugger_views.IsOpen());
   EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_, registers));
   EXPECT_EQ(views_.GetFocus(), &focus_);
-  EXPECT_EQ(GetFirstRow(), "The Ozz");
+  EXPECT_EQ(GetFirstRow(), "Core 0: off");
 
   // A view `view` hid stays hidden through opening and closing.
   EXPECT_TRUE(commands_.Run("debug").ok());
@@ -119,39 +136,46 @@ TEST_F(DebuggerViewsTest, DebugOpensAndCloses) {
 TEST_F(DebuggerViewsTest, StopOpensAndStaysThroughRunningOnAndTheOzzyGoing) {
   DebuggerViews debugger_views(&views_, &commands_);
   View* const registers = GetRegisters();
+  debugger_views.SetRunning();
+  EXPECT_EQ(GetFirstRow(), "Core 0: running");
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
   EXPECT_TRUE(debugger_views.IsOpen());
   EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_, registers));
   EXPECT_EQ(views_.GetFocus(), &focus_);
-  EXPECT_EQ(GetFirstRow(), "Core 0:");
+  EXPECT_EQ(GetFirstRow(), "Core 0: at 0:0000");
+  EXPECT_FALSE(IsFirstRowFaint());
   debugger_views.SetCore(1);
-  EXPECT_EQ(GetFirstRow(), "Core 1:");
+  EXPECT_EQ(GetFirstRow(), "Core 1: idle");
 
   // Running on, the views keep the stop, faint.
-  debugger_views.Freeze();
+  debugger_views.EndStop();
   EXPECT_TRUE(debugger_views.IsOpen());
-  views_.Update();
-  const TextContent& text = registers->GetText({.columns = 7, .rows = 1});
-  EXPECT_EQ(GetRowText(text, 0), "Core 1:");
-  EXPECT_THAT(GetRowAttributes(text, 0), Each(kTextFaint));
+  EXPECT_EQ(GetFirstRow(), "Core 1: idle");
+  EXPECT_TRUE(IsFirstRowFaint());
 
-  // With the Ozzy gone, they say they have no stop.
-  debugger_views.Clear();
+  // Off, they drop it, and a stop that ends after doesn't bring it back.
+  debugger_views.SetOff();
+  debugger_views.EndStop();
   EXPECT_TRUE(debugger_views.IsOpen());
-  EXPECT_EQ(GetFirstRow(), "The Ozz");
-
-  // With no stop, there is none to freeze.
-  debugger_views.Freeze();
-  EXPECT_EQ(GetFirstRow(), "The Ozz");
-  EXPECT_THAT(
-      GetRowAttributes(registers->GetText({.columns = 7, .rows = 1}), 0),
-      Each(0));
+  EXPECT_EQ(GetFirstRow(), "Core 0: off");
 
   // A stop opens the views again once they are closed.
   debugger_views.SetOpen(false);
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
   EXPECT_TRUE(debugger_views.IsOpen());
   EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_, registers));
+}
+
+TEST_F(DebuggerViewsTest, OffDropsTheStopBeforeTheNextUpdate) {
+  // A restart powers the Ozzy off and on again before the views next update,
+  // so going off updates them.
+  DebuggerViews debugger_views(&views_, &commands_);
+  debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
+  EXPECT_EQ(GetFirstRow(), "Core 0: at 0:0000");
+  debugger_views.EndStop();
+  debugger_views.SetOff();
+  debugger_views.SetRunning();
+  EXPECT_EQ(GetFirstRow(), "Core 0: running");
 }
 
 }  // namespace
