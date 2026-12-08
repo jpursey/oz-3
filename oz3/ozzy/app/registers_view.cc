@@ -121,14 +121,13 @@ bool RegistersView::HandleKey(uint16_t key) {
       static_cast<int>(GetLines(size.columns >= kWideColumns).size()),
       size.rows);
   const int page = std::max(size.rows - 1, 1);
-  int core = core_;
   int scroll = std::min(scroll_, max_scroll);
   switch (key) {
     case kKeyLeft:
-      core = std::max(core - 1, 0);
+      core_ = std::max(core_ - 1, 0);
       break;
     case kKeyRight:
-      core = std::min(core + 1, target_->GetProcessor()->GetNumCores() - 1);
+      core_ = std::min(core_ + 1, target_->GetProcessor()->GetNumCores() - 1);
       break;
     case kKeyUp:
       --scroll;
@@ -151,7 +150,6 @@ bool RegistersView::HandleKey(uint16_t key) {
     default:
       return false;
   }
-  core_ = core;
   SetScroll(std::clamp(scroll, 0, max_scroll));
   Show(ReadStop());
   return true;
