@@ -1053,11 +1053,11 @@ What follows from it:
   next stop. A step leaves the panel as it is, however long it runs. `continue`
   also closes the panel if a stop opened it and it has stayed open since: the
   panel remembers that it opened temporarily until anything opens or closes it,
-  by hand too, or a restart forgets it (`Panel::CloseIfTemporary` and
-  `ForgetTemporary`), so it outlives each `BreakState` through a run of steps. A
-  restart leaves the new Ozzy unstopped, so at its next update `BreakState`
-  changes to `RunState`, leaving the panel as it is. `break` is `OnState`'s, as
-  it applies while the Ozzy runs.
+  by hand too, or the Ozzy powers off, as at a restart
+  (`Panel::CloseIfTemporary` and `ForgetTemporary`), so it outlives each
+  `BreakState` through a run of steps. A restart leaves the new Ozzy unstopped,
+  so at its next update `BreakState` changes to `RunState`, leaving the panel as
+  it is. `break` is `OnState`'s, as it applies while the Ozzy runs.
 - **Hot keys while the panel is closed:** a hot key is the panel's while the
   panel is open, or while the main view takes no keys, as when the Ozzy is
   stopped. While the Ozzy has the keys, only a hot key marked for it
