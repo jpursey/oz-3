@@ -192,12 +192,12 @@ void ViewSet::SetToolViewsShown(bool shown) {
   UpdateFocus();
 }
 
-bool ViewSet::HasTab(const Entry& entry) {
+bool ViewSet::IsAvailable(const Entry& entry) {
   return entry.shown && entry.enabled;
 }
 
 bool ViewSet::IsDrawn(const Entry& entry) const {
-  if (!HasTab(entry)) {
+  if (!IsAvailable(entry)) {
     return false;
   }
   if (entry.placement.area == ViewArea::kMain || entry.view->IsModal()) {
@@ -407,7 +407,7 @@ std::vector<std::string_view> ViewSet::GetTabs(ViewArea area) const {
   const int count = static_cast<int>(entries_.size());
   for (int index = 0; index < count; ++index) {
     const Entry& entry = entries_[index];
-    if (entry.placement.area != area || !HasTab(entry)) {
+    if (entry.placement.area != area || !IsAvailable(entry)) {
       continue;
     }
     auto it = absl::c_find_if(tabs, [&entry](const Tab& tab) {
@@ -460,7 +460,7 @@ std::string_view ViewSet::GetSelectedTab(ViewArea area) const {
   const std::string& selected =
       tabbed_areas_[GetTabbedIndex(area)].selected_tab;
   for (const Entry& entry : entries_) {
-    if (entry.placement.area == area && HasTab(entry) &&
+    if (entry.placement.area == area && IsAvailable(entry) &&
         entry.placement.tab == selected) {
       return entry.placement.tab;
     }

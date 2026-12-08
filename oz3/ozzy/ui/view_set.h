@@ -230,9 +230,9 @@ class ViewSet final {
   int FindIndex(const View* view) const;  // -1 if it isn't in the set.
   bool IsDrawn(const Entry& entry) const;
 
-  // Returns whether `entry`'s tab is among its area's: it is shown and
-  // enabled.
-  static bool HasTab(const Entry& entry);
+  // Returns whether `entry`'s view may be drawn, and its tab is among its
+  // area's: it is shown and enabled.
+  static bool IsAvailable(const Entry& entry);
 
   // Returns whether focus may move to `entry`'s view: it is drawn, takes keys,
   // and isn't modal.

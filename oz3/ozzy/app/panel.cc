@@ -56,10 +56,9 @@ constexpr AreaName kAreaNames[] = {
     {"bottom", ViewArea::kBottom},
 };
 
-// The error a command returns for the user.
-// Returns whether `view` names a view in `area`: the header's, the left's, the
-// right's, and the bottom's, and not the main view, the prompt in the footer,
-// or a floating view, such as the error.
+// Returns whether `view` can name a view in `area`: the header's, the left's,
+// the right's, and the bottom's, and not the main view, the prompt in the
+// footer, or a floating view, such as the error.
 bool CanBeNamed(ViewArea area) {
   return area == ViewArea::kHeader || IsTabbedArea(area);
 }
@@ -73,6 +72,7 @@ std::string JoinNames(absl::Span<const std::string_view> names) {
                       ", and ", names.back());
 }
 
+// The error a command returns for the user.
 absl::Status CommandError(std::string_view message) {
   return absl::FailedPreconditionError(message);
 }

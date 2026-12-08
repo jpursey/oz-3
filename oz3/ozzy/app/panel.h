@@ -135,13 +135,14 @@ class Panel final {
   absl::StatusOr<std::string> RunView(const CommandArgs& args);
   absl::StatusOr<std::string> RunArea(const CommandArgs& args);
 
+  absl::StatusOr<std::string> RunLayout(const CommandArgs& args);
+  absl::StatusOr<std::string> RunHelp(const CommandArgs& args);
+  absl::StatusOr<std::string> RunQuit(const CommandArgs& args);
+
   // Hides `view` if it is drawn, or else shows it (see ViewSet::Reveal), and
   // returns what `view` says. A disabled view is only shown or hidden, for
   // when it is enabled.
   std::string ToggleView(View* view);
-  absl::StatusOr<std::string> RunLayout(const CommandArgs& args);
-  absl::StatusOr<std::string> RunHelp(const CommandArgs& args);
-  absl::StatusOr<std::string> RunQuit(const CommandArgs& args);
 
   View* const main_view_;
 

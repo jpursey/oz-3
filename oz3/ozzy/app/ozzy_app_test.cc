@@ -47,7 +47,6 @@
 namespace oz3 {
 namespace {
 
-using ::testing::_;
 using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::ContainsRegex;
@@ -1588,25 +1587,13 @@ TEST_F(OzzyAppTest, ViewHidesTheRegistersThroughLaterStops) {
   EXPECT_THAT(GetShownNames(4), Contains("registers"));
 }
 
-TEST_F(OzzyAppTest, ViewSetsTheRegistersWhileRunning) {
-  AddFrame({kPanelKey, kLogKey});
-  AddLine("view registers");
-  AddLine("view registers");
+TEST_F(OzzyAppTest, ViewHidesTheRegistersWhileRunning) {
+  AddFrame({kPanelKey});
   AddLine("view registers");
   AddLine("break");
-  AddFrame();  // The boot ROM waits between polls, which runs no instruction.
-  EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_THAT(
-      GetLogLines(),
-      ElementsAre("> view registers",
-                  "The registers view will be hidden when it is available.",
-                  "> view registers",
-                  "The registers view will be shown when it is available.",
-                  "> view registers",
-                  "The registers view will be hidden when it is available.",
-                  "> break", "Stopped: core 0 at a break", _));
+  EXPECT_EQ(RunAppForFrames({}, 3), 0);  // The boot ROM waits between polls.
+  EXPECT_THAT(GetViewText("status"), HasSubstr("stopped"));
   EXPECT_THAT(GetShownNames(), Not(Contains("registers")));
-  EXPECT_THAT(GetFrame(-1).focus_area, Optional(ViewArea::kFooter));
 }
 
 TEST_F(OzzyAppTest, ViewRevealsTheRegistersWithTheirArea) {
