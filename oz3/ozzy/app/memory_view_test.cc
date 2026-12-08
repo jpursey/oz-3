@@ -220,6 +220,15 @@ TEST_F(MemoryViewTest, MovedWhileOffShowsItAtTheNextStop) {
   EXPECT_THAT(GetText(view, 1)[0], StartsWith("1:2000  "));
 }
 
+TEST_F(MemoryViewTest, TakesKeysAsSoonAsTheOzzyStops) {
+  // Before the view's next Update, as focus may move to it then.
+  MemoryView view(&target_);
+  target_.SetStopped(&debugger_, processor_, 0);
+  EXPECT_TRUE(view.TakesKeys());
+  target_.EndStop();
+  EXPECT_FALSE(view.TakesKeys());
+}
+
 TEST_F(MemoryViewTest, RestartDropsTheOldOzzy) {
   // A restart is off and running again before the view is next updated, so
   // only the view's own Update at off is between them.
