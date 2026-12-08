@@ -7,7 +7,6 @@
 #define OZ3_OZZY_APP_MEMORY_VIEW_H_
 
 #include <cstdint>
-#include <string_view>
 #include <vector>
 
 #include "oz3/debugger/debug_location.h"
@@ -30,9 +29,6 @@ class MemoryView final : public View {
  public:
   // The words of each row.
   static constexpr int kRowWords = 8;
-
-  // The line the view shows while it has nothing read at a stop.
-  static constexpr std::string_view kNotStoppedText = "The Ozzy isn't stopped.";
 
   // Creates the view of `target`, which must outlive this, from 0:0000.
   explicit MemoryView(const DebugTarget* target);
@@ -62,14 +58,12 @@ class MemoryView final : public View {
   // A line of the view's text, a cell each character.
   using Line = std::vector<TextCell>;
 
-  // Lines of the view's text, how many of them are rows of words, and whether
-  // they were read at a stop.
+  // Lines of the view's text, and how many of them are rows of words.
   struct Lines {
     bool operator==(const Lines&) const = default;
 
     std::vector<Line> lines;
     int rows = 0;
-    bool read = false;
   };
 
   // Returns the first `count` lines of the target's memory from the view's
@@ -82,18 +76,13 @@ class MemoryView final : public View {
   // Moves the first row to `address`, if it isn't there.
   void SetAddress(DebugAddress address);
 
-  // Sets whether the lines are drawn faint, a change only if it differs.
-  void SetFaint(bool faint);
-
   // Sets the lines, a change only if they differ.
   void SetLines(Lines lines);
 
   const DebugTarget* const target_;
   DebugAddress address_;
   DebugAddress home_;
-  bool faint_ = true;
-
-  // The target's state at the last Update.
+  // The target's state at the last Update, which the view is drawn by.
   DebugTarget::State state_ = DebugTarget::State::kOff;
 
   // The lines last read, or the not stopped line, which the view reads again

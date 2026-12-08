@@ -59,7 +59,7 @@ constexpr int kUnlaidRows = 16;
 // Returns the line the view shows with nothing read at a stop.
 std::vector<TextCell> MakeNotStoppedLine() {
   std::vector<TextCell> line;
-  AppendText(line, MemoryView::kNotStoppedText);
+  AppendText(line, "The Ozzy isn't stopped.");
   return line;
 }
 
@@ -85,29 +85,24 @@ void MemoryView::SetAddress(DebugAddress address) {
 }
 
 void MemoryView::Update() {
-  switch (target_->GetState()) {
+  // The view is faint whenever the Ozzy isn't stopped.
+  const DebugTarget::State last = std::exchange(state_, target_->GetState());
+  if (state_ != last) {
+    Changed();
+  }
+  switch (state_) {
     case DebugTarget::State::kOff:
       // A new Ozzy is shown from where the view starts.
-      SetFaint(true);
-      SetLines({.lines = {MakeNotStoppedLine()}});
-      if (state_ != DebugTarget::State::kOff) {
+      if (last != DebugTarget::State::kOff) {
+        SetLines({.lines = {MakeNotStoppedLine()}});
         home_ = {};
         SetAddress({});
       }
-      state_ = DebugTarget::State::kOff;
       return;
     case DebugTarget::State::kRunning:
-      state_ = DebugTarget::State::kRunning;
-
-      // What was read at the last stop stays, faint.
-      SetFaint(true);
-      if (!lines_.read) {
-        SetLines({.lines = {MakeNotStoppedLine()}});
-      }
+      // What was read at the last stop stays, if there was one.
       return;
     case DebugTarget::State::kStopped: {
-      state_ = DebugTarget::State::kStopped;
-      SetFaint(false);
       int rows = GetLaidOutSize().rows;
       if (rows == 0) {
         rows = kUnlaidRows;
@@ -115,13 +110,6 @@ void MemoryView::Update() {
       SetLines(ReadLines(rows));
       return;
     }
-  }
-}
-
-void MemoryView::SetFaint(bool faint) {
-  if (faint_ != faint) {
-    faint_ = faint;
-    Changed();
   }
 }
 
@@ -133,7 +121,7 @@ void MemoryView::SetLines(Lines lines) {
 }
 
 bool MemoryView::TakesKeys() const {
-  return target_->GetState() == DebugTarget::State::kStopped;
+  return state_ == DebugTarget::State::kStopped;
 }
 
 bool MemoryView::HandleKey(uint16_t key) {
@@ -188,7 +176,7 @@ TextSize MemoryView::GetPreferredTextSize(TextSize max) const {
 void MemoryView::LayOutText(TextContent& content) const {
   // Update reads a stop at the size the view was last laid out, so it is read
   // here only at a new size.
-  if (target_->GetState() == DebugTarget::State::kStopped &&
+  if (state_ == DebugTarget::State::kStopped &&
       static_cast<int>(lines_.lines.size()) != content.size.rows) {
     lines_ = ReadLines(content.size.rows);
   }
@@ -201,7 +189,7 @@ void MemoryView::LayOutText(TextContent& content) const {
     std::copy_n(line.begin(), columns,
                 content.cells.begin() + row * content.size.columns);
   }
-  if (faint_) {
+  if (state_ != DebugTarget::State::kStopped) {
     for (int row = 0; row < content.size.rows; ++row) {
       SetTextAttributes(content, row, kTextFaint);
     }
@@ -235,7 +223,7 @@ void MemoryView::AppendLabels(DebugAddress address,
 
 MemoryView::Lines MemoryView::ReadLines(int count) const {
   CHECK(target_->GetState() == DebugTarget::State::kStopped);
-  Lines lines = {.read = true};
+  Lines lines;
   const MemoryBank* const bank =
       target_->GetProcessor()->GetMemory(address_.bank);
   DebugAddress row_address = address_;
