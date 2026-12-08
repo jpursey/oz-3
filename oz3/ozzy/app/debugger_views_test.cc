@@ -10,10 +10,16 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/core/core_types.h"
+#include "oz3/debugger/debug_files.h"
+#include "oz3/debugger/debug_location.h"
+#include "oz3/debugger/debug_text.h"
 #include "oz3/debugger/debugger.h"
+#include "oz3/disk/disk_superblock.h"
 #include "oz3/ozzy/machine/boot_rom.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
@@ -24,6 +30,7 @@
 #include "oz3/ozzy/ui/view.h"
 #include "oz3/ozzy/ui/view_set.h"
 #include "oz3/ozzy/ui/view_testing.h"
+#include "oz3/program/program_map.h"
 
 namespace oz3 {
 namespace {
@@ -75,6 +82,9 @@ class DebuggerViewsTest : public ::testing::Test {
   // Returns the memory view, or null if it isn't in the set.
   View* GetMemory() { return FindView("memory"); }
 
+  // Returns the modules view, or null if it isn't in the set.
+  View* GetModules() { return FindView("modules"); }
+
   // Returns the first row of the registers view's text, once the views have
   // read what they show.
   std::string GetFirstRow() {
@@ -113,7 +123,8 @@ TEST_F(DebuggerViewsTest, DebugOpensAndCloses) {
   View* const registers = GetRegisters();
   EXPECT_TRUE(commands_.Run("debug").ok());
   EXPECT_TRUE(debugger_views.IsOpen());
-  EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_, GetCode(), registers));
+  EXPECT_THAT(views_.GetDrawn(),
+              ElementsAre(&focus_, GetModules(), GetCode(), registers));
   EXPECT_EQ(views_.GetFocus(), &focus_);
   EXPECT_EQ(GetFirstRow(), "The Ozz");
 
@@ -123,7 +134,7 @@ TEST_F(DebuggerViewsTest, DebugOpensAndCloses) {
   EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_));
   views_.SetShown(registers, false);
   debugger_views.SetOpen(true);
-  EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_, GetCode()));
+  EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_, GetModules(), GetCode()));
   EXPECT_FALSE(views_.IsShown(registers));
 }
 
@@ -132,7 +143,8 @@ TEST_F(DebuggerViewsTest, StopOpensAndStaysThroughRunningOnAndTheOzzyGoing) {
   View* const registers = GetRegisters();
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
   EXPECT_TRUE(debugger_views.IsOpen());
-  EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_, GetCode(), registers));
+  EXPECT_THAT(views_.GetDrawn(),
+              ElementsAre(&focus_, GetModules(), GetCode(), registers));
   EXPECT_EQ(views_.GetFocus(), &focus_);
   EXPECT_EQ(GetFirstRow(), "Core 0:");
   debugger_views.SetCore(1);
@@ -162,7 +174,8 @@ TEST_F(DebuggerViewsTest, StopOpensAndStaysThroughRunningOnAndTheOzzyGoing) {
   debugger_views.SetOpen(false);
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
   EXPECT_TRUE(debugger_views.IsOpen());
-  EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_, GetCode(), registers));
+  EXPECT_THAT(views_.GetDrawn(),
+              ElementsAre(&focus_, GetModules(), GetCode(), registers));
 }
 
 TEST_F(DebuggerViewsTest, StopShowsTheCodeViewAndSelectsItsTab) {
@@ -197,7 +210,7 @@ TEST_F(DebuggerViewsTest, MemoryOnTheBottomShownAtFirst) {
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
   EXPECT_TRUE(views_.IsEnabled(memory));
   EXPECT_THAT(views_.GetDrawn(),
-              ElementsAre(&focus_, GetCode(), GetRegisters()));
+              ElementsAre(&focus_, GetModules(), GetCode(), GetRegisters()));
 
   // Hidden, it stays hidden through closing, opening, and stops.
   views_.SetShown(memory, false);
@@ -228,7 +241,7 @@ TEST_F(DebuggerViewsTest, ShowMemoryOpensAndShowsItsTab) {
   EXPECT_TRUE(debugger_views.IsOpen());
   EXPECT_EQ(views_.GetSelectedTab(ViewArea::kBottom), "Memory");
   EXPECT_THAT(views_.GetDrawn(),
-              ElementsAre(GetCode(), GetRegisters(), memory));
+              ElementsAre(GetModules(), GetCode(), GetRegisters(), memory));
   EXPECT_EQ(views_.GetFocus(), memory);
   views_.Update();
   EXPECT_EQ(GetRowText(memory->GetText({.columns = 8, .rows = 1}), 0),
@@ -238,6 +251,60 @@ TEST_F(DebuggerViewsTest, ShowMemoryOpensAndShowsItsTab) {
   views_.SetBottomLayout(ViewBottomLayout::kBetween);
   EXPECT_THAT(views_.GetDrawnIn(ViewArea::kBottom),
               ElementsAre(memory, &focus_));
+}
+
+TEST_F(DebuggerViewsTest, ModulesOnTheLeftShownAtFirst) {
+  DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
+  View* const modules = GetModules();
+  ASSERT_NE(modules, nullptr);
+  EXPECT_EQ(views_.GetPlacement(modules),
+            (ViewPlacement{.area = ViewArea::kLeft, .tab = "Modules"}));
+  EXPECT_TRUE(views_.IsShown(modules));
+  EXPECT_FALSE(views_.IsEnabled(modules));
+
+  // Opened, it is drawn, and a stop neither shows it nor gives it focus.
+  debugger_views.SetOpen(true);
+  EXPECT_TRUE(views_.IsDrawn(modules));
+  views_.SetShown(modules, false);
+  debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
+  EXPECT_FALSE(views_.IsShown(modules));
+  EXPECT_EQ(views_.GetFocus(), &focus_);
+}
+
+TEST_F(DebuggerViewsTest, ShowFileShowsTheCodeViewAndItsTab) {
+  SourceFiles source_files(nullptr, {});
+  source_files.AddFile(kBootRomFile, GetBootRomSource());
+  constexpr int kStackStart = kLoaderStart + DiskSuperblock::kBootAreaWords;
+  ASSERT_TRUE(
+      debugger_
+          .AddModule(
+              0, {.name = "<BOOTROM>",
+                  .segments = {{.bank = 0, .address = 0, .size = 0x1000},
+                               {.bank = 0,
+                                .address = kStackStart,
+                                .size = kBootRomStackEnd - kStackStart}},
+                  .map = std::make_shared<ProgramMap>(GetBootRom().GetMap())})
+          .ok());
+  DebuggerViews debugger_views(&views_, &commands_, &debugger_, &source_files);
+  View* const code = GetCode();
+  debugger_views.SetOpen(true);
+  views_.SetShown(code, false);
+
+  // A file the module doesn't have shows nothing.
+  debugger_views.ShowFile(0, 1);
+  EXPECT_FALSE(views_.IsShown(code));
+
+  // Its file is shown from its start, with the view and its tab, leaving focus
+  // where it was.
+  views_.SetFocus(GetModules());
+  debugger_views.ShowFile(0, 0);
+  EXPECT_TRUE(views_.IsDrawn(code));
+  EXPECT_EQ(views_.GetFocus(), GetModules());
+  const absl::StatusOr<DebugLocation> location =
+      debugger_views.GetSelectedCode();
+  ASSERT_TRUE(location.ok()) << location.status();
+  EXPECT_EQ(FormatLocation(*location),
+            absl::StrCat("\"<BOOTROM>\"[\"", kBootRomFile, "\":1]"));
 }
 
 }  // namespace

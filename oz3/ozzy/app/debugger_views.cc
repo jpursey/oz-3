@@ -15,7 +15,12 @@ namespace oz3 {
 DebuggerViews::DebuggerViews(ViewSet* views, CommandRegistry* commands,
                              const Debugger* debugger,
                              SourceFiles* source_files)
-    : views_(views), code_view_(&target_, debugger, source_files) {
+    : views_(views),
+      code_view_(&target_, debugger, source_files),
+      modules_view_(debugger, source_files,
+                    std::bind_front(&DebuggerViews::ShowFile, this),
+                    std::bind_front(&DebuggerViews::ShowCode, this)) {
+  AddView(&modules_view_, {.area = ViewArea::kLeft, .tab = "Modules"});
   AddView(&code_view_, {.area = ViewArea::kRight, .tab = "Debug", .order = 0});
   AddView(&registers_view_,
           {.area = ViewArea::kRight, .tab = "Debug", .order = 1});
@@ -90,6 +95,12 @@ void DebuggerViews::ShowCode(DebugAddress address) {
   code_view_.ShowAddress(address);
   SetOpen(true);
   views_->Reveal(&code_view_);
+}
+
+void DebuggerViews::ShowFile(int module, int file) {
+  if (code_view_.ShowFile(module, file, 0)) {
+    views_->Reveal(&code_view_);
+  }
 }
 
 absl::StatusOr<DebugLocation> DebuggerViews::GetSelectedCode() const {

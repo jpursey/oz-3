@@ -1832,20 +1832,25 @@ Depends on: CL17.
   the list following modules added, replaced, and removed, its one line with
   none, and Enter on a file and on a module.
 
-### CL15 [ ] ozzy/app, manual: The modules view
+### CL15 [x] ozzy/app, manual: The modules view in the debugger
 
-Depends on: CL13.
+Depends on: CL30.
 
-- `ModulesView`, reading the `DebugTarget` where it needs the processor, and
-  added by `DebuggerViews` on the left, opening and closing modules, and
-  showing a file or a module's start in the code view, whether the Ozzy is
-  stopped or runs.
-- Manual: the view, in the Debugging section.
+- `DebuggerViews` owns CL30's modules view, and adds it on the left, in a
+  `Modules` tab, shown at first as the debugger's views are. A stop neither
+  shows, hides, nor focuses it. Its Enter calls `DebuggerViews::ShowCode` for
+  a module's start, and a new sibling, `ShowFile(module, file)`, for a file's
+  start, which shows the code view and its tab where the file reads, opening
+  nothing, and leaves focus on the modules view, so several files can be
+  looked at in turn.
+- Manual: the view and its keys in the Debugging section, the left in the
+  debugger's group, and `modules` in the panel's views and in `view`.
 
 **Verify**
 - Standard checks.
-- Unit tests, with `view_testing.h`: modules with and without maps, opened and
-  closed, the list following modules added and removed, while stopped and
-  while the Ozzy runs, and Enter on a file and on a module.
+- Unit tests: the view on the left, shown at first, and not shown or focused
+  by a stop; `ShowFile` showing a file with the code view and its tab, and
+  nothing for a file the module doesn't have; and, in the app, Enter on the
+  boot ROM's file and on its module at a stop, keeping focus on the modules.
 - By hand: finding and stepping through the OS's files in `ozzyterm` (left for
   the user).

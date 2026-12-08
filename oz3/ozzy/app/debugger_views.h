@@ -18,6 +18,7 @@
 #include "oz3/ozzy/app/code_view.h"
 #include "oz3/ozzy/app/debug_target.h"
 #include "oz3/ozzy/app/memory_view.h"
+#include "oz3/ozzy/app/modules_view.h"
 #include "oz3/ozzy/app/registers_view.h"
 #include "oz3/ozzy/ui/command_registry.h"
 #include "oz3/ozzy/ui/view.h"
@@ -25,13 +26,13 @@
 
 namespace oz3 {
 
-// The debugger: a group of views (the code above the registers, in a Debug tab
-// on the right, and the memory, on the bottom: in a Memory tab in the full
-// layout, and in the log's tab, before the log, in the between layout), open or
-// closed, closed at first. They are in a view set for this one's life, all
-// shown at first, and enabled only while the group is open, so `view` shows and
-// hides each, open or closed, and opening or closing the group changes no
-// view's shown state, area, tab, or focus.
+// The debugger: a group of views (the modules, on the left, the code above the
+// registers, in a Debug tab on the right, and the memory, on the bottom: in a
+// Memory tab in the full layout, and in the log's tab, before the log, in the
+// between layout), open or closed, closed at first. They are in a view set for
+// this one's life, all shown at first, and enabled only while the group is
+// open, so `view` shows and hides each, open or closed, and opening or closing
+// the group changes no view's shown state, area, tab, or focus.
 //
 // `debug` opens and closes the group, and a stop opens it (see Show). It stays
 // open as the Ozzy runs on, steps, restarts, and powers off, its views showing
@@ -39,9 +40,9 @@ namespace oz3 {
 // view shows the group's DebugTarget, which only this changes.
 class DebuggerViews final {
  public:
-  // Adds the views to `views`, and `debug` to `commands`. The code view reads
-  // the modules and breakpoints of `debugger`, the host's, and the source
-  // lines of `source_files`, which may be null. Each must outlive this.
+  // Adds the views to `views`, and `debug` to `commands`. The modules and code
+  // views read the modules and breakpoints of `debugger`, the host's, and the
+  // source lines of `source_files`, which may be null. Each must outlive this.
   DebuggerViews(ViewSet* views, CommandRegistry* commands,
                 const Debugger* debugger, SourceFiles* source_files);
   DebuggerViews(const DebuggerViews&) = delete;
@@ -87,6 +88,12 @@ class DebuggerViews final {
   // views show a stop.
   void ShowCode(DebugAddress address);
 
+  // Shows the start of file `file` of the map of module `module` in the code
+  // view, selecting it, and shows the view and its tab, as Enter in the
+  // modules view does, if the module has that file and it reads. It opens
+  // nothing, as the group is open while the modules view takes keys.
+  void ShowFile(int module, int file);
+
   // Returns the code view's selected line as a location (see
   // CodeView::GetSelectedLocation), for the breakpoint commands given none.
   // Returns an error for the user if the group is closed, or the view has no
@@ -103,6 +110,7 @@ class DebuggerViews final {
   ViewSet* const views_;
   DebugTarget target_;
   CodeView code_view_;
+  ModulesView modules_view_;
   RegistersView registers_view_{&target_};
   MemoryView memory_view_{&target_};
   bool open_ = false;
