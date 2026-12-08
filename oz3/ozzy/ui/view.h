@@ -7,6 +7,7 @@
 #define OZ3_OZZY_UI_VIEW_H_
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -48,13 +49,25 @@ constexpr bool IsTabbedArea(ViewArea area) {
 // order there, lowest first (the top, or the left), with views of the same
 // order in the order they were added. Only the left, right, and bottom have
 // tabs, so a view in another area has none (an empty tab). The tabs are in
-// the order of their lowest views, as views are.
+// the order of their lowest views, as views are. A view in the bottom may
+// have another tab and order there while the bottom's layout is between.
 struct ViewPlacement {
+  // A tab and an order in the view's area.
+  struct InTab {
+    bool operator==(const InTab&) const = default;
+
+    std::string tab;
+    int order = 0;
+  };
+
   bool operator==(const ViewPlacement&) const = default;
 
   ViewArea area = ViewArea::kMain;
   std::string tab;
   int order = 0;
+
+  // The tab and order while the bottom's layout is between, if not the above.
+  std::optional<InTab> between;
 };
 
 // How the bottom area is laid out: across the whole width, below the left,

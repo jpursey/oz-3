@@ -194,10 +194,10 @@ class OzzyHost final {
   // Debugging
   //
   // At each power on, the debugger is attached to the new Ozzy, and given the
-  // boot ROM's module, kBootRomModuleName, with its map. Each module the debug
-  // port announces is added to it as it loads, from inside Run, before the code
-  // it announces runs, and removed as it unloads. A module's map is the first
-  // of these that has as many segments as the module:
+  // boot ROM's module, kBootRomModuleName, with its own map. Each module the
+  // debug port announces is added to it as it loads, from inside Run, before
+  // the code it announces runs, and removed as it unloads. A module's map is
+  // the first of these that has as many segments as the module:
   //   1. The map SetModuleMap gave for its name.
   //   2. On the disk in the drive it was loaded from: its name with the
   //      extension OZ3M ("OZOS.OZ3M" for "OZOS.SYS"), in any case. The disk is
@@ -213,8 +213,9 @@ class OzzyHost final {
   // Gives every module named `name`, in any case, the map in the map file at
   // `path`, in the context's file system: those added now, and those added
   // later, through restarts and power cycles, until another map is given for
-  // the name. Returns an error, changing nothing, if the map doesn't read, or
-  // doesn't have as many segments as a module of that name added now.
+  // the name. Returns an error, changing nothing, for the boot ROM's name, as
+  // its map is built in, or if the map doesn't read, or doesn't have as many
+  // segments as a module of that name added now.
   absl::Status SetModuleMap(std::string_view name, std::string_view path);
 
  private:
@@ -243,10 +244,6 @@ class OzzyHost final {
   // Adds the module the debug port announced, with its map.
   void AddDebugPortModule(const DebugPortModule& record);
 
-  // Returns the map SetModuleMap gave for `module`'s name, if it fits it, or
-  // null.
-  std::shared_ptr<const ProgramMap> FindGivenMap(const DebugModule& module);
-
   // Returns the map for `module`, which the debug port announced as loaded
   // from `drive` (-1 for none), from the first place that has one that fits
   // it, or null if none does (see Debugging).
@@ -274,7 +271,11 @@ class OzzyHost final {
   Debugger debugger_;
   std::unique_ptr<SourceFiles> source_files_;  // Null without a file system.
 
-  // The maps SetModuleMap gave, by module name in upper case.
+  // The boot ROM's module, with its own map, added at each power on.
+  const DebugModule boot_rom_;
+
+  // The maps SetModuleMap gave for the debug port's modules, by name in upper
+  // case.
   absl::flat_hash_map<std::string, std::shared_ptr<const ProgramMap>>
       module_maps_;
 

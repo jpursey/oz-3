@@ -150,5 +150,48 @@ TEST_F(DebugFilesTest, ForgetFilesReadsThemAgain) {
   EXPECT_THAT(files.GetLines("mem:/new.oza"), ElementsAre("NEW"));
 }
 
+TEST_F(DebugFilesTest, AddedFileLines) {
+  // An added file's lines are split as a file's that is read are.
+  ASSERT_TRUE(file_system_.WriteFile("mem:/main.oza", "FILE\n"));
+  SourceFiles files(&file_system_, {});
+  files.AddFile("<main.oza>", "MAIN: NOP\r\n  ; Comment\r\r  NOP\n");
+  files.AddFile("<last.oza>", "NOP\n  NOP");
+  files.AddFile("<empty.oza>", "");
+  absl::Span<const std::string> lines = files.GetLines("<main.oza>");
+  EXPECT_THAT(lines, ElementsAre("MAIN: NOP", "  ; Comment", "", "  NOP"));
+  EXPECT_THAT(files.GetLines("<last.oza>"), ElementsAre("NOP", "  NOP"));
+  EXPECT_THAT(files.GetLines("<empty.oza>"), IsEmpty());
+
+  // An added file is ahead of a file of its path, which is never read.
+  files.AddFile("mem:/main.oza", "ADDED\n");
+  EXPECT_THAT(files.GetLines("mem:/main.oza"), ElementsAre("ADDED"));
+
+  // Added files are kept through ForgetFiles, where they are.
+  files.ForgetFiles();
+  EXPECT_THAT(files.GetLines("mem:/main.oza"), ElementsAre("ADDED"));
+  EXPECT_EQ(files.GetLines("<main.oza>").data(), lines.data());
+
+  // Adding a path again replaces its lines.
+  files.AddFile("mem:/main.oza", "AGAIN\n");
+  EXPECT_THAT(files.GetLines("mem:/main.oza"), ElementsAre("AGAIN"));
+}
+
+TEST_F(DebugFilesTest, AddedFileAheadOfFileAlreadyRead) {
+  ASSERT_TRUE(file_system_.WriteFile("mem:/main.oza", "FILE\n"));
+  SourceFiles files(&file_system_, {});
+  EXPECT_THAT(files.GetLines("mem:/main.oza"), ElementsAre("FILE"));
+  files.AddFile("mem:/main.oza", "ADDED\n");
+  EXPECT_THAT(files.GetLines("mem:/main.oza"), ElementsAre("ADDED"));
+}
+
+TEST_F(DebugFilesTest, OnlyAddedFilesWithNoFileSystem) {
+  SourceFiles files(nullptr, {"mem:/"});
+  files.AddFile("<main.oza>", "NOP\n");
+  EXPECT_THAT(files.GetLines("<main.oza>"), ElementsAre("NOP"));
+  EXPECT_THAT(files.GetLines("mem:/main.oza"), IsEmpty());
+  files.ForgetFiles();
+  EXPECT_THAT(files.GetLines("<main.oza>"), ElementsAre("NOP"));
+}
+
 }  // namespace
 }  // namespace oz3
