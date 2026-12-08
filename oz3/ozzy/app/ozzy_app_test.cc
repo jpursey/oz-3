@@ -1421,8 +1421,8 @@ TEST_F(OzzyAppTest, StepKeepsThePanelFocusAndPrompt) {
   AddFrame({'a', 'b', kStepKey});
   EXPECT_EQ(RunAppForFrames({}), 0);
 
-  // The step closes the panel the stop opened, and the next stop, in the same
-  // frame, opens it again, with the prompt's line as it was.
+  // The step leaves the panel the stop opened as it is, with its focus and the
+  // prompt's line.
   EXPECT_EQ(GetViewText("status"), "Ozzy: on, 1 MHz, stopped: core 0 stepped");
   EXPECT_THAT(GetShownNames(), ElementsAre("machine", "status", "prompt"));
   EXPECT_EQ(GetFrame(-1).focus_area, ViewArea::kFooter);

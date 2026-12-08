@@ -227,8 +227,23 @@ void Panel::ShowError(std::string_view message) {
 void Panel::SetOpen(bool open) {
   // Opening an open panel still focuses the prompt, as the main view may have
   // focus.
+  temporary_ = false;
   views_.SetToolViewsShown(open);
   views_.SetFocus(open ? &prompt_view_ : main_view_);
+}
+
+void Panel::OpenTemporarily() {
+  if (IsOpen()) {
+    return;
+  }
+  SetOpen(true);
+  temporary_ = true;
+}
+
+void Panel::CloseIfTemporary() {
+  if (temporary_) {
+    SetOpen(false);
+  }
 }
 
 //------------------------------------------------------------------------------
