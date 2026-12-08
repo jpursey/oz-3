@@ -1657,14 +1657,19 @@ Depends on: CL27.
   the selection, the size, or the core changes, or at a new stop. As the Ozzy
   runs on, it keeps the rows it last read, faint, and with no stop, it gives
   way to nothing. Code with no source while the Ozzy runs is still one line
-  saying so. A word partway through an instruction selects the instruction.
+  saying so. A word partway through an instruction selects the instruction,
+  and decoding reaches the start of one known to be an instruction's (the
+  next, or a statement's), however the words before it decode. A module
+  change gives disassembly its source if it has some now.
 
 **Verify**
 - Standard checks.
 - Unit tests, with `view_testing.h`: disassembly at a stop without a map, and
-  with a map and no source; a word partway through an instruction; an address
+  with a map and no source; a word partway through an instruction; data
+  before the next instruction; a bank that is no memory bank's; an address
   with no source; faint while frozen, live again at the next stop, and gone
-  with none; no source while the Ozzy runs, following the modules.
+  with none; giving way to source when its module gets a map; no source
+  while the Ozzy runs, following the modules.
 
 ### CL13 [ ] ozzy/app, manual: The code view
 
