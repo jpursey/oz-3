@@ -166,46 +166,6 @@ TEST_F(PanelTest, OpenShowsTheStatusAndPromptWithFocus) {
   EXPECT_FALSE(IsDrawn("status"));
 }
 
-TEST_F(PanelTest, OpenTemporarilyClosesOnlyWhatItOpened) {
-  // Opened temporarily, it closes again.
-  panel_.OpenTemporarily();
-  EXPECT_TRUE(panel_.IsOpen());
-  EXPECT_EQ(GetFocusName(), "prompt");
-  panel_.OpenTemporarily();
-  panel_.CloseIfTemporary();
-  EXPECT_FALSE(panel_.IsOpen());
-
-  // Open already, it stays open, with its focus.
-  panel_.SetOpen(true);
-  panel_.GetViews()->SetFocus(&main_view_);
-  panel_.OpenTemporarily();
-  EXPECT_EQ(GetFocusName(), "main");
-  panel_.CloseIfTemporary();
-  EXPECT_TRUE(panel_.IsOpen());
-}
-
-TEST_F(PanelTest, OpeningOrClosingEndsATemporaryOpening) {
-  // By the panel key, closing and opening it again.
-  panel_.OpenTemporarily();
-  Press({kPanelKey, kPanelKey});
-  panel_.CloseIfTemporary();
-  EXPECT_TRUE(panel_.IsOpen());
-
-  // By SetOpen.
-  panel_.SetOpen(false);
-  panel_.OpenTemporarily();
-  panel_.SetOpen(true);
-  panel_.CloseIfTemporary();
-  EXPECT_TRUE(panel_.IsOpen());
-
-  // By ForgetTemporary.
-  panel_.SetOpen(false);
-  panel_.OpenTemporarily();
-  panel_.ForgetTemporary();
-  panel_.CloseIfTemporary();
-  EXPECT_TRUE(panel_.IsOpen());
-}
-
 TEST_F(PanelTest, FocusMainViewOnceItTakesKeys) {
   // While the panel is open and the main view takes keys, the next frame's keys
   // go to it.
@@ -278,20 +238,16 @@ TEST_F(PanelTest, OpenForStopFocusesTheViewWhereTheOzzyHadTheKeys) {
   views->SetShown(&code, true);
   views->SetAreaShown(ViewArea::kRight, true);
 
-  // A closed panel opens for a while, with the view focused.
+  // A closed panel opens, with the view focused.
   panel_.OpenForStop(&code);
   EXPECT_TRUE(panel_.IsOpen());
   EXPECT_EQ(GetFocusName(), "code");
-  panel_.CloseIfTemporary();
-  EXPECT_FALSE(panel_.IsOpen());
 
-  // An open panel stays open, and the view takes focus from the main view.
-  panel_.SetOpen(true);
+  // In an open panel, the view takes focus from the main view.
   views->SetFocus(&main_view_);
   panel_.OpenForStop(&code);
-  EXPECT_EQ(GetFocusName(), "code");
-  panel_.CloseIfTemporary();
   EXPECT_TRUE(panel_.IsOpen());
+  EXPECT_EQ(GetFocusName(), "code");
 
   // Focus on another view stays.
   views->Reveal(panel_.GetLog());

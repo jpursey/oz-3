@@ -13,14 +13,12 @@
 #include "absl/time/time.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/app_state_testing.h"
 #include "oz3/ozzy/app/off_state.h"
 #include "oz3/ozzy/app/on_state.h"
 #include "oz3/ozzy/app/run_state.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
-#include "oz3/ozzy/ui/keys.h"
 #include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
 #include "oz3/ozzy/ui/view_set.h"
@@ -34,9 +32,6 @@ using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::UnorderedElementsAreArray;
-
-// The panel key.
-constexpr uint16_t kPanelKey = CtrlKey('P') | kKeyAlt;
 
 // The time of an update, at about 60 frames a second.
 constexpr absl::Duration kFrameTime = absl::Microseconds(16667);
@@ -137,14 +132,19 @@ TEST_F(BreakStateTest, StopEntersBreakState) {
   EXPECT_TRUE(IsActive<BreakState>());
 }
 
-TEST_F(BreakStateTest, ContinueRunsAndClosesThePanelItOpened) {
+TEST_F(BreakStateTest, ContinueRunsAndLeavesThePanelTheStopOpened) {
   CreateStates();
   StopAtFirstBreak();
   EXPECT_EQ(Run("continue"), "");
   states_->Update(kFrameTime);
   EXPECT_TRUE(IsActive<RunState>());
-  EXPECT_FALSE(panel_.IsOpen());
   EXPECT_TRUE(machine_view_.TakesKeys());
+
+  // The panel stays open, and the machine view has focus by the next frame's
+  // keys.
+  panel_.HandleKeys({});
+  EXPECT_TRUE(panel_.IsOpen());
+  EXPECT_EQ(GetFocus(), "machine");
   EXPECT_FALSE(HasCommand("continue"));
   EXPECT_EQ(status_part_.text, "");
 }
@@ -266,24 +266,6 @@ TEST_F(BreakStateTest, StepsLeaveThePanelAsItIs) {
   states_->Update(kFrameTime);
   panel_.HandleKeys({});
   EXPECT_EQ(GetFocus(), "log");
-
-  // Continue closes the panel the first stop opened.
-  Run("continue");
-  states_->Update(kFrameTime);
-  EXPECT_TRUE(IsActive<RunState>());
-  EXPECT_FALSE(panel_.IsOpen());
-}
-
-TEST_F(BreakStateTest, StepsAndContinueKeepAPanelThatWasOpen) {
-  CreateStates();
-  panel_.SetOpen(true);
-  StopAtFirstBreak();
-  for (const std::string_view line : {"step", "step", "continue"}) {
-    Run(line);
-    states_->Update(kFrameTime);
-  }
-  EXPECT_TRUE(IsActive<RunState>());
-  EXPECT_TRUE(panel_.IsOpen());
 }
 
 TEST_F(BreakStateTest, StepThatRunsOnKeepsThePanelOpen) {
@@ -293,9 +275,8 @@ TEST_F(BreakStateTest, StepThatRunsOnKeepsThePanelOpen) {
   StopAtFirstBreak();
 
   // A step on idle core 1 runs on, with the panel open, and the machine view
-  // has focus by the next frame's keys. The next stop gives the prompt focus,
-  // and changes nothing else in the panel. Continue then closes the panel the
-  // first stop opened.
+  // has focus by the next frame's keys. The next stop gives the code view
+  // focus, and changes nothing else in the panel.
   Run("core 1");
   Run("step");
   states_->Update(kFrameTime);
@@ -308,9 +289,6 @@ TEST_F(BreakStateTest, StepThatRunsOnKeepsThePanelOpen) {
   ASSERT_TRUE(IsActive<BreakState>());
   EXPECT_TRUE(panel_.IsOpen());
   EXPECT_EQ(GetFocus(), "code");
-  Run("continue");
-  states_->Update(kFrameTime);
-  EXPECT_FALSE(panel_.IsOpen());
 }
 
 TEST_F(BreakStateTest, FocusMovedWhileRunningStaysAtTheNextStop) {
@@ -374,17 +352,6 @@ TEST_F(BreakStateTest, PowerChangesMoveNoFocus) {
   panel_.HandleKeys({});
   EXPECT_TRUE(IsActive<RunState>());
   EXPECT_EQ(GetFocus(), "prompt");
-}
-
-TEST_F(BreakStateTest, PanelClosedAndOpenedByHandStaysOpen) {
-  CreateStates();
-  StopAtFirstBreak();
-  panel_.HandleKeys({.typed = {kPanelKey, kPanelKey}});
-  ASSERT_TRUE(panel_.IsOpen());
-  Run("continue");
-  states_->Update(kFrameTime);
-  EXPECT_TRUE(IsActive<RunState>());
-  EXPECT_TRUE(panel_.IsOpen());
 }
 
 TEST_F(BreakStateTest, StepsStopAgainInTheSameUpdate) {
@@ -506,15 +473,6 @@ TEST_F(BreakStateTest, RestartRunsTheNewOzzyAndKeepsThePanel) {
   EXPECT_FALSE(HasCommand("continue"));
   EXPECT_EQ(status_part_.text, "");
   EXPECT_GT(stats_.cycles, 0);
-
-  // The stop that opened the panel ended with the old Ozzy, so continuing from
-  // a later stop leaves the panel open.
-  Run("break");
-  states_->Update(kFrameTime);
-  ASSERT_TRUE(IsActive<BreakState>());
-  Run("continue");
-  states_->Update(kFrameTime);
-  EXPECT_TRUE(panel_.IsOpen());
 }
 
 TEST_F(BreakStateTest, CommandsRefuseOnceTheOzzyIsntStopped) {
