@@ -59,10 +59,7 @@ void RegistersView::Show(const Debugger* debugger, const Processor* processor,
   debugger_ = debugger;
   processor_ = processor;
   core_ = core;
-  if (frozen_) {
-    frozen_ = false;
-    Changed();
-  }
+  SetFrozen(false);
   Update();
 }
 
@@ -77,17 +74,13 @@ void RegistersView::Freeze() {
   }
   debugger_ = nullptr;
   processor_ = nullptr;
-  frozen_ = true;
-  Changed();
+  SetFrozen(true);
 }
 
 void RegistersView::Clear() {
   debugger_ = nullptr;
   processor_ = nullptr;
-  if (frozen_) {
-    frozen_ = false;
-    Changed();
-  }
+  SetFrozen(false);
   SetLines({std::string(kNotStoppedText)});
 }
 
@@ -121,6 +114,13 @@ std::vector<std::string> RegistersView::ReadLines() const {
     }
   }
   return lines;
+}
+
+void RegistersView::SetFrozen(bool frozen) {
+  if (frozen_ != frozen) {
+    frozen_ = frozen;
+    Changed();
+  }
 }
 
 void RegistersView::SetLines(std::vector<std::string> lines) {

@@ -79,6 +79,9 @@ class RegistersView final : public View {
   // Returns the lines of the stop the view shows.
   std::vector<std::string> ReadLines() const;
 
+  // Sets whether the lines are drawn faint, a change only if it differs.
+  void SetFrozen(bool frozen);
+
   // Sets the lines, a change only if they differ.
   void SetLines(std::vector<std::string> lines);
 
