@@ -1150,9 +1150,14 @@ TEST_F(OzzyAppTest, ViewShowsAndHidesTheLog) {
 TEST_F(OzzyAppTest, ViewThatIsNone) {
   AddFrame({kPanelKey, kLogKey});
   AddLine("view machine");
+  AddFrame({kKeyEscape});
+  AddLine("view");
   EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_THAT(GetLogLines(), Contains("\"machine\" isn't a view. The views "
-                                      "are status and log."));
+  EXPECT_THAT(GetLogLines(),
+              ElementsAre("> view machine",
+                          "\"machine\" isn't a view. The views are status "
+                          "and log.",
+                          "> view", "The views are status and log."));
 }
 
 TEST_F(OzzyAppTest, AreaShowsAndHidesAnArea) {

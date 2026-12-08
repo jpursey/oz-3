@@ -412,6 +412,64 @@ TEST_F(PanelTest, ViewShowsAndHidesTheStatusAndLog) {
   EXPECT_TRUE(IsDrawn("error"));
 }
 
+TEST_F(PanelTest, ViewNamesTheViewsInTheHeaderAndTabbedAreas) {
+  ViewSet* const views = panel_.GetViews();
+  FakeView left("left");
+  FakeView right("right");
+  FakeView footer("footer");
+  FakeView floating("floating");
+  ViewRegistration left_reg = views->Add(&left, {.area = ViewArea::kLeft});
+  ViewRegistration right_reg = views->Add(&right, {.area = ViewArea::kRight});
+  ViewRegistration footer_reg =
+      views->Add(&footer, {.area = ViewArea::kFooter});
+  ViewRegistration floating_reg =
+      views->Add(&floating, {.area = ViewArea::kFloating});
+  panel_.SetOpen(true);
+  Enter("view right");
+  EXPECT_TRUE(IsDrawn("right"));
+  for (const std::string_view name : {"main", "prompt", "footer", "floating"}) {
+    Enter(absl::StrCat("view ", name));
+    Press({kKeyEscape});
+  }
+  EXPECT_FALSE(IsDrawn("footer"));
+  EXPECT_FALSE(IsDrawn("floating"));
+  Enter("view");
+  EXPECT_THAT(GetLog(),
+              AllOf(Contains("\"main\" isn't a view. The views are status, "
+                             "log, left, and right."),
+                    Contains("\"prompt\" isn't a view. The views are "
+                             "status, log, left, and right."),
+                    Contains("The views are status, log, left, and right.")));
+}
+
+TEST_F(PanelTest, ViewSetsADisabledViewForWhenItIsEnabled) {
+  ViewSet* const views = panel_.GetViews();
+  FakeView right("right");
+  ViewRegistration right_reg =
+      views->Add(&right, {.area = ViewArea::kRight, .tab = "Right"});
+  views->SetEnabled(&right, false);
+  views->SetAreaShown(ViewArea::kRight, false);
+  panel_.SetOpen(true);
+  Enter("view right");
+  Enter("view right");
+  Enter("view right");
+  EXPECT_THAT(GetLog(),
+              AllOf(Contains("The right view will be shown when it is "
+                             "available."),
+                    Contains("The right view will be hidden when it is "
+                             "available.")));
+  EXPECT_TRUE(views->IsShown(&right));
+  EXPECT_FALSE(IsDrawn("right"));
+  EXPECT_FALSE(views->IsAreaShown(ViewArea::kRight));
+  EXPECT_EQ(GetFocusName(), "prompt");
+
+  // Enabled, it is drawn once its area is shown.
+  views->SetEnabled(&right, true);
+  views->SetAreaShown(ViewArea::kRight, true);
+  EXPECT_TRUE(IsDrawn("right"));
+  EXPECT_EQ(GetFocusName(), "prompt");
+}
+
 TEST_F(PanelTest, ViewRevealsTheLogWithItsArea) {
   panel_.SetOpen(true);
   panel_.GetViews()->SetAreaShown(ViewArea::kBottom, false);
@@ -466,7 +524,7 @@ TEST_F(PanelTest, HelpListsTheCommandsAndShowsTheLog) {
   panel_.SetOpen(true);
   Press({kHelpKey});
   EXPECT_TRUE(IsDrawn("log"));
-  EXPECT_THAT(GetLog(), AllOf(Contains(HasSubstr("view <name>")),
+  EXPECT_THAT(GetLog(), AllOf(Contains(HasSubstr("view [<name>]")),
                               Contains(HasSubstr("help [<command>]")),
                               Contains(HasSubstr("quit")),
                               Contains(HasSubstr("A test command."))));

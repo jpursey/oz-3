@@ -7,17 +7,19 @@
 
 #include <cstdint>
 #include <functional>
-#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_join.h"
+#include "absl/types/span.h"
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/ui/keys.h"
 
@@ -53,6 +55,22 @@ constexpr AreaName kAreaNames[] = {
     {"right", ViewArea::kRight},
     {"bottom", ViewArea::kBottom},
 };
+
+// Returns whether `view` can name a view in `area`: the header's, the left's,
+// the right's, and the bottom's, and not the main view, the prompt in the
+// footer, or a floating view, such as the error.
+bool CanBeNamed(ViewArea area) {
+  return area == ViewArea::kHeader || IsTabbedArea(area);
+}
+
+// Returns `names` as a list for the user ("a, b, and c", or "a and b").
+std::string JoinNames(absl::Span<const std::string_view> names) {
+  if (names.size() < 3) {
+    return absl::StrJoin(names, " and ");
+  }
+  return absl::StrCat(absl::StrJoin(names.first(names.size() - 1), ", "),
+                      ", and ", names.back());
+}
 
 // The error a command returns for the user.
 absl::Status CommandError(std::string_view message) {
@@ -219,11 +237,14 @@ void Panel::SetOpen(bool open) {
 
 void Panel::RegisterCommands() {
   AddCommand({.name = "view",
-              .args = "$view=%ident",
-              .usage = "view <name>",
-              .summary = "Shows or hides a view: status or log.",
-              .description = "While the log has focus (F6), Up, Down, PageUp, "
-                             "PageDown, Home, and End scroll it.",
+              .args = "[$view=%ident]",
+              .usage = "view [<name>]",
+              .summary = "Shows or hides a view, or lists the views.",
+              .description =
+                  "A view that isn't available now, such as the debugger's "
+                  "while the Ozzy runs, is shown or hidden once it is. While "
+                  "the log has focus (F6), Up, Down, PageUp, PageDown, Home, "
+                  "and End scroll it.",
               .hot_keys = {{kLogKey, "log"}},
               .run = std::bind_front(&Panel::RunView, this)});
   AddCommand({.name = "area",
@@ -271,19 +292,37 @@ void Panel::AddCommand(CommandDef def) {
 
 absl::StatusOr<std::string> Panel::RunView(const CommandArgs& args) {
   const std::string_view name = args.GetString("view");
-  for (View* const view :
-       std::initializer_list<View*>{&status_view_, &log_view_}) {
-    if (view->GetName() == name) {
-      if (views_.IsDrawn(view)) {
-        views_.SetShown(view, false);
-      } else {
-        views_.Reveal(view);
-      }
-      return std::string();
+  std::vector<std::string_view> names;
+  for (View* const view : views_.GetViews()) {
+    if (!CanBeNamed(views_.GetPlacement(view).area)) {
+      continue;
     }
+    if (view->GetName() == name) {
+      return ToggleView(view);
+    }
+    names.push_back(view->GetName());
   }
-  return CommandError(absl::StrFormat(
-      "\"%s\" isn't a view. The views are status and log.", name));
+  if (name.empty()) {
+    return absl::StrCat("The views are ", JoinNames(names), ".");
+  }
+  return CommandError(absl::StrFormat("\"%s\" isn't a view. The views are %s.",
+                                      name, JoinNames(names)));
+}
+
+std::string Panel::ToggleView(View* view) {
+  if (!views_.IsEnabled(view)) {
+    const bool shown = !views_.IsShown(view);
+    views_.SetShown(view, shown);
+    const std::string_view will_be = shown ? "shown" : "hidden";
+    return absl::StrFormat("The %s view will be %s when it is available.",
+                           view->GetName(), will_be);
+  }
+  if (views_.IsDrawn(view)) {
+    views_.SetShown(view, false);
+  } else {
+    views_.Reveal(view);
+  }
+  return std::string();
 }
 
 absl::StatusOr<std::string> Panel::RunArea(const CommandArgs& args) {
