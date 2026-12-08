@@ -542,9 +542,10 @@ class CpuCore {
   // As Processor::SetTrap, for this core.
   void SetTrap(bool trap);
 
-  // Where a core in kTrap trapped: the physical bank, and BC + IP.
-  int GetTrapBank() const;
-  uint16_t GetTrapAddress() const;
+  // Where a core's instruction is: the one it is partway through, or the one
+  // it fetches next, as where a core in kTrap trapped.
+  int GetInstructionBank() const;
+  uint16_t GetInstructionAddress() const;
 };
 ```
 
@@ -1470,16 +1471,18 @@ Depends on: CL9 (and CL22 only by the stack).
   in its module, with its source line), partway through the instruction at
   an address, idle, waiting, starting an interrupt, or returning from one.
   Break mode's log and `core` say it, in place of break mode's own copy.
-- `core`: where a core partway through an instruction fetched it
-  (`CpuCore::GetInstructionBank` and `GetInstructionAddress`), as its `IP`
-  has moved past it.
+- `core`: where a core's instruction is, in every state
+  (`CpuCore::GetInstructionBank` and `GetInstructionAddress`): the one it is
+  partway through, as it was fetched, as its `IP` has moved past it, or else
+  the one it fetches next. It replaces `GetTrapBank` and `GetTrapAddress`.
 - Manual: what `core` says of a core, in the Debugging section.
 
 **Verify**
 - Standard checks.
 - Unit tests: `FormatCoreState` for a core idle, at an address in a module
-  with a map, partway through an instruction, and waiting; the address a
-  core fetched its instruction from.
+  with a map, partway through an instruction, and waiting; a core's
+  instruction before it starts, at a trap, and partway through one whose
+  microcode moves `IP`.
 
 ### CL12 [ ] ozzy/app, manual: The registers view
 
