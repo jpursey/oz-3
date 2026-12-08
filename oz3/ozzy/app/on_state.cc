@@ -72,11 +72,13 @@ void OnState::OnEnter() {
           .hot_keys = {{.key = kBreakKey, .always = true}},
           .run = std::bind_front(&OnState::RunBreak, this),
       })));
+  debug_commands_ = std::make_unique<DebugCommands>(host_, commands);
   ChangeChildState<RunState>();
 }
 
 void OnState::OnExit() {
   command_registrations_.clear();
+  debug_commands_.reset();
   PowerOff();
 }
 

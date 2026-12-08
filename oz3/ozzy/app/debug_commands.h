@@ -1,0 +1,103 @@
+// Copyright (c) 2026 John Pursey
+//
+// Use of this source code is governed by an MIT-style License that can be found
+// in the LICENSE file or at https://opensource.org/licenses/MIT.
+
+#ifndef OZ3_OZZY_APP_DEBUG_COMMANDS_H_
+#define OZ3_OZZY_APP_DEBUG_COMMANDS_H_
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "absl/status/statusor.h"
+#include "oz3/debugger/debug_location.h"
+#include "oz3/debugger/debugger.h"
+#include "oz3/ozzy/app/ozzy_host.h"
+#include "oz3/ozzy/ui/command_registry.h"
+
+namespace oz3 {
+
+//==============================================================================
+// DebugCommands
+//==============================================================================
+
+// The commands of a host's debugger that are there whenever its Ozzy is on,
+// registered while this lives: `bp`, which sets, clears, enables, disables,
+// and lists breakpoints, and `module`, which lists the modules and gives one a
+// map. Each is one command whose first argument is the thing to do.
+//
+// A location is written as the debugger's text functions read it (see
+// ParseLocation), with nothing between its parts. A command that acts on the
+// breakpoints at one address (`bp toggle` and `bp switch`) fails if its
+// location is in several places, listing them, and acts on the pending
+// breakpoints written as it is if it is in none.
+class DebugCommands final {
+ public:
+  // Registers the commands in `commands`. The host's Ozzy must be on, and
+  // `host` and `commands` must outlive this.
+  DebugCommands(OzzyHost* host, CommandRegistry* commands);
+
+  DebugCommands(const DebugCommands&) = delete;
+  DebugCommands& operator=(const DebugCommands&) = delete;
+  ~DebugCommands() = default;
+
+ private:
+  //----------------------------------------------------------------------------
+  // Implementation
+  //----------------------------------------------------------------------------
+
+  // Returns the location the command's `where` argument writes, or the error
+  // for the user.
+  absl::StatusOr<DebugLocation> GetLocation(const CommandArgs& args) const;
+
+  // Returns the ids of the breakpoints at the one address `location` is at,
+  // however they were written, or if it is in no module, those written as it
+  // is, in any case. Returns the error for the user if it isn't valid, or is in
+  // several places.
+  absl::StatusOr<std::vector<int>> FindBreakpointsAt(
+      const DebugLocation& location) const;
+
+  // Returns the ids of the breakpoints the command's `id` or `all` argument
+  // names, or the error for the user if there is no such breakpoint.
+  absl::StatusOr<std::vector<int>> GetBreakpointIds(
+      const CommandArgs& args) const;
+
+  // Adds a breakpoint at `location` on `cores`, and returns what `bp set`
+  // says.
+  absl::StatusOr<std::string> AddBreakpoint(DebugLocation location,
+                                            std::optional<uint8_t> cores);
+
+  // Removes the breakpoints `ids`, and returns what a command says of it,
+  // which says there are none if `ids` is empty.
+  std::string ClearBreakpoints(const std::vector<int>& ids);
+
+  // Enables or disables the breakpoints `ids`, and returns what a command says
+  // of it, which says there are none if `ids` is empty.
+  std::string EnableBreakpoints(const std::vector<int>& ids, bool enabled);
+
+  //----------------------------------------------------------------------------
+  // Commands
+  //----------------------------------------------------------------------------
+
+  absl::StatusOr<std::string> RunBp(const CommandArgs& args);
+  absl::StatusOr<std::string> RunBpSet(const CommandArgs& args);
+  absl::StatusOr<std::string> RunBpClear(const CommandArgs& args);
+  absl::StatusOr<std::string> RunBpToggle(const CommandArgs& args);
+  absl::StatusOr<std::string> RunBpEnable(const CommandArgs& args,
+                                          bool enabled);
+  absl::StatusOr<std::string> RunBpSwitch(const CommandArgs& args);
+  absl::StatusOr<std::string> RunBpList();
+  absl::StatusOr<std::string> RunModule(const CommandArgs& args);
+  absl::StatusOr<std::string> RunModuleList();
+  absl::StatusOr<std::string> RunModuleMap(const CommandArgs& args);
+
+  OzzyHost* const host_;
+  Debugger* const debugger_;
+  std::vector<CommandRegistration> registrations_;
+};
+
+}  // namespace oz3
+
+#endif  // OZ3_OZZY_APP_DEBUG_COMMANDS_H_
