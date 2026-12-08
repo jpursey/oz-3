@@ -92,6 +92,11 @@ std::string DescribeCore(const Debugger& debugger, const CpuCore& core) {
           DescribeAddress(debugger, {.bank = core.GetInstructionBank(),
                                      .address = core.GetInstructionAddress()}));
     case CpuCore::State::kStartInstruction:
+      // A pending interrupt is handled before the next instruction.
+      if (core.IsInterruptPending()) {
+        return "starting an interrupt";
+      }
+      break;
     case CpuCore::State::kPendingTrap:
     case CpuCore::State::kTrap:
     case CpuCore::State::kFetchInstruction:

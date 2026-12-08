@@ -139,10 +139,10 @@ void ViewSet::Reveal(View* view) {
   const int index = FindIndex(view);
   CHECK(index >= 0) << "View is not in this ViewSet";
   SetShown(view, true);
-  const Entry& entry = entries_[index];
-  if (entry.enabled && IsTabbedArea(entry.placement.area)) {
-    SetAreaShown(entry.placement.area, true);
-    SelectTab(entry.placement.area, entry.placement.tab);
+  const ViewPlacement placement = entries_[index].placement;
+  if (entries_[index].enabled && IsTabbedArea(placement.area)) {
+    SetAreaShown(placement.area, true);
+    SelectTab(placement.area, placement.tab);
   }
 }
 
