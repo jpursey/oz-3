@@ -102,9 +102,10 @@ std::optional<DebugAddress> CodeView::ReadNextAddress() const {
   if (target_->GetMode() != DebugTarget::Mode::kLive) {
     return std::nullopt;
   }
-  const CpuCore& core = *target_->GetProcessor()->GetCore(target_->GetCore());
-  return DebugAddress{.bank = core.GetInstructionBank(),
-                      .address = core.GetInstructionAddress()};
+  const CpuCore* const core =
+      target_->GetProcessor()->GetCore(target_->GetCore());
+  return DebugAddress{.bank = core->GetInstructionBank(),
+                      .address = core->GetInstructionAddress()};
 }
 
 void CodeView::ShowAddress(DebugAddress address) {
