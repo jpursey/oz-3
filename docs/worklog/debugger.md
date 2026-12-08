@@ -420,10 +420,10 @@ debugger's commands stay grouped as more come.
 | `out`                                    | Shift+F11  | Runs until the current function returns (see below)                        |
 | `core <n>`                               |            | Makes core `n` the current core, which the views show and steps run        |
 | `bp set <location> [core <n> \| all]`    |            | Sets a breakpoint, on its module's cores, one core, or all                 |
-| `bp clear <n> \| all`                    |            | Clears a breakpoint, by its number, or all of them                         |
+| `bp clear <id> \| all`                   |            | Clears a breakpoint, by its id, or all of them                             |
 | `bp toggle [<location>]`                 | F9         | Sets a breakpoint, or clears those there: at a location, or the code view's selected line |
-| `bp enable <n> \| all`                   |            | Enables a breakpoint, or all of them                                       |
-| `bp disable <n> \| all`                  |            | Disables a breakpoint, or all of them, keeping it to enable again          |
+| `bp enable <id> \| all`                  |            | Enables a breakpoint, or all of them                                       |
+| `bp disable <id> \| all`                 |            | Disables a breakpoint, or all of them, keeping it to enable again          |
 | `bp switch [<location>]`                 | Ctrl+F9    | Disables the breakpoints there, or enables them if all are disabled        |
 | `bp list`                                |            | Lists the breakpoints, and whether each is set, pending, or disabled       |
 | `code <location>`                        |            | Shows a location in the code view: a file, a line, a label, or an address  |
@@ -621,8 +621,10 @@ The library has two parts, kept apart:
 - **Text:** functions any host's commands and views can share, which turn
   values to text and back: `ParseLocation` and `FormatLocation` (in the
   syntax above), `FormatAddress` (`"OZOS.SYS"[MAIN@LOOP+2]`, or `0:1234` outside
-  every module), and `FormatStops`. Commands themselves, with their names,
-  grammar, help, and hot keys, are the host's: in the Ozzy, `ozzy/app`'s.
+  every module), `DescribeAddress` (that, the absolute address, and the source
+  line), `FormatModuleName` (a name as a location writes it), and
+  `FormatStops`. Commands themselves, with their names, grammar, help, and hot
+  keys, are the host's: in the Ozzy, `ozzy/app`'s.
 
 ```
 // A physical address: a memory bank's index, and an address in it.
@@ -1152,8 +1154,8 @@ What follows from it:
   set uses while that is the layout, so nothing places a view again when the
   layout changes.
 - `break`, `bp`, `module`, `code`, and `mem` are registered by `OnState`,
-  while the Ozzy is on (`bp` and `module` as `DebugCommands`, which it
-  creates), as they only read the debugger (`mem` says it needs a stop while
+  while the Ozzy is on (`bp`, `module`, and `mem` as `DebugCommands`, which
+  it creates), as they only read the debugger (`mem` says it needs a stop while
   the Ozzy runs); `debug` by `DebuggerViews`, for the app's life; and the
   others by `BreakState`, only in break mode.
 
@@ -1430,24 +1432,42 @@ Depends on: CL8, CL19, CL21.
 - By hand: stopping and stepping through the boot ROM and the default loader in
   `ozzyterm` (left for the user, and said so in the PR).
 
-### CL16 [ ] ozzy/app, manual: Breakpoint and module commands
+### CL16 [x] debugger, ozzy/app, manual: Breakpoint commands
 
 Depends on: CL9.
 
 - `bp`'s sub-commands (`set`, `clear`, `toggle`, `enable`, `disable`, `switch`,
-  and `list`), and `module`'s (`list` and `map`). Without the code view yet,
-  `bp toggle` and `bp switch` need their location. A location in several
-  places fails a command that needs one, listing them. They are
-  `DebugCommands`, which `OnState` creates as it enters.
+  and `list`). Without the code view yet, `bp toggle` and `bp switch` need
+  their location. A location in several places fails a command that needs
+  one, listing them. They are `DebugCommands`, which `OnState` creates as it
+  enters.
+- `debugger`: `DescribeAddress` in `debug_text.h`, for the commands' text, so
+  `ozzy/app` keeps no copy of the library's.
 - Manual: the commands, in the Debugging section.
 
 **Verify**
 - Standard checks.
 - Unit tests, with the fake frontend: each sub-command, `bp toggle` setting and
   clearing, `bp switch` disabling and enabling, a location in several places,
-  and `module map` kept through a power cycle.
+  and `bp` while the Ozzy runs and while it is stopped.
 - By hand: setting breakpoints in the boot ROM and the default loader in
   `ozzyterm` (left for the user, and said so in the PR).
+
+### CL26 [x] debugger, ozzy/app, manual: Module commands
+
+Depends on: CL16.
+
+- `module`'s sub-commands (`list` and `map`), in `DebugCommands`. `module map`
+  calls `OzzyHost::SetModuleMap`, and refuses the boot ROM, whose map is built
+  in.
+- `debugger`: `FormatModuleName` in `debug_text.h`, a name as a location
+  writes it.
+- Manual: the commands, in the Debugging section.
+
+**Verify**
+- Standard checks.
+- Unit tests, with the fake frontend: each sub-command, and `module map` kept
+  through a power cycle.
 
 ### CL10 [x] ozzy/ui, ozzy/app, ozzy/term, manual: Areas and tabs
 
@@ -1660,10 +1680,11 @@ Depends on: CL12, CL25.
 - `DebuggerViews` adds CL25's memory view on the bottom, in its own `Memory`
   tab in the full layout, and in the log's tab, before the log, in the between
   layout, shown at first as the debugger's views are; and `ShowMemory`, which
-  `mem` calls. `mem`, which `OnState` registers, moves the
-  view at a stop, opening the debugger and showing the view and its tab, and
-  says it needs a stop otherwise.
-- Manual: the memory view, `mem`, and locations, in the Debugging section.
+  `mem` calls. `mem`, one of `DebugCommands` beside `bp` and `module`, moves
+  the view at a stop, opening the debugger and showing the view and its tab,
+  and says it needs a stop otherwise. Its location is held to one address by
+  the member `bp toggle` and `bp switch` use, so the error is the same text.
+- Manual: the memory view and `mem`, in the Debugging section.
 
 **Verify**
 - Standard checks.

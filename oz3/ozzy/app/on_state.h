@@ -6,6 +6,7 @@
 #ifndef OZ3_OZZY_APP_ON_STATE_H_
 #define OZ3_OZZY_APP_ON_STATE_H_
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -14,6 +15,7 @@
 #include "gb/base/validated_context.h"
 #include "gb/game/game_state.h"
 #include "oz3/ozzy/app/app_state_context.h"
+#include "oz3/ozzy/app/debug_commands.h"
 #include "oz3/ozzy/app/debugger_views.h"
 #include "oz3/ozzy/app/machine_view.h"
 #include "oz3/ozzy/app/ozzy_host.h"
@@ -32,11 +34,11 @@ absl::Status PowerOnHost(OzzyHost* host);
 // As it enters, it powers the Ozzy on (see PowerOnHost), unless it is on
 // already. If that fails, it shows the error and changes to OffState. Otherwise
 // it calls the power on callback, attaches the Ozzy to the machine view,
-// registers `off`, `restart`, `break` (Ctrl+Alt+B, a hot key with the panel
-// open or closed), and `mem`, which needs a stop, and enters RunState. As it
-// exits, it clears the debugger's views of any stop, detaches the Ozzy and
-// powers it off, and drops its commands. So everything that exists only while
-// the Ozzy is on is in this state.
+// registers `off`, `restart`, and `break` (Ctrl+Alt+B, a hot key with the panel
+// open or closed), and the debugger's commands (see DebugCommands), and enters
+// RunState. As it exits, it clears the debugger's views of any stop, detaches
+// the Ozzy and powers it off, and drops its commands. So everything that
+// exists only while the Ozzy is on is in this state.
 class OnState final : public gb::GameState {
  public:
   using Contract =
@@ -74,7 +76,6 @@ class OnState final : public gb::GameState {
   absl::StatusOr<std::string> RunOff(const CommandArgs& args);
   absl::StatusOr<std::string> RunRestart(const CommandArgs& args);
   absl::StatusOr<std::string> RunBreak(const CommandArgs& args);
-  absl::StatusOr<std::string> RunMem(const CommandArgs& args);
 
   OzzyHost* host_ = nullptr;
   Panel* panel_ = nullptr;
@@ -82,6 +83,7 @@ class OnState final : public gb::GameState {
   OzzyPowerOnCallback* power_on_callback_ = nullptr;
   DebuggerViews* debugger_views_ = nullptr;
   std::vector<CommandRegistration> command_registrations_;
+  std::unique_ptr<DebugCommands> debug_commands_;
 };
 
 }  // namespace oz3

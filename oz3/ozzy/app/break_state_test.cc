@@ -469,20 +469,8 @@ TEST_F(BreakStateTest, OffLeavesBreakState) {
 }
 
 //------------------------------------------------------------------------------
-// The memory view and `mem`
+// The memory view
 //------------------------------------------------------------------------------
-
-TEST_F(BreakStateTest, MemIsACommandWhileTheOzzyIsOn) {
-  CreateStates();
-  Enter<OffState>();
-  EXPECT_FALSE(HasCommand("mem"));
-  Run("on");
-  states_->Update(kFrameTime);
-  EXPECT_TRUE(HasCommand("mem"));
-  Run("off");
-  states_->Update(kFrameTime);
-  EXPECT_FALSE(HasCommand("mem"));
-}
 
 TEST_F(BreakStateTest, StopDrawsTheMemoryWithTheDebuggerTakingNoFocus) {
   // With the log hidden, the memory's is the bottom's only tab.
@@ -490,46 +478,6 @@ TEST_F(BreakStateTest, StopDrawsTheMemoryWithTheDebuggerTakingNoFocus) {
   StopAtFirstBreak();
   EXPECT_NE(FindDrawnView("memory"), nullptr);
   EXPECT_EQ(GetFocus(), "prompt");
-}
-
-TEST_F(BreakStateTest, MemShowsTheMemoryAtAStop) {
-  CreateStates();
-  StopAtFirstBreak();
-  ViewSet* const views = panel_.GetViews();
-  EXPECT_EQ(Run("mem 0:1000"), "");
-  const View* const memory = FindDrawnView("memory");
-  ASSERT_NE(memory, nullptr);
-  EXPECT_EQ(views->GetSelectedTab(ViewArea::kBottom), "Memory");
-  views->Update();
-  EXPECT_EQ(GetRowText(memory->GetText({.columns = 8, .rows = 1}), 0),
-            "0:1000  ");
-
-  // It doesn't show the log.
-  EXPECT_FALSE(views->IsShown(panel_.GetLog()));
-
-  // A location in a module, read as typed.
-  EXPECT_EQ(Run(R"(mem "<bootrom>"[0:10])"), "");
-  views->Update();
-  EXPECT_EQ(GetRowText(memory->GetText({.columns = 8, .rows = 1}), 0),
-            "0:0010  ");
-}
-
-TEST_F(BreakStateTest, MemErrors) {
-  CreateStates();
-  StopAtFirstBreak();
-  EXPECT_EQ(RunError("mem [NOWHERE]"), "No module has [NOWHERE].");
-  EXPECT_THAT(RunError("mem 10:0"), HasSubstr("bank"));
-  EXPECT_THAT(RunError("mem ["), HasSubstr("Expected label"));
-  EXPECT_EQ(panel_.GetViews()->GetSelectedTab(ViewArea::kBottom), "Memory");
-
-  // A place in more than one module, as a segment's offset is in each.
-  ASSERT_TRUE(host_->GetDebugger()
-                  ->AddModule(5, {.name = "OTHER",
-                                  .segments = {{.bank = 1, .size = 32}}})
-                  .ok());
-  EXPECT_THAT(RunError("mem [0:10]"),
-              HasSubstr(" is in several places: 0:0010, 1:0010. Name its "
-                        "module, or give an address."));
 }
 
 TEST_F(BreakStateTest, MemoryIsFaintAndTakesNoKeysWhileTheOzzyRuns) {
@@ -552,15 +500,11 @@ TEST_F(BreakStateTest, MemoryIsFaintAndTakesNoKeysWhileTheOzzyRuns) {
   EXPECT_EQ(GetRowText(text, 0), row);
   EXPECT_THAT(GetRowAttributes(text, 0), Each(kTextFaint));
 
-  // F6 passes over it, and `mem` says it needs a stop.
+  // F6 passes over it.
   for (int i = 0; i < 4; ++i) {
     views->FocusNext(/*backward=*/false);
     EXPECT_NE(views->GetFocus(), memory);
   }
-  EXPECT_EQ(RunError("mem 0:2000"),
-            "The memory view needs a stop: the Ozzy isn't stopped.");
-  EXPECT_EQ(RunError("mem [NOWHERE]"),
-            "The memory view needs a stop: the Ozzy isn't stopped.");
 }
 
 TEST_F(BreakStateTest, MemorySaysThereIsNoStopAfterARestart) {

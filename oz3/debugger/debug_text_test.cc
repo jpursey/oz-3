@@ -236,6 +236,36 @@ TEST(DebugTextTest, FormatAddress) {
   EXPECT_EQ(FormatAddress(debugger, {1, 0xFFFF}), "1:FFFF");
 }
 
+TEST(DebugTextTest, DescribeAddress) {
+  Processor processor(ProcessorConfig::MultiBank(1));
+  Debugger debugger;
+  debugger.Attach(&processor, {});
+  absl::StatusOr<ProgramMap> map = ProgramMap::Create(
+      {"os/main.oza"}, {"code"},
+      {{.segment = 0, .offset = 0x10, .size = 2, .location = {0, 11}}},
+      {{.name = "MAIN", .segment = 0, .offset = 0x10}}, {});
+  ASSERT_TRUE(map.ok()) << map.status();
+  ASSERT_TRUE(
+      debugger
+          .AddModule(
+              1, {.name = "OZOS.SYS",
+                  .segments = {{.bank = 0, .address = 0x1000, .size = 0x100}},
+                  .map = std::make_shared<ProgramMap>(*std::move(map))})
+          .ok());
+
+  EXPECT_EQ(DescribeAddress(debugger, {0, 0x1011}),
+            "\"OZOS.SYS\"[MAIN+1] (0:1011), main.oza:12");
+  EXPECT_EQ(DescribeAddress(debugger, {0, 0x1020}),
+            "\"OZOS.SYS\"[MAIN+10] (0:1020)");
+  EXPECT_EQ(DescribeAddress(debugger, {0, 0x2000}), "0:2000");
+}
+
+TEST(DebugTextTest, FormatModuleName) {
+  EXPECT_EQ(FormatModuleName("OZOS.SYS"), "\"OZOS.SYS\"");
+  EXPECT_EQ(FormatModuleName("A\"B"), R"("A""B")");
+  EXPECT_EQ(FormatModuleName(""), "\"\"");
+}
+
 //==============================================================================
 // FormatStops
 //==============================================================================

@@ -9,15 +9,10 @@
 #include <functional>
 #include <memory>
 #include <string>
-#include <string_view>
-#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_join.h"
-#include "oz3/debugger/debug_location.h"
-#include "oz3/debugger/debug_text.h"
 #include "oz3/debugger/debugger.h"
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/off_state.h"
@@ -77,24 +72,14 @@ void OnState::OnEnter() {
           .hot_keys = {{.key = kBreakKey, .always = true}},
           .run = std::bind_front(&OnState::RunBreak, this),
       })));
-  command_registrations_.push_back(
-      commands->Register(std::make_unique<CommandDef>(CommandDef{
-          .name = "mem",
-          .args = "$location=Text",
-          .usage = "mem <location>",
-          .summary = "Shows memory from a location in the memory view.",
-          .description =
-              "It needs a stop. While the view has focus, Up and Down scroll "
-              "it a row, PageUp and PageDown a page, Ctrl+Up and Ctrl+Down a "
-              "memory page (1000h words), Ctrl+Left and Ctrl+Right go to the "
-              "previous and next bank, and Home goes back to the location.",
-          .run = std::bind_front(&OnState::RunMem, this),
-      })));
+  debug_commands_ =
+      std::make_unique<DebugCommands>(host_, debugger_views_, commands);
   ChangeChildState<RunState>();
 }
 
 void OnState::OnExit() {
   command_registrations_.clear();
+  debug_commands_.reset();
   PowerOff();
 }
 
@@ -142,42 +127,6 @@ absl::StatusOr<std::string> OnState::RunBreak(const CommandArgs&) {
     return absl::FailedPreconditionError("The Ozzy is stopped already.");
   }
   debugger->BreakAll();
-  return std::string();
-}
-
-absl::StatusOr<std::string> OnState::RunMem(const CommandArgs& args) {
-  if (absl::Status status = debugger_views_->ValidateMemoryStop();
-      !status.ok()) {
-    return status;
-  }
-  const std::string_view text = args.GetText("location");
-  const absl::StatusOr<DebugLocation> location = ParseLocation(text);
-  if (!location.ok()) {
-    return absl::FailedPreconditionError(location.status().message());
-  }
-  const absl::StatusOr<std::vector<DebugAddress>> addresses =
-      host_->GetDebugger()->Resolve(*location);
-  if (!addresses.ok()) {
-    return absl::FailedPreconditionError(addresses.status().message());
-  }
-  if (addresses->empty()) {
-    return absl::FailedPreconditionError(
-        absl::StrCat("No module has ", text, "."));
-  }
-  if (addresses->size() > 1) {
-    return absl::FailedPreconditionError(absl::StrCat(
-        text, " is in several places: ",
-        absl::StrJoin(*addresses, ", ",
-                      [](std::string* out, const DebugAddress& address) {
-                        absl::StrAppend(out, FormatLocation(address));
-                      }),
-        ". Name its module, or give an address."));
-  }
-  if (const absl::Status status =
-          debugger_views_->ShowMemory(addresses->front());
-      !status.ok()) {
-    return status;
-  }
   return std::string();
 }
 
