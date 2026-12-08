@@ -70,9 +70,10 @@ class CodeView final : public View {
   // does.
   bool ShowFile(int module, int file, int line);
 
-  // Reads the target and the breakpoints, a change only if what the view
-  // shows differs. Source whose file no longer reads gives way to the next
-  // instruction, or to nothing.
+  // Reads the target, the modules, and the breakpoints, a change only if what
+  // the view shows differs. Source whose module is gone, or has a new map, or
+  // whose file no longer reads, gives way to the next instruction, or to
+  // nothing.
   void Update() override;
 
   // kPreferredColumns wide, and as tall as it can be, within `max`.
@@ -101,6 +102,14 @@ class CodeView final : public View {
     bool enabled = true;
 
     bool operator==(const BreakpointMark&) const = default;
+  };
+
+  // A module's id and map.
+  struct ModuleMap {
+    int id = 0;
+    std::shared_ptr<const ProgramMap> map;
+
+    bool operator==(const ModuleMap&) const = default;
   };
 
   // A source line of a module: the module, the file, and the line.
@@ -134,6 +143,7 @@ class CodeView final : public View {
   void ShowSourceGone();
 
   // Each reads part of Update.
+  void ReadModules();
   void ReadDisassembly();
   void ReadBreakpoints();
 
@@ -148,8 +158,9 @@ class CodeView final : public View {
   // one a third of the way down.
   int GetTopLine(int rows) const;
 
-  // Returns whether the selected instruction is one of `instructions`.
-  bool IsSelectedIn(absl::Span<const DebugInstruction> instructions) const;
+  // Returns whether the selected word is in one of `instructions`, which it
+  // selects.
+  bool IsSelectedIn(absl::Span<const DebugInstruction> instructions);
 
   // Returns the address of the instruction before the one at `address`: the
   // start of the statement that wrote the word before it, or that word.
@@ -202,9 +213,10 @@ class CodeView final : public View {
   bool faint_ = false;
 
   // What the view last read, to know when it changes: the current core's next
-  // instruction while the target is live, and the breakpoints.
+  // instruction while the target is live, the breakpoints, and the modules.
   std::optional<DebugAddress> next_;
   std::vector<BreakpointMark> breakpoints_;
+  std::vector<ModuleMap> modules_;
 };
 
 }  // namespace oz3

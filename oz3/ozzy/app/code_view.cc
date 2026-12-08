@@ -120,7 +120,7 @@ bool CodeView::ShowFile(int module, int file, int line) {
     return false;
   }
   if (content_ != Content::kSource || module_ != module || file_ != file ||
-      map_ != debug_module->map) {
+      map_ != debug_module->map || line_code_.size() != lines.size()) {
     content_ = Content::kSource;
     module_ = module;
     module_name_ = debug_module->name;
@@ -195,8 +195,9 @@ void CodeView::ReadLineCode(const DebugModule& module) {
   line_code_.resize(GetLines().size());
   for (const ProgramMap::Statement& statement : map_->GetStatements()) {
     const int line = statement.location.line;
-    if (statement.location.file != file_ ||
-        line >= static_cast<int>(line_code_.size())) {
+    if (statement.location.file != file_ || line < 0 ||
+        line >= static_cast<int>(line_code_.size()) ||
+        statement.segment >= static_cast<int>(module.segments.size())) {
       continue;
     }
     const DebugAddress address =
@@ -218,11 +219,37 @@ void CodeView::Update() {
     next_ = next;
     Changed();
   }
+  ReadModules();
   if (content_ == Content::kSource && GetLines().empty()) {
     ShowSourceGone();
   }
   ReadDisassembly();
   ReadBreakpoints();
+}
+
+void CodeView::ReadModules() {
+  // A module added, removed, or given a map may change what the view shows,
+  // and the host reads every source file again then.
+  std::vector<ModuleMap> modules;
+  for (const int id : debugger_->GetModuleIds()) {
+    modules.push_back({.id = id, .map = debugger_->GetModule(id)->map});
+  }
+  if (modules == modules_) {
+    return;
+  }
+  modules_ = std::move(modules);
+  Changed();
+  if (content_ != Content::kSource) {
+    return;
+  }
+  const DebugModule* const module = debugger_->GetModule(module_);
+  if (module == nullptr || module->map != map_ || GetLines().empty()) {
+    ShowSourceGone();
+    return;
+  }
+  ReadLineCode(*module);
+  selected_line_ =
+      std::clamp(selected_line_, 0, static_cast<int>(line_code_.size()) - 1);
 }
 
 void CodeView::ReadDisassembly() {
@@ -270,10 +297,14 @@ void CodeView::ReadDisassembly() {
   }
 }
 
-bool CodeView::IsSelectedIn(
-    absl::Span<const DebugInstruction> instructions) const {
+bool CodeView::IsSelectedIn(absl::Span<const DebugInstruction> instructions) {
+  // A selected word partway through an instruction selects the instruction.
   for (const DebugInstruction& instruction : instructions) {
-    if (instruction.address == selected_address_) {
+    const DebugAddress& address = instruction.address;
+    if (address.bank == selected_address_.bank &&
+        selected_address_.address >= address.address &&
+        selected_address_.address < address.address + instruction.size) {
+      selected_address_ = address;
       return true;
     }
   }
@@ -462,8 +493,10 @@ void CodeView::LayOutDisassembly(TextContent& content) const {
         .end = instruction.address.address + instruction.size,
         .starts = true};
     std::string text = GetMarks(absl::MakeConstSpan(&code, 1));
-    absl::StrAppendFormat(&text, "%04X %-*s%s", instruction.address.address,
-                          label_cells, labels[row], instruction.text);
+    absl::StrAppendFormat(&text, "%04X %s", instruction.address.address,
+                          labels[row]);
+    text.append(label_cells - GetTextCellCount(labels[row]), ' ');
+    absl::StrAppend(&text, instruction.text);
     WriteText(content, {.row = row + 1}, text);
     uint8_t attributes = 0;
     if (instruction.address == selected_address_) {
