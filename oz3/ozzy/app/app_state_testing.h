@@ -96,6 +96,9 @@ class AppStateTest : public ::testing::Test {
   // Creates the host, with `settings`, and the state machine, with no state
   // active.
   void CreateStates(OzzySettings settings = {}) {
+    // A second call replaces what the first made, the views before the host.
+    states_.reset();
+    debugger_views_.reset();
     absl::StatusOr<std::unique_ptr<OzzyHost>> host = OzzyHost::Create(
         std::move(settings),
         gb::ContextBuilder().SetPtr<gb::FileSystem>(&file_system_).Build());
