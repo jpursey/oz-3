@@ -64,7 +64,11 @@ set(oz3_ozzy_app_TEST_SOURCE
   app_state_testing.h
   break_state_test.cc
   character_code_point_test.cc
+<<<<<<< HEAD
   debugger_views_test.cc
+=======
+  debug_target_test.cc
+>>>>>>> debugger-cl24-registers-view
   disk_commands_test.cc
   error_view_test.cc
   fake_frontend.h

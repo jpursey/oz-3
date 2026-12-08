@@ -140,22 +140,19 @@ class RegistersViewTest : public ::testing::Test {
   // Sets the target live, the processor stopped with `core` the current core,
   // and updates `view`.
   void ShowLive(RegistersView& view, int core) {
-    target_ = {.mode = DebugTarget::Mode::kLive,
-               .debugger = &debugger_,
-               .processor = processor_,
-               .core = core};
+    target_.SetLive(&debugger_, processor_, core);
     view.Update();
   }
 
   // Sets the target frozen, as the processor runs on, and updates `view`.
   void ShowFrozen(RegistersView& view) {
-    target_ = {.mode = DebugTarget::Mode::kFrozen, .core = target_.core};
+    target_.Freeze();
     view.Update();
   }
 
   // Sets the target to none, and updates `view`.
   void ShowNone(RegistersView& view) {
-    target_ = {};
+    target_.Clear();
     view.Update();
   }
 
