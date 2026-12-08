@@ -96,9 +96,10 @@ absl::Status OnState::PowerOn() {
 }
 
 void OnState::PowerOff() {
-  // A stop that opened the panel ends with the Ozzy, so the panel is left as it
-  // is.
+  // A stop that opened the panel, or a resume that asked for the machine view's
+  // focus, ends with the Ozzy, so the panel is left as it is.
   panel_->ForgetTemporary();
+  panel_->CancelFocusMainView();
   if (!host_->IsOn()) {
     return;
   }

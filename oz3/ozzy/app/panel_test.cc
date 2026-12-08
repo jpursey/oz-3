@@ -234,6 +234,42 @@ TEST_F(PanelTest, FocusMainViewOnceItTakesKeys) {
   EXPECT_FALSE(panel_.IsOpen());
 }
 
+TEST_F(PanelTest, FocusMovedToTheMainViewDropsTheFramesKeyChanges) {
+  panel_.SetOpen(true);
+  panel_.FocusMainViewOnceItTakesKeys();
+  Press({}, {{.key = kPlainKey, .held = false}});
+  EXPECT_EQ(GetFocusName(), "main");
+  EXPECT_THAT(main_view_.changes, IsEmpty());
+}
+
+TEST_F(PanelTest, CancelFocusMainView) {
+  panel_.SetOpen(true);
+  panel_.FocusMainViewOnceItTakesKeys();
+  panel_.CancelFocusMainView();
+  Press({});
+  EXPECT_EQ(GetFocusName(), "prompt");
+}
+
+TEST_F(PanelTest, MainViewTakingNoKeysLosesFocusToThePrompt) {
+  // Given back by a modal view as it closes.
+  FakeView modal("modal", ViewBorder::kNone, ViewInput::kModal);
+  ViewRegistration registration =
+      panel_.GetViews()->Add(&modal, {.area = ViewArea::kFloating});
+  panel_.SetOpen(true);
+  panel_.GetViews()->SetFocus(&main_view_);
+  panel_.GetViews()->SetShown(&modal, true);
+  main_view_.takes_keys = false;
+  panel_.GetViews()->SetShown(&modal, false);
+  ASSERT_EQ(GetFocusName(), "main");
+  Press({});
+  EXPECT_EQ(GetFocusName(), "prompt");
+
+  // With the panel closed, the main view keeps it.
+  panel_.SetOpen(false);
+  Press({});
+  EXPECT_EQ(GetFocusName(), "main");
+}
+
 TEST_F(PanelTest, MoveFocusOffMainView) {
   panel_.SetOpen(true);
   panel_.GetViews()->SetFocus(&main_view_);

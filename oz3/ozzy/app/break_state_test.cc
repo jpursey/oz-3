@@ -253,6 +253,17 @@ TEST_F(BreakStateTest, PowerChangesMoveNoFocus) {
   EXPECT_TRUE(IsActive<RunState>());
   EXPECT_EQ(GetFocus(), "prompt");
 
+  // A resume that a restart in the same frame overtakes.
+  Run("break");
+  states_->Update(kFrameTime);
+  ASSERT_TRUE(IsActive<BreakState>());
+  Run("step");
+  Run("restart");
+  states_->Update(kFrameTime);
+  panel_.HandleKeys({});
+  EXPECT_TRUE(IsActive<RunState>());
+  EXPECT_EQ(GetFocus(), "prompt");
+
   // Off and on.
   Run("off");
   states_->Update(kFrameTime);

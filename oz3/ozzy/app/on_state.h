@@ -62,7 +62,8 @@ class OnState final : public gb::GameState {
   absl::Status PowerOn();
 
   // Detaches the Ozzy from the machine view, and powers it off, if it is on,
-  // and forgets that a stop opened the panel (see Panel::OpenTemporarily).
+  // and forgets that a stop opened the panel or asked for the machine view's
+  // focus (see Panel::OpenTemporarily and FocusMainViewOnceItTakesKeys).
   void PowerOff();
 
   // The handlers of the commands, which return what each says.
