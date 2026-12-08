@@ -1102,20 +1102,26 @@ What follows from it:
   shown, and enables them while the debugger is open (`ViewSet::SetEnabled`):
   a disabled view isn't drawn and takes no focus, whatever `view` last set,
   so opening and closing changes no view's own shown state, area, tab, or
-  focus. It is given the Ozzy's stops in three calls:
+  focus. What the views show is one `DebugTarget` (`debug_target.h`), which
+  `DebuggerViews` owns, and each view is given at its construction and reads
+  at its `Update`: the debugger and the processor while the Ozzy is stopped
+  (live), the last stop while it runs on (frozen), or none, and the current
+  core. No view keeps a copy of the stop. `DebuggerViews` is given the
+  Ozzy's stops in three calls, which set it:
   - `Show(debugger, processor, core)`, from `BreakState` as it enters: opens
-    the debugger if it is closed, and gives the views the stop, which they
-    read live; from CL13, it also shows and focuses the code view at the
-    stopped line, the only view a stop shows or focuses. `SetCore(core)`,
-    from `core`, makes another core the current one.
-  - `Freeze()`, from `BreakState` as it exits: the views let go of the
-    processor, keeping what they show, and the registers and memory views
-    draw it faint and take no keys, as the Ozzy runs on.
+    the debugger if it is closed, and makes the target live; from CL13, it
+    also shows and focuses the code view at the stopped line, the only view
+    a stop shows or focuses. `SetCore(core)`, from `core`, makes another
+    core the current one.
+  - `Freeze()`, from `BreakState` as it exits: the target is frozen, so the
+    views keep what they show, and the registers and memory views draw it
+    faint and take no keys, as the Ozzy runs on.
   - `Clear()`, from `OnState` as it powers the host off (in a restart, and as
-    it exits): the views let go of any stop, as the Ozzy is gone, and the
-    registers and memory views say so in one line.
+    it exits): the target is none, as the Ozzy is gone, and the registers and
+    memory views say so in one line.
 
-  So the views only ever hold a processor while it is stopped. `view` shows
+  So the target holds a processor only while it is stopped, and the views
+  read nothing else of it. `view` shows
   and hides a debugger view by its name, open or closed, as it does any view,
   and nothing keeps a list of them but the view set: `view` names the views
   in the header and the tabbed areas (not the main view, the footer's prompt,
@@ -1514,31 +1520,48 @@ Depends on: CL9 (and CL22 only by the stack).
   with a map, partway through an instruction, and waiting; the address a
   core fetched its instruction from.
 
-### CL12 [x] ozzy/app, manual: The registers view
+### CL24 [x] ozzy/app: The registers view
 
-Depends on: CL9, CL11, CL22, CL23.
+Depends on: CL23 (and CL11 for the view framework).
+
+- `DebugTarget` (`debug_target.h`): what the debugger's views show, which
+  each reads at its `Update`: the debugger and the processor while the Ozzy
+  is stopped (live), the last stop while it runs on (frozen), or none.
+- `RegistersView`, reading a `DebugTarget`: the current core's registers,
+  flags, banks, and state, and where each other core is, while live; the
+  last lines it read, faint, while frozen; and `The Ozzy isn't stopped.`
+  with none. Nothing constructs it outside its tests until CL12.
+
+**Verify**
+- Standard checks.
+- Unit tests, with `view_testing.h`: the registers view's text at a stop, with
+  one core and with several, cores partway through an instruction, and each
+  core as the current one; faint while frozen, and live again at the next
+  stop; and its one line with none.
+
+### CL12 [x] ozzy/app, manual: The debugger's views, opened by `debug` or a stop
+
+Depends on: CL9, CL11, CL22, CL23, CL24.
 
 - `DebuggerViews`, which holds the debugger's views and where each goes, the
-  debugger's open or closed state, and `debug`, and is given the stops:
-  `Show` from `BreakState` as it enters (which opens it), `Freeze` as it
-  exits, and `Clear` from `OnState` as it powers the host off.
-- `RegistersView` in the `Debug` tab on the right: live at a stop, faint
-  while the Ozzy runs, and one line with no stop. The machine view takes no
-  keys while stopped, so F6 passes over it.
+  debugger's open or closed state, `debug`, and the `DebugTarget` the views
+  read, which it is given the stops to set: `Show` from `BreakState` as it
+  enters (which opens it), `Freeze` as it exits, and `Clear` from `OnState`
+  as it powers the host off. It adds CL24's registers view, in the `Debug`
+  tab on the right. The machine view takes no keys while stopped, so F6
+  passes over it.
 - Manual: the debugger, `debug`, and the registers view, in the Debugging
   section.
 
 **Verify**
 - Standard checks.
-- Unit tests, with `view_testing.h`: the registers view's text at a stop, with
-  one core and with several, and cores partway through an instruction, faint
-  as the Ozzy runs on, and its one line before a stop, after a restart, and
-  after power off; the debugger closed at first, opened and closed by
-  `debug`, opened by a stop (again once closed), and staying open through
-  `continue`, steps, runs, and restarts, with no view's shown state, area,
-  tab, or focus changing, and the log never shown; F6 passing over the
-  machine view; and `view` hiding the view through later stops, with the
-  debugger open or closed.
+- Unit tests: the debugger closed at first, opened and closed by `debug`,
+  opened by a stop (again once closed), and staying open through `continue`,
+  steps, runs, and restarts, with no view's shown state, area, tab, or focus
+  changing, and the log never shown; the registers live at a stop, faint as
+  the Ozzy runs on, and saying there is no stop before one, after a restart,
+  and after power off; F6 passing over the machine view; and `view` hiding
+  the registers through later stops, with the debugger open or closed.
 - By hand: the registers at a stop in `ozzyterm` (left for the user).
 
 ### CL20 [x] program, asm, debugger, ozzy/machine: Built-in source
@@ -1562,12 +1585,14 @@ Depends on: CL4, CL8.
 
 Depends on: CL12, CL16, CL20.
 
-- `CodeView` in the `Debug` tab, above the registers, in `DebuggerViews`,
-  with its keys, `bp toggle` (F9) and `bp switch` (Ctrl+F9) at its selected
-  line, and `code`, which `OnState` registers. It works while the Ozzy runs
-  too, to browse files and set breakpoints, with no next instruction marked.
-  A stop (`DebuggerViews::Show`) shows it and gives it focus at the stopped
-  line, the only view a stop shows or focuses.
+- `CodeView`, reading the `DebugTarget` (as `RegistersView` does), and added
+  by `DebuggerViews` in the `Debug` tab, above the registers, with its keys,
+  `bp toggle` (F9) and `bp switch` (Ctrl+F9) at its selected line, and
+  `code`, which `OnState` registers. It works while the Ozzy runs too, to
+  browse files and set breakpoints, with no next instruction marked. A stop
+  (`DebuggerViews::Show`) shows it and gives it focus at the stopped line,
+  the only view a stop shows or focuses. It may be split as CL24 and CL12
+  were: the view and its tests first, then its wiring.
 - The host's `SourceFiles`, with the boot ROM's and the default loader's
   source added to it.
 - Manual: the code view, in the Debugging section.
@@ -1590,12 +1615,14 @@ Depends on: CL12, CL16, CL20.
 
 Depends on: CL12.
 
-- `MemoryView` on the bottom, in `DebuggerViews`, with its keys, `mem`, which
-  `OnState` registers, and a `ViewPlacement`'s placement for the between
-  layout. As the registers view does, it is live only at a stop, keeps the
-  last stop's rows faint while the Ozzy runs, and says it has no stop before
-  one and once the Ozzy is gone. Its keys and `mem` work only at a stop, and
-  `mem` says so otherwise.
+- `MemoryView`, reading the `DebugTarget`, and added by `DebuggerViews` on
+  the bottom, with its keys, `mem`, which `OnState` registers, and a
+  `ViewPlacement`'s placement for the between layout. As the registers view
+  does, it is live only at a stop, keeps the last stop's rows faint while
+  the Ozzy runs, and says it has no stop before one and once the Ozzy is
+  gone. Its keys and `mem` work only at a stop, and `mem` says so otherwise.
+  It may be split as CL24 and CL12 were: the view and its tests first, then
+  its wiring.
 - Manual: the memory view, in the Debugging section.
 
 **Verify**
@@ -1613,9 +1640,10 @@ Depends on: CL12.
 
 Depends on: CL13.
 
-- `ModulesView` on the left, in `DebuggerViews`, opening and closing modules,
-  and showing a file or a module's start in the code view, whether the Ozzy
-  is stopped or runs.
+- `ModulesView`, reading the `DebugTarget` where it needs the processor, and
+  added by `DebuggerViews` on the left, opening and closing modules, and
+  showing a file or a module's start in the code view, whether the Ozzy is
+  stopped or runs.
 - Manual: the view, in the Debugging section.
 
 **Verify**
