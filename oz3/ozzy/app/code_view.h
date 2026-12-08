@@ -23,23 +23,15 @@
 
 namespace oz3 {
 
-// The code of the debugger's modules ("code"), a line each, with a column of
-// marks: "→" at the current core's next instruction (or the one it is partway
-// through) while the Ozzy is stopped, and "●" at a breakpoint, or "○" where
-// every breakpoint is disabled. The first line names the module and the file.
-//
-// The lines are a module's source file's, where its map says which and the
-// file reads, those that wrote nothing faint, whether or not the Ozzy is
-// stopped. Code with no source is one line saying so, and with nothing to show,
-// the view shows DebugTarget::kNoneText.
+// The code of the debugger's modules ("code"): a module's source, a line each,
+// marking the current core's next instruction and the breakpoints. It shows
+// its DebugTarget, and the modules, maps, and breakpoints of its Debugger.
 //
 // ```
 // "TEST" main.oza
 // ●→ 1000     MVQ R0, 1
 //    1001     CALL FUNC
 // ```
-//
-// The selected line is inverse.
 class CodeView final : public View {
  public:
   // The marks: an arrow at the next instruction, and a filled circle at a
@@ -73,9 +65,7 @@ class CodeView final : public View {
   bool ShowFile(int module, int file, int line);
 
   // Reads the target, the modules, and the breakpoints, a change only if what
-  // the view shows differs. Source whose module is gone, or has a new map, or
-  // whose file no longer reads, gives way to the next instruction, or to
-  // nothing.
+  // the view shows differs.
   void Update() override;
 
   // kPreferredColumns wide, and as tall as it can be, within `max`.
