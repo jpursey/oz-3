@@ -94,20 +94,11 @@ class Panel final {
   //----------------------------------------------------------------------------
 
   // Opens or closes the panel, its views being the set's tool views (see
-  // ViewSet::SetToolViewsShown), focusing the prompt or the main view. Ends a
-  // temporary opening (see OpenTemporarily), as does the panel key.
+  // ViewSet::SetToolViewsShown), focusing the prompt or the main view.
   void SetOpen(bool open);
   bool IsOpen() const { return views_.AreToolViewsShown(); }
 
-  // Opens the panel for a while, as a stop in the debugger does: if it is
-  // closed, it opens it, and CloseIfTemporary closes it again, unless anything
-  // opens or closes it in between (SetOpen, or the panel key), or
-  // ForgetTemporary is called. If it is open, it does nothing.
-  void OpenTemporarily();
-  void CloseIfTemporary();
-  void ForgetTemporary() { temporary_ = false; }
-
-  // Opens the panel for a stop (see OpenTemporarily), and gives `view` focus,
+  // Opens the panel if it is closed, as a stop does, and gives `view` focus,
   // or the prompt if `view` isn't drawn or takes no keys, where the Ozzy had
   // the keys: the panel was closed or the main view had focus. Focus anywhere
   // else stays. This is the one rule for where focus goes at a stop.
@@ -184,10 +175,6 @@ class Panel final {
   // Set by the quit key and the quit command, which end the app once the
   // frame's keys are handled.
   bool quit_ = false;
-
-  // Whether OpenTemporarily opened the panel, and nothing has opened or closed
-  // it since.
-  bool temporary_ = false;
 
   // Whether FocusMainViewOnceItTakesKeys asked for focus, which the next
   // HandleKeys settles.

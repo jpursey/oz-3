@@ -401,11 +401,10 @@ only view a stop shows or focuses, and a stop never shows or hides any other
 view (the log included). F6 moves focus to the prompt and the other views, as
 it does now. The hot keys work whatever has focus, and keys never reach the
 machine while it is stopped. The left and right hold nothing but the
-debugger's views, so they appear as it opens, unless `area` hid them. A step
-leaves the panel as it is, and continuing closes break mode, and the panel
-with it if a stop opened it and it has stayed open since; either way, the
-debugger stays open. A view of the breakpoints is in the backlog
-(*Breakpoints view*), as another tab on the left.
+debugger's views, so they appear as it opens, unless `area` hid them.
+Continuing and steps leave break mode, and leave the panel and the debugger
+open: only the user closes either. A view of the breakpoints is in the
+backlog (*Breakpoints view*), as another tab on the left.
 
 Commands that do several things for one part of the debugger are one command,
 with the thing to do as its first argument (`bp set`, `bp list`), so the
@@ -1071,27 +1070,22 @@ What follows from it:
   the processor, and the panel, command registry, log, machine view, the
   status's part, and the debugger's views. As it enters, it writes where each
   core that stopped is to the log, without showing the log, pauses the machine
-  view, opens the panel if it is closed (`Panel::OpenTemporarily`, through
-  `Panel::OpenForStop` from CL13), and registers its commands and hot keys
-  through `CommandRegistration`; as it exits, it drops them. `continue` and the
-  steps arm the debugger and change to `RunState`, which runs the Ozzy until the
-  next stop. A step leaves the panel as it is, however long it runs. `continue`
-  also closes the panel if a stop opened it and it has stayed open since: the
-  panel remembers that it opened temporarily until anything opens or closes it,
-  by hand too, or the Ozzy powers off, as at a restart
-  (`Panel::CloseIfTemporary` and `ForgetTemporary`), so it outlives each
-  `BreakState` through a run of steps. Each resume also asks the panel to give
-  the machine view focus once it takes keys
-  (`Panel::FocusMainViewOnceItTakesKeys`), which the panel settles as it takes
-  the next frame's keys: if the Ozzy ran on, the machine view takes keys and
-  gets focus, and if the step stopped again, it is paused, and focus stays. A
-  stop moves focus off the paused machine view to the prompt, and from CL13 to
-  the code view, as it does from a panel the stop opens (`Panel::OpenForStop`,
-  the one rule for focus at a stop). Power changes move no focus. A restart
-  leaves the new Ozzy unstopped, so at its next update `BreakState` changes to
-  `RunState`, leaving the panel as it is. It gives the debugger's views the stop
-  as it enters, and freezes them as it exits (see The views). `break` is
-  `OnState`'s, as it applies while the Ozzy runs.
+  view, opens the panel if it is closed (through `Panel::OpenForStop` from
+  CL13), and registers its commands and hot keys through `CommandRegistration`;
+  as it exits, it drops them. `continue` and the steps arm the debugger and
+  change to `RunState`, which runs the Ozzy until the next stop. Neither closes
+  the panel: once open, it stays open until it is closed by hand, and nothing
+  tracks what opened it. Each resume also asks the panel to give the machine
+  view focus once it takes keys (`Panel::FocusMainViewOnceItTakesKeys`), which
+  the panel settles as it takes the next frame's keys: if the Ozzy ran on, the
+  machine view takes keys and gets focus, and if the step stopped again, it is
+  paused, and focus stays. A stop moves focus off the paused machine view to the
+  prompt, and from CL13 to the code view, as it does from a panel the stop opens
+  (`Panel::OpenForStop`, the one rule for focus at a stop). Power changes move
+  no focus. A restart leaves the new Ozzy unstopped, so at its next update
+  `BreakState` changes to `RunState`, leaving the panel as it is. It gives the
+  debugger's views the stop as it enters, and freezes them as it exits (see The
+  views). `break` is `OnState`'s, as it applies while the Ozzy runs.
 - **Hot keys while the panel is closed:** a hot key is the panel's while the
   panel is open, or while the main view takes no keys, as when the Ozzy is
   stopped. While the Ozzy has the keys, only a hot key marked for it
@@ -1709,13 +1703,13 @@ Depends on: CL14, CL29.
   debugger and `SourceFiles`, `OzzyApp` creates `DebuggerViews` after the
   host, and destroys it first.
 - Focus at a stop is one rule in one place, `Panel::OpenForStop`, which
-  `BreakState` calls as it enters, in place of CL9's `OpenTemporarily` and
-  `MoveFocusOffMainView`: it opens the panel if it is closed, for a while
-  (as `OpenTemporarily`), and gives the code view focus where the Ozzy had
-  the keys (the panel was closed, or the main view had focus), or the prompt
-  where the view isn't drawn or takes no keys. Focus anywhere else stays, so a
-  `step` typed at the prompt that stops again leaves focus there. With no
-  other caller, `MoveFocusOffMainView` is folded into `Panel::HandleKeys`.
+  `BreakState` calls as it enters, in place of CL9's opening the panel and
+  `MoveFocusOffMainView`: it opens the panel if it is closed, and gives the
+  code view focus where the Ozzy had the keys (the panel was closed, or the
+  main view had focus), or the prompt where the view isn't drawn or takes no
+  keys. Focus anywhere else stays, so a `step` typed at the prompt that stops
+  again leaves focus there. `MoveFocusOffMainView` goes, as this replaces its
+  one caller.
 - The host's `SourceFiles` is always there, with the boot ROM's and the
   default loader's source added, and reads files only with a file system.
 - Manual: the code view, and focus at a stop, in the Debugging section.

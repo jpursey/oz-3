@@ -143,7 +143,6 @@ absl::StatusOr<std::string> BreakState::RunContinue(const CommandArgs&) {
     return status;
   }
   debugger_->Continue();
-  panel_->CloseIfTemporary();
   return Resume();
 }
 
