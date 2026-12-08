@@ -339,6 +339,7 @@ void CodeView::ReadDisassembly() {
   if (content_ != Content::kDisassembly) {
     return;
   }
+
   // Disassembly is read only at a stop, so it is shown only once the Ozzy has
   // stopped, and kept, faint, while it runs on.
   const bool faint = target_->GetState() != DebugTarget::State::kStopped;
