@@ -52,9 +52,11 @@ void DebuggerViews::SetOpen(bool open) {
   }
 }
 
+void DebuggerViews::SetRunning() { target_.SetRunning(); }
+
 View* DebuggerViews::Show(const Debugger* debugger, const Processor* processor,
                           int core) {
-  target_.SetLive(debugger, processor, core);
+  target_.SetStopped(debugger, processor, core);
   SetOpen(true);
   code_view_.ShowNextInstruction();
   views_->Reveal(&code_view_);
@@ -66,15 +68,20 @@ void DebuggerViews::SetCore(int core) {
   code_view_.ShowNextInstruction();
 }
 
-void DebuggerViews::Freeze() { target_.Freeze(); }
+void DebuggerViews::EndStop() { target_.EndStop(); }
 
-void DebuggerViews::Clear() {
-  target_.Clear();
-  code_view_.ForgetNoSource();
+void DebuggerViews::SetOff() {
+  target_.SetOff();
+
+  // A restart powers the Ozzy on again before the view set next updates the
+  // views.
+  for (View* const view : added_views_) {
+    view->Update();
+  }
 }
 
 absl::Status DebuggerViews::ValidateMemoryStop() const {
-  if (target_.GetMode() != DebugTarget::Mode::kLive) {
+  if (target_.GetState() != DebugTarget::State::kStopped) {
     return absl::FailedPreconditionError(
         "The memory view needs a stop: the Ozzy isn't stopped.");
   }

@@ -460,12 +460,12 @@ TEST_F(BreakStateTest, RestartRunsTheNewOzzyAndKeepsThePanel) {
 
   // The restart took the stop back from the debugger's views, so they read
   // nothing of the old Ozzy, even before the state leaves, and stay open,
-  // saying they have no stop.
+  // showing the new Ozzy running.
   panel_.GetViews()->Update();
   const View* const registers = FindDrawnView("registers");
   ASSERT_NE(registers, nullptr);
-  EXPECT_EQ(GetRowText(registers->GetText({.columns = 23, .rows = 1}), 0),
-            "The Ozzy isn't stopped.");
+  EXPECT_EQ(GetRowText(registers->GetText({.columns = 15, .rows = 1}), 0),
+            "Core 0: running");
   states_->Update(kFrameTime);
   EXPECT_TRUE(IsActive<RunState>());
   EXPECT_TRUE(panel_.IsOpen());

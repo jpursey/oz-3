@@ -388,8 +388,8 @@ Each of the left, right, and bottom is as big as its views want, up to a quarter
 | log     | The bottom, in a Log tab  | What commands said and what the Ozzy did, the last 1000 lines, newest at the bottom; hidden until `view log` or `help` shows it, each of which shows the bottom and selects the log's tab too |
 | modules | The left, in a Modules tab | While the debugger is open, the Ozzy's modules and their source files, to show in the code view (see [Debugging](#debugging)) |
 | code    | The right, in a Debug tab, above the registers | While the debugger is open, the code of the Ozzy's modules, as source or disassembly, with where the current core is at a stop and the breakpoints (see [Debugging](#debugging)) |
-| registers | The right, in a Debug tab | While the debugger is open, the current core's registers at a stop, and where each core is (see [Debugging](#debugging)) |
-| memory  | The bottom, in a Memory tab, or in the log's tab in the between layout | While the debugger is open, memory from an address at a stop (see [Debugging](#debugging)) |
+| registers | The right, in a Debug tab | While the debugger is open, the current core's registers, read at a stop (see [Debugging](#debugging)) |
+| memory  | The bottom, in a Memory tab, or in the log's tab in the between layout | While the debugger is open, memory from an address, read at a stop (see [Debugging](#debugging)) |
 | prompt  | The footer                | `> ` and the command being typed                                                                          |
 | error   | Over everything, framed   | A command's error, or why a power on failed, until Enter or Escape dismisses it, open panel or not        |
 
@@ -438,7 +438,7 @@ The **modules** view lists the Ozzy's modules, in memory order, each with its na
 
 Its selected line is inverse. While it has focus, Up and Down move it, Right opens the selected module, and Left closes it, or on a file selects its module. Enter shows the selected file in the code view from its start, or a module's start, its first segment's first word, showing the code view and its tab, and leaving focus on the modules, so several can be looked at in turn. Enter on a faint file does nothing.
 
-The **code** view shows the code of a module, a line each, with a column of marks: `→` at the current core's next instruction (or the one it is partway through) at a stop, and `●` at a breakpoint, or `○` where every breakpoint there is disabled. Its first line names the module and the file. Where the module's map says which source file wrote the code, and the file reads (by its path, or by its name in the config's [`debug` maps](#debug) and their folders), it shows the file's lines, those that wrote nothing faint, whether the Ozzy is stopped or runs. The boot ROM's and the default loader's source is always there, as `ozzyterm` holds it. Otherwise it shows the code's disassembly at a stop, an instruction a line with its address and any label there, read from memory with the current core's instruction set. As the Ozzy runs on, it keeps the disassembly it last read, faint, and code with no source is one line saying so (`No source at 0:2000.`). With no stop and no source, it says `The Ozzy isn't stopped.` and takes no keys.
+The **code** view shows the code of a module, a line each, with a column of marks: `→` at the current core's next instruction (or the one it is partway through) at a stop, and `●` at a breakpoint, or `○` where every breakpoint there is disabled. Its first line names the module and the file. Where the module's map says which source file wrote the code, and the file reads (by its path, or by its name in the config's [`debug` maps](#debug) and their folders), it shows the file's lines, those that wrote nothing faint, whether the Ozzy is stopped or runs. The boot ROM's and the default loader's source is always there, as `ozzyterm` holds it. Otherwise it shows the code's disassembly at a stop, an instruction a line with its address and any label there, read from memory with the current core's instruction set. As the Ozzy runs on, it keeps the disassembly it last read, faint, and code with no source is one line saying so (`No source at 0:2000.`). Powering the Ozzy off, or restarting it, leaves nothing of the old Ozzy in the view. With nothing to show, it says `The Ozzy isn't stopped.`, faint, and takes no keys.
 
 ```
 "OZOS.SYS" kernel.oza
@@ -449,25 +449,19 @@ The **code** view shows the code of a module, a line each, with a column of mark
 
 Its selected line is inverse. While it has focus, Up and Down move it, PageUp and PageDown a page, Ctrl+Home and Ctrl+End go to the file's start and end (in disassembly, the segment's), Home goes back to the next instruction, Ctrl+Left and Ctrl+Right go to the module's previous and next source file, and Tab switches between the source and the disassembly at the selected line. Disassembly moves only at a stop. F9 and Ctrl+F9 set or clear, and disable or enable, the breakpoints at the selected line (`bp toggle` and `bp switch`, below), and `code` shows a location in it.
 
-The **registers** view shows the current core at a stop: where it is, as the log says, its registers in hexadecimal, two to a line, its status flags, and its banks. Then it says where each other core is. The flags are `ZSCOIWN` (see [Flags](2-Specifications.md#flags)), each its letter while set, or `-`, and the banks are the core's `CODE`, `STACK`, `DATA`, and `EXTRA` banks, from `MB`. While the Ozzy runs, it keeps what it showed at the last stop, faint, so the panel doesn't move and the last values stay readable. Before the first stop, and once a restart or power off ends the Ozzy it showed, it says `The Ozzy isn't stopped.` It takes no keys.
+The **registers** view shows the current core: where it is, as the log says, its registers in hexadecimal, its status flags, and its banks. Where the view is wide enough (34 columns), its sixteen registers are four to a row (`R0` to `R3`, `R4` to `R7`, `IP SP FP MB`, and `BC BS BD BE`), and otherwise two. The flags are `ZSCOIWN` (see [Flags](2-Specifications.md#flags)), each its letter while set, or `-`, and the banks are the core's `CODE`, `STACK`, `DATA`, and `EXTRA` banks, from `MB`. It reads them at a stop, when a core between instructions (before one, idle, or waiting) has its values. A core partway through an instruction, starting an interrupt, or returning from one shows `????` in place of each value, as its registers are partway changed. While the Ozzy runs, the view keeps what it showed at the last stop, faint, so the panel doesn't move and the last values stay readable. Before any stop, and once a restart or power off ends the Ozzy it showed, it shows `????` for every value, faint, and says the core is `running` or `off`. It takes no keys.
 
 ```
 Core 0: at "OZOS.SYS"[MAIN+4] (2:1004), kernel.oza:12
-R0 0000  R1 0001
-R2 0000  R3 0000
-R4 0000  R5 0000
-R6 0000  R7 0000
-IP 0004  SP FFF2
-FP 0000  MB 0222
-BC 1000  BS 2000
-BD 3000  BE 0000
+R0 0000  R1 0001  R2 0000  R3 0000
+R4 0000  R5 0000  R6 0000  R7 0000
+IP 0004  SP FFF2  FP 0000  MB 0222
+BC 1000  BS 2000  BD 3000  BE 0000
 ST 0011  Z---I--
 Banks C2 S2 D2 E0
-Core 1: partway through the instruction at "OZOS.SYS"[MAIN@LOOP+2] (2:1012), kernel.oza:42
-Core 2: idle
 ```
 
-The **memory** view shows a bank's memory at a stop, 8 words a row, from an address: each row's address, its words in hexadecimal, and the words' bytes as characters, low byte first, as packed strings are, with a faint `.` for a byte that isn't printable ASCII (20h to 7Eh). So a string of a character a word reads `H.e.l.l.o.`, and a packed one `Hello.`. A word the bank has no memory for is `----`, and a page a device maps, such as the screen's, shows the bank's own words under the map, not the device's. A label in the map of the module that holds a word gets a faint line of its own above the word's row, with the word's address. `mem <location>` shows memory from a location (see below) at a stop, opening the debugger, showing the view, and selecting its tab; while the Ozzy runs, it says it needs a stop. The view keeps its address through stops, starting at `0:0000`. Like the registers, it keeps the last stop's memory, faint, while the Ozzy runs, and says `The Ozzy isn't stopped.` with no stop.
+The **memory** view shows a bank's memory at a stop, 8 words a row, from an address: each row's address, its words in hexadecimal, and the words' bytes as characters, low byte first, as packed strings are, with a faint `.` for a byte that isn't printable ASCII (20h to 7Eh). So a string of a character a word reads `H.e.l.l.o.`, and a packed one `Hello.`. A word the bank has no memory for is `----`, and a page a device maps, such as the screen's, shows the bank's own words under the map, not the device's. A label in the map of the module that holds a word gets a faint line of its own above the word's row, with the word's address. `mem <location>` shows memory from a location (see below) at a stop, opening the debugger, showing the view, and selecting its tab; while the Ozzy runs, it says it needs a stop. The view keeps its address through stops. Like the registers, it keeps the last stop's memory, faint, while the Ozzy runs. Before the first stop, and once a restart or power off ends the Ozzy it showed, it says `The Ozzy isn't stopped.`, faint, and the next Ozzy's memory is shown from `0:0000` again.
 
 ```
 0:1000  MAIN:

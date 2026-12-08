@@ -35,10 +35,11 @@ absl::Span<const std::string> GetFiles(const DebugModule& module) {
 
 }  // namespace
 
-ModulesView::ModulesView(const Debugger* debugger, SourceFiles* source_files,
-                         ShowFileCallback show_file,
+ModulesView::ModulesView(const DebugTarget* target, const Debugger* debugger,
+                         SourceFiles* source_files, ShowFileCallback show_file,
                          ShowAddressCallback show_address)
     : View("modules"),
+      target_(target),
       debugger_(debugger),
       source_files_(source_files),
       show_file_(std::move(show_file)),
@@ -50,7 +51,7 @@ ModulesView::ModulesView(const Debugger* debugger, SourceFiles* source_files,
 
 void ModulesView::Update() {
   std::vector<Line> lines;
-  for (const int id : debugger_->GetModuleIds()) {
+  for (const int id : GetModuleIds()) {
     const DebugModule* const module = debugger_->GetModule(id);
     const bool open = !closed_.contains(module->name);
     const absl::Span<const std::string> files = GetFiles(*module);
@@ -106,9 +107,7 @@ void ModulesView::Update() {
   Changed();
 }
 
-bool ModulesView::TakesKeys() const {
-  return !debugger_->GetModuleIds().empty();
-}
+bool ModulesView::TakesKeys() const { return !GetModuleIds().empty(); }
 
 bool ModulesView::HandleKey(uint16_t key) {
   // Keys act on the modules as they are now, which a command may have changed
@@ -141,6 +140,15 @@ bool ModulesView::HandleKey(uint16_t key) {
 TextSize ModulesView::GetPreferredTextSize(TextSize max) const {
   return {.columns = std::min(max.columns, kPreferredColumns),
           .rows = max.rows};
+}
+
+std::vector<int> ModulesView::GetModuleIds() const {
+  // Off, the debugger may still hold the old Ozzy's modules, as a restart sets
+  // the target off before the host powers the Ozzy off.
+  if (target_->GetState() == DebugTarget::State::kOff) {
+    return {};
+  }
+  return debugger_->GetModuleIds();
 }
 
 //------------------------------------------------------------------------------
