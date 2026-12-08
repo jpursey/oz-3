@@ -7,7 +7,6 @@
 #define OZ3_OZZY_APP_REGISTERS_VIEW_H_
 
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "oz3/ozzy/app/debug_target.h"
@@ -38,12 +37,9 @@ namespace oz3 {
 //
 // The flags are ZSCOIWN, each its letter while set, or "-". It shows what its
 // DebugTarget does, at each Update: the stop's lines while live, the last
-// lines it read, faint, while frozen, and with none, kNotStoppedText.
+// lines it read, faint, while frozen, and with none, DebugTarget::kNoneText.
 class RegistersView final : public View {
  public:
-  // The line the view shows with no stop.
-  static constexpr std::string_view kNotStoppedText = "The Ozzy isn't stopped.";
-
   // Creates the view of `target`, which must outlive this.
   explicit RegistersView(const DebugTarget* target);
 

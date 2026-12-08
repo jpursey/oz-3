@@ -1629,6 +1629,26 @@ Depends on: CL12, CL16, CL20.
 - By hand: stepping through the boot ROM and the loader in `ozzyterm` (left for
   the user).
 
+### CL25 [x] ozzy/app: The memory view
+
+Depends on: CL24.
+
+- `MemoryView`, reading a `DebugTarget`: 8 words a row from its address,
+  with their bytes as characters and the labels in its modules' maps, while
+  live; the last lines it read, faint, while frozen; and the one line of
+  `DebugTarget::kNoneText` with none, which the registers view shows too. It
+  keeps the address of its first row, and takes keys only while live: rows,
+  pages, memory pages (1000h words), banks, and Home. Nothing constructs it
+  outside its tests until CL14.
+
+**Verify**
+- Standard checks.
+- Unit tests, with `view_testing.h`: the view's text with memory across a
+  module's end, labels, words of single and packed characters, and words with
+  no memory; scrolling by rows, pages, memory pages, and banks, and Home;
+  faint and taking no keys while frozen, and live again at the next stop; its
+  one line with none; and its address kept through them all.
+
 ### CL14 [ ] ozzy/app, manual: The memory view
 
 Depends on: CL12.
