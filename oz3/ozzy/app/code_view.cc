@@ -218,37 +218,11 @@ void CodeView::Update() {
     next_ = next;
     Changed();
   }
-  ReadModules();
   if (content_ == Content::kSource && GetLines().empty()) {
     ShowSourceGone();
   }
   ReadDisassembly();
   ReadBreakpoints();
-}
-
-void CodeView::ReadModules() {
-  // A module added, removed, or given a map may change what the view shows,
-  // and the host reads every source file again then.
-  std::vector<ModuleMap> modules;
-  for (const int id : debugger_->GetModuleIds()) {
-    modules.push_back({.id = id, .map = debugger_->GetModule(id)->map});
-  }
-  if (modules == modules_) {
-    return;
-  }
-  modules_ = std::move(modules);
-  Changed();
-  if (content_ != Content::kSource) {
-    return;
-  }
-  const DebugModule* const module = debugger_->GetModule(module_);
-  if (module == nullptr || module->map != map_ || GetLines().empty()) {
-    ShowSourceGone();
-    return;
-  }
-  ReadLineCode(*module);
-  selected_line_ =
-      std::clamp(selected_line_, 0, static_cast<int>(line_code_.size()) - 1);
 }
 
 void CodeView::ReadDisassembly() {

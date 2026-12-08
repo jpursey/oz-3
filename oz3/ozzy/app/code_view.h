@@ -29,13 +29,10 @@ namespace oz3 {
 // every breakpoint is disabled. The first line names the module and the file.
 //
 // Where the code's module has a map and the source file reads, the lines are
-// the source file's: those that wrote nothing are faint, and each that wrote
-// code starts with its address. Source needs only the modules' maps, so it
-// shows whether or not the Ozzy is stopped. Otherwise the lines are the code's
-// disassembly, with the current core's instruction set, an instruction a line,
-// with its address and any label there. Disassembly reads memory, so it is
-// read only at a stop: as the Ozzy runs on, the view keeps the rows it last
-// read, faint, and with no stop at all, it shows kNotStoppedText.
+// the source file's, those that wrote nothing faint, whether or not the Ozzy is
+// stopped. Otherwise they are its disassembly, an instruction a line, read only
+// at a stop: as the Ozzy runs on, the view keeps the rows it last read, faint,
+// and with no stop, it shows kNotStoppedText.
 //
 // ```
 // "TEST" main.oza
@@ -73,10 +70,9 @@ class CodeView final : public View {
   // does.
   bool ShowFile(int module, int file, int line);
 
-  // Reads the target, the modules, and the breakpoints, a change only if what
-  // the view shows differs. Source whose module is gone, or has a new map, or
-  // whose file no longer reads, gives way to the next instruction, or to
-  // nothing.
+  // Reads the target and the breakpoints, a change only if what the view
+  // shows differs. Source whose file no longer reads gives way to the next
+  // instruction, or to nothing.
   void Update() override;
 
   // kPreferredColumns wide, and as tall as it can be, within `max`.
@@ -105,14 +101,6 @@ class CodeView final : public View {
     bool enabled = true;
 
     bool operator==(const BreakpointMark&) const = default;
-  };
-
-  // A module's id and map.
-  struct ModuleMap {
-    int id = 0;
-    std::shared_ptr<const ProgramMap> map;
-
-    bool operator==(const ModuleMap&) const = default;
   };
 
   // A source line of a module: the module, the file, and the line.
@@ -146,7 +134,6 @@ class CodeView final : public View {
   void ShowSourceGone();
 
   // Each reads part of Update.
-  void ReadModules();
   void ReadDisassembly();
   void ReadBreakpoints();
 
@@ -215,10 +202,9 @@ class CodeView final : public View {
   bool faint_ = false;
 
   // What the view last read, to know when it changes: the current core's next
-  // instruction while the target is live, the breakpoints, and the modules.
+  // instruction while the target is live, and the breakpoints.
   std::optional<DebugAddress> next_;
   std::vector<BreakpointMark> breakpoints_;
-  std::vector<ModuleMap> modules_;
 };
 
 }  // namespace oz3

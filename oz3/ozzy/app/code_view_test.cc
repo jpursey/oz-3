@@ -14,7 +14,6 @@
 
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
-#include "absl/strings/str_replace.h"
 #include "gb/file/file_system.h"
 #include "gb/file/memory_file_protocol.h"
 #include "gb/parse/parse_error.h"
@@ -296,8 +295,6 @@ TEST_F(CodeViewTest, SourceWhileTheOzzyRuns) {
   // The Ozzy gone, source still shows while its module is there.
   target_.Clear();
   EXPECT_THAT(GetText(), Contains("   1003     JP STOP"));
-  debugger_.Detach();
-  EXPECT_THAT(GetText(), Contains(std::string(CodeView::kNotStoppedText)));
 }
 
 TEST_F(CodeViewTest, DisassemblyWhileTheOzzyRuns) {
@@ -319,41 +316,6 @@ TEST_F(CodeViewTest, DisassemblyWhileTheOzzyRuns) {
   EXPECT_EQ(GetAttributes()[3], kTextInverse);
   target_.Clear();
   EXPECT_THAT(GetText(), Contains(std::string(CodeView::kNotStoppedText)));
-}
-
-TEST_F(CodeViewTest, ModuleWithANewMapOrGone) {
-  Start();
-  RunTo("[MAIN]");
-  EXPECT_TRUE(view_->ShowFile(1, 1, 0));
-  GetText();
-
-  // A new map shows the next instruction, at a stop.
-  DebugModule module = *debugger_.GetModule(1);
-  module.map = std::make_shared<ProgramMap>(*module.map);
-  ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
-  EXPECT_THAT(GetText(), Contains(Utf8(U" → 1000     MVQ R0, 1")));
-
-  // Gone, it shows the next instruction's disassembly.
-  debugger_.RemoveModule(1);
-  EXPECT_THAT(GetText(), ElementsAre("Disassembly", _, _,
-                                     Utf8(U" → 1000 MVQ.LW R0, 1"), _, _, _));
-}
-
-TEST_F(CodeViewTest, SourceReadAgainWhenTheModulesChange) {
-  Start();
-  RunTo("[MAIN]");
-  GetText();
-
-  // The host forgets the files when a module is added with a map, which this
-  // stands in for.
-  ASSERT_TRUE(file_system_.WriteFile(
-      "mem:/main.oza", absl::StrReplaceAll(kMainSource, {{"forever", "on"}})));
-  source_files_.ForgetFiles();
-  ASSERT_TRUE(debugger_
-                  .AddModule(2, {.name = "OTHER",
-                                 .segments = {{.address = 0x8000, .size = 1}}})
-                  .ok());
-  EXPECT_THAT(GetText(), Contains("        ; Loops on."));
 }
 
 TEST_F(CodeViewTest, FileThatNoLongerReads) {
