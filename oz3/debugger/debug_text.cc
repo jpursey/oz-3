@@ -22,6 +22,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
+#include "gb/file/path.h"
 #include "gb/parse/lexer.h"
 #include "gb/parse/lexer_config.h"
 #include "gb/parse/parse_error.h"
@@ -238,6 +239,26 @@ void AppendLocation(const DebugSegmentOffset& location, std::string& text) {
   absl::StrAppendFormat(&text, "[%d:%X]", location.segment, location.offset);
 }
 
+// Returns `address` for the user: where it is in its module, if it is in one,
+// and the address ("\"OZOS.SYS\"[MAIN+2] (2:1012)"), and the source line that
+// wrote it, if its module's map says (", main.oza:12").
+std::string DescribeAddress(const Debugger& debugger, DebugAddress address) {
+  std::string text = FormatAddress(debugger, address);
+  const std::string absolute = FormatLocation(address);
+  if (text != absolute) {
+    absl::StrAppend(&text, " (", absolute, ")");
+  }
+  const std::optional<DebugAddressInfo> info = debugger.FindAddress(address);
+  if (!info.has_value() || info->statement == nullptr) {
+    return text;
+  }
+  const ProgramMap* const map = debugger.GetModule(info->module)->map.get();
+  const ProgramMap::Location& location = info->statement->location;
+  absl::StrAppend(&text, ", ", gb::RemoveFolder(map->GetFiles()[location.file]),
+                  ":", location.line + 1);
+  return text;
+}
+
 }  // namespace
 
 //==============================================================================
@@ -308,12 +329,8 @@ std::string FormatAddress(const Debugger& debugger, DebugAddress address) {
 }
 
 std::string FormatStops(const DebugStops& stops) {
-  if (stops.empty()) {
-    return "Running";
-  }
-  return absl::StrCat(
-      "Stopped: ",
-      absl::StrJoin(stops, ", ", [](std::string* out, const DebugStop& stop) {
+  return absl::StrJoin(
+      stops, ", ", [](std::string* out, const DebugStop& stop) {
         absl::StrAppend(out, "core ", stop.core);
         switch (stop.reason) {
           case DebugStop::Reason::kBreak:
@@ -326,7 +343,38 @@ std::string FormatStops(const DebugStops& stops) {
             absl::StrAppend(out, " stepped");
             return;
         }
-      }));
+      });
+}
+
+std::string FormatCoreState(const Debugger& debugger, const CpuCore& core) {
+  const DebugAddress address = {.bank = core.GetInstructionBank(),
+                                .address = core.GetInstructionAddress()};
+  switch (core.GetState()) {
+    case CpuCore::State::kIdle:
+      return "idle";
+    case CpuCore::State::kWaiting:
+      return "waiting";
+    case CpuCore::State::kHandleInterrupt:
+    case CpuCore::State::kPushInterruptState:
+    case CpuCore::State::kStartInterrupt:
+      return "starting an interrupt";
+    case CpuCore::State::kReturnFromInterrupt:
+      return "returning from an interrupt";
+    case CpuCore::State::kRunInstruction:
+      return absl::StrCat("partway through the instruction at ",
+                          DescribeAddress(debugger, address));
+    case CpuCore::State::kStartInstruction:
+      // A pending interrupt is handled before the next instruction.
+      if (core.IsInterruptPending()) {
+        return "starting an interrupt";
+      }
+      break;
+    case CpuCore::State::kPendingTrap:
+    case CpuCore::State::kTrap:
+    case CpuCore::State::kFetchInstruction:
+      break;
+  }
+  return absl::StrCat("at ", DescribeAddress(debugger, address));
 }
 
 }  // namespace oz3

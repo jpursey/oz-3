@@ -134,8 +134,9 @@ class Ozzy final {
   // Runs the cycles that `time` is at the clock rate, and returns the cycles it
   // ran. The fraction of a cycle left over is carried to the next call, so many
   // short runs add up to the clock rate exactly. A `time` that isn't positive
-  // runs nothing. It must be a real time between frames or steps, not anywhere
-  // near the thousands of years whose cycles would overflow.
+  // runs no cycles, though it carries on from a stop, as any Run does. It must
+  // be a real time between frames or steps, not anywhere near the thousands of
+  // years whose cycles would overflow.
   //
   // If a core stops the processor (see Processor::SetTrap), Run returns as
   // soon as it stops, with the cycles it ran until then, and the processor's

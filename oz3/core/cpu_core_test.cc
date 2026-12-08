@@ -122,6 +122,7 @@ enum MicroTestOp : uint8_t {
   kTestOp_CINT,
   kTestOp_CSELF,
   kTestOp_ROREG,
+  kTestOp_JMPUL,
 };
 
 const InstructionDef kMicroTestInstructions[] = {
@@ -834,6 +835,11 @@ const InstructionDef kMicroTestInstructions[] = {
      .code = "UL;"
              "MOV(ST,a);"
              "MOV(MB,a);"},
+    {.op = kTestOp_JMPUL,
+     .op_name = "JMPUL",
+     .code = "LD(C0);"
+             "ADD(IP,C0);"
+             "UL;"},
 };
 
 std::shared_ptr<const InstructionSet> GetMicroTestInstructionSet() {
@@ -1167,6 +1173,11 @@ TEST_F(CpuCoreTest, InstructionAddressIsWhereItWasFetched) {
   CoreState& state = GetState();
   state.ResetCore({.bc = 0x100});
 
+  // Before its first instruction, it is the one the core fetches next.
+  EXPECT_EQ(state.core.GetState(), CpuCore::State::kStartInstruction);
+  EXPECT_EQ(state.core.GetInstructionBank(), 0);
+  EXPECT_EQ(state.core.GetInstructionAddress(), 0x100);
+
   // The first NOP is partway through, with IP already past it.
   Execute(1);
   ASSERT_EQ(state.core.GetState(), CpuCore::State::kRunInstruction);
@@ -1181,6 +1192,29 @@ TEST_F(CpuCoreTest, InstructionAddressIsWhereItWasFetched) {
   ASSERT_EQ(state.core.GetState(), CpuCore::State::kRunInstruction);
   EXPECT_EQ(state.core.GetInstructionAddress(), 0x101);
   EXPECT_EQ(state.ip, 2);
+}
+
+TEST_F(CpuCoreTest, InstructionAddressIsKeptThroughAJump) {
+  ASSERT_TRUE(Init());
+  CoreState& state = GetState();
+  state.ResetCore();
+  state.code.AddValue(Encode(kTestOp_JMPUL)).AddValue(10);
+
+  // The jump's microcode moves IP, then waits to unlock the bank, so the
+  // instruction is partway through with IP at its target.
+  while (state.ip != 12) {
+    ASSERT_LT(GetCycles(), 100);
+    Execute(1);
+  }
+  ASSERT_EQ(state.core.GetState(), CpuCore::State::kRunInstruction);
+  EXPECT_EQ(state.core.GetInstructionAddress(), 0);
+
+  // The next instruction is the jump's target.
+  while (state.core.GetInstructionAddress() == 0) {
+    ASSERT_LT(GetCycles(), 100);
+    Execute(1);
+  }
+  EXPECT_EQ(state.core.GetInstructionAddress(), 12);
 }
 
 TEST_F(CpuCoreTest, CoreLockPreventsExecution) {
@@ -6620,7 +6654,8 @@ TEST_F(CpuCoreTrapTest, WaitsForCodeLockBeforeTrapping) {
   EXPECT_EQ(processor.Execute(100), kCpuCoreFetchAndDecodeCycles);
   EXPECT_EQ(processor.GetStoppedCores(), 0b10);
   EXPECT_EQ(GetState(1).core.GetState(), CpuCore::State::kTrap);
-  EXPECT_EQ(GetState(1).core.GetTrapAddress(), 0);
+  EXPECT_EQ(GetState(1).core.GetInstructionBank(), 0);
+  EXPECT_EQ(GetState(1).core.GetInstructionAddress(), 0);
 }
 
 TEST_F(CpuCoreTrapTest, SetTrapTakesEffectAtEachCoresNextInstruction) {

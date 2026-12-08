@@ -156,8 +156,8 @@ void Processor::SetTrapHandler(TrapHandler* handler) {
 void Processor::HandleTrap(int core_index) {
   CpuCore* const core = cores_[core_index].get();
   if (trap_handler_ == nullptr ||
-      trap_handler_->ShouldStop(core_index, core->GetTrapBank(),
-                                core->GetTrapAddress())) {
+      trap_handler_->ShouldStop(core_index, core->GetInstructionBank(),
+                                core->GetInstructionAddress())) {
     stopped_cores_ |= static_cast<uint8_t>(1 << core_index);
     return;
   }
