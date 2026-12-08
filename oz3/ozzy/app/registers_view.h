@@ -35,9 +35,8 @@ namespace oz3 {
 // Core 1: idle
 // ```
 //
-// The flags are ZSCOIWN, each its letter while set, or "-". It shows what its
-// DebugTarget does, at each Update: the stop's lines while live, the last
-// lines it read, faint, while frozen, and with none, DebugTarget::kNoneText.
+// The flags are ZSCOIWN, each its letter while set, or "-". It shows its
+// DebugTarget.
 class RegistersView final : public View {
  public:
   // Creates the view of `target`, which must outlive this.
