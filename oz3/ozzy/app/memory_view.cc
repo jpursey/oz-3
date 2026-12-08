@@ -175,8 +175,10 @@ TextSize MemoryView::GetPreferredTextSize(TextSize max) const {
 
 void MemoryView::LayOutText(TextContent& content) const {
   // Update reads a stop at the size the view was last laid out, so it is read
-  // here only at a new size.
+  // here only at a new size, and only while the view shows a stop the target
+  // still has, as the stop may have ended since the view's last Update.
   if (state_ == DebugTarget::State::kStopped &&
+      target_->GetState() == DebugTarget::State::kStopped &&
       static_cast<int>(lines_.lines.size()) != content.size.rows) {
     lines_ = ReadLines(content.size.rows);
   }
