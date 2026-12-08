@@ -49,8 +49,8 @@ class ModulesView final : public View {
  public:
   // The marks of an open module and a closed one: small triangles pointing
   // down and right.
-  static constexpr char32_t kOpenMark = U'▾';
-  static constexpr char32_t kClosedMark = U'▸';
+  static constexpr char32_t kOpenMark = U'\u25BE';
+  static constexpr char32_t kClosedMark = U'\u25B8';
 
   // The one line the view shows with no modules.
   static constexpr std::string_view kNoModulesText = "No modules are loaded.";

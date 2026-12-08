@@ -211,6 +211,18 @@ TEST_F(ModulesViewTest, ModulesWithAndWithoutMaps) {
   EXPECT_THAT(GetAttributes(), ElementsAre(kTextInverse, 0, 0, 0, 0, 0));
 }
 
+TEST_F(ModulesViewTest, MarksAreSmallTriangles) {
+  Start();
+  AddCopy();
+  Type({kKeyLeft});
+
+  // The marks' UTF-8 bytes, pinned here once, as the other tests build their
+  // text from the constants: U+25B8 and U+25BE.
+  EXPECT_THAT(GetText(),
+              ElementsAre("\xE2\x96\xB8 TEST 1", "\xE2\x96\xBE COPY 3",
+                          "    main.oza", "    lib.oza", "", ""));
+}
+
 TEST_F(ModulesViewTest, WithoutSourceFilesEveryFileIsFaint) {
   Start();
   ModulesView view(&debugger_, nullptr, [](int, int) {}, [](DebugAddress) {});
