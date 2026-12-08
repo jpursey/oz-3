@@ -270,24 +270,6 @@ TEST_F(PanelTest, MainViewTakingNoKeysLosesFocusToThePrompt) {
   EXPECT_EQ(GetFocusName(), "main");
 }
 
-TEST_F(PanelTest, MoveFocusOffMainView) {
-  panel_.SetOpen(true);
-  panel_.GetViews()->SetFocus(&main_view_);
-  panel_.MoveFocusOffMainView();
-  EXPECT_EQ(GetFocusName(), "prompt");
-
-  // Focus on another view stays.
-  panel_.GetViews()->Reveal(panel_.GetLog());
-  panel_.GetViews()->SetFocus(panel_.GetLog());
-  panel_.MoveFocusOffMainView();
-  EXPECT_EQ(GetFocusName(), "log");
-
-  // With the panel closed, the main view keeps focus.
-  panel_.SetOpen(false);
-  panel_.MoveFocusOffMainView();
-  EXPECT_EQ(GetFocusName(), "main");
-}
-
 TEST_F(PanelTest, OpenForStopFocusesTheViewWhereTheOzzyHadTheKeys) {
   FakeView code("code");
   ViewSet* const views = panel_.GetViews();

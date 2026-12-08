@@ -33,6 +33,7 @@ using ::testing::Each;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::UnorderedElementsAreArray;
 
 // The panel key.
 constexpr uint16_t kPanelKey = CtrlKey('P') | kKeyAlt;
@@ -85,6 +86,17 @@ class BreakStateTest : public AppStateTest {
       }
     }
     return nullptr;
+  }
+
+  // Returns the names of the views that are shown.
+  std::vector<std::string> GetShownNames() {
+    std::vector<std::string> names;
+    for (const View* const view : panel_.GetViews()->GetViews()) {
+      if (panel_.GetViews()->IsShown(view)) {
+        names.emplace_back(view->GetName());
+      }
+    }
+    return names;
   }
 
   // Returns the name of the view that has focus.
@@ -196,22 +208,14 @@ TEST_F(BreakStateTest, StopShowsTheCodeViewAndNothingElse) {
   ViewSet* const views = panel_.GetViews();
   View* const code = FindView("code");
   views->SetShown(code, false);
-  std::vector<bool> shown;
-  for (const View* const view : views->GetViews()) {
-    shown.push_back(views->IsShown(view));
-  }
+  std::vector<std::string> shown = GetShownNames();
+  shown.push_back("code");
   StopAtFirstBreak();
 
   // The code view a stop shows is drawn, and every other view is shown or
   // hidden as it was.
   EXPECT_EQ(FindDrawnView("code"), code);
-  int index = 0;
-  for (const View* const view : views->GetViews()) {
-    if (view != code) {
-      EXPECT_EQ(views->IsShown(view), shown[index]) << view->GetName();
-    }
-    ++index;
-  }
+  EXPECT_THAT(GetShownNames(), UnorderedElementsAreArray(shown));
   EXPECT_FALSE(views->IsDrawn(panel_.GetLog()));
 }
 

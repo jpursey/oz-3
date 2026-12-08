@@ -121,11 +121,6 @@ class Panel final {
   void FocusMainViewOnceItTakesKeys() { focus_main_view_ = true; }
   void CancelFocusMainView() { focus_main_view_ = false; }
 
-  // Moves focus from the main view to the prompt, if the main view has it and
-  // the panel is open, as when the main view stops taking keys. HandleKeys does
-  // so too, once a frame's keys are handled, while the main view takes none.
-  void MoveFocusOffMainView();
-
  private:
   //----------------------------------------------------------------------------
   // Implementation

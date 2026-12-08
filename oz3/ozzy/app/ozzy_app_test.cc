@@ -272,9 +272,9 @@ class OzzyAppTest : public ::testing::Test {
         {.typed = std::move(typed), .changes = std::move(changes)});
   }
 
-  // Adds a frame that types `line` and Enter.
-  void AddLine(std::string_view line) {
-    std::vector<uint16_t> typed(line.begin(), line.end());
+  // Adds a frame that types `typed`, then `line` and Enter.
+  void AddLine(std::string_view line, std::vector<uint16_t> typed = {}) {
+    typed.insert(typed.end(), line.begin(), line.end());
     typed.push_back(kKeyEnter);
     AddFrame(std::move(typed));
   }
@@ -282,10 +282,7 @@ class OzzyAppTest : public ::testing::Test {
   // Adds a frame that moves focus back to the prompt from the code view, which
   // a stop gave it, then types `line` and Enter.
   void AddLineFromCodeView(std::string_view line) {
-    std::vector<uint16_t> typed = {kKeyF6 | kKeyShift};
-    typed.insert(typed.end(), line.begin(), line.end());
-    typed.push_back(kKeyEnter);
-    AddFrame(std::move(typed));
+    AddLine(line, {kKeyF6 | kKeyShift});
   }
 
   // Runs the app with `args` for a frame for each frame of keys added, and

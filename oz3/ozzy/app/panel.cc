@@ -128,8 +128,8 @@ void Panel::HandleKeys(const FrontendKeys& keys) {
   // A main view left with focus while it takes no keys, as when a modal view
   // closed gives focus back to it, gives it to the prompt while the panel is
   // open.
-  if (IsOpen() && !main_view_->TakesKeys()) {
-    MoveFocusOffMainView();
+  if (IsOpen() && !main_view_->TakesKeys() && views_.GetFocus() == main_view_) {
+    views_.SetFocus(&prompt_view_);
   }
 
   // In a frame where focus moved to another view, key changes are dropped, so
@@ -263,12 +263,6 @@ void Panel::OpenForStop(View* view) {
   if (views_.IsDrawn(view) && view->TakesKeys()) {
     views_.SetFocus(view);
   } else {
-    views_.SetFocus(&prompt_view_);
-  }
-}
-
-void Panel::MoveFocusOffMainView() {
-  if (IsOpen() && views_.GetFocus() == main_view_) {
     views_.SetFocus(&prompt_view_);
   }
 }

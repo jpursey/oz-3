@@ -1715,7 +1715,8 @@ Depends on: CL14, CL29.
   (as `OpenTemporarily`), and gives the code view focus where the Ozzy had
   the keys (the panel was closed, or the main view had focus), or the prompt
   where the view isn't drawn or takes no keys. Focus anywhere else stays, so a
-  `step` typed at the prompt that stops again leaves focus there.
+  `step` typed at the prompt that stops again leaves focus there. With no
+  other caller, `MoveFocusOffMainView` is folded into `Panel::HandleKeys`.
 - The host's `SourceFiles` is always there, with the boot ROM's and the
   default loader's source added, and reads files only with a file system.
 - Manual: the code view, and focus at a stop, in the Debugging section.
