@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/status/statusor.h"
@@ -140,6 +141,11 @@ class ProgramMap final {
   std::vector<Label> labels_;
   std::vector<Constant> constants_;
 };
+
+// Returns the lines of source text `text`, without their line breaks ("\r\n",
+// "\n", or "\r"), as the assembler numbers the lines a map gives. A break at
+// the end of the text ends the last line, rather than starting an empty one.
+std::vector<std::string_view> SplitSourceLines(std::string_view text);
 
 }  // namespace oz3
 

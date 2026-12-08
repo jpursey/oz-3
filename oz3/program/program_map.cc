@@ -274,4 +274,27 @@ const ProgramMap::Label* ProgramMap::FindLabel(int segment, int offset) const {
   return &*it;
 }
 
+//==============================================================================
+// SplitSourceLines
+//==============================================================================
+
+std::vector<std::string_view> SplitSourceLines(std::string_view text) {
+  // Lines are split as gb::Lexer splits them, which numbers the map's lines.
+  std::vector<std::string_view> lines;
+  while (!text.empty()) {
+    const std::string_view::size_type end = text.find_first_of("\r\n");
+    if (end == std::string_view::npos) {
+      lines.push_back(text);
+      break;
+    }
+    lines.push_back(text.substr(0, end));
+    std::string_view::size_type next = end + 1;
+    if (text[end] == '\r' && next < text.size() && text[next] == '\n') {
+      ++next;
+    }
+    text.remove_prefix(next);
+  }
+  return lines;
+}
+
 }  // namespace oz3

@@ -14,6 +14,7 @@
 
 #include "absl/strings/str_cat.h"
 #include "absl/types/span.h"
+#include "gb/base/unicode.h"
 #include "gb/file/path.h"
 #include "oz3/devices/keyboard/keyboard.h"
 
@@ -21,59 +22,47 @@ namespace oz3 {
 
 namespace {
 
-// The marks of a module that is open, and one that is closed, each a cell, in
-// UTF-8 bytes, so they don't depend on how a compiler reads the source or
-// encodes its strings: a small triangle pointing down (U+25BE), and one
-// pointing right (U+25B8).
-constexpr std::string_view kOpenMark = "\xE2\x96\xBE";
-constexpr std::string_view kClosedMark = "\xE2\x96\xB8";
-
 // The cells a file is indented by, under its module.
 constexpr std::string_view kFileIndent = "    ";
 
+// Returns the source files of `module`'s map, or none if it has no map.
+absl::Span<const std::string> GetFiles(const DebugModule& module) {
+  if (module.map == nullptr) {
+    return {};
+  }
+  return module.map->GetFiles();
+}
+
 }  // namespace
 
-ModulesView::ModulesView(CodeView* code_view,
-                         absl::AnyInvocable<void()> code_shown)
+ModulesView::ModulesView(const Debugger* debugger, SourceFiles* source_files,
+                         ShowFileCallback show_file,
+                         ShowAddressCallback show_address)
     : View("modules"),
-      code_view_(code_view),
-      code_shown_(std::move(code_shown)) {}
-
-void ModulesView::Show(const Debugger* debugger, SourceFiles* source_files) {
-  debugger_ = debugger;
-  source_files_ = source_files;
-  Changed();
-  Update();
-}
-
-void ModulesView::Clear() {
-  debugger_ = nullptr;
-  source_files_ = nullptr;
-  Changed();
-}
+      debugger_(debugger),
+      source_files_(source_files),
+      show_file_(std::move(show_file)),
+      show_address_(std::move(show_address)) {}
 
 //------------------------------------------------------------------------------
 // View
 //------------------------------------------------------------------------------
 
 void ModulesView::Update() {
-  if (debugger_ == nullptr) {
-    return;
-  }
   std::vector<Line> lines;
   for (const int id : debugger_->GetModuleIds()) {
     const DebugModule* const module = debugger_->GetModule(id);
     const bool open = !closed_.contains(module->name);
-    absl::Span<const std::string> files;
-    if (module->map != nullptr) {
-      files = module->map->GetFiles();
+    const absl::Span<const std::string> files = GetFiles(*module);
+    std::string text;
+    if (files.empty()) {
+      text = " ";
+    } else {
+      const char32_t mark = open ? kOpenMark : kClosedMark;
+      gb::AppendUtf8(&text, mark);
     }
-    std::string_view mark = " ";
-    if (!files.empty()) {
-      mark = open ? kOpenMark : kClosedMark;
-    }
-    lines.push_back(
-        {.module = id, .text = absl::StrCat(mark, " ", module->name, " ", id)});
+    absl::StrAppend(&text, " ", module->name, " ", id);
+    lines.push_back({.module = id, .text = std::move(text)});
     if (!open) {
       continue;
     }
@@ -95,7 +84,7 @@ void ModulesView::Update() {
   // above its files, or else the same line.
   const int count = static_cast<int>(lines.size());
   int selected = std::min(selected_line_, count - 1);
-  if (selected_line_ < static_cast<int>(lines_.size())) {
+  if (!lines_.empty()) {
     const Line& old = lines_[selected_line_];
     for (int line = 0; line < count; ++line) {
       if (lines[line].module != old.module) {
@@ -115,16 +104,17 @@ void ModulesView::Update() {
   Changed();
 }
 
-bool ModulesView::TakesKeys() const { return debugger_ != nullptr; }
+bool ModulesView::TakesKeys() const {
+  return !debugger_->GetModuleIds().empty();
+}
 
 bool ModulesView::HandleKey(uint16_t key) {
-  if (debugger_ == nullptr) {
-    return false;
-  }
-
   // Keys act on the modules as they are now, which a command may have changed
   // since the last Update.
   Update();
+  if (lines_.empty()) {
+    return false;
+  }
   switch (key) {
     case kKeyUp:
       Select(selected_line_ - 1);
@@ -156,18 +146,12 @@ TextSize ModulesView::GetPreferredTextSize(TextSize max) const {
 //------------------------------------------------------------------------------
 
 void ModulesView::Select(int line) {
-  if (lines_.empty()) {
-    return;
-  }
   selected_line_ = std::clamp(line, 0, static_cast<int>(lines_.size()) - 1);
   top_line_ = GetTopLine(std::max(GetLaidOutSize().rows, 1));
   Changed();
 }
 
 void ModulesView::SetOpen(bool open) {
-  if (lines_.empty()) {
-    return;
-  }
   // Left on a file selects its module, above it, leaving it open.
   int line = selected_line_;
   if (lines_[line].file >= 0) {
@@ -179,35 +163,31 @@ void ModulesView::SetOpen(bool open) {
     }
     return;
   }
+
   // A module without files neither opens nor closes.
   const DebugModule* const module = debugger_->GetModule(lines_[line].module);
-  if (module->map == nullptr || module->map->GetFiles().empty()) {
+  if (GetFiles(*module).empty()) {
     return;
   }
-  const std::string& name = module->name;
   if (open) {
-    closed_.erase(name);
+    closed_.erase(module->name);
   } else {
-    closed_.insert(name);
+    closed_.insert(module->name);
   }
   Update();
 }
 
 void ModulesView::ShowSelected() {
-  if (lines_.empty()) {
-    return;
-  }
   const Line& line = lines_[selected_line_];
   if (line.file >= 0) {
-    if (!code_view_->ShowFile(line.module, line.file, 0)) {
-      return;
+    if (!line.faint) {
+      show_file_(line.module, line.file);
     }
-  } else {
-    const DebugSegment& segment =
-        debugger_->GetModule(line.module)->segments.front();
-    code_view_->ShowAddress({.bank = segment.bank, .address = segment.address});
+    return;
   }
-  code_shown_();
+  const DebugSegment& segment =
+      debugger_->GetModule(line.module)->segments.front();
+  show_address_({.bank = segment.bank, .address = segment.address});
 }
 
 //------------------------------------------------------------------------------
@@ -215,17 +195,21 @@ void ModulesView::ShowSelected() {
 //------------------------------------------------------------------------------
 
 int ModulesView::GetTopLine(int rows) const {
-  if (selected_line_ < top_line_) {
-    return selected_line_;
+  int top = top_line_;
+  if (selected_line_ < top) {
+    top = selected_line_;
+  } else if (selected_line_ >= top + rows) {
+    top = selected_line_ - rows + 1;
   }
-  if (selected_line_ >= top_line_ + rows) {
-    return selected_line_ - rows + 1;
-  }
-  return top_line_;
+
+  // No rows are left empty below the last line while lines above are hidden.
+  const int count = static_cast<int>(lines_.size());
+  return std::clamp(top, 0, std::max(count - rows, 0));
 }
 
 void ModulesView::LayOutText(TextContent& content) const {
-  if (debugger_ == nullptr) {
+  if (lines_.empty()) {
+    WriteText(content, {}, kNoModulesText);
     return;
   }
   const int rows = content.size.rows;

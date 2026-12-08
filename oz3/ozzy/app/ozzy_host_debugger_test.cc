@@ -13,8 +13,10 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_format.h"
 #include "absl/time/time.h"
+#include "absl/types/span.h"
 #include "gb/base/context.h"
 #include "gb/base/context_builder.h"
 #include "gb/file/file_system.h"
@@ -47,7 +49,9 @@ namespace oz3 {
 namespace {
 
 using ::testing::ElementsAre;
+using ::testing::ElementsAreArray;
 using ::testing::IsEmpty;
+using ::testing::Not;
 
 constexpr int kBootRomId = OzzyHost::kBootRomModuleId;
 constexpr int kLoaderId = 1;
@@ -524,7 +528,7 @@ TEST_F(OzzyHostDebuggerTest, SetModuleMapGivesTheMapNowAndAfterAPowerCycle) {
   ExpectMap(host->GetDebugger()->GetModule(kOsId), os->GetMap());
 }
 
-TEST_F(OzzyHostDebuggerTest, SetModuleMapComesBeforeTheBootRomsMap) {
+TEST_F(OzzyHostDebuggerTest, SetModuleMapFailsForTheBootRom) {
   MakeTestImage(&file_system_, kImagePath);
   std::unique_ptr<AsmProgram> other = AssembleTestProgram(R"(
       .STACK 16
@@ -538,26 +542,43 @@ TEST_F(OzzyHostDebuggerTest, SetModuleMapComesBeforeTheBootRomsMap) {
   WriteMap(kOsMapPath, other->GetMap());
   std::unique_ptr<OzzyHost> host = CreateHost();
   ASSERT_NE(host, nullptr);
-  const absl::Status status = host->SetModuleMap("<BOOTROM>", kOsMapPath);
-  ASSERT_TRUE(status.ok()) << status;
 
+  // Its map is built in, so a map for its name, in any case, fails while off
+  // and while on, though the map would fit.
+  EXPECT_EQ(host->SetModuleMap("<BOOTROM>", kOsMapPath).code(),
+            absl::StatusCode::kInvalidArgument);
   ASSERT_TRUE(host->PowerOn().ok());
-  ExpectMap(host->GetDebugger()->GetModule(kBootRomId), other->GetMap());
+  EXPECT_EQ(host->SetModuleMap("<bootrom>", kOsMapPath).code(),
+            absl::StatusCode::kInvalidArgument);
+  ExpectMap(host->GetDebugger()->GetModule(kBootRomId), GetBootRom().GetMap());
+
+  // It has its own map after a power cycle too.
+  host->PowerOff();
+  ASSERT_TRUE(host->PowerOn().ok());
+  ExpectMap(host->GetDebugger()->GetModule(kBootRomId), GetBootRom().GetMap());
 }
 
 TEST_F(OzzyHostDebuggerTest, SetModuleMapFailsForAMapThatDoesntFit) {
-  MakeTestImage(&file_system_, kImagePath);
-  // The OS's map has one segment, and the boot ROM two.
-  std::unique_ptr<AsmProgram> os = AssembleTestProgram(kOsSource);
+  // The OS's map has one segment, and this map two.
+  std::unique_ptr<AsmProgram> os =
+      MakeSystemDisk(GetDefaultLoaderBootArea(), kOsSource, /*os_map=*/true);
   ASSERT_NE(os, nullptr);
-  WriteMap(kOsMapPath, os->GetMap());
+  std::unique_ptr<AsmProgram> other = AssembleTestProgram(R"(
+      .STACK 16
+      .SEGMENT code CODE
+          HALT
+      .SEGMENT stack STACK
+  )");
+  ASSERT_NE(other, nullptr);
+  ASSERT_EQ(other->GetMap().GetSegments().size(), 2);
+  WriteMap(kOsMapPath, other->GetMap());
   std::unique_ptr<OzzyHost> host = CreateHost();
   ASSERT_NE(host, nullptr);
-  ASSERT_TRUE(host->PowerOn().ok());
+  ASSERT_TRUE(Boot(*host).halted);
 
-  EXPECT_EQ(host->SetModuleMap("<BOOTROM>", kOsMapPath).code(),
+  EXPECT_EQ(host->SetModuleMap("OZOS.SYS", kOsMapPath).code(),
             absl::StatusCode::kInvalidArgument);
-  ExpectMap(host->GetDebugger()->GetModule(kBootRomId), GetBootRom().GetMap());
+  ExpectMap(host->GetDebugger()->GetModule(kOsId), os->GetMap());
 }
 
 TEST_F(OzzyHostDebuggerTest, SetModuleMapFailsForAMapThatDoesntRead) {
@@ -617,7 +638,6 @@ TEST_F(OzzyHostDebuggerTest, SourceFilesFoundInTheSettingsMapsFolders) {
       CreateHost({std::string(kMapFolder), "temp:/other/os.oz3m"});
   ASSERT_NE(host, nullptr);
   SourceFiles* const files = host->GetSourceFiles();
-  ASSERT_NE(files, nullptr);
   EXPECT_THAT(files->GetLines("/build/kernel.oza"), ElementsAre("KERNEL"));
   EXPECT_THAT(files->GetLines("/build/lib.oza"), ElementsAre("LIB"));
 }
@@ -630,7 +650,6 @@ TEST_F(OzzyHostDebuggerTest, SourceFilesReadAgainForANewMapAndAtPowerOn) {
   std::unique_ptr<OzzyHost> host = CreateHost();
   ASSERT_NE(host, nullptr);
   SourceFiles* const files = host->GetSourceFiles();
-  ASSERT_NE(files, nullptr);
 
   ASSERT_TRUE(file_system_.WriteFile("temp:/main.oza", "1\n"));
   EXPECT_THAT(files->GetLines("temp:/main.oza"), ElementsAre("1"));
@@ -644,11 +663,22 @@ TEST_F(OzzyHostDebuggerTest, SourceFilesReadAgainForANewMapAndAtPowerOn) {
   EXPECT_THAT(files->GetLines("temp:/main.oza"), ElementsAre("3"));
 }
 
-TEST_F(OzzyHostDebuggerTest, NoSourceFilesWithoutAFileSystem) {
+TEST_F(OzzyHostDebuggerTest, BootRomAndLoaderSourceWithoutAFileSystem) {
   absl::StatusOr<std::unique_ptr<OzzyHost>> host =
       OzzyHost::Create({}, gb::ContextBuilder().Build());
   ASSERT_TRUE(host.ok()) << host.status();
-  EXPECT_EQ((*host)->GetSourceFiles(), nullptr);
+  SourceFiles* const files = (*host)->GetSourceFiles();
+  const absl::Span<const std::string> boot_rom = files->GetLines(kBootRomFile);
+  ASSERT_THAT(boot_rom, Not(IsEmpty()));
+  EXPECT_TRUE(absl::StartsWith(GetBootRomSource(), boot_rom.front()));
+  const std::vector<std::string> boot_rom_lines(boot_rom.begin(),
+                                                boot_rom.end());
+  EXPECT_THAT(files->GetLines(kDefaultLoaderFile), Not(IsEmpty()));
+  EXPECT_THAT(files->GetLines("temp:/main.oza"), IsEmpty());
+
+  // They are kept through power on, which reads every other file again.
+  ASSERT_TRUE((*host)->PowerOn().ok());
+  EXPECT_THAT(files->GetLines(kBootRomFile), ElementsAreArray(boot_rom_lines));
 }
 
 }  // namespace

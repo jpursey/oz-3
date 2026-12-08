@@ -527,15 +527,14 @@ opens it.
 
 | Command                    | What                                                   |
 | -------------------------- | ------------------------------------------------------ |
-| `on`                       | Power the machine on, and close the panel              |
+| `on`                       | Power the machine on                                   |
 | `off`                      | Power it off, as at a clean shutdown                   |
-| `restart`                  | Power it off and on again, and close the panel         |
+| `restart`                  | Power it off and on again                              |
 | `insert <drive> "<image>"` | Put a disk image in a drive (`insert A: "work.ozd"`)   |
 | `eject <drive>`            | Take the disk out of a drive, as a floppy pulled       |
 | `drives`                   | List each drive and the image in it                    |
 | `stats`                    | Say how the machine has run, and its speed             |
-| `status`                   | Show or hide the status                                |
-| `log`                      | Show or hide the log (Ctrl+L)                          |
+| `view <name>`              | Show or hide a view, `status` or `log` (Ctrl+L: log)   |
 | `help [<command>]`         | List the commands, or say how to use one (Ctrl+H, F1)  |
 | `quit`                     | Quit the app, powering the machine off first           |
 

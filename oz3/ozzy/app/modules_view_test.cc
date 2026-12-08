@@ -7,27 +7,24 @@
 
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "absl/strings/ascii.h"
+#include "absl/strings/str_cat.h"
 #include "gb/file/file_system.h"
 #include "gb/file/memory_file_protocol.h"
 #include "gb/parse/parse_error.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/asm/program_assembler.h"
-#include "oz3/core/cpu_core.h"
 #include "oz3/core/processor.h"
 #include "oz3/debugger/debug_files.h"
 #include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debugger.h"
 #include "oz3/devices/keyboard/keyboard.h"
-#include "oz3/ozzy/app/code_view.h"
 #include "oz3/ozzy/machine/boot_rom.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
@@ -40,11 +37,10 @@ namespace oz3 {
 namespace {
 
 using ::testing::ElementsAre;
-using ::testing::Optional;
-using ::testing::VariantWith;
+using ::testing::IsEmpty;
 
 // The size tests lay the view out at.
-constexpr TextSize kSize = {.columns = 20, .rows = 6};
+constexpr TextSize kSize = {.columns = 24, .rows = 6};
 
 // The program's main file, which includes kLibSource.
 constexpr std::string_view kMainSource = R"---(    .STACK 16
@@ -65,16 +61,35 @@ constexpr int kTestId = 1;
 constexpr int kDataId = 2;
 constexpr int kCopyId = 3;
 
-// Tests of the modules view, of an Ozzy whose debugger has a module, "TEST",
-// for a program of kMainSource and kLibSource, with its map, on core 0.
+// Returns the line of an open or closed module, whose name and id are `text`.
+std::string Open(std::string_view text) {
+  return Utf8(std::u32string({ModulesView::kOpenMark, U' '})) +
+         std::string(text);
+}
+std::string Closed(std::string_view text) {
+  return Utf8(std::u32string({ModulesView::kClosedMark, U' '})) +
+         std::string(text);
+}
+
+// A file Enter asked to show: its module's id and its index in the map.
+struct ShownFile {
+  int module = 0;
+  int file = 0;
+
+  bool operator==(const ShownFile&) const = default;
+};
+
+// Tests of the modules view, of a debugger, attached to an Ozzy, to which
+// Start adds a module, "TEST", for a program of kMainSource and kLibSource,
+// with its map.
 class ModulesViewTest : public ::testing::Test {
  protected:
   ModulesViewTest() {
     file_system_.Register(std::make_unique<gb::MemoryFileProtocol>());
   }
 
-  // Creates the Ozzy with the debugger attached, loads the program as "TEST",
-  // starting core 0 on it, and shows the code view and the modules view.
+  // Creates the Ozzy with the debugger attached, and loads the program as
+  // "TEST".
   void Start() {
     ASSERT_TRUE(file_system_.WriteFile("mem:/main.oza", kMainSource));
     ASSERT_TRUE(file_system_.WriteFile("mem:/lib.oza", kLibSource));
@@ -96,13 +111,6 @@ class ModulesViewTest : public ::testing::Test {
                               *loader_->GetProgram(handle),
                               std::make_shared<ProgramMap>(program_->GetMap()));
     ASSERT_TRUE(debugger_.AddModule(kTestId, module_).ok());
-    CpuCore* const core = processor_->GetCore(0);
-    std::unique_ptr<Lock> lock = core->RequestLock();
-    ASSERT_TRUE(lock->IsLocked());
-    core->Reset(*lock, loader_->GetResetParams(handle));
-
-    code_view_.Show(&debugger_, processor_, &source_files_, 0);
-    view_.Show(&debugger_, &source_files_);
   }
 
   // Adds a module without a map, of 10h words at `address` in bank 0.
@@ -115,14 +123,14 @@ class ModulesViewTest : public ::testing::Test {
   // Adds "DATA", a module without a map, at 0:3000.
   void AddData() { AddMapless(kDataId, "DATA", 0x3000); }
 
-  // Adds "COPY", the program's module moved to bank 1, with its map.
-  void AddCopy() {
+  // Adds a module named `name`, the program's moved to bank 1, with its map.
+  void AddCopy(int id = kCopyId, std::string_view name = "COPY") {
     DebugModule copy = module_;
-    copy.name = "COPY";
+    copy.name = std::string(name);
     for (DebugSegment& segment : copy.segments) {
       segment.bank = 1;
     }
-    ASSERT_TRUE(debugger_.AddModule(kCopyId, std::move(copy)).ok());
+    ASSERT_TRUE(debugger_.AddModule(id, std::move(copy)).ok());
   }
 
   // Returns the view's rows, laid out at `size`, without trailing spaces.
@@ -163,16 +171,23 @@ class ModulesViewTest : public ::testing::Test {
   std::unique_ptr<AsmProgram> program_;
   std::unique_ptr<ProgramLoader> loader_;
   DebugModule module_;
-  CodeView code_view_;
-  int code_shown_ = 0;
-  ModulesView view_{&code_view_, [this] { ++code_shown_; }};
+
+  // What Enter asked to show.
+  std::vector<ShownFile> shown_files_;
+  std::vector<DebugAddress> shown_addresses_;
+
+  ModulesView view_{
+      &debugger_, &source_files_,
+      [this](int module, int file) { shown_files_.push_back({module, file}); },
+      [this](DebugAddress address) { shown_addresses_.push_back(address); }};
   ViewInSet in_set_{&view_};
 };
 
-TEST_F(ModulesViewTest, ShowsNothingUntilShown) {
+TEST_F(ModulesViewTest, NoModules) {
+  EXPECT_THAT(GetText(),
+              ElementsAre(ModulesView::kNoModulesText, "", "", "", "", ""));
   EXPECT_FALSE(view_.TakesKeys());
   EXPECT_FALSE(view_.HandleKey(kKeyDown));
-  EXPECT_THAT(GetText(), ElementsAre("", "", "", "", "", ""));
 }
 
 TEST_F(ModulesViewTest, PrefersItsColumnsAndEveryRow) {
@@ -191,28 +206,18 @@ TEST_F(ModulesViewTest, ModulesWithAndWithoutMaps) {
   // In memory order, each module's files under it, and the selected line
   // inverse.
   EXPECT_THAT(GetText(),
-              ElementsAre(Utf8(U"\u25BE TEST 1"), "    main.oza", "    lib.oza",
-                          "  DATA 2", Utf8(U"\u25BE COPY 3"), "    main.oza"));
+              ElementsAre(Open("TEST 1"), "    main.oza", "    lib.oza",
+                          "  DATA 2", Open("COPY 3"), "    main.oza"));
   EXPECT_THAT(GetAttributes(), ElementsAre(kTextInverse, 0, 0, 0, 0, 0));
-
-  // Clearing it shows nothing.
-  view_.Clear();
-  EXPECT_FALSE(view_.TakesKeys());
-  EXPECT_THAT(GetText(), ElementsAre("", "", "", "", "", ""));
 }
 
-TEST_F(ModulesViewTest, SelectionIsKeptThroughClearAndShow) {
+TEST_F(ModulesViewTest, WithoutSourceFilesEveryFileIsFaint) {
   Start();
-  AddData();
-  Type({kKeyDown, kKeyDown});
-  view_.Clear();
-  AddMapless(4, "LOW", 0x0000);
-  EXPECT_THAT(GetText(), ElementsAre("", "", "", "", "", ""));
-  view_.Show(&debugger_, &source_files_);
-  EXPECT_THAT(GetText(),
-              ElementsAre("  LOW 4", Utf8(U"\u25BE TEST 1"), "    main.oza",
-                          "    lib.oza", "  DATA 2", ""));
-  EXPECT_THAT(GetAttributes(), ElementsAre(0, 0, 0, kTextInverse, 0, 0));
+  ModulesView view(&debugger_, nullptr, [](int, int) {}, [](DebugAddress) {});
+  view.Update();
+  const TextContent& content = view.GetText(kSize);
+  EXPECT_EQ(GetRowAttributes(content, 1).front(), kTextFaint);
+  EXPECT_EQ(GetRowAttributes(content, 2).front(), kTextFaint);
 }
 
 TEST_F(ModulesViewTest, FileThatDoesNotReadIsFaint) {
@@ -225,10 +230,8 @@ TEST_F(ModulesViewTest, FileThatDoesNotReadIsFaint) {
 
   // Enter on it shows nothing.
   Type({kKeyEnter});
-  EXPECT_EQ(code_shown_, 0);
-  EXPECT_THAT(code_view_.GetSelectedLocation(),
-              Optional(VariantWith<DebugLine>(
-                  DebugLine{.module = "TEST", .file = "main.oza", .line = 3})));
+  EXPECT_THAT(shown_files_, IsEmpty());
+  EXPECT_THAT(shown_addresses_, IsEmpty());
 }
 
 TEST_F(ModulesViewTest, UpAndDownMoveTheSelection) {
@@ -242,17 +245,25 @@ TEST_F(ModulesViewTest, UpAndDownMoveTheSelection) {
   EXPECT_THAT(GetAttributes(), ElementsAre(0, 0, 0, kTextInverse, 0, 0));
   Type({kKeyUp});
   EXPECT_THAT(GetAttributes(), ElementsAre(0, 0, kTextInverse, 0, 0, 0));
+  EXPECT_FALSE(view_.HandleKey(kKeyPageDown));
 }
 
 TEST_F(ModulesViewTest, SelectionScrollsIntoView) {
   Start();
   AddData();
   AddCopy();
-  constexpr TextSize kShort = {.columns = 20, .rows = 2};
+  constexpr TextSize kShort = {.columns = 24, .rows = 2};
   Type({kKeyDown, kKeyDown, kKeyDown}, kShort);
   EXPECT_THAT(GetText(kShort), ElementsAre("    lib.oza", "  DATA 2"));
   Type({kKeyUp, kKeyUp}, kShort);
   EXPECT_THAT(GetText(kShort), ElementsAre("    main.oza", "    lib.oza"));
+
+  // Given more rows, lines above fill them, rather than none below.
+  Type({kKeyDown, kKeyDown, kKeyDown, kKeyDown}, kShort);
+  EXPECT_THAT(GetText(kShort), ElementsAre(Open("COPY 3"), "    main.oza"));
+  EXPECT_THAT(GetText(),
+              ElementsAre("    main.oza", "    lib.oza", "  DATA 2",
+                          Open("COPY 3"), "    main.oza", "    lib.oza"));
 }
 
 TEST_F(ModulesViewTest, RightAndLeftOpenAndClose) {
@@ -260,10 +271,10 @@ TEST_F(ModulesViewTest, RightAndLeftOpenAndClose) {
   AddData();
   Type({kKeyLeft});
   EXPECT_THAT(GetText(),
-              ElementsAre(Utf8(U"\u25B8 TEST 1"), "  DATA 2", "", "", "", ""));
+              ElementsAre(Closed("TEST 1"), "  DATA 2", "", "", "", ""));
   EXPECT_TRUE(in_set_.Changed());
   Type({kKeyRight});
-  EXPECT_THAT(GetText(), ElementsAre(Utf8(U"\u25BE TEST 1"), "    main.oza",
+  EXPECT_THAT(GetText(), ElementsAre(Open("TEST 1"), "    main.oza",
                                      "    lib.oza", "  DATA 2", "", ""));
 
   // Left on a file selects its module, leaving it open, and a module without
@@ -271,28 +282,22 @@ TEST_F(ModulesViewTest, RightAndLeftOpenAndClose) {
   Type({kKeyDown, kKeyDown, kKeyLeft});
   EXPECT_THAT(GetAttributes(), ElementsAre(kTextInverse, 0, 0, 0, 0, 0));
   Type({kKeyDown, kKeyDown, kKeyDown, kKeyLeft});
-  EXPECT_THAT(GetText(), ElementsAre(Utf8(U"\u25BE TEST 1"), "    main.oza",
+  EXPECT_THAT(GetText(), ElementsAre(Open("TEST 1"), "    main.oza",
                                      "    lib.oza", "  DATA 2", "", ""));
   EXPECT_THAT(GetAttributes(), ElementsAre(0, 0, 0, kTextInverse, 0, 0));
 
-  // Left on a module without files doesn't close it, for when it has some.
-  DebugModule data = module_;
-  data.name = "DATA";
-  for (DebugSegment& segment : data.segments) {
-    segment.bank = 1;
-  }
-  ASSERT_TRUE(debugger_.AddModule(kDataId, std::move(data)).ok());
-  EXPECT_THAT(GetText(), ElementsAre(Utf8(U"\u25BE TEST 1"), "    main.oza",
-                                     "    lib.oza", Utf8(U"\u25BE DATA 2"),
-                                     "    main.oza", "    lib.oza"));
+  // So once a module of that name has files, it is open.
+  AddCopy(kDataId, "DATA");
+  EXPECT_THAT(GetText(),
+              ElementsAre(Open("TEST 1"), "    main.oza", "    lib.oza",
+                          Open("DATA 2"), "    main.oza", "    lib.oza"));
 
   // A module stays closed by name, when loaded again with another id.
   Type({kKeyUp, kKeyUp, kKeyUp, kKeyLeft});
   debugger_.RemoveModule(kTestId);
   ASSERT_TRUE(debugger_.AddModule(kCopyId, module_).ok());
-  EXPECT_THAT(GetText(),
-              ElementsAre(Utf8(U"\u25B8 TEST 3"), Utf8(U"\u25BE DATA 2"),
-                          "    main.oza", "    lib.oza", "", ""));
+  EXPECT_THAT(GetText(), ElementsAre(Closed("TEST 3"), Open("DATA 2"),
+                                     "    main.oza", "    lib.oza", "", ""));
 }
 
 TEST_F(ModulesViewTest, FollowsModulesAddedAndRemoved) {
@@ -303,18 +308,17 @@ TEST_F(ModulesViewTest, FollowsModulesAddedAndRemoved) {
   Type({kKeyDown, kKeyDown, kKeyDown, kKeyDown});
   EXPECT_THAT(GetAttributes(), ElementsAre(0, 0, 0, 0, kTextInverse, 0));
   AddMapless(kDataId, "DATA", 0x0000);
-  EXPECT_THAT(GetText(), ElementsAre("  DATA 2", Utf8(U"\u25BE TEST 1"),
-                                     "    main.oza", "    lib.oza",
-                                     Utf8(U"\u25BE COPY 3"), "    main.oza"));
+  EXPECT_THAT(GetText(),
+              ElementsAre("  DATA 2", Open("TEST 1"), "    main.oza",
+                          "    lib.oza", Open("COPY 3"), "    main.oza"));
   EXPECT_THAT(GetAttributes(), ElementsAre(0, 0, 0, 0, 0, kTextInverse));
 
   // Without its file, it goes to its module.
   DebugModule copy = *debugger_.GetModule(kCopyId);
   copy.map = nullptr;
   ASSERT_TRUE(debugger_.AddModule(kCopyId, copy).ok());
-  EXPECT_THAT(GetText(),
-              ElementsAre("  DATA 2", Utf8(U"\u25BE TEST 1"), "    main.oza",
-                          "    lib.oza", "  COPY 3", ""));
+  EXPECT_THAT(GetText(), ElementsAre("  DATA 2", Open("TEST 1"), "    main.oza",
+                                     "    lib.oza", "  COPY 3", ""));
   EXPECT_THAT(GetAttributes(), ElementsAre(0, 0, 0, 0, kTextInverse, 0));
 
   // Without its module, it stays at the same line, or the last.
@@ -324,7 +328,7 @@ TEST_F(ModulesViewTest, FollowsModulesAddedAndRemoved) {
   // It stays on its file as a module above it is removed.
   Type({kKeyUp});
   debugger_.RemoveModule(kDataId);
-  EXPECT_THAT(GetText(), ElementsAre(Utf8(U"\u25BE TEST 1"), "    main.oza",
+  EXPECT_THAT(GetText(), ElementsAre(Open("TEST 1"), "    main.oza",
                                      "    lib.oza", "", "", ""));
   EXPECT_THAT(GetAttributes(), ElementsAre(0, kTextInverse, 0, 0, 0, 0));
 
@@ -332,33 +336,33 @@ TEST_F(ModulesViewTest, FollowsModulesAddedAndRemoved) {
   in_set_.Changed();
   view_.Update();
   EXPECT_FALSE(in_set_.Changed());
+
+  // Without modules, as the Ozzy powers off, it says so.
+  debugger_.Detach();
+  EXPECT_THAT(GetText(),
+              ElementsAre(ModulesView::kNoModulesText, "", "", "", "", ""));
+  EXPECT_FALSE(view_.TakesKeys());
 }
 
 TEST_F(ModulesViewTest, EnterShowsAFile) {
   Start();
   Type({kKeyDown, kKeyDown, kKeyEnter});
-  EXPECT_EQ(code_shown_, 1);
-  EXPECT_THAT(code_view_.GetSelectedLocation(),
-              Optional(VariantWith<DebugLine>(
-                  DebugLine{.module = "TEST", .file = "lib.oza", .line = 1})));
+  EXPECT_THAT(shown_files_,
+              ElementsAre(ShownFile{.module = kTestId, .file = 1}));
+  EXPECT_THAT(shown_addresses_, IsEmpty());
 }
 
 TEST_F(ModulesViewTest, EnterShowsAModulesStart) {
   Start();
   AddData();
   AddCopy();
-  Type({kKeyDown, kKeyDown, kKeyDown, kKeyEnter});
-  EXPECT_EQ(code_shown_, 1);
-  EXPECT_THAT(code_view_.GetSelectedLocation(),
-              Optional(VariantWith<DebugAddress>(
-                  DebugAddress{.bank = 0, .address = 0x3000})));
-
-  // A module with a map shows the source at its start.
-  Type({kKeyDown, kKeyEnter});
-  EXPECT_EQ(code_shown_, 2);
-  EXPECT_THAT(code_view_.GetSelectedLocation(),
-              Optional(VariantWith<DebugLine>(
-                  DebugLine{.module = "COPY", .file = "main.oza", .line = 3})));
+  Type({kKeyDown, kKeyDown, kKeyDown, kKeyEnter, kKeyDown, kKeyEnter});
+  const DebugModule* const copy = debugger_.GetModule(kCopyId);
+  EXPECT_THAT(shown_addresses_,
+              ElementsAre(DebugAddress{.bank = 0, .address = 0x3000},
+                          DebugAddress{.bank = 1,
+                                       .address = copy->segments[0].address}));
+  EXPECT_THAT(shown_files_, IsEmpty());
 }
 
 }  // namespace

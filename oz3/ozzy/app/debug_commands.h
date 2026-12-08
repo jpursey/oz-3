@@ -14,6 +14,7 @@
 #include "absl/status/statusor.h"
 #include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debugger.h"
+#include "oz3/ozzy/app/debugger_views.h"
 #include "oz3/ozzy/app/ozzy_host.h"
 #include "oz3/ozzy/ui/command_registry.h"
 
@@ -25,19 +26,25 @@ namespace oz3 {
 
 // The commands of a host's debugger that are there whenever its Ozzy is on,
 // registered while this lives: `bp`, which sets, clears, enables, disables,
-// and lists breakpoints, and `module`, which lists the modules and gives one a
-// map. Each is one command whose first argument is the thing to do.
+// and lists breakpoints, `module`, which lists the modules and gives one a
+// map, each one command whose first argument is the thing to do, `mem`,
+// which shows memory from a location in the memory view at a stop, and
+// `code`, which shows a location in the code view.
 //
 // A location is written as the debugger's text functions read it (see
 // ParseLocation), with nothing between its parts. A command that acts on the
-// breakpoints at one address (`bp toggle` and `bp switch`) fails if its
-// location is in several places, listing them, and acts on the pending
-// breakpoints written as it is if it is in none.
+// breakpoints at one address (`bp toggle` and `bp switch`), or shows one
+// (`mem` and `code`), fails if its location is in several places, listing
+// them. At a location in none, the breakpoint commands act on the pending
+// breakpoints written as it is, and `mem` and `code` fail. Without a
+// location, `bp toggle` (F9) and `bp switch` (Ctrl+F9) act at the code view's
+// selected line.
 class DebugCommands final {
  public:
   // Registers the commands in `commands`. The host's Ozzy must be on, and
-  // `host` and `commands` must outlive this.
-  DebugCommands(OzzyHost* host, CommandRegistry* commands);
+  // `host`, `debugger_views`, and `commands` must outlive this.
+  DebugCommands(OzzyHost* host, DebuggerViews* debugger_views,
+                CommandRegistry* commands);
 
   DebugCommands(const DebugCommands&) = delete;
   DebugCommands& operator=(const DebugCommands&) = delete;
@@ -51,6 +58,22 @@ class DebugCommands final {
   // Returns the location the command's `where` argument writes, or the error
   // for the user.
   absl::StatusOr<DebugLocation> GetLocation(const CommandArgs& args) const;
+
+  // Returns the location the command's `where` argument writes, or without
+  // one, the code view's selected line, or the error for the user.
+  absl::StatusOr<DebugLocation> GetLocationOrSelected(
+      const CommandArgs& args) const;
+
+  // Returns the one address the command's `where` argument is at, or the error
+  // for the user if it isn't a valid location, or is in several places or in
+  // no module.
+  absl::StatusOr<DebugAddress> GetLoadedAddress(const CommandArgs& args) const;
+
+  // Validates that `location` is at one address at most, and returns it, or
+  // none if it is in no module. Returns the error for the user if it isn't
+  // valid, or is in several places, listing them.
+  absl::StatusOr<std::optional<DebugAddress>> ValidateOneAddress(
+      const DebugLocation& location) const;
 
   // Returns the ids of the breakpoints at the one address `location` is at,
   // however they were written, or if it is in no module, those written as it
@@ -69,11 +92,12 @@ class DebugCommands final {
   absl::StatusOr<std::string> AddBreakpoint(DebugLocation location,
                                             std::optional<uint8_t> cores);
 
-  // Removes the breakpoints `ids`, and returns what a command says of it.
+  // Removes the breakpoints `ids`, and returns what a command says of it,
+  // which says there are none if `ids` is empty.
   std::string ClearBreakpoints(const std::vector<int>& ids);
 
   // Enables or disables the breakpoints `ids`, and returns what a command says
-  // of it.
+  // of it, which says there are none if `ids` is empty.
   std::string EnableBreakpoints(const std::vector<int>& ids, bool enabled);
 
   //----------------------------------------------------------------------------
@@ -91,8 +115,11 @@ class DebugCommands final {
   absl::StatusOr<std::string> RunModule(const CommandArgs& args);
   absl::StatusOr<std::string> RunModuleList();
   absl::StatusOr<std::string> RunModuleMap(const CommandArgs& args);
+  absl::StatusOr<std::string> RunMem(const CommandArgs& args);
+  absl::StatusOr<std::string> RunCode(const CommandArgs& args);
 
   OzzyHost* const host_;
+  DebuggerViews* const debugger_views_;
   Debugger* const debugger_;
   std::vector<CommandRegistration> registrations_;
 };

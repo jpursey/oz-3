@@ -591,13 +591,13 @@ TEST(ViewSetTest, TabsInOrderAndSelectedByName) {
   ViewRegistration watch_reg = views.Add(
       &watch, {.area = ViewArea::kBottom, .tab = "Memory", .order = 0});
   ViewRegistration code_reg =
-      views.Add(&code, {.area = ViewArea::kRight, .tab = "Debug"});
+      views.Add(&code, {.area = ViewArea::kRight, .tab = "Side"});
   for (View* view : {&log, &memory, &watch, &code}) {
     views.SetShown(view, true);
   }
   views.SetToolViewsShown(true);
   EXPECT_THAT(views.GetTabs(ViewArea::kBottom), ElementsAre("Memory", "Log"));
-  EXPECT_THAT(views.GetTabs(ViewArea::kRight), ElementsAre("Debug"));
+  EXPECT_THAT(views.GetTabs(ViewArea::kRight), ElementsAre("Side"));
   EXPECT_THAT(views.GetTabs(ViewArea::kLeft), IsEmpty());
   EXPECT_EQ(views.GetSelectedTab(ViewArea::kBottom), "Memory");
   EXPECT_EQ(views.GetSelectedTab(ViewArea::kLeft), "");
@@ -753,6 +753,93 @@ TEST(ViewSetTest, RevealShowsTheViewItsAreaAndItsTab) {
   EXPECT_THAT(views.GetDrawn(), ElementsAre(&log, &status));
 }
 
+TEST(ViewSetTest, DisabledViewIsntDrawnAndKeepsItsShownState) {
+  ViewSet views;
+  TestView main("main");
+  TestView log("log", ViewArea::kBottom);
+  TestView side("side");
+  ViewRegistration main_reg = main.AddTo(views);
+  ViewRegistration log_reg =
+      views.Add(&log, {.area = ViewArea::kBottom, .tab = "Log"});
+  ViewRegistration side_reg =
+      views.Add(&side, {.area = ViewArea::kRight, .tab = "Side"});
+  views.SetToolViewsShown(true);
+  views.SetShown(&main, true);
+  views.SetShown(&log, true);
+  views.SetShown(&side, true);
+  views.SetFocus(&side);
+  EXPECT_TRUE(views.IsEnabled(&side));
+
+  // Disabled, it isn't drawn, its tab is gone, and focus moves off it.
+  int64_t stamp = views.GetStamp();
+  views.SetEnabled(&side, false);
+  EXPECT_GT(views.GetStamp(), stamp);
+  EXPECT_FALSE(views.IsEnabled(&side));
+  EXPECT_TRUE(views.IsShown(&side));
+  EXPECT_FALSE(views.IsDrawn(&side));
+  EXPECT_THAT(views.GetDrawn(), ElementsAre(&main, &log));
+  EXPECT_THAT(views.GetTabs(ViewArea::kRight), IsEmpty());
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kRight), "");
+  EXPECT_NE(views.GetFocus(), &side);
+  views.FocusNext(/*backward=*/false);
+  EXPECT_NE(views.GetFocus(), &side);
+  views.FocusNext(/*backward=*/false);
+  EXPECT_NE(views.GetFocus(), &side);
+  stamp = views.GetStamp();
+  views.SetEnabled(&side, false);
+  EXPECT_EQ(views.GetStamp(), stamp);
+
+  // Hidden while disabled, it stays hidden when enabled.
+  views.SetShown(&side, false);
+  views.SetEnabled(&side, true);
+  EXPECT_FALSE(views.IsDrawn(&side));
+
+  // Shown while disabled, it is drawn once enabled, taking no focus.
+  views.SetEnabled(&side, false);
+  views.SetShown(&side, true);
+  View* const focus = views.GetFocus();
+  views.SetEnabled(&side, true);
+  EXPECT_THAT(views.GetDrawn(), ElementsAre(&main, &log, &side));
+  EXPECT_THAT(views.GetTabs(ViewArea::kRight), ElementsAre("Side"));
+  EXPECT_EQ(views.GetFocus(), focus);
+}
+
+TEST(ViewSetTest, RevealingADisabledViewOnlyShowsIt) {
+  ViewSet views;
+  TestView log("log");
+  TestView side("side");
+  ViewRegistration log_reg =
+      views.Add(&log, {.area = ViewArea::kRight, .tab = "Log"});
+  ViewRegistration side_reg =
+      views.Add(&side, {.area = ViewArea::kRight, .tab = "Side"});
+  views.SetToolViewsShown(true);
+  views.SetShown(&log, true);
+  views.SetEnabled(&side, false);
+  views.SetAreaShown(ViewArea::kRight, false);
+
+  // Its area stays hidden, and its tab unselected.
+  views.Reveal(&side);
+  EXPECT_TRUE(views.IsShown(&side));
+  EXPECT_FALSE(views.IsAreaShown(ViewArea::kRight));
+  views.SetAreaShown(ViewArea::kRight, true);
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kRight), "Log");
+  EXPECT_THAT(views.GetDrawn(), ElementsAre(&log));
+}
+
+TEST(ViewSetTest, ViewsAndTheirPlacements) {
+  ViewSet views;
+  TestView main("main");
+  TestView log("log");
+  ViewRegistration main_reg = main.AddTo(views);
+  ViewRegistration log_reg =
+      views.Add(&log, {.area = ViewArea::kBottom, .tab = "Log", .order = 2});
+  EXPECT_THAT(views.GetViews(), ElementsAre(&main, &log));
+  EXPECT_EQ(views.GetPlacement(&main), ViewPlacement{});
+  EXPECT_EQ(
+      views.GetPlacement(&log),
+      (ViewPlacement{.area = ViewArea::kBottom, .tab = "Log", .order = 2}));
+}
+
 TEST(ViewSetTest, BottomLayout) {
   ViewSet views;
   EXPECT_EQ(views.GetBottomLayout(), ViewBottomLayout::kFull);
@@ -763,6 +850,46 @@ TEST(ViewSetTest, BottomLayout) {
   stamp = views.GetStamp();
   views.SetBottomLayout(ViewBottomLayout::kBetween);
   EXPECT_EQ(views.GetStamp(), stamp);
+}
+
+TEST(ViewSetTest, PlacedForTheBetweenLayout) {
+  // The memory is in a tab of its own in the full layout, and in the log's
+  // tab, before the log, in the between layout.
+  ViewSet views;
+  TestView log("log");
+  TestView memory("memory");
+  ViewRegistration log_reg =
+      views.Add(&log, {.area = ViewArea::kBottom, .tab = "Log"});
+  const ViewPlacement memory_placement = {
+      .area = ViewArea::kBottom,
+      .tab = "Memory",
+      .between = ViewPlacement::InTab{.tab = "Log", .order = -1}};
+  ViewRegistration memory_reg = views.Add(&memory, memory_placement);
+  views.SetShown(&log, true);
+  views.SetShown(&memory, true);
+  views.SetToolViewsShown(true);
+  EXPECT_THAT(views.GetTabs(ViewArea::kBottom), ElementsAre("Log", "Memory"));
+  EXPECT_THAT(views.GetDrawnIn(ViewArea::kBottom), ElementsAre(&log));
+
+  views.SetBottomLayout(ViewBottomLayout::kBetween);
+  EXPECT_THAT(views.GetTabs(ViewArea::kBottom), ElementsAre("Log"));
+  EXPECT_THAT(views.GetDrawnIn(ViewArea::kBottom), ElementsAre(&memory, &log));
+  EXPECT_EQ(views.GetPlacement(&memory), memory_placement);
+
+  // Back in the full layout, the memory's tab isn't selected, so focus on it
+  // moves to the log, in the same area.
+  views.SetFocus(&memory);
+  views.SetBottomLayout(ViewBottomLayout::kFull);
+  EXPECT_THAT(views.GetDrawnIn(ViewArea::kBottom), ElementsAre(&log));
+  EXPECT_EQ(views.GetFocus(), &log);
+
+  // Revealing it selects the tab it is in in the layout now.
+  views.Reveal(&memory);
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kBottom), "Memory");
+  views.SetBottomLayout(ViewBottomLayout::kBetween);
+  views.SelectTab(ViewArea::kBottom, "Other");
+  views.Reveal(&memory);
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kBottom), "Log");
 }
 
 TEST(ViewSetTest, AreaWithFocus) {

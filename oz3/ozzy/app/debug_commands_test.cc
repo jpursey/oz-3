@@ -5,6 +5,7 @@
 
 #include "oz3/ozzy/app/debug_commands.h"
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -14,17 +15,22 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
-#include "gb/base/context_builder.h"
-#include "gb/file/file_system.h"
-#include "gb/file/memory_file_protocol.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/asm/program_assembler.h"
 #include "oz3/debugger/debugger.h"
-#include "oz3/ozzy/app/ozzy_host.h"
+#include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/app/app_state_testing.h"
+#include "oz3/ozzy/app/break_state.h"
+#include "oz3/ozzy/app/off_state.h"
+#include "oz3/ozzy/app/on_state.h"
+#include "oz3/ozzy/app/run_state.h"
+#include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
-#include "oz3/ozzy/ui/command_registry.h"
+#include "oz3/ozzy/ui/view.h"
+#include "oz3/ozzy/ui/view_set.h"
+#include "oz3/ozzy/ui/view_testing.h"
 #include "oz3/program/program_map.h"
 #include "oz3/program/program_map_file.h"
 
@@ -44,43 +50,54 @@ constexpr std::string_view kModuleSource = R"(
         JP LOOP
 )";
 
-// A map for the boot ROM, as it has two segments, with a label of its own.
-constexpr std::string_view kRomMapSource = R"(
+// A program with two segments, whose map fits none of the test's modules.
+constexpr std::string_view kTwoSegmentSource = R"(
     .SEGMENT code CODE
-        MVQ R0, 1
-    MINE:
         HALT
-    .SEGMENT stack DATA
+    .SEGMENT data DATA
         .DW 0
 )";
 
-// Tests of the commands, run on a host whose Ozzy is on, with two cores and
-// two modules of kModuleSource added: "A" at 1:1000 and "B" at 1:2000.
-class DebugCommandsTest : public ::testing::Test {
+// Tells the debug port of module 5, "AB", at 0:2000, then halts.
+constexpr std::string_view kAnnounceAb = R"---(
+    .SEGMENT main CODE
+    start:
+        OUTS.ID 5, 00010001h    ; Start a loaded record
+        JC NS, start
+        MOV R1, record
+        MVQ R7, 15
+    send:
+        OUTR.IW 5, (R1)
+        JC NS, send
+    wait:
+        TSTP.I 5
+        JC S, wait
+        HALT
+    .SEGMENT vars DATA
+    record:
+        .DW 5, 0FFFFh, 4241h, 0, 0, 0, 0, 0, 0, 0, 1, 1
+        .DW 0, 2000h, 10h
+)---";
+
+// The time of an update, at about 60 frames a second.
+constexpr absl::Duration kFrameTime = absl::Microseconds(16667);
+
+// Tests of the commands, run by the app's states on an Ozzy that is on, with
+// two cores and two modules of kModuleSource added: "A" at 1:1000 and "B" at
+// 1:2000.
+class DebugCommandsTest : public AppStateTest {
  protected:
   void SetUp() override {
-    ASSERT_TRUE(
-        file_system_.Register(std::make_unique<gb::MemoryFileProtocol>()));
-    file_system_.SetDefaultProtocol("mem");
     OzzySettings settings;
     settings.cores = 2;
-    absl::StatusOr<std::unique_ptr<OzzyHost>> host = OzzyHost::Create(
-        std::move(settings),
-        gb::ContextBuilder().SetPtr<gb::FileSystem>(&file_system_).Build());
-    ASSERT_TRUE(host.ok()) << host.status();
-    host_ = *std::move(host);
-    ASSERT_TRUE(host_->PowerOn().ok());
-    commands_ = CreateCommands();
+    CreateStates(std::move(settings));
+    Enter<OnState>();
+    ASSERT_TRUE(IsActive<RunState>());
 
     program_ = AssembleTestProgram(kModuleSource);
     ASSERT_NE(program_, nullptr);
     AddModule(1, "A", 0x1000);
     AddModule(2, "B", 0x2000);
-  }
-
-  // Returns the commands, registered in registry_.
-  std::unique_ptr<DebugCommands> CreateCommands() {
-    return std::make_unique<DebugCommands>(host_.get(), &registry_);
   }
 
   // Adds a module of kModuleSource named `name`, with its map, at `address`
@@ -93,41 +110,34 @@ class DebugCommandsTest : public ::testing::Test {
     ASSERT_TRUE(status.ok()) << status;
   }
 
-  // Writes the map of kRomMapSource to "mem:/rom.oz3m".
-  void WriteRomMap() {
-    std::unique_ptr<AsmProgram> rom_map = AssembleTestProgram(kRomMapSource);
-    ASSERT_NE(rom_map, nullptr);
+  // Writes the map of the program `source` to `path`.
+  void WriteMap(std::string_view path, std::string_view source) {
+    std::unique_ptr<AsmProgram> program = AssembleTestProgram(source);
+    ASSERT_NE(program, nullptr);
     const absl::Status status =
-        WriteProgramMapFile(file_system_, "mem:/rom.oz3m", rom_map->GetMap());
+        WriteProgramMapFile(file_system_, path, program->GetMap());
     ASSERT_TRUE(status.ok()) << status;
+  }
+
+  // Powers the Ozzy off, then on, with the commands, as `off` and `on` do.
+  void PowerCycle() {
+    Run("off");
+    states_->Update(absl::ZeroDuration());
+    ASSERT_TRUE(IsActive<OffState>());
+    Run("on");
+    states_->Update(absl::ZeroDuration());
+    ASSERT_TRUE(IsActive<OnState>());
+  }
+
+  // Gives the debugger's views the processor, as a stop does, and opens the
+  // panel.
+  void ShowStop() {
+    debugger_views_->Show(debugger(), host_->GetOzzy()->GetProcessor(), 0);
+    panel_.SetOpen(true);
   }
 
   Debugger* debugger() { return host_->GetDebugger(); }
 
-  // Runs `line`, which must succeed, and returns what it said.
-  std::string Run(std::string_view line) {
-    absl::StatusOr<std::string> result = registry_.Run(line);
-    EXPECT_TRUE(result.ok()) << line << ": " << result.status();
-    if (!result.ok()) {
-      return std::string();
-    }
-    return *std::move(result);
-  }
-
-  // Runs `line`, which must fail, and returns its error's message.
-  std::string RunError(std::string_view line) {
-    absl::StatusOr<std::string> result = registry_.Run(line);
-    EXPECT_FALSE(result.ok()) << line << " said: " << *result;
-    if (result.ok()) {
-      return std::string();
-    }
-    return std::string(result.status().message());
-  }
-
-  gb::FileSystem file_system_;
-  std::unique_ptr<OzzyHost> host_;
-  CommandRegistry registry_;
-  std::unique_ptr<DebugCommands> commands_;
   std::unique_ptr<AsmProgram> program_;
 };
 
@@ -136,10 +146,10 @@ class DebugCommandsTest : public ::testing::Test {
 //==============================================================================
 
 TEST_F(DebugCommandsTest, HelpListsWhatEachDoes) {
-  absl::StatusOr<std::string> help = registry_.GetHelp("bp");
+  absl::StatusOr<std::string> help = panel_.GetCommands()->GetHelp("bp");
   ASSERT_TRUE(help.ok()) << help.status();
-  EXPECT_THAT(*help, HasSubstr("\nbp toggle <location>: "));
-  help = registry_.GetHelp("module");
+  EXPECT_THAT(*help, HasSubstr("\nbp toggle [<location>]: "));
+  help = panel_.GetCommands()->GetHelp("module");
   ASSERT_TRUE(help.ok()) << help.status();
   EXPECT_THAT(*help, HasSubstr("\nmodule map \"<name>\" \"<map>\": "));
 }
@@ -193,7 +203,7 @@ TEST_F(DebugCommandsTest, BpSetOnCores) {
 
 TEST_F(DebugCommandsTest, BpSetErrors) {
   EXPECT_THAT(RunError("bp set 1:1000 core 9"),
-              HasSubstr("\"9\" isn't a core. The Ozzy's cores are 0 to 1."));
+              HasSubstr("9 isn't a core. The Ozzy's cores are 0 to 1."));
   EXPECT_THAT(RunError("bp set 1:1000 core"), HasSubstr("Expected a core"));
   EXPECT_THAT(RunError("bp set [\"a.oza\"]"),
               StartsWith("[\"a.oza\"] isn't a location: "));
@@ -207,7 +217,6 @@ TEST_F(DebugCommandsTest, BpClear) {
   Run("bp set 1:1000");
   EXPECT_EQ(Run("bp clear 2"), "Cleared breakpoint 2.");
   EXPECT_EQ(RunError("bp clear 2"), "There is no breakpoint 2.");
-  EXPECT_EQ(RunError("bp clear 1A"), "\"1A\" isn't a breakpoint's id.");
   EXPECT_EQ(Run("bp clear all"), "Cleared breakpoints 1, 3.");
   EXPECT_THAT(debugger()->GetBreakpoints(), IsEmpty());
   EXPECT_EQ(Run("bp clear all"), "There are no breakpoints.");
@@ -253,8 +262,9 @@ TEST_F(DebugCommandsTest, BpTogglePendingSetsThenClears) {
 
 TEST_F(DebugCommandsTest, BpToggleInSeveralPlacesFails) {
   EXPECT_EQ(RunError("bp toggle [LOOP]"),
-            "[LOOP] is in several places: \"A\"[LOOP] (1:1001), \"B\"[LOOP] "
-            "(1:2001). Name its module, or give an address.");
+            "[LOOP] is in several places: \"A\"[LOOP] (1:1001), program:6, "
+            "\"B\"[LOOP] (1:2001), program:6. Name its module, or give an "
+            "address.");
   EXPECT_THAT(debugger()->GetBreakpoints(), IsEmpty());
 }
 
@@ -291,14 +301,31 @@ TEST_F(DebugCommandsTest, BpListWithNone) {
   EXPECT_EQ(Run("bp list"), "There are no breakpoints.");
 }
 
-TEST_F(DebugCommandsTest, BreakpointsStopTheOzzy) {
+TEST_F(DebugCommandsTest, BreakpointsStopTheOzzyAndWorkWhileItIsStopped) {
   Run("bp set 0:0");
   Run("bp disable 1");
-  EXPECT_FALSE(host_->Run(absl::Milliseconds(1)).stopped);
+  states_->Update(kFrameTime);
+  EXPECT_TRUE(IsActive<RunState>());
+
+  // The breakpoint is kept through a restart, and the commands while stopped.
   Run("bp enable all");
-  host_->PowerOff();
-  ASSERT_TRUE(host_->PowerOn().ok());
-  EXPECT_TRUE(host_->Run(absl::Milliseconds(1)).stopped);
+  Run("restart");
+  states_->Update(kFrameTime);
+  ASSERT_TRUE(IsActive<BreakState>());
+  EXPECT_EQ(status_part_.text, ", stopped: core 0 at breakpoint 1");
+  EXPECT_EQ(Run("bp list"), "1: 0:0000, set at 0:0000");
+  EXPECT_THAT(Run("module list"), StartsWith("0: \"<BOOTROM>\""));
+  EXPECT_EQ(Run("bp clear 1"), "Cleared breakpoint 1.");
+}
+
+TEST_F(DebugCommandsTest, ThereOnlyWhileTheOzzyIsOn) {
+  EXPECT_TRUE(HasCommand("bp"));
+  EXPECT_TRUE(HasCommand("module"));
+  Run("off");
+  states_->Update(absl::ZeroDuration());
+  ASSERT_TRUE(IsActive<OffState>());
+  EXPECT_FALSE(HasCommand("bp"));
+  EXPECT_FALSE(HasCommand("module"));
 }
 
 //==============================================================================
@@ -334,19 +361,41 @@ TEST_F(DebugCommandsTest, ModuleList) {
 }
 
 TEST_F(DebugCommandsTest, ModuleMapIsKeptThroughAPowerCycle) {
-  ASSERT_NO_FATAL_FAILURE(WriteRomMap());
+  ASSERT_NO_FATAL_FAILURE(WriteMap("mem:/ab.oz3m", kModuleSource));
+  on_power_on_ = [](Ozzy& ozzy) {
+    EXPECT_TRUE(LoadOnCore0(ozzy, kAnnounceAb));
+  };
+  PowerCycle();
+  states_->Update(kFrameTime);
+  ASSERT_NE(debugger()->GetModule(5), nullptr);
+  EXPECT_EQ(debugger()->GetModule(5)->map, nullptr);
 
-  EXPECT_EQ(Run("module map \"<bootrom>\" \"mem:/rom.oz3m\""),
-            "Modules named \"<bootrom>\" have the map mem:/rom.oz3m, now and "
+  EXPECT_EQ(Run("module map \"ab\" \"mem:/ab.oz3m\""),
+            "Modules named \"ab\" have the map mem:/ab.oz3m, now and "
             "whenever one loads.");
-  EXPECT_EQ(Run("bp set \"<BOOTROM>\"[MINE]"),
-            "Breakpoint 1: \"<BOOTROM>\"[MINE], set at 0:0001.");
+  EXPECT_EQ(Run("bp set \"AB\"[LOOP]"),
+            "Breakpoint 1: \"AB\"[LOOP], set at 0:2001.");
 
-  commands_.reset();
-  host_->PowerOff();
-  ASSERT_TRUE(host_->PowerOn().ok());
-  commands_ = CreateCommands();
-  EXPECT_EQ(Run("bp list"), "1: \"<BOOTROM>\"[MINE], set at 0:0001");
+  // The module is announced again after the power cycle, and given the map.
+  PowerCycle();
+  EXPECT_EQ(Run("bp list"), "1: \"AB\"[LOOP], pending");
+  states_->Update(kFrameTime);
+  EXPECT_EQ(Run("bp list"), "1: \"AB\"[LOOP], set at 0:2001");
+}
+
+TEST_F(DebugCommandsTest, ModuleMapNameWithAQuote) {
+  ASSERT_NO_FATAL_FAILURE(WriteMap("mem:/cd.oz3m", kModuleSource));
+  ASSERT_TRUE(
+      debugger()
+          ->AddModule(
+              3, {.name = "C\"D",
+                  .segments = {{.bank = 1, .address = 0x3000, .size = 0x10}}})
+          .ok());
+  EXPECT_EQ(Run("module map \"C\"\"D\" \"mem:/cd.oz3m\""),
+            "Modules named \"C\"\"D\" have the map mem:/cd.oz3m, now and "
+            "whenever one loads.");
+  ASSERT_NE(debugger()->GetModule(3), nullptr);
+  EXPECT_NE(debugger()->GetModule(3)->map, nullptr);
 }
 
 TEST_F(DebugCommandsTest, ModuleMapErrors) {
@@ -354,9 +403,189 @@ TEST_F(DebugCommandsTest, ModuleMapErrors) {
               StartsWith("Failed to give \"A\" a map: "));
 
   // The test's modules have one segment, and the map two.
-  ASSERT_NO_FATAL_FAILURE(WriteRomMap());
-  EXPECT_THAT(RunError("module map \"A\" \"mem:/rom.oz3m\""),
+  ASSERT_NO_FATAL_FAILURE(WriteMap("mem:/two.oz3m", kTwoSegmentSource));
+  EXPECT_THAT(RunError("module map \"A\" \"mem:/two.oz3m\""),
               HasSubstr("has 2 segments"));
+
+  // The boot ROM's map is built in.
+  EXPECT_THAT(RunError("module map \"<BOOTROM>\" \"mem:/two.oz3m\""),
+              HasSubstr("built in"));
+}
+
+//==============================================================================
+// mem
+//==============================================================================
+
+// Tests of `mem`, whose memory view shows the processor as if it were
+// stopped once ShowStop is called.
+class MemCommandTest : public DebugCommandsTest {
+ protected:
+  // Returns the memory view's first row, at 8 columns, if it is drawn, or
+  // "<not drawn>".
+  std::string GetMemoryRow() {
+    View* const memory = FindView("memory");
+    if (!panel_.GetViews()->IsDrawn(memory)) {
+      return "<not drawn>";
+    }
+    panel_.GetViews()->Update();
+    return GetRowText(memory->GetText({.columns = 8, .rows = 1}), 0);
+  }
+};
+
+TEST_F(MemCommandTest, ThereWhileTheOzzyIsOn) {
+  EXPECT_TRUE(HasCommand("mem"));
+  Run("off");
+  states_->Update(absl::ZeroDuration());
+  EXPECT_FALSE(HasCommand("mem"));
+}
+
+TEST_F(MemCommandTest, NeedsAStop) {
+  // It says so before it reads the location.
+  constexpr std::string_view kError =
+      "The memory view needs a stop: the Ozzy isn't stopped.";
+  EXPECT_EQ(RunError("mem 1:1000"), kError);
+  EXPECT_EQ(RunError("mem [NOWHERE]"), kError);
+  EXPECT_EQ(GetMemoryRow(), "<not drawn>");
+}
+
+TEST_F(MemCommandTest, ShowsTheMemoryAndSelectsItsTab) {
+  ShowStop();
+  EXPECT_EQ(Run("mem 1:1000"), "");
+  EXPECT_EQ(GetMemoryRow(), "1:1000  ");
+  EXPECT_EQ(panel_.GetViews()->GetSelectedTab(ViewArea::kBottom), "Memory");
+
+  // A location in a module, read as typed, and no log shown.
+  EXPECT_EQ(Run(R"(mem "b"[0:4])"), "");
+  EXPECT_EQ(GetMemoryRow(), "1:2004  ");
+  EXPECT_FALSE(panel_.GetViews()->IsShown(panel_.GetLog()));
+}
+
+TEST_F(MemCommandTest, Errors) {
+  ShowStop();
+  EXPECT_EQ(RunError("mem [NOWHERE]"), "No module has [NOWHERE].");
+  EXPECT_THAT(RunError("mem 10:0"), HasSubstr("bank"));
+  EXPECT_THAT(RunError("mem ["), HasSubstr("[ isn't a location: "));
+
+  // A location in several places fails as `bp toggle`'s does.
+  const std::string several = RunError("mem [LOOP]");
+  EXPECT_THAT(several, StartsWith("[LOOP] is in several places: "));
+  EXPECT_EQ(several, RunError("bp toggle [LOOP]"));
+}
+
+//==============================================================================
+// code, and the breakpoint keys
+//==============================================================================
+
+// Tests of `code`, and of `bp toggle` and `bp switch` at the code view's
+// selected line, with the source of the modules' map in the host's source
+// files.
+class CodeCommandTest : public DebugCommandsTest {
+ protected:
+  void SetUp() override {
+    ASSERT_NO_FATAL_FAILURE(DebugCommandsTest::SetUp());
+    host_->GetSourceFiles()->AddFile("program", kModuleSource);
+    panel_.SetOpen(true);
+  }
+
+  // Returns row `row` of the code view's text, at 24 columns, if it is drawn,
+  // or "<not drawn>".
+  std::string GetCodeRow(int row) {
+    View* const code = FindView("code");
+    if (!panel_.GetViews()->IsDrawn(code)) {
+      return "<not drawn>";
+    }
+    panel_.GetViews()->Update();
+    return GetRowText(code->GetText({.columns = 24, .rows = 8}), row);
+  }
+
+  // Runs the hot key `key` as the panel does, expecting it to run a command
+  // that succeeds, and returns what it says.
+  std::string RunHotKey(uint16_t key) {
+    std::optional<absl::StatusOr<std::string>> result =
+        panel_.GetCommands()->RunHotKey(key);
+    if (!result.has_value()) {
+      ADD_FAILURE() << "No command has the hot key";
+      return std::string();
+    }
+    EXPECT_TRUE(result->ok()) << result->status();
+    return result->ok() ? **std::move(result) : std::string();
+  }
+};
+
+TEST_F(CodeCommandTest, ThereWhileTheOzzyIsOn) {
+  EXPECT_TRUE(HasCommand("code"));
+  Run("off");
+  states_->Update(absl::ZeroDuration());
+  EXPECT_FALSE(HasCommand("code"));
+}
+
+TEST_F(CodeCommandTest, ShowsSourceWhileTheOzzyRuns) {
+  ASSERT_TRUE(IsActive<RunState>());
+  EXPECT_EQ(Run("code \"a\"[LOOP]"), "");
+  EXPECT_EQ(panel_.GetViews()->GetSelectedTab(ViewArea::kRight), "Debug");
+  EXPECT_EQ(GetCodeRow(0), "\"A\" program             ");
+  EXPECT_EQ(GetCodeRow(6), "   1001         JP LOOP ");
+  EXPECT_FALSE(panel_.GetViews()->IsShown(panel_.GetLog()));
+}
+
+TEST_F(CodeCommandTest, ShowsASourceLineAtItsCode) {
+  // Line 5 is LOOP's, which writes nothing, so the view selects the next
+  // line's JP, which is where the location is.
+  EXPECT_EQ(Run("code \"B\"[\"program\":5]"), "");
+  EXPECT_EQ(GetCodeRow(0), "\"B\" program             ");
+  EXPECT_EQ(Run("bp toggle"),
+            "Breakpoint 1: \"B\"[\"program\":6], set at 1:2001.");
+}
+
+TEST_F(CodeCommandTest, ShowsThatAnAddressHasNoSource) {
+  EXPECT_EQ(Run("code 1:3000"), "");
+  EXPECT_EQ(GetCodeRow(0), "No source at 1:3000.    ");
+  EXPECT_EQ(Run("bp toggle"), "Breakpoint 1: 1:3000, set at 1:3000.");
+}
+
+TEST_F(CodeCommandTest, NoSourceLineGoesWithTheOzzy) {
+  // A restart powers the Ozzy off and on at once.
+  Run("code 1:3000");
+  Run("restart");
+  states_->Update(absl::ZeroDuration());
+  EXPECT_EQ(GetCodeRow(0), "The Ozzy isn't stopped. ");
+  EXPECT_EQ(RunError("bp toggle"), "The code view shows no code.");
+}
+
+TEST_F(CodeCommandTest, Errors) {
+  EXPECT_EQ(RunError("code [NOWHERE]"), "No module has [NOWHERE].");
+  EXPECT_THAT(RunError("code ["), HasSubstr("[ isn't a location: "));
+  EXPECT_EQ(RunError("code [LOOP]"), RunError("bp toggle [LOOP]"));
+  EXPECT_EQ(GetCodeRow(0), "<not drawn>");
+}
+
+TEST_F(CodeCommandTest, KeysToggleAndSwitchAtTheSelectedSourceLine) {
+  Run("code \"A\"[MAIN]");
+  EXPECT_EQ(RunHotKey(kKeyF9),
+            "Breakpoint 1: \"A\"[\"program\":4], set at 1:1000.");
+  EXPECT_EQ(RunHotKey(kKeyF9 | kKeyCtrl), "Disabled breakpoint 1.");
+  EXPECT_EQ(Run("bp switch"), "Enabled breakpoint 1.");
+  EXPECT_EQ(RunHotKey(kKeyF9), "Cleared breakpoint 1.");
+
+  // With a location, they act there, not at the selected line.
+  EXPECT_EQ(Run("bp toggle \"B\"[MAIN]"),
+            "Breakpoint 2: \"B\"[MAIN], set at 1:2000.");
+}
+
+TEST_F(CodeCommandTest, KeysAtALabelInDisassembly) {
+  ShowStop();
+  Run("code \"A\"[LOOP]");
+  View* const code = FindView("code");
+  ASSERT_TRUE(code->HandleKey(kKeyTab));
+  EXPECT_EQ(RunHotKey(kKeyF9), "Breakpoint 1: \"A\"[LOOP], set at 1:1001.");
+}
+
+TEST_F(CodeCommandTest, KeysNeedTheDebuggerOpenAndALine) {
+  EXPECT_EQ(RunError("bp toggle"), "The debugger is closed: debug opens it.");
+  EXPECT_EQ(RunError("bp switch"), "The debugger is closed: debug opens it.");
+  Run("debug");
+  EXPECT_EQ(RunError("bp toggle"), "The code view shows no code.");
+  EXPECT_THAT(debugger()->GetBreakpoints(), IsEmpty());
 }
 
 }  // namespace

@@ -19,8 +19,6 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "absl/strings/str_replace.h"
-#include "absl/strings/str_split.h"
 #include "absl/types/span.h"
 #include "gb/file/file_system.h"
 #include "oz3/program/program.h"
@@ -84,7 +82,7 @@ class ProgramLister final {
 
   const Program* const program_;
   const ProgramMap* const map_;
-  std::vector<std::string> sources_;      // With line breaks as '\n'.
+  std::vector<std::string> sources_;
   std::vector<std::vector<Line>> files_;  // By map file, then line.
   int location_width_ = 4;
   std::string listing_;
@@ -134,12 +132,8 @@ absl::Status ProgramLister::AddLines(absl::Span<const std::string> sources) {
   sources_.assign(sources.begin(), sources.end());
   files_.resize(sources.size());
   for (int file = 0; file < static_cast<int>(sources.size()); ++file) {
-    // Lines are split as gb::Lexer splits them, which numbers the map's lines.
-    absl::StrReplaceAll({{"\r\n", "\n"}, {"\r", "\n"}}, &sources_[file]);
-    std::vector<std::string_view> texts = absl::StrSplit(sources_[file], '\n');
-    if (texts.back().empty()) {
-      texts.pop_back();
-    }
+    const std::vector<std::string_view> texts =
+        SplitSourceLines(sources_[file]);
     std::vector<Line>& lines = files_[file];
     lines.resize(texts.size());
     for (int i = 0; i < static_cast<int>(texts.size()); ++i) {
