@@ -389,9 +389,9 @@ TEST_F(CodeViewTest, SourceBeforeAStop) {
   Start();
   ShowRunning();
   EXPECT_TRUE(view_->ShowFile(1, 0, 3));
-  EXPECT_THAT(GetText(), ElementsAre("\"TEST\" main.oza", _, _,
-                                     "   1001     CALL FUNC", _, _, _));
-  EXPECT_EQ(GetAttributes()[3], kTextInverse);
+  EXPECT_THAT(GetText(), ElementsAre("\"TEST\" main.oza", _, _, _,
+                                     "   1001     CALL FUNC", _, _));
+  EXPECT_EQ(GetAttributes()[4], kTextInverse);
 }
 
 TEST_F(CodeViewTest, RestartDropsTheOldOzzy) {
@@ -682,7 +682,7 @@ TEST_F(CodeViewTest, KeysMoveThroughDisassembly) {
 TEST_F(CodeViewTest, KeysWhileTheOzzyRuns) {
   Start();
   RunTo("[MAIN]");
-  target_.Freeze();
+  ShowEndStop();
 
   // Source moves and changes files, but has no next instruction to go to,
   // and no disassembly to switch to.
@@ -692,9 +692,9 @@ TEST_F(CodeViewTest, KeysWhileTheOzzyRuns) {
   EXPECT_THAT(GetText(), Contains("\"TEST\" lib.oza"));
 
   // Disassembly doesn't move, but switches to source.
-  target_.SetLive(&debugger_, processor_, 0);
+  ShowStopped();
   Type({kKeyHome, kKeyTab});
-  target_.Freeze();
+  ShowEndStop();
   GetText();
   EXPECT_TRUE(view_->HandleKey(kKeyDown));
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[MAIN]");
@@ -702,15 +702,30 @@ TEST_F(CodeViewTest, KeysWhileTheOzzyRuns) {
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":3]");
 }
 
+TEST_F(CodeViewTest, KeysBeforeAStopAndOff) {
+  Start();
+  ShowRunning();
+  ASSERT_TRUE(view_->ShowFile(1, 0, 2));
+  Type({kKeyDown});
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":4]");
+
+  // Off, it shows nothing, so it takes no keys and has no line.
+  ShowOff();
+  EXPECT_FALSE(view_->TakesKeys());
+  EXPECT_EQ(view_->GetSelectedLocation().status().message(),
+            "The code view shows no code.");
+}
+
 TEST_F(CodeViewTest, KeysOnCodeWithNoSource) {
   Start(/*with_map=*/false);
   RunTo("\"TEST\"[0:1]");
-  target_.Freeze();
+  ShowEndStop();
   view_->ShowAddress({.bank = 0, .address = 0x1003});
   EXPECT_EQ(GetSelectedText(), "0:1003");
 
-  // At a stop, it is disassembled to move through.
-  target_.SetLive(&debugger_, processor_, 0);
+  // Stopped again, with the view left where it was, it is disassembled to move
+  // through.
+  target_.SetStopped(&debugger_, processor_, 0);
   Type({kKeyDown});
   EXPECT_EQ(GetSelectedText(), "0:1005");
   EXPECT_THAT(GetText(), Contains("\"TEST\" disassembly"));
@@ -763,6 +778,7 @@ TEST_F(CodeViewTest, SelectedFileIsNamedByAsMuchOfItsPathAsTakes) {
                       .segments = {{.address = 0x8000, .size = 0x10}},
                       .map = std::make_shared<ProgramMap>(program->GetMap())})
           .ok());
+  ShowRunning();
   ASSERT_TRUE(view_->ShowFile(2, 2, 0));
   EXPECT_EQ(GetSelectedText(), "\"TWO\"[\"b/util.oza\":1]");
 }

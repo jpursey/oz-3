@@ -581,7 +581,7 @@ void CodeView::MoveSource(int lines, int scroll, int rows) {
 
 void CodeView::MoveDisassembly(int lines, int scroll, int rows) {
   if (content_ != Content::kDisassembly ||
-      target_->GetMode() != DebugTarget::Mode::kLive) {
+      target_->GetState() != DebugTarget::State::kStopped) {
     return;
   }
   DebugAddress top = StepAddress(top_address_, scroll);
