@@ -211,6 +211,7 @@ void CodeView::Update() {
   if (target_->GetState() == DebugTarget::State::kOff) {
     ShowNothing();
     selected_address_ = {};
+    selected_line_ = 0;
   }
   const std::optional<DebugAddress> next = ReadNextAddress();
   if (next != next_) {
