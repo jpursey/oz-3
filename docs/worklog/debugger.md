@@ -1086,9 +1086,9 @@ What follows from it:
   in the header and the tabbed areas (not the main view, the footer's prompt,
   or a floating view), and without a name lists them. A disabled view is
   only shown or hidden, for when it is enabled, and `view` says so. While the
-  Ozzy is stopped, the machine view takes no keys, so F6 passes over it. `CodeView`
-  keeps its selected line's address, which `bp toggle` and `bp switch` read,
-  and `MemoryView` the address of its first row.
+  Ozzy is stopped, the machine view takes no keys, so F6 passes over it.
+  `CodeView` keeps its selected line's address, which `bp toggle` and `bp
+  switch` read, and `MemoryView` the address of its first row.
 - **Placing them:** the modules view is on the left; the code and registers
   views in a `Debug` tab on the right; and the memory view on the bottom, in a
   `Memory` tab of its own in the full layout, or in the log's tab beside it in
