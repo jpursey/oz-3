@@ -241,10 +241,9 @@ void Panel::RegisterCommands() {
               .usage = "view [<name>]",
               .summary = "Shows or hides a view, or lists the views.",
               .description =
-                  "A view that isn't available now, such as the debugger's "
-                  "while the Ozzy runs, is shown or hidden once it is. While "
-                  "the log has focus (F6), Up, Down, PageUp, PageDown, Home, "
-                  "and End scroll it.",
+                  "A view that isn't available now is shown or hidden once "
+                  "it is. While the log has focus (F6), Up, Down, PageUp, "
+                  "PageDown, Home, and End scroll it.",
               .hot_keys = {{kLogKey, "log"}},
               .run = std::bind_front(&Panel::RunView, this)});
   AddCommand({.name = "area",

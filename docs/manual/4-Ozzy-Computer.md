@@ -407,7 +407,7 @@ A command is there only while it applies: `on` while the Ozzy is off, and `off` 
 | `eject <drive>`            |            | Takes the disk out of a drive, as a floppy pulled, losing what the Ozzy's file system hadn't written to it            |
 | `drives`                   |            | Lists each drive and the path of its disk                                                                             |
 | `stats`                    |            | Says how the Ozzy has run so far, as `--stats` does, and its clock rate and speed                                     |
-| `view [<name>]`            | Ctrl+L for `log` | Shows or hides a view, wherever it is, showing its area and selecting its tab too: one in the header, the left, the right, or the bottom (`status`, `log`, and `registers`), or without a name, lists them. One that isn't available now, as the debugger's aren't while the Ozzy runs, is only set to be shown or hidden once it is, leaving its area and tab as they are |
+| `view [<name>]`            | Ctrl+L for `log` | Shows or hides a view, wherever it is, showing its area and selecting its tab too: one in the header, the left, the right, or the bottom (`status` and `log`), or without a name, lists them. One that isn't available now is only set to be shown or hidden once it is, leaving its area and tab as they are |
 | `area left \| right \| bottom` | Ctrl+Alt+Left, Right, Down | Shows or hides an area, which stays as it was set while the panel is closed and opened  |
 | `layout [full \| between]` | Ctrl+Alt+Up | Lays the bottom out across the whole width (full), or below the Ozzy only, between the left and right (between), or without either, switches between them |
 | `help [<command>]`         | Ctrl+H, F1 | Lists the commands, or says how to use one, in the log, which it shows                                                |
@@ -451,6 +451,8 @@ While it is stopped, the Ozzy stays where it stopped, its view showing what it l
 | `over`     | F10       | Steps the current core over calls and interrupts (see below)                               |
 | `out`      | Shift+F11 | Runs the current core until the function it is in returns (see below)                      |
 | `core <n>` |           | Makes core `n` the current core, and says where it is                                      |
+
+`core` says where the core is: at an address while it is before an instruction (as the log writes one), or else partway through the instruction at an address, idle, waiting, starting an interrupt, or returning from one. A core partway through an instruction has run some of its microcode: its `IP` is already past the instruction, and its registers, `ST` included, are as that microcode left them.
 
 These commands, and their hot keys, are only there in break mode. A step stops the core before the instruction after the one it runs next, wherever it is: a core partway through an instruction finishes it, and an idle or waiting core runs nothing until it is woken, so the Ozzy runs on until then.
 
