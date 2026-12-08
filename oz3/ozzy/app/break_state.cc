@@ -119,8 +119,9 @@ void BreakState::OnEnter() {
 void BreakState::OnExit() {
   command_registrations_.clear();
 
-  // The debugger's views keep the stop, faint, as the Ozzy runs on.
-  debugger_views_->Freeze();
+  // The debugger's views keep the stop, faint, as the Ozzy runs on, unless it
+  // is off.
+  debugger_views_->EndStop();
   machine_view_->SetPaused(false);
   status_part_->text.clear();
 }
