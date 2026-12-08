@@ -25,18 +25,9 @@
 
 namespace oz3 {
 
-// The debugger: a group of views (the code above the registers, in a Debug tab
-// on the right, and the memory, on the bottom: in a Memory tab in the full
-// layout, and in the log's tab, before the log, in the between layout), open or
-// closed, closed at first. They are in a view set for this one's life, all
-// shown at first, and enabled only while the group is open, so `view` shows and
-// hides each, open or closed, and opening or closing the group changes no
-// view's shown state, area, tab, or focus.
-//
-// `debug` opens and closes the group, and a stop opens it (see Show). It stays
-// open as the Ozzy runs on, steps, restarts, and powers off, its views showing
-// the last stop faint (see Freeze), or with none, saying so (see Clear). Each
-// view shows the group's DebugTarget, which only this changes.
+// The debugger: a group of views in a view set, open or closed, closed at
+// first, which `debug` and each stop open (see Show). Its views show its
+// DebugTarget, which only this changes, from the stops it is given.
 class DebuggerViews final {
  public:
   // Adds the views to `views`, and `debug` to `commands`. The code view reads

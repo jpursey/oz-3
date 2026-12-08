@@ -26,21 +26,10 @@
 namespace oz3 {
 
 // The app's state while the Ozzy is stopped in the debugger (break mode), a
-// child of OnState (see app_state_context.h), which doesn't run the Ozzy.
-//
-// As it enters, it writes why each core stopped, and where it is, to the log,
-// without showing the log, and the stop is the status's part. It pauses the
-// machine view, so the Ozzy gets no keys, gives the debugger's views the stop,
-// which opens them if they are closed and shows the code view, and opens the
-// panel if it is closed, giving the code view focus where the Ozzy had the keys
-// (see Panel::OpenForStop). It registers `continue`, `step`, `over`, `out`,
-// and `core`, with their hot keys. The first core that stopped is the current
-// core, which steps run. The steps and `continue` change to RunState, and ask
-// the panel to give the machine view focus once the Ozzy runs on (see
-// Panel::FocusMainViewOnceItTakesKeys), leaving the panel open. As it exits, it
-// drops its commands, freezes the debugger's views, which keep the stop faint,
-// and resumes the machine view. If the Ozzy isn't stopped at an update, as
-// after a restart, it changes to RunState.
+// child of OnState (see app_state_context.h), which doesn't run the Ozzy. It
+// has the commands that step and continue the Ozzy, which change to RunState,
+// and it changes to RunState by itself if the Ozzy isn't stopped, as after a
+// restart.
 class BreakState final : public gb::GameState {
  public:
   using Contract =
