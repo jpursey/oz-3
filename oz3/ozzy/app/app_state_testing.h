@@ -23,6 +23,7 @@
 #include "gtest/gtest.h"
 #include "oz3/disk/faulty_file_protocol.h"
 #include "oz3/ozzy/app/app_state_context.h"
+#include "oz3/ozzy/app/break_state.h"
 #include "oz3/ozzy/app/machine_view.h"
 #include "oz3/ozzy/app/off_state.h"
 #include "oz3/ozzy/app/on_state.h"
@@ -88,6 +89,7 @@ class AppStateTest : public ::testing::Test {
     states_->Register<OffState>();
     states_->Register<OnState>();
     states_->Register<RunState>();
+    states_->Register<BreakState>();
   }
 
   // Creates the host with drive A: holding kStateTestImagePath, and the state

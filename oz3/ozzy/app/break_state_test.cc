@@ -1,0 +1,242 @@
+// Copyright (c) 2026 John Pursey
+//
+// Use of this source code is governed by an MIT-style License that can be found
+// in the LICENSE file or at https://opensource.org/licenses/MIT.
+
+#include "oz3/ozzy/app/break_state.h"
+
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/time/time.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "oz3/ozzy/app/app_state_testing.h"
+#include "oz3/ozzy/app/off_state.h"
+#include "oz3/ozzy/app/on_state.h"
+#include "oz3/ozzy/app/run_state.h"
+#include "oz3/ozzy/machine/ozzy.h"
+#include "oz3/ozzy/machine/ozzy_testing.h"
+
+namespace oz3 {
+namespace {
+
+using ::testing::ElementsAre;
+using ::testing::IsEmpty;
+
+// The time of an update, at about 60 frames a second.
+constexpr absl::Duration kFrameTime = absl::Microseconds(16667);
+
+// Asks the debug port to break core 0, then calls a function, and loops. Core
+// 0 stops at 100Bh, steps to 100Dh, 100Fh (MVQ R0, 1), and 1010h (CALL), whose
+// function is at 1015h, and returns to 1012h (MVQ R0, 2), before the loop at
+// 1013h.
+constexpr std::string_view kBreakThenCall = R"---(
+    .STACK 16
+        MVQ R1, 0
+    start:
+        OUTS.ID 5, 00010003h
+        JC NS, start
+    core:
+        OUTS.IW 5, R1
+        JC NS, core
+    wait:
+        TSTP.I 5
+        JC S, wait
+        MVQ R0, 1
+        CALL function
+        MVQ R0, 2
+    loop:
+        JP loop
+    function:
+        MVQ R2, 3
+        MVQ R2, 4
+        RET
+)---";
+
+// Loops, never stopping by itself.
+constexpr std::string_view kLoop = R"---(
+    .STACK 0
+    loop:
+        JP loop
+)---";
+
+class BreakStateTest : public AppStateTest {
+ protected:
+  // Loads `program` on core 0 at the first power on, leaving the Ozzys of
+  // later ones to boot as they would.
+  void LoadAtFirstPowerOn(std::string_view program) {
+    on_power_on_ = [this, program](Ozzy& ozzy) {
+      if (power_on_count_ == 1) {
+        EXPECT_TRUE(LoadOnCore0(ozzy, program));
+      }
+    };
+  }
+
+  // Powers on with `program` on core 0, and runs it to its first stop.
+  void StopAtFirstBreak(std::string_view program = kBreakThenCall) {
+    LoadAtFirstPowerOn(program);
+    Enter<OnState>();
+    states_->Update(kFrameTime);
+    ASSERT_TRUE(IsActive<BreakState>());
+  }
+
+  // Returns the addresses the log says core 0 is at, in order.
+  std::vector<std::string> GetCore0Places() {
+    std::vector<std::string> places;
+    for (const std::string& line : GetLog()) {
+      if (line.starts_with("Core 0 is at ")) {
+        places.push_back(line.substr(13));
+      }
+    }
+    return places;
+  }
+
+  // Returns whether the panel's view named `name` is drawn.
+  bool IsDrawn(std::string_view name) {
+    for (const View* const view : panel_.GetViews()->GetDrawn()) {
+      if (view->GetName() == name) {
+        return true;
+      }
+    }
+    return false;
+  }
+};
+
+TEST_F(BreakStateTest, StopEntersBreakState) {
+  CreateStates();
+  StopAtFirstBreak();
+
+  // The stop is in the log, which isn't shown, and is the status's part. The
+  // panel opens, and the Ozzy gets no keys.
+  EXPECT_THAT(GetLog(), ElementsAre("Stopped: core 0 at a break",
+                                    "Core 0 is at 0:100B."));
+  EXPECT_FALSE(IsDrawn("log"));
+  EXPECT_EQ(status_part_.text, ", stopped: core 0 at a break");
+  EXPECT_TRUE(panel_.IsOpen());
+  EXPECT_FALSE(machine_view_.TakesKeys());
+  for (const std::string_view name :
+       {"continue", "step", "over", "out", "core"}) {
+    EXPECT_TRUE(HasCommand(name)) << name;
+  }
+
+  // Updates don't run the Ozzy while it is stopped.
+  const int64_t frames = stats_.frames;
+  states_->Update(kFrameTime);
+  EXPECT_EQ(stats_.frames, frames);
+  EXPECT_TRUE(IsActive<BreakState>());
+}
+
+TEST_F(BreakStateTest, ContinueRunsAndClosesThePanelItOpened) {
+  CreateStates();
+  StopAtFirstBreak();
+  EXPECT_EQ(Run("continue"), "");
+  states_->Update(kFrameTime);
+  EXPECT_TRUE(IsActive<RunState>());
+  EXPECT_FALSE(panel_.IsOpen());
+  EXPECT_TRUE(machine_view_.TakesKeys());
+  EXPECT_FALSE(HasCommand("continue"));
+  EXPECT_EQ(status_part_.text, "");
+}
+
+TEST_F(BreakStateTest, ContinueKeepsAPanelThatWasOpen) {
+  CreateStates();
+  panel_.SetOpen(true);
+  panel_.GetViews()->SetFocus(&machine_view_);
+  StopAtFirstBreak();
+
+  // The stop leaves the panel and its focus as they were.
+  EXPECT_EQ(panel_.GetViews()->GetFocus(), &machine_view_);
+  Run("continue");
+  states_->Update(kFrameTime);
+  EXPECT_TRUE(IsActive<RunState>());
+  EXPECT_TRUE(panel_.IsOpen());
+  EXPECT_EQ(panel_.GetViews()->GetFocus(), &machine_view_);
+}
+
+TEST_F(BreakStateTest, StepsStopAgainInTheSameUpdate) {
+  CreateStates();
+  StopAtFirstBreak();
+  for (const std::string_view line :
+       {"step", "step", "step", "over", "continue"}) {
+    Run(line);
+    states_->Update(kFrameTime);
+  }
+  EXPECT_TRUE(IsActive<RunState>());
+  Run("break");
+  states_->Update(kFrameTime);
+  ASSERT_TRUE(IsActive<BreakState>());
+  EXPECT_THAT(GetCore0Places(), ElementsAre("0:100B.", "0:100D.", "0:100F.",
+                                            "0:1010.", "0:1012.", "0:1013."));
+}
+
+TEST_F(BreakStateTest, StepIntoAndOut) {
+  CreateStates();
+  StopAtFirstBreak();
+  for (const std::string_view line :
+       {"step", "step", "step", "step", "step", "out"}) {
+    Run(line);
+    states_->Update(kFrameTime);
+    ASSERT_TRUE(IsActive<BreakState>()) << line;
+    EXPECT_TRUE(panel_.IsOpen()) << line;
+  }
+  EXPECT_THAT(GetCore0Places(),
+              ElementsAre("0:100B.", "0:100D.", "0:100F.", "0:1010.", "0:1015.",
+                          "0:1016.", "0:1012."));
+}
+
+TEST_F(BreakStateTest, CoreMakesACoreCurrent) {
+  OzzySettings settings;
+  settings.cores = 4;
+  CreateStates(std::move(settings));
+  StopAtFirstBreak();
+  EXPECT_EQ(Run("core 1"), "Core 1 is the current core, idle.");
+  EXPECT_EQ(Run("core 0"), "Core 0 is the current core, at 0:100B.");
+  EXPECT_EQ(RunError("core 4"), "4 isn't a core. The Ozzy's cores are 0 to 3.");
+
+  // A step on idle core 1 doesn't stop, so the Ozzy runs on.
+  Run("core 1");
+  Run("step");
+  states_->Update(kFrameTime);
+  EXPECT_TRUE(IsActive<RunState>());
+}
+
+TEST_F(BreakStateTest, BreakStopsEveryCore) {
+  CreateStates();
+  LoadAtFirstPowerOn(kLoop);
+  Enter<OnState>();
+  states_->Update(kFrameTime);
+  ASSERT_TRUE(IsActive<RunState>());
+  EXPECT_EQ(Run("break"), "");
+  states_->Update(kFrameTime);
+  ASSERT_TRUE(IsActive<BreakState>());
+  EXPECT_EQ(status_part_.text, ", stopped: core 0 at a break");
+  EXPECT_EQ(RunError("break"), "The Ozzy is stopped already.");
+}
+
+TEST_F(BreakStateTest, RestartRunsTheNewOzzyAndKeepsThePanel) {
+  CreateStates();
+  StopAtFirstBreak();
+  EXPECT_EQ(Run("restart"), "The Ozzy restarted.");
+  states_->Update(kFrameTime);
+  EXPECT_TRUE(IsActive<RunState>());
+  EXPECT_TRUE(panel_.IsOpen());
+  EXPECT_FALSE(HasCommand("continue"));
+  EXPECT_EQ(status_part_.text, "");
+  EXPECT_GT(stats_.cycles, 0);
+}
+
+TEST_F(BreakStateTest, OffLeavesBreakState) {
+  CreateStates();
+  StopAtFirstBreak();
+  EXPECT_EQ(Run("off"), "The Ozzy is off.");
+  states_->Update(kFrameTime);
+  EXPECT_TRUE(IsActive<OffState>());
+  EXPECT_FALSE(HasCommand("continue"));
+  EXPECT_FALSE(HasCommand("break"));
+  EXPECT_THAT(status_part_.text, IsEmpty());
+}
+
+}  // namespace
+}  // namespace oz3
