@@ -10,6 +10,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -75,6 +76,17 @@ constexpr std::string_view kCountProgram = R"---(
         ADQ.W R0, 1
         JP LOOP
 )---";
+
+// Returns the view's rows four to a row with no values, after `first`.
+std::vector<std::string> GetNoValueRows(std::string first) {
+  return {std::move(first),
+          "R0 ????  R1 ????  R2 ????  R3 ????",
+          "R4 ????  R5 ????  R6 ????  R7 ????",
+          "IP ????  SP ????  FP ????  MB ????",
+          "BC ????  BS ????  BD ????  BE ????",
+          "ST ????  ???????",
+          "Banks C? S? D? E?"};
+}
 
 // Tests of the registers view, of an Ozzy whose debugger has a module, "TEST",
 // for the program the test loads, on core 0.
@@ -207,12 +219,7 @@ TEST_F(RegistersViewTest, Properties) {
 TEST_F(RegistersViewTest, OffShowsNoValuesFaint) {
   RegistersView view(&target_);
   view.Update();
-  EXPECT_THAT(GetText(view),
-              ElementsAre("Core 0: off", "R0 ????  R1 ????  R2 ????  R3 ????",
-                          "R4 ????  R5 ????  R6 ????  R7 ????",
-                          "IP ????  SP ????  FP ????  MB ????",
-                          "BC ????  BS ????  BD ????  BE ????",
-                          "ST ????  ???????", "Banks C? S? D? E?"));
+  EXPECT_EQ(GetText(view), GetNoValueRows("Core 0: off"));
   EXPECT_THAT(GetAttributes(view), Each(kTextFaint));
   EXPECT_THAT(
       GetText(view, RegistersView::kWideColumns - 1),
@@ -226,10 +233,7 @@ TEST_F(RegistersViewTest, RunningBeforeAStopShowsNoValuesFaint) {
   RegistersView view(&target_);
   target_.SetRunning();
   view.Update();
-  const std::vector<std::string> rows = GetText(view);
-  ASSERT_EQ(rows.size(), 7);
-  EXPECT_EQ(rows[0], "Core 0: running");
-  EXPECT_EQ(rows[1], "R0 ????  R1 ????  R2 ????  R3 ????");
+  EXPECT_EQ(GetText(view), GetNoValueRows("Core 0: running"));
   EXPECT_THAT(GetAttributes(view), Each(kTextFaint));
 }
 
@@ -330,16 +334,10 @@ TEST_F(RegistersViewTest, OnlyACoreBetweenInstructionsHasValues) {
 
   // Partway through an instruction, it has no values, and isn't faint.
   ShowStopped(view, 1);
-  EXPECT_THAT(
-      GetText(view),
-      ElementsAre(
-          absl::StrFormat("Core 1: partway through the instruction at 1:%04X",
-                          core_1->GetInstructionAddress()),
-          "R0 ????  R1 ????  R2 ????  R3 ????",
-          "R4 ????  R5 ????  R6 ????  R7 ????",
-          "IP ????  SP ????  FP ????  MB ????",
-          "BC ????  BS ????  BD ????  BE ????", "ST ????  ???????",
-          "Banks C? S? D? E?"));
+  EXPECT_EQ(GetText(view),
+            GetNoValueRows(absl::StrFormat(
+                "Core 1: partway through the instruction at 1:%04X",
+                core_1->GetInstructionAddress())));
   EXPECT_THAT(GetAttributes(view), Each(0));
 
   // Idle, it has its values.
@@ -411,17 +409,13 @@ TEST_F(RegistersViewTest, RunningKeepsTheStopFaintUntilOff) {
   ShowEndStop(view);
   ShowOff(view);
   EXPECT_TRUE(in_set.Changed());
-  std::vector<std::string> rows = GetText(view);
-  ASSERT_EQ(rows.size(), 7);
-  EXPECT_EQ(rows[0], "Core 0: off");
-  EXPECT_EQ(rows[1], "R0 ????  R1 ????  R2 ????  R3 ????");
+  EXPECT_EQ(GetText(view), GetNoValueRows("Core 0: off"));
   EXPECT_THAT(GetAttributes(view), Each(kTextFaint));
   target_.SetRunning();
   view.Update();
-  rows = GetText(view);
-  ASSERT_EQ(rows.size(), 7);
-  EXPECT_EQ(rows[0], "Core 0: running");
-  EXPECT_EQ(rows[1], "R0 ????  R1 ????  R2 ????  R3 ????");
+  EXPECT_TRUE(in_set.Changed());
+  EXPECT_EQ(GetText(view), GetNoValueRows("Core 0: running"));
+  EXPECT_THAT(GetAttributes(view), Each(kTextFaint));
 }
 
 }  // namespace

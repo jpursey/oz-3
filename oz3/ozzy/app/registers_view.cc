@@ -63,12 +63,11 @@ void RegistersView::Update() {
       Show({.core = target_->GetCore(), .where = "off"});
       return;
     case DebugTarget::State::kRunning:
-      if (shown_.read) {
-        Shown kept = shown_;
-        kept.faint = true;
-        Show(std::move(kept));
-      } else {
+      if (!shown_.read) {
         Show({.core = target_->GetCore(), .where = "running"});
+      } else if (!shown_.faint) {
+        shown_.faint = true;
+        Changed();
       }
       return;
     case DebugTarget::State::kStopped:
@@ -87,9 +86,7 @@ RegistersView::Shown RegistersView::ReadStop() const {
                  .read = true,
                  .faint = false};
   if (IsBetweenInstructions(*core)) {
-    CpuCore::Registers registers;
-    core->GetRegisters(registers);
-    shown.registers = registers;
+    core->GetRegisters(shown.registers.emplace());
   }
   return shown;
 }
