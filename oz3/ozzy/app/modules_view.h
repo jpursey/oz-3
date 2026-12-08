@@ -21,12 +21,9 @@
 
 namespace oz3 {
 
-// The debugger's modules ("modules"), in memory order, each with its name and
-// id, and under it, while it is open, the source files its map names, in the
-// map's order. An open module is marked "▾", and a closed one "▸"; one without
-// a map, or whose map names no files, has no mark. A file that doesn't read, or
-// has no lines, is faint, as the code view can't show it. With no modules, as
-// while the Ozzy is off, it shows kNoModulesText.
+// The modules of a debugger ("modules"), each with its id and, while open, its
+// map's source files, to find code by, whether or not the Ozzy is stopped.
+// Enter asks for the selected file or module to be shown, through callbacks.
 //
 // ```
 // ▾ <BOOTROM> 0
@@ -34,21 +31,9 @@ namespace oz3 {
 // ▸ <LOADER> 1
 //   DATA 3
 // ```
-//
-// It reads only the host's debugger and source files, so it works whether or
-// not the Ozzy is stopped, and follows modules as they are added and removed.
-// Modules are open until closed, and stay closed by name, so a module loaded
-// again keeps how it was.
-//
-// The selected line is inverse. While the view has focus, Up and Down move it,
-// Right opens the selected module, Left closes it, or on a file selects its
-// module, and Enter asks for the selected file to be shown from its start, or
-// the selected module's start, its first segment's first word. Enter on a faint
-// file does nothing.
 class ModulesView final : public View {
  public:
-  // The marks of an open module and a closed one: small triangles pointing
-  // down and right.
+  // The marks of an open module and a closed one.
   static constexpr char32_t kOpenMark = U'\u25BE';
   static constexpr char32_t kClosedMark = U'\u25B8';
 
@@ -59,7 +44,7 @@ class ModulesView final : public View {
   static constexpr int kPreferredColumns = 24;
 
   // What Enter calls to show a file of a module's map (the module's id, and the
-  // file's index in its map), and a module's start.
+  // file's index in its map), or a module's start.
   using ShowFileCallback = absl::AnyInvocable<void(int module, int file)>;
   using ShowAddressCallback = absl::AnyInvocable<void(DebugAddress address)>;
 
@@ -69,12 +54,10 @@ class ModulesView final : public View {
   ModulesView(const Debugger* debugger, SourceFiles* source_files,
               ShowFileCallback show_file, ShowAddressCallback show_address);
 
-  // Reads the modules, a change only if what the view shows differs. The
-  // selection stays on the same module (by id) and file where it can, or else
-  // on its module, or else at the same line.
+  // Reads the modules, a change only if what the view shows differs.
   void Update() override;
 
-  // Whether the debugger has a module, and the keys above.
+  // Takes keys while the debugger has a module.
   bool TakesKeys() const override;
   bool HandleKey(uint16_t key) override;
 

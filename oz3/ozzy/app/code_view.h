@@ -25,31 +25,16 @@
 
 namespace oz3 {
 
-// The code of the debugger's modules ("code"), a line each, with a column of
-// marks: "→" at the current core's next instruction (or the one it is partway
-// through) while the Ozzy is stopped, and "●" at a breakpoint, or "○" where
-// every breakpoint is disabled. The first line names the module and the file.
-//
-// The lines are a module's source file's, where its map says which and the
-// file reads, those that wrote nothing faint, whether or not the Ozzy is
-// stopped. Otherwise they are its disassembly, an instruction a line, read only
-// at a stop: as the Ozzy runs on, the view keeps the rows it last read, faint.
-// Code with no source while the Ozzy runs is one line saying so, and with
-// nothing to show, the view shows DebugTarget::kNoneText.
+// The code of the debugger's modules ("code"): a module's source, or its
+// disassembly at a stop, a line each, marking the current core's next
+// instruction and the breakpoints. It shows its DebugTarget, and the modules,
+// maps, and breakpoints of its Debugger.
 //
 // ```
 // "TEST" main.oza
 // ●→ 1000     MVQ R0, 1
 //    1001     CALL FUNC
 // ```
-//
-// The selected line is inverse. While the view has focus, Up and Down move it,
-// Page Up and Page Down move it a page, Ctrl+Home and Ctrl+End go to the
-// file's start and end (in disassembly, its segment's), Home goes back to the
-// next instruction, Ctrl+Left and Ctrl+Right go to the module's previous and
-// next source file that reads, and Tab switches between the source and the
-// disassembly at the selected line. Disassembly scrolls back by the map's
-// statements, or a word at a time outside them, and moves only at a stop.
 class CodeView final : public View {
  public:
   // The marks: an arrow at the next instruction, and a filled circle at a
@@ -73,8 +58,7 @@ class CodeView final : public View {
   void ShowNextInstruction();
 
   // Shows nothing in place of the line saying an address has no source, as
-  // the Ozzy it was of is gone. Source and disassembly follow the modules and
-  // the target by themselves.
+  // when the Ozzy it was in is gone.
   void ForgetNoSource();
 
   // Shows the code at `address`, selecting it: its source line, where its
@@ -97,12 +81,10 @@ class CodeView final : public View {
   absl::StatusOr<DebugLocation> GetSelectedLocation() const;
 
   // Reads the target, the modules, and the breakpoints, a change only if what
-  // the view shows differs. Source whose module is gone, or has a new map, or
-  // whose file no longer reads, gives way to the next instruction, or to
-  // nothing.
+  // the view shows differs.
   void Update() override;
 
-  // Whether the view shows anything, and the keys above.
+  // Takes keys while it shows anything, which they move through.
   bool TakesKeys() const override;
   bool HandleKey(uint16_t key) override;
 

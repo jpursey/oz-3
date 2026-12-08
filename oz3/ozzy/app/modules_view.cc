@@ -66,6 +66,8 @@ void ModulesView::Update() {
     if (!open) {
       continue;
     }
+    // A file that doesn't read, or has no lines, is faint, as the code view
+    // can't show it.
     for (int file = 0; file < static_cast<int>(files.size()); ++file) {
       const bool reads = source_files_ != nullptr &&
                          !source_files_->GetLines(files[file]).empty();
@@ -169,6 +171,8 @@ void ModulesView::SetOpen(bool open) {
   if (GetFiles(*module).empty()) {
     return;
   }
+
+  // Modules are kept closed by name, so one loaded again keeps how it was.
   if (open) {
     closed_.erase(module->name);
   } else {
@@ -185,6 +189,8 @@ void ModulesView::ShowSelected() {
     }
     return;
   }
+
+  // A module's start is its first segment's first word.
   const DebugSegment& segment =
       debugger_->GetModule(line.module)->segments.front();
   show_address_({.bank = segment.bank, .address = segment.address});
