@@ -62,14 +62,30 @@ std::string ExpandTabs(std::string_view line) {
   return text;
 }
 
+// Returns the first of `code` where a statement starts, or null if there is
+// none.
+const DebugCode* FindStart(absl::Span<const DebugCode> code) {
+  for (const DebugCode& words : code) {
+    if (words.starts) {
+      return &words;
+    }
+  }
+  return nullptr;
+}
+
+// Returns whether `size` words from `start`, which may wrap at the end of its
+// bank, as an instruction's do, hold the word at `address`.
+bool Holds(DebugAddress start, int size, DebugAddress address) {
+  return start.bank == address.bank &&
+         static_cast<uint16_t>(address.address - start.address) < size;
+}
+
 // Returns the instruction of `instructions` that holds the word at `address`,
 // or null if none does.
 const DebugInstruction* FindInstruction(
     absl::Span<const DebugInstruction> instructions, DebugAddress address) {
   for (const DebugInstruction& instruction : instructions) {
-    const int offset =
-        static_cast<uint16_t>(address.address - instruction.address.address);
-    if (instruction.address.bank == address.bank && offset < instruction.size) {
+    if (Holds(instruction.address, instruction.size, address)) {
       return &instruction;
     }
   }
@@ -415,8 +431,9 @@ void CodeView::ReadDisassembly() {
   }
 
   // Memory doesn't change while stopped, so it is read again only for
-  // another selection, size, or core.
+  // another selection, top, size, or core.
   const DisassemblyRead read = {.selected = selected_address_,
+                                .top = top_address_,
                                 .rows = GetShownRows(),
                                 .core = target_->GetCore()};
   if (read_ == read) {
@@ -432,51 +449,52 @@ void CodeView::ReadDisassembly() {
     selected_address_ = selected->address;
     read_->selected = selected_address_;
   }
-  if (instructions != instructions_) {
-    instructions_ = std::move(instructions);
-  }
+  read_->top = top_address_;
+  instructions_ = std::move(instructions);
 
   // The labels and the title's module are held, so a layout only writes them.
   ReadLabels();
 }
 
 std::vector<DebugInstruction> CodeView::ReadInstructions(int rows) {
-  const Debugger* const debugger = target_->GetDebugger();
-  const int core = target_->GetCore();
-
-  // Where the selected address is known to start an instruction (the next
-  // one, or a statement's), decoding must reach that start, as data before
-  // it, or a word partway through an instruction, can decode as others that
-  // pass over it. Otherwise it is a word of whichever instruction holds it.
-  const bool starts =
-      (next_.has_value() && *next_ == selected_address_) ||
-      debugger_->FindStatementStart(selected_address_) == selected_address_;
-
   // The top is kept while decoding from it reaches the selected instruction,
   // and otherwise steps back from it, a third of the rows at most, and less
   // where decoding from there doesn't, which is found from the instructions'
-  // sizes alone, so only the rows shown are disassembled.
+  // sizes alone, so only the rows shown are disassembled. The steps back are
+  // found once, and tried from the farthest.
+  const bool starts = SelectedStarts();
   if (!Reaches(top_address_, rows, starts)) {
+    std::vector<DebugAddress> tops = {selected_address_};
+    for (int step = 0; step < rows / 3; ++step) {
+      tops.push_back(GetPreviousAddress(tops.back()));
+    }
     top_address_ = selected_address_;
-    for (int steps = rows / 3; steps > 0; --steps) {
-      const DebugAddress top = StepAddress(selected_address_, -steps);
-      if (Reaches(top, rows, starts)) {
-        top_address_ = top;
+    for (int step = static_cast<int>(tops.size()) - 1; step > 0; --step) {
+      if (Reaches(tops[step], rows, starts)) {
+        top_address_ = tops[step];
         break;
       }
     }
   }
-  return debugger->Disassemble(core, top_address_, rows);
+  return target_->GetDebugger()->Disassemble(target_->GetCore(), top_address_,
+                                             rows);
+}
+
+bool CodeView::SelectedStarts() const {
+  return (next_.has_value() && *next_ == selected_address_) ||
+         debugger_->FindStatementStart(selected_address_) == selected_address_;
 }
 
 bool CodeView::Reaches(DebugAddress top, int rows, bool starts) const {
+  if (top.bank != selected_address_.bank) {
+    return false;
+  }
   const Debugger* const debugger = target_->GetDebugger();
   const int core = target_->GetCore();
   for (int row = 0; row < rows; ++row) {
     const DebugAddress next = debugger->StepInstructions(core, top, 1);
-    if (top.bank == selected_address_.bank &&
-        static_cast<uint16_t>(selected_address_.address - top.address) <
-            static_cast<uint16_t>(next.address - top.address)) {
+    if (Holds(top, static_cast<uint16_t>(next.address - top.address),
+              selected_address_)) {
       return !starts || top == selected_address_;
     }
     top = next;
@@ -590,17 +608,14 @@ void CodeView::MoveSource(int lines, int scroll, int rows) {
 }
 
 void CodeView::MoveDisassembly(int lines, int scroll, int rows) {
-  if (content_ != Content::kDisassembly ||
-      target_->GetState() != DebugTarget::State::kStopped) {
-    return;
-  }
   DebugAddress top = StepAddress(top_address_, scroll);
   selected_address_ = StepAddress(selected_address_, lines);
 
   // The selected instruction is kept in view, at the top if it moved above
   // it, or at the bottom if below, the top moving on from where it was, so
-  // it stays where instructions start.
-  if (!Reaches(top, rows, /*starts=*/false)) {
+  // it stays where instructions start. It is kept as reading keeps it, so the
+  // read finds it already in place.
+  if (!Reaches(top, rows, SelectedStarts())) {
     if (lines > 0) {
       top = StepAddress(top, lines - scroll);
     } else {
@@ -609,7 +624,6 @@ void CodeView::MoveDisassembly(int lines, int scroll, int rows) {
   }
   top_address_ = top;
   ReadDisassembly();
-  Changed();
 }
 
 void CodeView::GoToEnd(bool end) {
@@ -801,9 +815,7 @@ void CodeView::LayOutSource(TextContent& content) const {
     const int line = top + row;
     const absl::Span<const DebugCode> code = GetLineCode(line);
     std::string text = GetMarks(code);
-    const auto starts = std::find_if(
-        code.begin(), code.end(), [](const DebugCode& c) { return c.starts; });
-    if (starts != code.end()) {
+    if (const DebugCode* const starts = FindStart(code); starts != nullptr) {
       absl::StrAppendFormat(&text, "%04X ", starts->address.address);
     } else {
       text.append(kAddressCells, ' ');
@@ -846,15 +858,11 @@ void CodeView::LayOutDisassembly(TextContent& content) const {
   // The instructions were read for the size last laid out, so at another size
   // they start where the selected one is in view.
   const int rows = content.size.rows - 1;
-  const auto selected =
-      std::find_if(instructions_.begin(), instructions_.end(),
-                   [this](const DebugInstruction& instruction) {
-                     return instruction.address == selected_address_;
-                   });
-  const int index = static_cast<int>(selected - instructions_.begin());
+  const DebugInstruction* const selected =
+      FindInstruction(instructions_, selected_address_);
   int first = 0;
-  if (selected != instructions_.end() && index >= rows) {
-    first = index - rows / 3;
+  if (selected != nullptr && selected - instructions_.data() >= rows) {
+    first = static_cast<int>(selected - instructions_.data()) - rows / 3;
   }
   const absl::Span<const DebugInstruction> instructions =
       absl::MakeConstSpan(instructions_).subspan(first);

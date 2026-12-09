@@ -1657,7 +1657,7 @@ Depends on: CL20.
   breakpoint that isn't there, forgetting no files read); `GetFile` in range
   and out of it.
 
-### CL35 [x] debugger: Line ranges, statement starts, and instruction steps
+### CL35 [x] debugger, ozzy/app: Line ranges, statement starts, and instruction steps
 
 Depends on: CL32.
 
@@ -1674,10 +1674,15 @@ Depends on: CL32.
   with no text, so the code view steps through disassembly without disassembling
   pages it doesn't show.
 - `GetLineRanges` shares the segment arithmetic `Resolve` uses
-  (`GetSegmentAddress`), whose results stay in their segments, as `AddModule`
-  now refuses a module whose map's statements pass the end of a segment; and
+  (`GetSegmentAddress`), whose results stay in their segments; and
   `StepInstructions` shares `Disassemble`'s checks and its rule that a word that
   is no instruction is one word long.
+- `ValidateModuleMap(map, segments)`: whether a map fits a module, as one with a
+  segment for each of the module's, none of whose statements passes the end of
+  its segment, which `AddModule` asks of a module's map, and the host asks of a
+  map before giving it to a module (`module map`, and the maps it finds for the
+  debug port's modules), so a map that doesn't fit is an error to the user, or
+  passed over for the next that fits, not a module refused.
 
 **Verify**
 - Standard checks.
@@ -1685,10 +1690,13 @@ Depends on: CL32.
   statement that continues another, and none where no statement wrote the word
   or no module or map holds it; each line's code in a file and an included one,
   a macro's continuing statements not starting, and none for a file or module
-  that isn't there; a module whose segment is smaller than its map's statements
-  refused; `DebugCode::Contains` at the end of a bank; stepping by instructions
-  of one and two words, past the end of a bank, over words that are no
-  instruction, and for a core with no syntax.
+  that isn't there; a map fitting a module's segments, and not with too few
+  segments or a segment too small; a module whose map doesn't fit refused; in
+  the host, `SetModuleMap` failing for a map larger than the module, leaving its
+  map, and a debug port module whose only map is larger added without one;
+  `DebugCode::Contains` at the end of a bank; stepping by instructions of one
+  and two words, past the end of a bank, over words that are no instruction, and
+  for a core with no syntax.
 
 ### CL27 [x] ozzy/app: The code view
 

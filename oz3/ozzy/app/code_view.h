@@ -115,6 +115,7 @@ class CodeView final : public View {
   // when one of these changes, or at the next stop.
   struct DisassemblyRead {
     DebugAddress selected;
+    DebugAddress top;
     int rows = 0;
     int core = 0;
 
@@ -159,6 +160,13 @@ class CodeView final : public View {
   // Reads `rows` instructions from a top that keeps the selected one in view,
   // and sets the top.
   std::vector<DebugInstruction> ReadInstructions(int rows);
+
+  // Returns whether the selected address is known to start an instruction (the
+  // next one, or a statement's), so decoding must reach that start, as data
+  // before it, or a word partway through an instruction, can decode as others
+  // that pass over it. Otherwise it is a word of whichever instruction holds
+  // it.
+  bool SelectedStarts() const;
 
   // Returns whether `rows` instructions from `top` hold the selected word, and
   // if `starts`, have an instruction that starts there.
