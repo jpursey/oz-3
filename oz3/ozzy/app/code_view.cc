@@ -13,13 +13,14 @@
 #include <utility>
 #include <vector>
 
-#include "absl/algorithm/container.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_split.h"
 #include "gb/base/unicode.h"
 #include "gb/file/path.h"
 #include "oz3/core/cpu_core.h"
 #include "oz3/debugger/debug_text.h"
+#include "oz3/ozzy/ui/text_content.h"
 #include "oz3/program/program_map.h"
 
 namespace oz3 {
@@ -37,27 +38,21 @@ constexpr int kAddressCells = 5;
 constexpr int kTabCells = 4;
 constexpr std::string_view kTabSpaces = "    ";
 
-// Returns the cells of `text`, in which a UTF-8 continuation byte is part of
-// the cell before it.
-int CountCells(std::string_view text) {
-  return static_cast<int>(
-      absl::c_count_if(text, [](char c) { return (c & 0xC0) != 0x80; }));
-}
-
 // Returns `line` with each tab as the spaces to the next tab stop.
 std::string ExpandTabs(std::string_view line) {
   std::string text;
   int cells = 0;
-  for (std::string_view::size_type tab = line.find('\t');
-       tab != std::string_view::npos; tab = line.find('\t')) {
-    const std::string_view before = line.substr(0, tab);
-    cells += CountCells(before);
-    const int spaces = kTabCells - cells % kTabCells;
-    absl::StrAppend(&text, before, kTabSpaces.substr(0, spaces));
-    cells += spaces;
-    line.remove_prefix(tab + 1);
+  bool first = true;
+  for (const std::string_view part : absl::StrSplit(line, '\t')) {
+    if (!first) {
+      const int spaces = kTabCells - cells % kTabCells;
+      absl::StrAppend(&text, kTabSpaces.substr(0, spaces));
+      cells += spaces;
+    }
+    first = false;
+    absl::StrAppend(&text, part);
+    cells += GetTextCellCount(part);
   }
-  absl::StrAppend(&text, line);
   return text;
 }
 
@@ -270,6 +265,11 @@ void CodeView::ReadModules() {
 }
 
 void CodeView::ReadLines() {
+  // Code with no source may have it now that a file was added or read again.
+  if (content_ == Content::kNoSource) {
+    ShowAddress(selected_address_);
+    return;
+  }
   if (content_ != Content::kSource) {
     return;
   }
