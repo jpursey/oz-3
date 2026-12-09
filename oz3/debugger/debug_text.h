@@ -45,11 +45,16 @@ absl::StatusOr<DebugLocation> ParseLocation(std::string_view text);
 // lexer can hold (under 4 Ki characters).
 std::string FormatLocation(const DebugLocation& location);
 
-// Returns `address` as a location relative to the module `debugger` has there,
-// with the nearest label at or before it if the module's map has one
-// ("OZOS.SYS"[MAIN@LOOP+2]), or as its segment and offset if not
+// Returns `address` as a location relative to the module `debugger` has there:
+// the nearest label at or before it if the module's map has one
+// ("OZOS.SYS"[MAIN@LOOP+2]), or its segment and offset if not
 // ("OZOS.SYS"[0:1A0]). An address in no module, or in one whose name isn't
-// printable ASCII, is written as an absolute address (0:1200).
+// printable ASCII, so that its location couldn't be read back, is the address
+// itself (0:1200).
+DebugLocation GetRelativeLocation(const Debugger& debugger,
+                                  DebugAddress address);
+
+// Returns `address` as text, as GetRelativeLocation gives it.
 std::string FormatAddress(const Debugger& debugger, DebugAddress address);
 
 // Returns `address` for the user: as FormatAddress writes it, then the

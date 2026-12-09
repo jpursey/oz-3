@@ -188,7 +188,7 @@ class OzzyHost final {
   // boot ROM's module, kBootRomModuleName, with its own map. Each module the
   // debug port announces is added to it as it loads, from inside Run, before
   // the code it announces runs, and removed as it unloads. A module's map is
-  // the first of these that has as many segments as the module:
+  // the first of these that fits it (see ValidateModuleMap):
   //   1. The map SetModuleMap gave for its name.
   //   2. On the disk in the drive it was loaded from: its name with the
   //      extension OZ3M ("OZOS.OZ3M" for "OZOS.SYS"), in any case. The disk is
@@ -205,8 +205,8 @@ class OzzyHost final {
   // `path`, in the context's file system: those added now, and those added
   // later, through restarts and power cycles, until another map is given for
   // the name. Returns an error, changing nothing, for the boot ROM's name, as
-  // its map is built in, or if the map doesn't read, or doesn't have as many
-  // segments as a module of that name added now.
+  // its map is built in, or if the map doesn't read, or doesn't fit a module of
+  // that name added now (see ValidateModuleMap).
   absl::Status SetModuleMap(std::string_view name, std::string_view path);
 
  private:

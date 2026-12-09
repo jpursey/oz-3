@@ -68,18 +68,10 @@ DebugModule GetBootRomModule() {
   };
 }
 
-// Returns whether `map` has a segment for each of `module`'s, as the debugger
-// requires of a module's map.
+// Returns whether `map` fits `module`, as the debugger requires of a module's
+// map (see ValidateModuleMap).
 bool MapFits(const ProgramMap& map, const DebugModule& module) {
-  return map.GetSegments().size() == module.segments.size();
-}
-
-// Returns the error for the map at `path`, `map`, not fitting `module`.
-absl::Status MapDoesntFitError(std::string_view path, const ProgramMap& map,
-                               const DebugModule& module) {
-  return absl::InvalidArgumentError(
-      absl::StrCat(path, " has ", map.GetSegments().size(), " segments, but ",
-                   module.name, " has ", module.segments.size(), "."));
+  return ValidateModuleMap(map, module.segments).ok();
 }
 
 }  // namespace
@@ -253,8 +245,10 @@ absl::Status OzzyHost::SetModuleMap(std::string_view name,
     if (!absl::EqualsIgnoreCase(module->name, name)) {
       continue;
     }
-    if (!MapFits(*map, *module)) {
-      return MapDoesntFitError(path, *map, *module);
+    if (const absl::Status status = ValidateModuleMap(*map, module->segments);
+        !status.ok()) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          path, " doesn't fit ", module->name, ": ", status.message(), "."));
     }
     ids.push_back(id);
   }
@@ -275,14 +269,15 @@ void OzzyHost::OnPowerRequest(PowerRequest request) {
 }
 
 void OzzyHost::OnDebugPortRecord(const DebugPortRecord& record) {
-  if (const auto* loaded = std::get_if<DebugPortModule>(&record)) {
-    AddDebugPortModule(*loaded);
-  } else if (const auto* unloaded = std::get_if<DebugPortUnloaded>(&record)) {
-    debugger_.RemoveModule(unloaded->id);
-  } else if (const auto* request = std::get_if<DebugPortBreak>(&record)) {
+  if (std::holds_alternative<DebugPortModule>(record)) {
+    AddDebugPortModule(std::get<DebugPortModule>(record));
+  } else if (std::holds_alternative<DebugPortUnloaded>(record)) {
+    debugger_.RemoveModule(std::get<DebugPortUnloaded>(record).id);
+  } else if (std::holds_alternative<DebugPortBreak>(record)) {
     // The debug port allows any core up to kMaxCores.
-    if (request->core < ozzy_->GetProcessor()->GetNumCores()) {
-      debugger_.Break(request->core);
+    const int core = std::get<DebugPortBreak>(record).core;
+    if (core < ozzy_->GetProcessor()->GetNumCores()) {
+      debugger_.Break(core);
     }
   }
 }
@@ -298,9 +293,10 @@ void OzzyHost::AddDebugPortModule(const DebugPortModule& record) {
   }
   module.map = FindModuleMap(module, record.drive);
 
-  // The debug port checks each field's range, so what the debugger rejects is
-  // a module whose segments overlap each other, which can't be debugged. The
-  // id's module before it is gone all the same, as its memory has been reused.
+  // The debug port checks each field's range, and FindModuleMap gives only a
+  // map that fits, so what the debugger rejects is a module whose segments
+  // overlap each other, which can't be debugged. The id's module before it is
+  // gone all the same, as its memory has been reused.
   if (!debugger_.AddModule(record.id, std::move(module)).ok()) {
     debugger_.RemoveModule(record.id);
   }
