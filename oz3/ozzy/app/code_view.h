@@ -80,8 +80,10 @@ class CodeView final : public View {
   // the view shows differs.
   void Update() override;
 
-  // Takes keys while it shows anything, which they move through.
-  bool TakesKeys() const override;
+  // Always takes keys, so focus finds it in the same place whatever the Ozzy
+  // is doing. A key with nothing to act on, as with nothing shown, does
+  // nothing, and HandleKey returns false.
+  bool TakesKeys() const override { return true; }
   bool HandleKey(uint16_t key) override;
 
   // kPreferredColumns wide, and as tall as it can be, within `max`.
@@ -199,7 +201,8 @@ class CodeView final : public View {
   void GoToFile(bool next);
 
   // Switches between the source and the disassembly at the selected line.
-  void SwitchMode();
+  // Returns whether it did.
+  bool SwitchMode();
 
   // Returns the address of the first code at or after the selected source
   // line in its file, or nullopt if there is none.

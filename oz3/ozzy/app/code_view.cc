@@ -521,8 +521,6 @@ void CodeView::ReadBreakpoints() {
   }
 }
 
-bool CodeView::TakesKeys() const { return content_ != Content::kNothing; }
-
 bool CodeView::HandleKey(uint16_t key) {
   // Keys act on the code as it is now, which a command may have changed since
   // the last Update.
@@ -535,6 +533,12 @@ bool CodeView::HandleKey(uint16_t key) {
   if (content_ == Content::kNoSource) {
     ShowDisassembly(selected_address_);
   }
+
+  // Source moves whether or not the Ozzy is stopped, and disassembly, or the
+  // next instruction, only at a stop.
+  const bool stopped = target_->GetState() == DebugTarget::State::kStopped;
+  const bool moves = content_ == Content::kSource ||
+                     (content_ == Content::kDisassembly && stopped);
 
   // Keys move through the code as it was last laid out, below its title.
   const int rows = GetShownRows();
@@ -557,13 +561,17 @@ bool CodeView::HandleKey(uint16_t key) {
       scroll = page;
       break;
     case kKeyHome:
+      if (!stopped) {
+        return false;
+      }
       ShowNextInstruction();
       return true;
     case kKeyHome | kKeyCtrl:
-      GoToEnd(/*end=*/false);
-      return true;
     case kKeyEnd | kKeyCtrl:
-      GoToEnd(/*end=*/true);
+      if (!moves) {
+        return false;
+      }
+      GoToEnd(/*end=*/key == (kKeyEnd | kKeyCtrl));
       return true;
     case kKeyLeft | kKeyCtrl:
       GoToFile(/*next=*/false);
@@ -572,10 +580,12 @@ bool CodeView::HandleKey(uint16_t key) {
       GoToFile(/*next=*/true);
       return true;
     case kKeyTab:
-      SwitchMode();
-      return true;
+      return SwitchMode();
     default:
       return false;
+  }
+  if (!moves) {
+    return false;
   }
   if (content_ == Content::kSource) {
     MoveSource(lines, scroll, rows);
@@ -672,21 +682,18 @@ void CodeView::GoToFile(bool next) {
   }
 }
 
-void CodeView::SwitchMode() {
+bool CodeView::SwitchMode() {
   if (content_ == Content::kNoSource) {
-    ShowDisassembly(selected_address_);
-    return;
+    return ShowDisassembly(selected_address_);
   }
   if (content_ == Content::kDisassembly) {
-    ShowAddress(selected_address_);
-    return;
+    const std::optional<SourceLine> line = FindSourceLine(selected_address_);
+    return line.has_value() && ShowFile(line->module, line->file, line->line);
   }
 
   // A line that wrote nothing switches at the next line that did.
-  if (const std::optional<DebugAddress> address = FindLineAddress();
-      address.has_value()) {
-    ShowDisassembly(*address);
-  }
+  const std::optional<DebugAddress> address = FindLineAddress();
+  return address.has_value() && ShowDisassembly(*address);
 }
 
 std::optional<DebugAddress> CodeView::FindLineAddress() const {
