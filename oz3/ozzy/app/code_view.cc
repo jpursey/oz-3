@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "gb/base/unicode.h"
@@ -32,8 +33,17 @@ constexpr std::string_view kNothingText = "The Ozzy isn't stopped.";
 // The cells of an address, and the space after it.
 constexpr int kAddressCells = 5;
 
-// Source lines' tabs stop every this many cells.
-constexpr int kTabCells = 8;
+// Source lines' tabs stop every this many cells, and the spaces of a whole
+// tab.
+constexpr int kTabCells = 4;
+constexpr std::string_view kTabSpaces = "    ";
+
+// Returns the cells of `text`, in which a UTF-8 continuation byte is part of
+// the cell before it.
+int CountCells(std::string_view text) {
+  return static_cast<int>(
+      absl::c_count_if(text, [](char c) { return (c & 0xC0) != 0x80; }));
+}
 
 // The rows of lines the view reads disassembly for before it is first laid
 // out.
@@ -43,20 +53,16 @@ constexpr int kDefaultRows = 24;
 std::string ExpandTabs(std::string_view line) {
   std::string text;
   int cells = 0;
-  for (const char c : line) {
-    if (c == '\t') {
-      const int spaces = kTabCells - cells % kTabCells;
-      text.append(spaces, ' ');
-      cells += spaces;
-      continue;
-    }
-    text.push_back(c);
-
-    // A UTF-8 continuation byte is part of the cell before it.
-    if ((c & 0xC0) != 0x80) {
-      ++cells;
-    }
+  for (std::string_view::size_type tab = line.find('\t');
+       tab != std::string_view::npos; tab = line.find('\t')) {
+    const std::string_view before = line.substr(0, tab);
+    cells += CountCells(before);
+    const int spaces = kTabCells - cells % kTabCells;
+    absl::StrAppend(&text, before, kTabSpaces.substr(0, spaces));
+    cells += spaces;
+    line.remove_prefix(tab + 1);
   }
+  absl::StrAppend(&text, line);
   return text;
 }
 
@@ -132,12 +138,14 @@ bool CodeView::ShowFile(int module, int file, int line) {
     return false;
   }
   const DebugModule* const debug_module = debugger_->GetModule(module);
-  if (debug_module == nullptr || debug_module->map == nullptr || file < 0 ||
-      file >= static_cast<int>(debug_module->map->GetFiles().size())) {
+  if (debug_module == nullptr || debug_module->map == nullptr) {
     return false;
   }
-  const absl::Span<const std::string> lines =
-      source_files_->GetLines(debug_module->map->GetFiles()[file]);
+  const std::string_view path = debug_module->map->GetFile(file);
+  if (path.empty()) {
+    return false;
+  }
+  const absl::Span<const std::string> lines = source_files_->GetLines(path);
   if (lines.empty()) {
     return false;
   }
@@ -243,7 +251,7 @@ absl::StatusOr<DebugLocation> CodeView::GetSelectedLocation() const {
 
   // The file is named by its name, or with as many of its folders as it takes
   // to name only it.
-  const std::string_view path = map_->GetFiles()[file_];
+  const std::string_view path = map_->GetFile(file_);
   std::string_view name = gb::RemoveFolder(path);
   while (true) {
     const DebugLine line = {.module = module_name_,
@@ -293,7 +301,7 @@ absl::Span<const std::string> CodeView::GetLines() const {
   if (content_ != Content::kSource) {
     return {};
   }
-  return source_files_->GetLines(map_->GetFiles()[file_]);
+  return source_files_->GetLines(map_->GetFile(file_));
 }
 
 void CodeView::ReadLineCode(const DebugModule& module) {
@@ -341,25 +349,34 @@ void CodeView::Update() {
     read_.reset();
     Changed();
   }
-  ReadModules();
-  ReadLines();
+
+  // The rest is read again only once the debugger or the source files say it
+  // changed, so a frame in which nothing did costs a few compares.
+  if (const int64_t stamp = debugger_->GetModulesStamp();
+      stamp != modules_stamp_) {
+    modules_stamp_ = stamp;
+    ReadModules();
+  }
+  if (source_files_ != nullptr) {
+    if (const int64_t stamp = source_files_->GetStamp();
+        stamp != files_stamp_) {
+      files_stamp_ = stamp;
+      ReadLines();
+    }
+  }
+  if (const int64_t stamp = debugger_->GetBreakpointsStamp();
+      stamp != breakpoints_stamp_) {
+    breakpoints_stamp_ = stamp;
+    ReadBreakpoints();
+  }
+
+  // Disassembly compares what it last read for with the stop, the selection,
+  // and the size, and reads memory only when one differs.
   ReadDisassembly();
-  ReadBreakpoints();
 }
 
 void CodeView::ReadModules() {
-  // A module added, removed, or given a map may change what the view shows,
-  // and the host reads every source file again then.
-  std::vector<ModuleMap> modules;
-  for (const int id : debugger_->GetModuleIds()) {
-    const DebugModule* const module = debugger_->GetModule(id);
-    modules.push_back(
-        {.id = id, .segments = module->segments, .map = module->map});
-  }
-  if (modules == modules_) {
-    return;
-  }
-  modules_ = std::move(modules);
+  // A module added, removed, or given a map may change what the view shows.
   Changed();
 
   // Code with no source may have it now. Disassembly is kept otherwise.
@@ -395,11 +412,13 @@ void CodeView::ReadLines() {
     ShowSourceGone();
     return;
   }
+
+  // The file may have changed, whether or not its lines did in number.
   const DebugModule* const module = debugger_->GetModule(module_);
   if (module != nullptr && lines.size() != line_code_.size()) {
     ReadLineCode(*module);
-    Changed();
   }
+  Changed();
 }
 
 void CodeView::ReadDisassembly() {
@@ -768,7 +787,7 @@ std::string CodeView::GetMarks(absl::Span<const LineCode> code) const {
 std::string CodeView::GetTitle() const {
   if (content_ == Content::kSource) {
     return absl::StrCat(FormatModuleName(module_name_), " ",
-                        gb::RemoveFolder(map_->GetFiles()[file_]));
+                        gb::RemoveFolder(map_->GetFile(file_)));
   }
   const std::optional<DebugAddressInfo> info =
       debugger_->FindAddress(selected_address_);

@@ -103,27 +103,27 @@ std::vector<std::string> RegistersView::GetLines(bool wide) const {
     for (int index = first; index < first + per_row; ++index) {
       const int reg = kRegisters[index];
       if (index != first) {
-        row += "  ";
+        absl::StrAppend(&row, "  ");
       }
       absl::StrAppend(&row, CpuCore::GetWordRegName(reg), " ");
       if (shown_.registers.has_value()) {
         absl::StrAppendFormat(&row, "%04X", (*shown_.registers)[reg]);
       } else {
-        row += "????";
+        absl::StrAppend(&row, "????");
       }
     }
     lines.push_back(std::move(row));
   }
   if (!shown_.registers.has_value()) {
     lines.push_back("ST ????  ???????");
-    lines.push_back("Banks C? S? D? E?");
+    lines.push_back("MB C:? S:? D:? E:?");
     return lines;
   }
   const uint16_t st = (*shown_.registers)[CpuCore::ST];
   lines.push_back(absl::StrFormat("ST %04X  %s", st, FormatFlags(st)));
   const CpuCore::Banks banks =
       CpuCore::Banks::FromWord((*shown_.registers)[CpuCore::MB]);
-  lines.push_back(absl::StrFormat("Banks C%X S%X D%X E%X", banks.code,
+  lines.push_back(absl::StrFormat("MB C:%X S:%X D:%X E:%X", banks.code,
                                   banks.stack, banks.data, banks.extra));
   return lines;
 }
