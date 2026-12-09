@@ -79,21 +79,6 @@ class CodeView final : public View {
   // What the view shows.
   enum class Content { kNothing, kSource, kNoSource };
 
-  // The words a source line wrote: one of its statements, from `begin` up to
-  // `end` in `bank`. `starts` is set where the statement is the first the line
-  // wrote at that place (not ProgramMap::Statement::continues).
-  struct LineCode {
-    int bank = 0;
-    int begin = 0;
-    int end = 0;  // Exclusive, so up to 64 Ki.
-    bool starts = false;
-
-    bool Contains(DebugAddress address) const {
-      return address.bank == bank && address.address >= begin &&
-             address.address < end;
-    }
-  };
-
   // A breakpoint's address, and whether the breakpoint is enabled.
   struct BreakpointMark {
     DebugAddress address;
@@ -121,9 +106,8 @@ class CodeView final : public View {
   // file doesn't read.
   absl::Span<const std::string> GetLines() const;
 
-  // Reads which words each line of the file shown, of `module`, wrote, keeping
-  // the selected line in the file.
-  void ReadLineCode(const DebugModule& module);
+  // Returns the code line `line` of the file shown wrote, or none.
+  absl::Span<const DebugCode> GetLineCode(int line) const;
 
   // Shows the core's next instruction if the target is stopped, or else
   // nothing, as the source shown is gone.
@@ -143,7 +127,7 @@ class CodeView final : public View {
 
   // Returns the marks of a line that wrote `code`, and the space after them:
   // the breakpoint's mark and the arrow, each a cell, or a space.
-  std::string GetMarks(absl::Span<const LineCode> code) const;
+  std::string GetMarks(absl::Span<const DebugCode> code) const;
 
   // Returns the first line of the view's text.
   std::string GetTitle() const;
@@ -159,13 +143,14 @@ class CodeView final : public View {
   // In source, the module's id, its name, and its map as it was when the file
   // was shown, which is kept so the view stays valid if the module is removed
   // or given another map, until Update reads it. Then the file, the selected
-  // line, and what each line wrote.
+  // line, and the code each line wrote (Debugger::GetLineRanges), which is
+  // read again when the modules change.
   int module_ = -1;
   std::string module_name_;
   std::shared_ptr<const ProgramMap> map_;
   int file_ = -1;
   int selected_line_ = 0;
-  std::vector<std::vector<LineCode>> line_code_;
+  std::vector<std::vector<DebugCode>> line_code_;
 
   // Without source, the address shown.
   DebugAddress selected_address_;
