@@ -74,7 +74,6 @@ const DebugInstruction* FindInstruction(
   return nullptr;
 }
 
-// Returns the address `offset` words into `segment`.
 }  // namespace
 
 CodeView::CodeView(const DebugTarget* target, const Debugger* debugger,
