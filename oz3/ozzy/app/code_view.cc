@@ -56,7 +56,6 @@ std::string ExpandTabs(std::string_view line) {
   return text;
 }
 
-// Returns the address `offset` words into `segment`.
 }  // namespace
 
 CodeView::CodeView(const DebugTarget* target, const Debugger* debugger,
