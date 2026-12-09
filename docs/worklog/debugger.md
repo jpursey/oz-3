@@ -1123,8 +1123,11 @@ What follows from it:
   `DebuggerViews` owns, and each view is given at its construction and reads
   at its `Update`: the Ozzy's state, off, running, or stopped in the debugger
   (the only state with the debugger and the processor), and the current core.
-  What a view keeps of an earlier stop is its own. `DebuggerViews` is given
-  the Ozzy's power and stops in four calls, which set it:
+  What a view keeps of an earlier stop is its own. The code view is also given
+  the host's debugger, for its modules, maps, and breakpoints, and the host's
+  `SourceFiles`, as its source needs no stop: only its disassembly and its
+  next instruction read the target's processor. `DebuggerViews` is given the
+  Ozzy's power and stops in four calls, which set it:
   - `SetRunning()`, from `OnState` as it powers the host on: the Ozzy is
     running, with no stop yet.
   - `Show(debugger, processor, core)`, from `BreakState` as it enters: opens
@@ -1704,6 +1707,42 @@ Depends on: CL32.
   module, and in a module whose name isn't printable; `DebugCode::Contains` at
   the end of a bank; stepping by instructions of one and two words, past the end
   of a bank, over words that are no instruction, and for a core with no syntax.
+
+### CL27 [x] ozzy/app: The code view
+
+Depends on: CL20, CL24, CL32, CL35.
+
+- `CodeView`, reading a `DebugTarget` for the Ozzy's state and the current core,
+  and the host's `Debugger` (modules, maps, and breakpoints) and `SourceFiles`
+  for the rest. It shows a module's source where its map and file allow, whether
+  the Ozzy is stopped or running, with the next instruction marked while stopped
+  and each line's breakpoints, enabled or disabled. Code with no source is one
+  line saying so (`No source at 0:2000.`), and with nothing to show, `The Ozzy
+  isn't stopped.`, faint. It shows the next instruction, an address, or a file's
+  line when asked (`ShowNextInstruction`, `ShowAddress`, and `ShowFile`), and
+  selects it. Source whose module goes, or gets a new map, or whose file no
+  longer reads, gives way to the next instruction, or to nothing. Off, it drops
+  everything it shows at its own `Update`, as a restart powers the Ozzy on again
+  before the view set next updates it. It keeps the code each line wrote, from
+  `Debugger::GetLineRanges` (CL35), with the modules stamp it was read at,
+  reading it again only for another file or once the modules change, so a step
+  in the same file doesn't. It reads the modules, the source files, and the
+  breakpoints again only when their stamps change (CL32), so a frame in which
+  nothing did costs it a few compares. Source tabs stop every 4 cells. Nothing
+  constructs it outside its tests until CL13.
+
+**Verify**
+- Standard checks.
+- Unit tests, with `view_testing.h`: the text at a stop with source, without a
+  map, and without source files; breakpoints enabled and disabled; an address
+  and a file shown; source while the Ozzy runs and with no stop; a module with a
+  new map or removed; source read again when the modules change; a file read
+  again shorter, keeping the selection in it; a stop in the same file, and one
+  after its module moved; a file that no longer reads; an Update that changes
+  nothing unless the modules, the files, or the breakpoints did; tabs after text
+  and after a two-byte character; and off, running before a stop, stopped,
+  running on, off after a stop (dropped), and a restart (off and running with
+  only the view's own Update between).
 
 ### CL13 [ ] ozzy/app, manual: The code view
 
