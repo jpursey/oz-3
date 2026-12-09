@@ -549,6 +549,16 @@ TEST_F(CodeViewTest, SourceReadAgainWhenTheModulesChange) {
   EXPECT_THAT(GetText(), Contains("        ; Loops on."));
 }
 
+TEST_F(CodeViewTest, DisassemblyGivesWayToSourceOnceItsFileReads) {
+  Start();
+  ASSERT_TRUE(file_system_.DeleteFile("mem:/main.oza"));
+  RunTo("[MAIN]");
+  EXPECT_THAT(GetText(), Contains("\"TEST\" disassembly"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/main.oza", kMainSource));
+  source_files_.ForgetFiles();
+  EXPECT_THAT(GetText(), Contains("\"TEST\" main.oza"));
+}
+
 TEST_F(CodeViewTest, FileThatNoLongerReads) {
   Start();
   RunTo("[MAIN]");
