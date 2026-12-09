@@ -32,11 +32,10 @@ namespace {
 using ::testing::Each;
 using ::testing::ElementsAre;
 
-// A view the set's focus is on, which takes keys.
+// A view the set's focus is on.
 class FocusView final : public View {
  public:
   FocusView() : View("focus") {}
-  bool TakesKeys() const override { return true; }
 
  protected:
   void LayOutText(TextContent&) const override {}

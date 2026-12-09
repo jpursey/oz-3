@@ -432,12 +432,12 @@ TEST(ViewSetTest, ViewInATabbedAreaHasFocusWhetherOrNotItTakesKeys) {
                 /*takes_keys=*/false);
   TestView right("right", ViewArea::kRight, ViewInput::kFocused,
                  /*takes_keys=*/false);
-  TestView log("log");
-  TestView memory("memory");
+  TestView log("log", ViewArea::kBottom, ViewInput::kFocused,
+               /*takes_keys=*/false);
+  TestView memory("memory", ViewArea::kBottom, ViewInput::kFocused,
+                  /*takes_keys=*/false);
   TestView footer("footer", ViewArea::kFooter, ViewInput::kFocused,
                   /*takes_keys=*/false);
-  log.SetTakesKeys(false);
-  memory.SetTakesKeys(false);
   ViewRegistration main_reg = main.AddTo(views);
   ViewRegistration header_reg = header.AddTo(views);
   ViewRegistration left_reg = left.AddTo(views);

@@ -402,7 +402,7 @@ TEST_F(MemoryViewTest, RunningOnKeepsTheStopFaint) {
   in_set.Changed();
 
   // Running on, the lines stay as they were, faint, though memory changes, and
-  // it takes no keys.
+  // its keys do nothing.
   ShowEndStop(view);
   EXPECT_TRUE(in_set.Changed());
   GetMem(1, 0x2000, 1)[0] = 0x1234;
@@ -411,7 +411,6 @@ TEST_F(MemoryViewTest, RunningOnKeepsTheStopFaint) {
   EXPECT_EQ(GetText(view, 3), stopped);
   EXPECT_THAT(GetAttributes(view, {.columns = 80, .rows = 3}),
               Each(kTextFaint));
-  EXPECT_FALSE(view.TakesKeys());
   EXPECT_FALSE(view.HandleKey(kKeyDown));
   EXPECT_EQ(GetAddressText(view), "1:2000");
 
@@ -420,7 +419,7 @@ TEST_F(MemoryViewTest, RunningOnKeepsTheStopFaint) {
   EXPECT_TRUE(in_set.Changed());
   EXPECT_THAT(GetText(view, 1)[0], StartsWith("1:2000  1234 "));
   EXPECT_THAT(GetAttributes(view, {.columns = 8, .rows = 1}), Each(0));
-  EXPECT_TRUE(view.TakesKeys());
+  EXPECT_TRUE(view.HandleKey(kKeyDown));
 }
 
 TEST_F(MemoryViewTest, RunningOnBeforeItWasDrawnKeepsTheStop) {

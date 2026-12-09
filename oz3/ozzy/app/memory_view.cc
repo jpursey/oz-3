@@ -121,7 +121,6 @@ void MemoryView::SetLines(Lines lines) {
 }
 
 bool MemoryView::HandleKey(uint16_t key) {
-  // The keys do nothing unless the target is stopped.
   if (target_->GetState() != DebugTarget::State::kStopped) {
     return false;
   }
