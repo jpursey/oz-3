@@ -373,6 +373,8 @@ class TerminalFrontendDebuggerTest : public TerminalFrontendPanelTest {
     EXPECT_TRUE(host.ok()) << host.status();
     if (host.ok()) {
       host_ = *std::move(host);
+      debugger_views_ = std::make_unique<DebuggerViews>(
+          &set_, &commands_, host_->GetDebugger(), host_->GetSourceFiles());
     }
   }
 
@@ -391,8 +393,8 @@ class TerminalFrontendDebuggerTest : public TerminalFrontendPanelTest {
     host_->Run(kBootTime);
     machine_.Attach(host_->GetOzzy());
     attached_ = true;
-    debugger_views_.Show(host_->GetDebugger(), host_->GetOzzy()->GetProcessor(),
-                         0);
+    debugger_views_->Show(host_->GetDebugger(),
+                          host_->GetOzzy()->GetProcessor(), 0);
     OpenPanel();
     set_.Update();
   }
@@ -411,7 +413,7 @@ class TerminalFrontendDebuggerTest : public TerminalFrontendPanelTest {
   gb::Context context_;
   std::unique_ptr<OzzyHost> host_;
   CommandRegistry commands_;
-  DebuggerViews debugger_views_{&set_, &commands_};
+  std::unique_ptr<DebuggerViews> debugger_views_;
   bool attached_ = false;
 };
 
