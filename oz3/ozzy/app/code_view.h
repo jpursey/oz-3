@@ -184,6 +184,10 @@ class CodeView final : public View {
   // way down.
   int GetTopLine(int rows) const;
 
+  // Returns whether the code shown moves, showing code with no source as
+  // disassembly at a stop first: source always, and disassembly at a stop.
+  bool ReadyToMove();
+
   // Moves the selected line by `lines`, back if negative, and the top line
   // with it by `scroll`, in `rows` rows. Disassembly moves only at a stop.
   void MoveSource(int lines, int scroll, int rows);
@@ -193,7 +197,8 @@ class CodeView final : public View {
   void GoToEnd(bool end);
 
   // Goes to the previous or next source file of the module that reads.
-  void GoToFile(bool next);
+  // Returns whether it did.
+  bool GoToFile(bool next);
 
   // Switches between the source and the disassembly at the selected line.
   // Returns whether it did.
@@ -207,7 +212,7 @@ class CodeView final : public View {
   bool ResolvesTo(const DebugLocation& location, DebugAddress address) const;
 
   // Returns the address `count` instructions after `address`, or before it if
-  // negative, which needs a stop to step forward.
+  // negative, which needs a stop.
   DebugAddress StepAddress(DebugAddress address, int count) const;
 
   // Returns the address of the instruction before the one at `address`: the
@@ -245,8 +250,9 @@ class CodeView final : public View {
 
   // In disassembly, or without source, the address shown. In disassembly, the
   // top instruction too, and the instructions last read, at a stop, which are
-  // faint while the Ozzy runs. The top keeps the selected one in view, a third
-  // of the way down when it moves out.
+  // faint while the Ozzy runs. The top keeps the selected one in view: a third
+  // of the way down when it is shown out of view, and at the top or the
+  // bottom when a key moves it out.
   DebugAddress selected_address_;
   DebugAddress top_address_;
   std::vector<DebugInstruction> instructions_;

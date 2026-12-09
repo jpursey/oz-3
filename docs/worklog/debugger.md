@@ -1724,8 +1724,8 @@ Depends on: CL20, CL24, CL32, CL35.
 - Unit tests, with `view_testing.h`: the text at a stop with source, without a
   map, and without source files; breakpoints enabled and disabled; an address
   and a file shown; source while the Ozzy runs and with no stop; a module with a
-  new map or removed; source read again when the modules change; a file that no
-  longer reads; an Update that changes nothing unless the modules, the files, or
+  new map or removed; source read again when the modules change; a file read
+  again shorter, keeping the selection in it; a file that no longer reads; an Update that changes nothing unless the modules, the files, or
   the breakpoints did; tabs after text and after a two-byte character; and off,
   running before a stop, stopped, running on, off after a stop (dropped), and a
   restart (off and running with only the view's own Update between).
@@ -1745,8 +1745,8 @@ Depends on: CL27, CL35.
   statement's, from `Debugger::FindStatementStart`, CL35), however the words
   before it decode, stepping back a statement at a time and checking each step
   from the instructions' sizes alone (`Debugger::StepInstructions`, CL35), so
-  only the rows shown are disassembled. A module change gives disassembly its
-  source if it has some now.
+  only the rows shown are disassembled. A module change, or a file that reads,
+  gives disassembly its source if it has some now.
 
 **Verify**
 - Standard checks.
@@ -1755,8 +1755,8 @@ Depends on: CL27, CL35.
   before the next instruction; a bank that is no memory bank's; an address
   with no source; faint while running on, read again at the next stop, and
   gone off and across a restart; none before a stop; giving way to source
-  when its module gets a map; no source while the Ozzy runs, following the
-  modules.
+  when its module gets a map, and when its file reads; no source while the
+  Ozzy runs, following the modules.
 
 ### CL29 [x] ozzy/app: The code view's keys
 
@@ -1783,8 +1783,11 @@ Depends on: CL28, CL35.
 - Standard checks.
 - Unit tests, with `view_testing.h`: scrolling through source and disassembly,
   by lines, pages, and to the start and end; Home; moving between a module's
-  files; switching to disassembly and back; the keys while the Ozzy runs, before
-  a stop and after one, and none off; the selected location at a source line, a
+  files, and none past the first or last; switching to disassembly and back;
+  the keys while the Ozzy runs, before a stop and after one, and none off; a
+  key that does nothing leaving code with no source; a line shown out of view
+  of a page's top, and another then shown in view of it, a third of the way
+  down; the selected location at a source line, a
   label, and an address, in several places, and of a file named by part of its
   path, or by its whole path where no part of it names it alone.
 
