@@ -1683,6 +1683,10 @@ Depends on: CL32.
   map before giving it to a module (`module map`, and the maps it finds for the
   debug port's modules), so a map that doesn't fit is an error to the user, or
   passed over for the next that fits, not a module refused.
+- `GetRelativeLocation(debugger, address)` (`debug_text.h`): the location
+  `FormatAddress` writes, as a location (a label and an offset, a segment and an
+  offset, or the address where no module holds it or its name isn't printable),
+  for the code view's selected location; `FormatAddress` writes it.
 
 **Verify**
 - Standard checks.
@@ -1693,7 +1697,9 @@ Depends on: CL32.
   that isn't there; a map fitting a module's segments, and not with too few
   segments or a segment too small; a module whose map doesn't fit refused; in
   the host, `SetModuleMap` failing for a map larger than the module, leaving its
-  map, and a debug port module whose only map is larger added without one;
+  map, and a debug port module whose only map is larger added without one; a
+  relative location at a label, at a segment offset, in no module, and in a
+  module whose name isn't printable;
   `DebugCode::Contains` at the end of a bank; stepping by instructions of one
   and two words, past the end of a bank, over words that are no instruction, and
   for a core with no syntax.
@@ -1707,17 +1713,19 @@ Depends on: CL20, CL24, CL32, CL35.
   for the rest. It shows a module's source where its map and file allow, whether
   the Ozzy is stopped or running, with the next instruction marked while stopped
   and each line's breakpoints, enabled or disabled. Code with no source is one
-  line saying so (`No source at 0:2000.`), and with nothing to show,
-  `The Ozzy isn't stopped.`, faint. It shows the next instruction, an address,
-  or a file's line when asked (`ShowNextInstruction`, `ShowAddress`, and
-  `ShowFile`), and selects it. Source whose module goes, or gets a new map, or
-  whose file no longer reads, gives way to the next instruction, or to nothing.
-  Off, it drops everything it shows at its own `Update`, as a restart powers the
-  Ozzy on again before the view set next updates it. It keeps the code each
-  line wrote, from `Debugger::GetLineRanges` (CL35). It reads the modules, the
-  source files, and the breakpoints again only when their stamps change (CL32),
-  so a frame in which nothing did costs it a few compares. Source tabs stop
-  every 4 cells. Nothing constructs it outside its tests until CL13.
+  line saying so (`No source at 0:2000.`), and with nothing to show, `The Ozzy
+  isn't stopped.`, faint. It shows the next instruction, an address, or a file's
+  line when asked (`ShowNextInstruction`, `ShowAddress`, and `ShowFile`), and
+  selects it. Source whose module goes, or gets a new map, or whose file no
+  longer reads, gives way to the next instruction, or to nothing. Off, it drops
+  everything it shows at its own `Update`, as a restart powers the Ozzy on again
+  before the view set next updates it. It keeps the code each line wrote, from
+  `Debugger::GetLineRanges` (CL35), with the modules stamp it was read at,
+  reading it again only for another file or once the modules change, so a step
+  in the same file doesn't. It reads the modules, the source files, and the
+  breakpoints again only when their stamps change (CL32), so a frame in which
+  nothing did costs it a few compares. Source tabs stop every 4 cells. Nothing
+  constructs it outside its tests until CL13.
 
 **Verify**
 - Standard checks.
@@ -1725,10 +1733,12 @@ Depends on: CL20, CL24, CL32, CL35.
   map, and without source files; breakpoints enabled and disabled; an address
   and a file shown; source while the Ozzy runs and with no stop; a module with a
   new map or removed; source read again when the modules change; a file read
-  again shorter, keeping the selection in it; a file that no longer reads; an Update that changes nothing unless the modules, the files, or
-  the breakpoints did; tabs after text and after a two-byte character; and off,
-  running before a stop, stopped, running on, off after a stop (dropped), and a
-  restart (off and running with only the view's own Update between).
+  again shorter, keeping the selection in it; a stop in the same file, and one
+  after its module moved; a file that no longer reads; an Update that changes
+  nothing unless the modules, the files, or the breakpoints did; tabs after text
+  and after a two-byte character; and off, running before a stop, stopped,
+  running on, off after a stop (dropped), and a restart (off and running with
+  only the view's own Update between).
 
 ### CL28 [x] ozzy/app: The code view's disassembly
 
@@ -1775,21 +1785,24 @@ Depends on: CL28, CL35.
 - `GetSelectedLocation`: the selected line as a location, for `bp toggle` and
   `bp switch` (CL17), as relative as the view can write it, with its module's
   name: the source line (its file named by as much of its path as names it
-  alone), the nearest label and an offset, or the address, which it also is
-  where a relative location is in other places too. A source line with no code
-  at or after it in its file is no location.
+  alone), in disassembly the address relative to its module as
+  `GetRelativeLocation` (CL35) gives it, the nearest label and an offset or its
+  segment and offset, or the address, which it also is where no module holds it,
+  its module's name isn't printable, or a relative location is in other places
+  too. A source line with no code at or after it in its file is no location.
 
 **Verify**
 - Standard checks.
 - Unit tests, with `view_testing.h`: scrolling through source and disassembly,
   by lines, pages, and to the start and end; Home; moving between a module's
-  files, and none past the first or last; switching to disassembly and back;
-  the keys while the Ozzy runs, before a stop and after one, and none off; a
-  key that does nothing leaving code with no source; a line shown out of view
-  of a page's top, and another then shown in view of it, a third of the way
-  down; the selected location at a source line, a
-  label, and an address, in several places, and of a file named by part of its
-  path, or by its whole path where no part of it names it alone.
+  files, and none past the first or last; switching to disassembly and back; the
+  keys while the Ozzy runs, before a stop and after one, and none off; a key
+  that does nothing leaving code with no source; a line shown out of view of a
+  page's top, and another then shown in view of it, a third of the way down; the
+  selected location at a source line, a label, a segment offset, and an address,
+  in several places, and in a module whose name isn't printable, and of a file
+  named by part of its path, or by its whole path where no part of it names it
+  alone.
 
 ### CL13 [x] ozzy/app, manual: The code view in the debugger
 

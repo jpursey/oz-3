@@ -343,7 +343,8 @@ absl::Status Debugger::ValidateModule(const DebugModule& module) const {
   if (module.map == nullptr) {
     return absl::OkStatus();
   }
-  if (absl::Status status = ValidateModuleMap(*module.map, module.segments);
+  if (const absl::Status status =
+          ValidateModuleMap(*module.map, module.segments);
       !status.ok()) {
     return absl::InvalidArgumentError(absl::StrCat(
         "Module ", module.name, "'s map doesn't fit it: ", status.message()));
