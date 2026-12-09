@@ -461,7 +461,10 @@ TEST_F(BreakStateTest, MemoryIsFaintAndItsKeysDoNothingWhileTheOzzyRuns) {
   EXPECT_THAT(GetRowAttributes(text, 0), Each(kTextFaint));
 
   // F6 reaches it, as it does every view in the bottom, and its keys do
-  // nothing.
+  // nothing. The Ozzy running on has focus, from the stop.
+  panel_.HandleKeys({});
+  EXPECT_EQ(views->GetFocusArea(), ViewArea::kMain);
+  panel_.HandleKeys({.typed = {kKeyF6}});
   EXPECT_EQ(GetFocus(), "prompt");
   panel_.HandleKeys({.typed = {kKeyF6}});
   EXPECT_EQ(GetFocus(), "registers");
@@ -471,7 +474,9 @@ TEST_F(BreakStateTest, MemoryIsFaintAndItsKeysDoNothingWhileTheOzzyRuns) {
   views->Update();
   EXPECT_EQ(GetRowText(memory->GetText({.columns = 8, .rows = 1}), 0), row);
 
-  // So the bottom's tabs can be selected from it.
+  // So the bottom's tabs can be selected from it, with the log's shown too.
+  views->SetShown(panel_.GetLog(), true);
+  ASSERT_EQ(GetFocus(), "memory");
   panel_.HandleKeys({.typed = {kKeyPageUp | kKeyCtrl}});
   EXPECT_EQ(views->GetSelectedTab(ViewArea::kBottom), "Log");
   EXPECT_EQ(GetFocus(), "log");

@@ -1642,11 +1642,12 @@ TEST_F(OzzyAppTest, FocusPassesOverTheMachineWhileStopped) {
   AddFrame({kKeyF6 | kKeyShift});
   EXPECT_EQ(RunAppForFrames({}), 0);
 
-  // The log and the prompt take keys, and the machine and the registers don't.
+  // The prompt takes keys, and the registers and the log, in the right and the
+  // bottom, can always have focus, but the stopped machine takes no keys.
   EXPECT_EQ(GetFrame(0).focus_area, ViewArea::kFooter);
-  EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kBottom);
-  EXPECT_EQ(GetFrame(2).focus_area, ViewArea::kFooter);
-  EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kBottom);
+  EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kRight);
+  EXPECT_EQ(GetFrame(2).focus_area, ViewArea::kBottom);
+  EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kRight);
   EXPECT_EQ(GetFrame(4).focus_area, ViewArea::kFooter);
 }
 
