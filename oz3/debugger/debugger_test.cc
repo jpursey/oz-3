@@ -5,6 +5,7 @@
 
 #include "oz3/debugger/debugger.h"
 
+#include <cstdint>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -41,6 +42,13 @@ class OtherTrapHandler final : public TrapHandler {
   }
 };
 
+// Returns whether `stamp` differs from `*last`, and sets `*last` to it.
+bool Changed(int64_t* last, int64_t stamp) {
+  const bool changed = stamp != *last;
+  *last = stamp;
+  return changed;
+}
+
 class DebuggerTest : public DebuggerTestBase {
  protected:
   // Loads `program`, which must load, and returns it as a module named `name`,
@@ -56,6 +64,17 @@ class DebuggerTest : public DebuggerTestBase {
             .segments = {{.bank = bank, .address = address, .size = size}}};
   }
 
+  // Returns whether the debugger's modules stamp changed since the last call.
+  bool ModulesChanged() {
+    return Changed(&modules_stamp_, debugger_.GetModulesStamp());
+  }
+
+  // Returns whether the debugger's breakpoints stamp changed since the last
+  // call.
+  bool BreakpointsChanged() {
+    return Changed(&breakpoints_stamp_, debugger_.GetBreakpointsStamp());
+  }
+
   // Returns the addresses `location` resolves to, which must resolve.
   std::vector<DebugAddress> Resolve(const DebugLocation& location) {
     absl::StatusOr<std::vector<DebugAddress>> addresses =
@@ -63,6 +82,9 @@ class DebuggerTest : public DebuggerTestBase {
     EXPECT_TRUE(addresses.ok()) << addresses.status();
     return addresses.value_or(std::vector<DebugAddress>{});
   }
+
+  int64_t modules_stamp_ = 0;
+  int64_t breakpoints_stamp_ = 0;
 };
 
 //==============================================================================
@@ -107,6 +129,58 @@ TEST_F(DebuggerTest, DetachRemovesModules) {
   // It can attach again, and starts with no modules.
   Attach();
   EXPECT_THAT(debugger_.GetModuleIds(), IsEmpty());
+}
+
+TEST_F(DebuggerTest, ModulesStampChangesWithTheModules) {
+  Attach();
+  ASSERT_TRUE(debugger_.AddModule(1, Module("A", 0, 0x1000, 0x100)).ok());
+  EXPECT_TRUE(ModulesChanged());
+  ASSERT_TRUE(debugger_.AddModule(1, Module("A", 0, 0x2000, 0x100)).ok());
+  EXPECT_TRUE(ModulesChanged());
+  EXPECT_FALSE(debugger_.AddModule(2, Module("B", 99, 0, 1)).ok());
+  EXPECT_FALSE(ModulesChanged());
+  debugger_.RemoveModule(2);
+  EXPECT_FALSE(ModulesChanged());
+  debugger_.RemoveModule(1);
+  EXPECT_TRUE(ModulesChanged());
+
+  // Detaching drops the modules, if there are any.
+  debugger_.Detach();
+  EXPECT_FALSE(ModulesChanged());
+  Attach();
+  ASSERT_TRUE(debugger_.AddModule(1, Module("A", 0, 0x1000, 0x100)).ok());
+  ModulesChanged();
+  debugger_.Detach();
+  EXPECT_TRUE(ModulesChanged());
+}
+
+TEST_F(DebuggerTest, BreakpointsStampChangesWithTheBreakpoints) {
+  Attach();
+  const DebugLocation pending =
+      DebugSegmentOffset{.module = "A", .segment = 0, .offset = 1};
+  const absl::StatusOr<int> id = debugger_.AddBreakpoint(pending);
+  ASSERT_TRUE(id.ok()) << id.status();
+  EXPECT_TRUE(BreakpointsChanged());
+  EXPECT_TRUE(debugger_.EnableBreakpoint(*id, false));
+  EXPECT_TRUE(BreakpointsChanged());
+  EXPECT_TRUE(debugger_.EnableBreakpoint(*id, false));
+  EXPECT_FALSE(BreakpointsChanged());
+  EXPECT_TRUE(debugger_.EnableBreakpoint(*id, true));
+  EXPECT_TRUE(BreakpointsChanged());
+
+  // A module that resolves it changes its addresses, and one that doesn't
+  // changes nothing.
+  ASSERT_TRUE(debugger_.AddModule(1, Module("B", 0, 0x2000, 0x100)).ok());
+  EXPECT_FALSE(BreakpointsChanged());
+  ASSERT_TRUE(debugger_.AddModule(2, Module("A", 0, 0x1000, 0x100)).ok());
+  EXPECT_TRUE(BreakpointsChanged());
+  debugger_.RemoveModule(2);
+  EXPECT_TRUE(BreakpointsChanged());
+
+  EXPECT_FALSE(debugger_.RemoveBreakpoint(*id + 1));
+  EXPECT_FALSE(BreakpointsChanged());
+  EXPECT_TRUE(debugger_.RemoveBreakpoint(*id));
+  EXPECT_TRUE(BreakpointsChanged());
 }
 
 TEST_F(DebuggerTest, ProcessorDestroyedFirst) {

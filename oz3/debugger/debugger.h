@@ -222,6 +222,10 @@ class Debugger final : public TrapHandler {
   // segments, by bank and then address.
   std::vector<int> GetModuleIds() const;
 
+  // Returns a stamp that changes whenever a module is added, replaced, or
+  // removed, detaching included, so a reader can tell when to read them again.
+  int64_t GetModulesStamp() const { return modules_stamp_; }
+
   //----------------------------------------------------------------------------
   // Locations
   //----------------------------------------------------------------------------
@@ -281,6 +285,11 @@ class Debugger final : public TrapHandler {
   // Returns the ids of the breakpoints that resolved to `address`, enabled or
   // not, sorted.
   std::vector<int> FindBreakpoints(DebugAddress address) const;
+
+  // Returns a stamp that changes whenever a breakpoint is added, removed,
+  // enabled, or disabled, or the addresses it resolves to change, so a reader
+  // can tell when to read them again.
+  int64_t GetBreakpointsStamp() const { return breakpoints_stamp_; }
 
   //----------------------------------------------------------------------------
   // Execution
@@ -400,15 +409,16 @@ class Debugger final : public TrapHandler {
   // Returns the segment that holds `address`, or null if none does.
   const SegmentEntry* FindSegment(DebugAddress address) const;
 
-  // Rebuilds segments_ from modules_.
+  // Rebuilds segments_ from modules_, after the modules changed.
   void UpdateSegments();
 
   // Returns the word at `address` in `bank`, or 0 outside its memory.
   uint16_t ReadWord(int bank, uint16_t address) const;
 
   // Resolves every breakpoint again, rebuilds core_breakpoints_, and updates
-  // the cores' traps.
-  void UpdateBreakpoints();
+  // the cores' traps. A breakpoint whose addresses change, or `changed`, as
+  // when one is added, removed, enabled, or disabled, changes the stamp.
+  void UpdateBreakpoints(bool changed = false);
 
   // Sets the trap on each core that a breakpoint, step, or break can stop, and
   // clears it on the others.
@@ -436,10 +446,12 @@ class Debugger final : public TrapHandler {
   // stay valid until their own module changes.
   absl::node_hash_map<int, DebugModule> modules_;
   std::vector<SegmentEntry> segments_;  // Sorted by bank, then begin.
+  int64_t modules_stamp_ = 0;
 
   // By id. Kept through detaching and attaching again.
   absl::flat_hash_map<int, DebugBreakpoint> breakpoints_;
   int next_breakpoint_id_ = 1;
+  int64_t breakpoints_stamp_ = 0;
 
   // Each core's enabled breakpoints, sorted by address, with the lowest id at
   // each address, which a trap searches.

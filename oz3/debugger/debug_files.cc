@@ -88,6 +88,7 @@ SourceFiles::SourceFiles(gb::FileSystem* file_system,
 
 void SourceFiles::AddFile(std::string_view path, std::string_view text) {
   added_files_[path] = SplitLines(text);
+  ++stamp_;
 }
 
 absl::Span<const std::string> SourceFiles::GetLines(std::string_view path) {
@@ -119,7 +120,12 @@ absl::Span<const std::string> SourceFiles::GetLines(std::string_view path) {
   return it->second;
 }
 
-void SourceFiles::ForgetFiles() { files_.clear(); }
+void SourceFiles::ForgetFiles() {
+  if (!files_.empty()) {
+    files_.clear();
+    ++stamp_;
+  }
+}
 
 std::optional<std::vector<std::string>> SourceFiles::ReadLines(
     std::string_view path) {
