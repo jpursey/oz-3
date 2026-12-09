@@ -69,20 +69,37 @@ class MemoryViewTest : public ::testing::Test {
     processor_ = ozzy_->GetProcessor();
     debugger_.Attach(processor_,
                      {{.cores = kAllCores, .syntax = &GetDefaultSyntax()}});
-    program_ = AssembleTestProgram(kDataProgram);
-    ASSERT_NE(program_, nullptr);
     loader_ = std::make_unique<ProgramLoader>(processor_);
-    const ProgramLoader::Handle handle = loader_->Load(program_->GetProgram());
-    ASSERT_NE(handle, ProgramLoader::kInvalidHandle);
-    ASSERT_TRUE(
-        debugger_
-            .AddModule(1, MakeDebugModule(
-                              "TEST", program_->GetProgram(),
-                              *loader_->GetProgram(handle),
-                              std::make_shared<ProgramMap>(program_->GetMap())))
-            .ok());
-    const DebugSegment& segment = debugger_.GetModule(1)->segments[0];
-    start_ = {.bank = segment.bank, .address = segment.address};
+    start_ = AddModule(1, "TEST", kDataProgram);
+    ASSERT_FALSE(HasFailure());
+  }
+
+  // Assembles and loads `source`, and adds it to the debugger as module `id`,
+  // `name`. Returns its first segment's address, or adds a test failure.
+  DebugAddress AddModule(int id, std::string_view name,
+                         std::string_view source) {
+    const std::unique_ptr<AsmProgram>& program =
+        programs_.emplace_back(AssembleTestProgram(source));
+    if (program == nullptr) {
+      ADD_FAILURE() << "The program didn't assemble";
+      return {};
+    }
+    const ProgramLoader::Handle handle = loader_->Load(program->GetProgram());
+    if (handle == ProgramLoader::kInvalidHandle) {
+      ADD_FAILURE() << "The program didn't load";
+      return {};
+    }
+    if (!debugger_
+             .AddModule(id, MakeDebugModule(name, program->GetProgram(),
+                                            *loader_->GetProgram(handle),
+                                            std::make_shared<ProgramMap>(
+                                                program->GetMap())))
+             .ok()) {
+      ADD_FAILURE() << "The module wasn't added";
+      return {};
+    }
+    const DebugSegment& segment = debugger_.GetModule(id)->segments[0];
+    return {.bank = segment.bank, .address = segment.address};
   }
 
   // Sets the target stopped, as the processor is, and updates `view`.
@@ -144,6 +161,17 @@ class MemoryViewTest : public ::testing::Test {
     return GetTrimmedRows(view.GetText({.columns = 80, .rows = rows}));
   }
 
+  // Returns a line of the cells of the row `row` of `content`, a "_" for each
+  // underlined, without trailing spaces.
+  static std::string GetUnderlines(const TextContent& content, int row) {
+    std::string underlines;
+    for (const uint8_t attributes : GetRowAttributes(content, row)) {
+      underlines.push_back((attributes & kTextUnderline) != 0 ? '_' : ' ');
+    }
+    underlines.erase(underlines.find_last_not_of(' ') + 1);
+    return underlines;
+  }
+
   // Returns the address of the view's first row as text.
   static std::string GetAddressText(const MemoryView& view) {
     return FormatLocation(view.GetAddress());
@@ -152,7 +180,7 @@ class MemoryViewTest : public ::testing::Test {
   Debugger debugger_;
   std::unique_ptr<Ozzy> ozzy_;
   Processor* processor_ = nullptr;
-  std::unique_ptr<AsmProgram> program_;
+  std::vector<std::unique_ptr<AsmProgram>> programs_;
   std::unique_ptr<ProgramLoader> loader_;
   DebugAddress start_;  // The module's segment.
   DebugTarget target_;
@@ -286,17 +314,87 @@ TEST_F(MemoryViewTest, WordsCharactersAndLabels) {
                           bank, address + 16)));
 
   // Labels are faint, and so are the characters of bytes that aren't
-  // printable.
+  // printable. A word with a label is underlined, its digits and characters,
+  // once however many labels it has.
   const std::vector<uint8_t> label = GetRowAttributes(content, 0);
   EXPECT_THAT(absl::MakeConstSpan(label).first(rows[0].size()),
               Each(kTextFaint));
   EXPECT_THAT(absl::MakeConstSpan(label).subspan(rows[0].size()), Each(0));
+  EXPECT_EQ(GetUnderlines(content, 0), "");
+  EXPECT_EQ(GetUnderlines(content, 2),
+            //       0048 0065 006C 006C 006F 0000 6548 6C6C  H.e.l.l.o...Hell
+            "        ____                          ____       __          __");
+  EXPECT_EQ(GetUnderlines(content, 5),
+            //       006F 0000 FFFF 001F 2041 7E7F 0000 8020  o.......A .~.. .
+            "                  ____                               __");
+  EXPECT_EQ(GetUnderlines(content, 6), "");
   const std::vector<uint8_t> words = GetRowAttributes(content, 2);
-  EXPECT_THAT(absl::MakeConstSpan(words).first(49), Each(0));
-  EXPECT_THAT(
-      absl::MakeConstSpan(words).subspan(49, 16),
-      ElementsAre(0, kTextFaint, 0, kTextFaint, 0, kTextFaint, 0, kTextFaint, 0,
-                  kTextFaint, kTextFaint, kTextFaint, 0, 0, 0, 0));
+  EXPECT_THAT(absl::MakeConstSpan(words).first(8), Each(0));
+  EXPECT_THAT(absl::MakeConstSpan(words).subspan(8, 5),
+              ElementsAre(kTextUnderline, kTextUnderline, kTextUnderline,
+                          kTextUnderline, 0));
+  const uint8_t kFaintUnderline = kTextFaint | kTextUnderline;
+  EXPECT_THAT(absl::MakeConstSpan(words).subspan(49, 16),
+              ElementsAre(kTextUnderline, kFaintUnderline, 0, kTextFaint, 0,
+                          kTextFaint, 0, kTextFaint, 0, kTextFaint, kTextFaint,
+                          kTextFaint, kTextUnderline, kTextUnderline, 0, 0));
+}
+
+TEST_F(MemoryViewTest, LabelsOnTheLastWord) {
+  // From the word before the module, MAIN is the second word, and PACKED the
+  // last.
+  GetMem(start_.bank, start_.address - 1, 1)[0] = 0x3412;
+  MemoryView view(&target_);
+  ShowStopped(view);
+  view.MoveTo({.bank = start_.bank,
+               .address = static_cast<uint16_t>(start_.address - 1)});
+  const TextContent& content = view.GetText({.columns = 80, .rows = 3});
+  EXPECT_EQ(GetTrimmedRows(content)[2],
+            absl::StrFormat("%X:%04X  3412 0048 0065 006C 006C 006F 0000 6548  "
+                            ".4H.e.l.l.o...He",
+                            start_.bank, start_.address - 1));
+  EXPECT_EQ(
+      GetUnderlines(content, 2),
+      //       3412 0048 0065 006C 006C 006F 0000 6548  .4H.e.l.l.o...He
+      "             ____                          ____    __          __");
+}
+
+TEST_F(MemoryViewTest, LabelsOnWordsSideBySide) {
+  // The space between the words' digits isn't underlined, so each is a mark of
+  // its own.
+  const DebugAddress start = AddModule(2, "PAIR", R"---(
+    .STACK 0
+    FIRST:
+        .DW 4241h
+    SECOND:
+        .DW 4443h
+)---");
+  ASSERT_FALSE(HasFailure());
+  MemoryView view(&target_);
+  ShowStopped(view);
+  view.MoveTo(start);
+  const TextContent& content = view.GetText({.columns = 80, .rows = 3});
+  EXPECT_THAT(GetTrimmedRows(content)[2],
+              StartsWith(absl::StrFormat("%X:%04X  4241 4443 ", start.bank,
+                                         start.address)));
+  EXPECT_EQ(GetUnderlines(content, 2),
+            //       4241 4443 0000 0000 0000 0000 0000 0000  ABCD
+            "        ____ ____                                ____");
+}
+
+TEST_F(MemoryViewTest, RunningOnKeepsTheUnderlines) {
+  MemoryView view(&target_);
+  ShowStopped(view);
+  view.MoveTo(start_);
+  GetText(view, 3);
+  ShowEndStop(view);
+  const TextContent& content = view.GetText({.columns = 80, .rows = 3});
+  EXPECT_EQ(GetUnderlines(content, 2),
+            "        ____                          ____       __          __");
+  const std::vector<uint8_t> words = GetRowAttributes(content, 2);
+  EXPECT_EQ(words[8], kTextFaint | kTextUnderline);
+  EXPECT_EQ(words[12], kTextFaint);
+  EXPECT_EQ(words[49], kTextFaint | kTextUnderline);
 }
 
 TEST_F(MemoryViewTest, LabelsCutOffAtTheLastRow) {
