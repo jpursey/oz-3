@@ -85,7 +85,7 @@ std::vector<std::string> GetNoValueRows(std::string first) {
           "IP ????  SP ????  FP ????  MB ????",
           "BC ????  BS ????  BD ????  BE ????",
           "ST ????  ???????",
-          "Banks C? S? D? E?"};
+          "MB C:? S:? D:? E:?"};
 }
 
 // Tests of the registers view, of an Ozzy whose debugger has a module, "TEST",
@@ -226,7 +226,7 @@ TEST_F(RegistersViewTest, OffShowsNoValuesFaint) {
       ElementsAre("Core 0: off", "R0 ????  R1 ????", "R2 ????  R3 ????",
                   "R4 ????  R5 ????", "R6 ????  R7 ????", "IP ????  SP ????",
                   "FP ????  MB ????", "BC ????  BS ????", "BD ????  BE ????",
-                  "ST ????  ???????", "Banks C? S? D? E?"));
+                  "ST ????  ???????", "MB C:? S:? D:? E:?"));
 }
 
 TEST_F(RegistersViewTest, RunningBeforeAStopShowsNoValuesFaint) {
@@ -261,7 +261,7 @@ TEST_F(RegistersViewTest, StoppedFourToARow) {
           absl::StrFormat("BC %04X  BS %04X  BD %04X  BE %04X", r[CpuCore::BC],
                           r[CpuCore::BS], r[CpuCore::BD], r[CpuCore::BE]),
           "ST 0011  Z---I--",
-          absl::StrFormat("Banks C%X S%X D%X E%X", banks.code, banks.stack,
+          absl::StrFormat("MB C:%X S:%X D:%X E:%X", banks.code, banks.stack,
                           banks.data, banks.extra)));
   EXPECT_THAT(GetAttributes(view), Each(0));
 }
@@ -288,7 +288,7 @@ TEST_F(RegistersViewTest, StoppedTwoToARow) {
           absl::StrFormat("BC %04X  BS %04X", r[CpuCore::BC], r[CpuCore::BS]),
           absl::StrFormat("BD %04X  BE %04X", r[CpuCore::BD], r[CpuCore::BE]),
           "ST 0011  Z---I--",
-          absl::StrFormat("Banks C%X S%X D%X E%X", banks.code, banks.stack,
+          absl::StrFormat("MB C:%X S:%X D:%X E:%X", banks.code, banks.stack,
                           banks.data, banks.extra)));
 }
 
@@ -301,7 +301,7 @@ TEST_F(RegistersViewTest, LaysOutForItsSize) {
             (TextSize{.columns = RegistersView::kWideColumns, .rows = 7}));
   EXPECT_EQ(view.GetPreferredTextSize(
                 {.columns = RegistersView::kWideColumns - 1, .rows = 25}),
-            (TextSize{.columns = 17, .rows = 11}));
+            (TextSize{.columns = 18, .rows = 11}));
   EXPECT_EQ(view.GetPreferredTextSize({.columns = 10, .rows = 5}),
             (TextSize{.columns = 10, .rows = 5}));
   EXPECT_THAT(GetRows(view.GetText({.columns = 8, .rows = 3})),

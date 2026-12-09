@@ -113,6 +113,10 @@ class ProgramMap final {
   // Returns the paths of the source files, the main file first.
   absl::Span<const std::string> GetFiles() const { return files_; }
 
+  // Returns the path of source file `file` (an index into GetFiles()), or
+  // empty if the map has no such file.
+  std::string_view GetFile(int file) const;
+
   // Returns the segments' names, in the program's order.
   absl::Span<const std::string> GetSegments() const { return segments_; }
 
