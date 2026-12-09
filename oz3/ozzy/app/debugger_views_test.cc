@@ -178,10 +178,7 @@ TEST_F(DebuggerViewsTest, MemoryOnTheBottomShownAtFirst) {
   View* const memory = GetMemory();
   ASSERT_NE(memory, nullptr);
   EXPECT_EQ(views_.GetPlacement(memory),
-            (ViewPlacement{
-                .area = ViewArea::kBottom,
-                .tab = "Memory",
-                .between = ViewPlacement::InTab{.tab = "Log", .order = -1}}));
+            (ViewPlacement{.area = ViewArea::kBottom, .tab = "Memory"}));
   EXPECT_TRUE(views_.IsShown(memory));
   EXPECT_FALSE(views_.IsEnabled(memory));
 
@@ -224,10 +221,10 @@ TEST_F(DebuggerViewsTest, ShowMemoryOpensAndShowsItsTab) {
   EXPECT_EQ(GetRowText(memory->GetText({.columns = 8, .rows = 1}), 0),
             "0:1000  ");
 
-  // In the between layout, it is beside the focus view, in its tab.
+  // In the between layout too, it is in its own tab.
   views_.SetBottomLayout(ViewBottomLayout::kBetween);
-  EXPECT_THAT(views_.GetDrawnIn(ViewArea::kBottom),
-              ElementsAre(memory, &focus_));
+  EXPECT_THAT(views_.GetDrawnIn(ViewArea::kBottom), ElementsAre(memory));
+  EXPECT_THAT(views_.GetTabs(ViewArea::kBottom), ElementsAre("Log", "Memory"));
 }
 
 TEST_F(DebuggerViewsTest, OffDropsTheStopBeforeTheNextUpdate) {
