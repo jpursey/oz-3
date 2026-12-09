@@ -435,12 +435,12 @@ ST 0011  Z---I--
 MB C:2 S:2 D:2 E:0
 ```
 
-The **memory** view shows a bank's memory at a stop, 8 words a row, from an address: each row's address, its words in hexadecimal, and the words' bytes as characters, low byte first, as packed strings are, with a faint `.` for a byte that isn't printable ASCII (20h to 7Eh). So a string of a character a word reads `H.e.l.l.o.`, and a packed one `Hello.`. A word the bank has no memory for is `----`, and a page a device maps, such as the screen's, shows the bank's own words under the map, not the device's. A label in the map of the module that holds a word gets a faint line of its own above the word's row, with the word's address, and a faint `*` over the word's characters, unless the label is too long to leave a space before it. The word itself has a `>` before it in place of the space, once however many labels it has. `mem <location>` shows memory from a location (see below) at a stop, opening the debugger, showing the view, and selecting its tab; while the Ozzy runs, it says it needs a stop. The view keeps its address through stops. Like the registers, it keeps the last stop's memory, faint, while the Ozzy runs. Before the first stop, and once a restart or power off ends the Ozzy it showed, it says `The Ozzy isn't stopped.`, faint, and the next Ozzy's memory is shown from `0:0000` again.
+The **memory** view shows a bank's memory at a stop, 8 words a row, from an address: each row's address, its words in hexadecimal, and the words' bytes as characters, low byte first, as packed strings are, with a faint `.` for a byte that isn't printable ASCII (20h to 7Eh). So a string of a character a word reads `H.e.l.l.o.`, and a packed one `Hello.`. A word the bank has no memory for is `----`, and a page a device maps, such as the screen's, shows the bank's own words under the map, not the device's. A label in the map of the module that holds a word gets a faint line of its own above the word's row, with the word's address. `mem <location>` shows memory from a location (see below) at a stop, opening the debugger, showing the view, and selecting its tab; while the Ozzy runs, it says it needs a stop. The view keeps its address through stops. Like the registers, it keeps the last stop's memory, faint, while the Ozzy runs. Before the first stop, and once a restart or power off ends the Ozzy it showed, it says `The Ozzy isn't stopped.`, faint, and the next Ozzy's memory is shown from `0:0000` again.
 
 ```
-0:1000  MAIN:                                    *
-0:1006  PACKED:                                              *
-0:1000 >0048 0065 006C 006C 006F 0000>6548 6C6C  H.e.l.l.o...Hell
+0:1000  MAIN:
+0:1006  PACKED:
+0:1000  0048 0065 006C 006C 006F 0000 6548 6C6C  H.e.l.l.o...Hell
 0:1008  006F 0000 0000 0000 0000 0000 0000 0000  o...............
 ```
 

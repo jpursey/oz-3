@@ -18,11 +18,11 @@ namespace oz3 {
 
 // The memory of a stopped processor ("memory"), 8 words a row from an address
 // in one of its banks, each word also as its bytes' characters, with the
-// labels of the modules' maps, each marking its word. It shows its DebugTarget.
+// labels of the modules' maps. It shows its DebugTarget.
 //
 // ```
-// 0:1000  MAIN:                                    *
-// 0:1000 >0048 0065 006C 006C 006F 0000 6548 6C6C  H.e.l.l.o...Hell
+// 0:1000  MAIN:
+// 0:1000  0048 0065 006C 006C 006F 0000 6548 6C6C  H.e.l.l.o...Hell
 // 0:1008  006F 0000 0000 0000 0000 0000 0000 0000  o...............
 // ```
 class MemoryView final : public View {
@@ -70,10 +70,8 @@ class MemoryView final : public View {
   // address. The target must be stopped.
   Lines ReadLines(int count) const;
 
-  // Appends a line to `lines` for each label at `address` in its module's map,
-  // which is the word `word` of its row, and returns how many.
-  int AppendLabels(DebugAddress address, int word,
-                   std::vector<Line>& lines) const;
+  // Appends a line to `lines` for each label at `address` in its module's map.
+  void AppendLabels(DebugAddress address, std::vector<Line>& lines) const;
 
   // Moves the first row to `address`, if it isn't there.
   void SetAddress(DebugAddress address);
