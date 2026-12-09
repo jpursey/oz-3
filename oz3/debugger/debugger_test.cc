@@ -445,6 +445,19 @@ TEST_F(DebuggerTest, GetLineRanges) {
   EXPECT_THAT(debugger_.GetLineRanges(2, 0), IsEmpty());
 }
 
+TEST(ValidateModuleMapTest, MapFitsOnlyWithinTheSegments) {
+  absl::StatusOr<ProgramMap> map =
+      ProgramMap::Create({"a.oza"}, {"code", "data"},
+                         {{.segment = 0, .offset = 0, .size = 4},
+                          {.segment = 1, .offset = 2, .size = 2}},
+                         {}, {});
+  ASSERT_TRUE(map.ok()) << map.status();
+  const DebugSegment code = {.bank = 0, .address = 0x100, .size = 4};
+  EXPECT_TRUE(ValidateModuleMap(*map, {code, {.bank = 1, .size = 4}}).ok());
+  EXPECT_FALSE(ValidateModuleMap(*map, {code, {.bank = 1, .size = 3}}).ok());
+  EXPECT_FALSE(ValidateModuleMap(*map, {code}).ok());
+}
+
 TEST(DebugCodeTest, ContainsItsWordsInItsBank) {
   const DebugCode code = {.address = {1, 0xFFFE}, .size = 2};
   EXPECT_TRUE(code.Contains({1, 0xFFFE}));
