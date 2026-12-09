@@ -61,10 +61,10 @@ STOP:
     .INCLUDE "lib.oza"
 )---";
 
-// The program's second file, with a tab.
+// The program's second file, with tabs, one after a character of two bytes.
 constexpr std::string_view kLibSource =
     "FUNC:\n"
-    "\tMOV R1, 1234h\n"
+    "\tMOV R1, 1234h ; a\t\xC3\xA9\tb\n"
     "    RET\n";
 
 // What the view says with nothing to show.
@@ -244,6 +244,29 @@ TEST_F(CodeViewTest, SourceAtAStop) {
                           kTextFaint, kTextFaint));
 }
 
+TEST_F(CodeViewTest, UpdateChangesNothingUnlessSomethingDid) {
+  Start();
+  RunTo("[MAIN]");
+  GetText();
+  in_set_->Changed();
+  view_->Update();
+  EXPECT_FALSE(in_set_->Changed());
+
+  // Each of what it reads changes it.
+  const absl::StatusOr<int> id =
+      debugger_.AddBreakpoint(*ParseLocation("[STOP]"));
+  ASSERT_TRUE(id.ok()) << id.status();
+  view_->Update();
+  EXPECT_TRUE(in_set_->Changed());
+  source_files_.ForgetFiles();
+  view_->Update();
+  EXPECT_TRUE(in_set_->Changed());
+  DebugModule module = *debugger_.GetModule(1);
+  ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
+  view_->Update();
+  EXPECT_TRUE(in_set_->Changed());
+}
+
 TEST_F(CodeViewTest, BreakpointsEnabledAndDisabled) {
   Start();
   RunTo("[MAIN]");
@@ -295,9 +318,10 @@ TEST_F(CodeViewTest, AddressAndFileShown) {
   Start();
   RunTo("[MAIN]");
   EXPECT_TRUE(view_->ShowFile(1, 1, 2));
-  EXPECT_THAT(GetText(), ElementsAre("\"TEST\" lib.oza", "        FUNC:",
-                                     "   1005         MOV R1, 1234h",
-                                     "   1007     RET", "", "", ""));
+  EXPECT_THAT(GetText(),
+              ElementsAre("\"TEST\" lib.oza", "        FUNC:",
+                          "   1005     MOV R1, 1234h ; a   \xC3\xA9   b",
+                          "   1007     RET", "", "", ""));
   EXPECT_EQ(GetAttributes()[3], kTextInverse);
   EXPECT_FALSE(view_->ShowFile(1, 2, 0));
   EXPECT_FALSE(view_->ShowFile(2, 0, 0));
