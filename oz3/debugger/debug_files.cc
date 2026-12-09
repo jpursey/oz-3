@@ -100,20 +100,9 @@ absl::Span<const std::string> SourceFiles::GetLines(std::string_view path) {
   }
   auto it = files_.find(path);
   if (it == files_.end()) {
-    std::optional<std::vector<std::string>> lines = ReadLines(path);
-    const std::string name = gb::RemoveFolder(gb::NormalizePath(path));
-    for (const std::string& folder : folders_) {
-      if (lines.has_value()) {
-        break;
-      }
-      if (std::optional<std::string> found =
-              FindFile(*file_system_, folder, name);
-          found.has_value()) {
-        lines = ReadLines(*found);
-      }
-    }
     it = files_.try_emplace(path).first;
-    if (lines.has_value()) {
+    if (std::optional<std::vector<std::string>> lines = FindLines(path);
+        lines.has_value()) {
       it->second = *std::move(lines);
     }
   }
@@ -125,6 +114,36 @@ void SourceFiles::ForgetFiles() {
     files_.clear();
     ++stamp_;
   }
+}
+
+std::optional<std::vector<std::string>> SourceFiles::FindLines(
+    std::string_view path) {
+  if (std::optional<std::vector<std::string>> lines = ReadLines(path);
+      lines.has_value()) {
+    return lines;
+  }
+  const std::string normalized = gb::NormalizePath(path);
+  if (!gb::IsPathAbsolute(normalized)) {
+    for (const std::string& folder : folders_) {
+      if (std::optional<std::vector<std::string>> lines =
+              ReadLines(gb::JoinPath(gb::NormalizePath(folder), normalized));
+          lines.has_value()) {
+        return lines;
+      }
+    }
+  }
+  const std::string name = gb::RemoveFolder(normalized);
+  for (const std::string& folder : folders_) {
+    if (std::optional<std::string> found =
+            FindFile(*file_system_, folder, name);
+        found.has_value()) {
+      if (std::optional<std::vector<std::string>> lines = ReadLines(*found);
+          lines.has_value()) {
+        return lines;
+      }
+    }
+  }
+  return std::nullopt;
 }
 
 std::optional<std::vector<std::string>> SourceFiles::ReadLines(

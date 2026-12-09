@@ -46,14 +46,16 @@ absl::StatusOr<ProgramMap> FindMap(gb::FileSystem& file_system,
 // file's as given to it, absolute or relative to where it ran, and each
 // included file's joined to the folder of the file that includes it. So a file
 // is read at its path first, which reads while the host runs where the
-// assembler did, and otherwise is looked for by its name in the folders the
-// host gives. The host can also add the text of a file it holds itself, such
-// as source built into it, which is never read.
+// assembler did, and otherwise is looked for in the folders the host gives: at
+// its relative path in each, then by its name in each. The host can also add
+// the text of a file it holds itself, such as source built into it, which is
+// never read.
 class SourceFiles final {
  public:
   // Reads files in `file_system`, which must outlive this. A file that doesn't
-  // read at its path is looked for by name, in any case, in each of `folders`,
-  // in order. With a null `file_system`, only added files have lines.
+  // read at its path is looked for in `folders`, in order: first at its path in
+  // each, if the path is relative, then by its name, in any case, in each. With
+  // a null `file_system`, only added files have lines.
   SourceFiles(gb::FileSystem* file_system, std::vector<std::string> folders);
 
   SourceFiles(const SourceFiles&) = delete;
@@ -83,6 +85,10 @@ class SourceFiles final {
   int64_t GetStamp() const { return stamp_; }
 
  private:
+  // Returns the lines of the file a map names as `path`, wherever it is found,
+  // or nullopt if it isn't.
+  std::optional<std::vector<std::string>> FindLines(std::string_view path);
+
   // Reads the lines of the file at `path`, or returns nullopt if it doesn't
   // read.
   std::optional<std::vector<std::string>> ReadLines(std::string_view path);

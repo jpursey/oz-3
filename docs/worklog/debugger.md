@@ -253,11 +253,11 @@ found of:
 A module with no map shows its addresses as its name and an offset, with no
 source. The app adds each module from inside the debug port's callback, so
 breakpoints in it are set before the code it announces runs. Source files are
-read at the paths their map holds, or, where one doesn't read, found by name
-in the folders of the config's `maps`. The boot ROM's and the default loader's
-source is built into the Ozzy, so their own maps name it `<boot_rom.oza>` and
-`<loader.oza>`, which no file on the host is named, and the app shows it with
-no file to read.
+read at the paths their map holds, or, where one doesn't read, found in the
+folders of the config's `maps`: a relative path under each folder, then by
+name in each. The boot ROM's and the default loader's source is built into
+the Ozzy, so their own maps name it `<boot_rom.oza>` and `<loader.oza>`, which
+no file on the host is named, and the app shows it with no file to read.
 
 **Locations**, in commands, are absolute or relative to a module. A relative
 one is always in brackets, after its module's name if it gives one, so it can
@@ -752,8 +752,8 @@ absl::StatusOr<ProgramMap> FindMap(gb::FileSystem& file_system,
                                    absl::Span<const std::string> places,
                                    std::string_view module_name);
 class SourceFiles { ... };  // Reads and keeps a map's source files, at their
-                            // paths or found by name in folders, and holds
-                            // the text of those the host adds itself.
+                            // paths or found in folders, and holds the
+                            // text of those the host adds itself.
 ```
 
 - **The host runs the processor**, not the debugger. The debugger only says
@@ -2007,3 +2007,24 @@ Depends on: CL31.
   and a module added each read them; the counts move on each change and not
   on a call that changes nothing; the status follows the power and the disks,
   including a change while it is hidden.
+
+### CL38 [x] debugger, manual: A source file's relative path is looked for in each folder
+
+Depends on: CL33 (only for the manual's text; the code is independent).
+
+- `SourceFiles::GetLines` reads a file that wasn't added at its path as the
+  map holds it; then, if the path is relative, at that path under each of its
+  folders in order (`<folder>/lib/io.oza`), with no search of subfolders; and
+  only then by its name, in any case, in each folder. An absolute path is never
+  joined to a folder, but is still found by name, as a path from another
+  machine is.
+- It still runs once per file until `ForgetFiles`, misses included, never per
+  frame.
+- The manual's code view says how a source file is found.
+
+**Verify**
+- Standard checks.
+- Unit tests: a relative path found under a folder, in the folders' order; a
+  relative path in a later folder beating a file of its name in an earlier
+  one; an absolute path not joined to a folder, but found by name; the path as
+  the map holds it beating both.
