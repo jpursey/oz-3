@@ -131,8 +131,10 @@ bool CodeView::ShowFile(int module, int file, int line) {
     module_name_ = debug_module->name;
     map_ = debug_module->map;
     file_ = file;
-    line_code_ = debugger_->GetLineRanges(module, file);
   }
+
+  // The module may have moved since the modules were last read.
+  line_code_ = debugger_->GetLineRanges(module, file);
   selected_line_ = std::clamp(line, 0, static_cast<int>(lines.size()) - 1);
   Changed();
   return true;

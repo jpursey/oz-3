@@ -449,6 +449,18 @@ TEST_F(CodeViewTest, SourceReadAgainWhenTheModulesChange) {
   EXPECT_THAT(GetText(), Contains("        ; Loops on."));
 }
 
+TEST_F(CodeViewTest, FileReadAgainShorterKeepsTheSelectionInIt) {
+  Start();
+  RunTo("[MAIN]");
+  ASSERT_TRUE(view_->ShowFile(1, 1, 2));
+  GetText();
+  ASSERT_TRUE(file_system_.WriteFile("mem:/lib.oza", "FUNC:\n"));
+  source_files_.ForgetFiles();
+  EXPECT_THAT(GetText(), ElementsAre("\"TEST\" lib.oza", "        FUNC:", "",
+                                     "", "", "", ""));
+  EXPECT_EQ(GetAttributes()[1], kTextFaint | kTextInverse);
+}
+
 TEST_F(CodeViewTest, FileThatNoLongerReads) {
   Start();
   RunTo("[MAIN]");
