@@ -450,8 +450,8 @@ void CodeView::ReadDisassembly() {
     return;
   }
 
-  // Memory doesn't change while stopped, so it is read again only for
-  // another selection, top, size, or core.
+  // Memory doesn't change while stopped, so it is read again only for another
+  // selection, top, size, or core.
   const DisassemblyRead read = {.selected = selected_address_,
                                 .top = top_address_,
                                 .rows = GetShownRows(),
@@ -631,10 +631,10 @@ void CodeView::MoveDisassembly(int lines, int scroll, int rows) {
   DebugAddress top = StepAddress(top_address_, scroll);
   selected_address_ = StepAddress(selected_address_, lines);
 
-  // The selected instruction is kept in view, at the top if it moved above
-  // it, or at the bottom if below, the top moving on from where it was, so
-  // it stays where instructions start. It is kept as reading keeps it, so the
-  // read finds it already in place.
+  // The selected instruction is kept in view, at the top if it moved above it,
+  // or at the bottom if below, the top moving on from where it was, so it stays
+  // where instructions start. It is kept as reading keeps it, so the read finds
+  // it already in place.
   if (!Reaches(top, rows, SelectedStarts())) {
     if (lines > 0) {
       top = StepAddress(top, lines - scroll);

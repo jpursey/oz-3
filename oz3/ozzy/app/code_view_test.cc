@@ -772,8 +772,8 @@ TEST_F(CodeViewTest, KeysWhileTheOzzyRuns) {
   RunTo("[MAIN]");
   ShowEndStop();
 
-  // Source moves and changes files, but has no next instruction to go to,
-  // and no disassembly to switch to, so those keys do nothing.
+  // Source moves and changes files, but has no next instruction to go to, and
+  // no disassembly to switch to, so those keys do nothing.
   Type({kKeyDown});
   EXPECT_FALSE(view_->HandleKey(kKeyHome));
   EXPECT_FALSE(view_->HandleKey(kKeyTab));
@@ -874,9 +874,9 @@ TEST_F(CodeViewTest, LineShownOutOfViewIsCentredAfterAnother) {
   Start(/*with_map=*/true, /*with_source=*/true, source);
   RunTo("[MAIN]");
 
-  // A page down keeps its top while lines are shown in view of it, and is
-  // left once one is shown out of view, so a line shown in view of it again
-  // is a third of the way down.
+  // A page down keeps its top while lines are shown in view of it, and is left
+  // once one is shown out of view, so a line shown in view of it again is a
+  // third of the way down.
   Type({kKeyPageDown});
   ASSERT_TRUE(view_->ShowFile(1, 0, 30));
   GetText();
