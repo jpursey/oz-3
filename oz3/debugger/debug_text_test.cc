@@ -236,6 +236,42 @@ TEST(DebugTextTest, FormatAddress) {
   EXPECT_EQ(FormatAddress(debugger, {1, 0xFFFF}), "1:FFFF");
 }
 
+TEST(DebugTextTest, GetRelativeLocation) {
+  Processor processor(ProcessorConfig::MultiBank(1));
+  Debugger debugger;
+  debugger.Attach(&processor, {});
+  absl::StatusOr<ProgramMap> map =
+      ProgramMap::Create({"main.oza"}, {"code"}, {},
+                         {{.name = "MAIN", .segment = 0, .offset = 0x10}}, {});
+  ASSERT_TRUE(map.ok()) << map.status();
+  ASSERT_TRUE(
+      debugger
+          .AddModule(
+              1, {.name = "OZOS.SYS",
+                  .segments = {{.bank = 0, .address = 0x1000, .size = 0x20}},
+                  .map = std::make_shared<ProgramMap>(*std::move(map))})
+          .ok());
+  ASSERT_TRUE(
+      debugger
+          .AddModule(2,
+                     {.name = "A\nB",
+                      .segments = {{.bank = 0, .address = 0x2000, .size = 1}}})
+          .ok());
+
+  // A label and an offset, or a segment and offset before every label; and
+  // the address in no module, or in one whose name isn't printable.
+  EXPECT_EQ(GetRelativeLocation(debugger, {0, 0x1012}),
+            DebugLocation(DebugLabel{
+                .module = "OZOS.SYS", .label = "MAIN", .offset = 2}));
+  EXPECT_EQ(GetRelativeLocation(debugger, {0, 0x1002}),
+            DebugLocation(DebugSegmentOffset{
+                .module = "OZOS.SYS", .segment = 0, .offset = 2}));
+  EXPECT_EQ(GetRelativeLocation(debugger, {0, 0x3000}),
+            DebugLocation(DebugAddress{0, 0x3000}));
+  EXPECT_EQ(GetRelativeLocation(debugger, {0, 0x2000}),
+            DebugLocation(DebugAddress{0, 0x2000}));
+}
+
 TEST(DebugTextTest, DescribeAddress) {
   Processor processor(ProcessorConfig::MultiBank(1));
   Debugger debugger;

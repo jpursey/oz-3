@@ -1681,6 +1681,10 @@ Depends on: CL32.
   map before giving it to a module (`module map`, and the maps it finds for the
   debug port's modules), so a map that doesn't fit is an error to the user, or
   passed over for the next that fits, not a module refused.
+- `GetRelativeLocation(debugger, address)` (`debug_text.h`): the location
+  `FormatAddress` writes, as a location (a label and an offset, a segment and an
+  offset, or the address where no module holds it or its name isn't printable),
+  for the code view's selected location; `FormatAddress` writes it.
 
 **Verify**
 - Standard checks.
@@ -1691,7 +1695,9 @@ Depends on: CL32.
   that isn't there; a map fitting a module's segments, and not with too few
   segments or a segment too small; a module whose map doesn't fit refused; in
   the host, `SetModuleMap` failing for a map larger than the module, leaving its
-  map, and a debug port module whose only map is larger added without one;
+  map, and a debug port module whose only map is larger added without one; a
+  relative location at a label, at a segment offset, in no module, and in a
+  module whose name isn't printable;
   `DebugCode::Contains` at the end of a bank; stepping by instructions of one
   and two words, past the end of a bank, over words that are no instruction, and
   for a core with no syntax.
