@@ -260,6 +260,12 @@ TEST(DebugTextTest, DescribeAddress) {
   EXPECT_EQ(DescribeAddress(debugger, {0, 0x2000}), "0:2000");
 }
 
+TEST(DebugTextTest, FormatModuleName) {
+  EXPECT_EQ(FormatModuleName("OZOS.SYS"), "\"OZOS.SYS\"");
+  EXPECT_EQ(FormatModuleName("A\"B"), R"("A""B")");
+  EXPECT_EQ(FormatModuleName(""), "\"\"");
+}
+
 //==============================================================================
 // FormatStops
 //==============================================================================

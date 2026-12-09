@@ -23,8 +23,9 @@ namespace oz3 {
 // DebugCommands
 //==============================================================================
 
-// The commands of a host's debugger, `bp`, for its breakpoints, registered
-// while this lives. Its owner keeps it while the host's Ozzy is on.
+// The commands of a host's debugger, `bp` for its breakpoints and `module` for
+// its modules, registered while this lives. Its owner keeps it while the
+// host's Ozzy is on.
 class DebugCommands final {
  public:
   // Registers the commands in `commands`. The host's Ozzy must be on, and
@@ -81,6 +82,9 @@ class DebugCommands final {
                                           bool enabled);
   absl::StatusOr<std::string> RunBpSwitch(const CommandArgs& args);
   absl::StatusOr<std::string> RunBpList();
+  absl::StatusOr<std::string> RunModule(const CommandArgs& args);
+  absl::StatusOr<std::string> RunModuleList();
+  absl::StatusOr<std::string> RunModuleMap(const CommandArgs& args);
 
   OzzyHost* const host_;
   Debugger* const debugger_;

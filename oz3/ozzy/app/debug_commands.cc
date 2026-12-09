@@ -22,6 +22,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_replace.h"
 #include "oz3/core/core_types.h"
 #include "oz3/core/processor.h"
 #include "oz3/debugger/debug_text.h"
@@ -44,6 +45,15 @@ constexpr std::string_view kBpArgs = R"(
    $action=("toggle" | "switch") $where=Text:"Expected a location" |
    $action="list"
   ):"Expected set, clear, toggle, enable, disable, switch, or list"
+)";
+
+// The arguments of `module`: what to do, then its arguments.
+constexpr std::string_view kModuleArgs = R"(
+  ($action="list" |
+   $action="map"
+       $name=%string:"Expected the module's name, in double quotes"
+       $map=%string:"Expected the map's path, in double quotes"
+  ):"Expected list or map"
 )";
 
 //==============================================================================
@@ -120,6 +130,12 @@ std::optional<DebugBreakpoint> FindBreakpoint(const Debugger& debugger,
   return std::nullopt;
 }
 
+// Returns `segment` for the user, as the words it covers ("2:1000-101F").
+std::string DescribeSegment(const DebugSegment& segment) {
+  return absl::StrFormat("%X:%04X-%04X", segment.bank, segment.address,
+                         segment.address + segment.size - 1);
+}
+
 }  // namespace
 
 //==============================================================================
@@ -151,6 +167,19 @@ DebugCommands::DebugCommands(OzzyHost* host, CommandRegistry* commands)
                      "bp list: Lists the breakpoints, and whether each is "
                      "set, pending, or disabled.",
                  .run = std::bind_front(&DebugCommands::RunBp, this)})));
+  registrations_.push_back(commands->Register(std::make_unique<CommandDef>(
+      CommandDef{.name = "module",
+                 .args = std::string(kModuleArgs),
+                 .usage = "module <action> ...",
+                 .summary = "Modules: list, or give one a map.",
+                 .description =
+                     "module list: Lists the modules: their ids, names, "
+                     "cores, segments, and whether each has a map.\n"
+                     "module map \"<name>\" \"<map>\": Gives the modules of "
+                     "that name the map file on the host, now and whenever "
+                     "one loads. The name is written as in a location, and "
+                     "the map as an image is.",
+                 .run = std::bind_front(&DebugCommands::RunModule, this)})));
 }
 
 //------------------------------------------------------------------------------
@@ -368,6 +397,52 @@ absl::StatusOr<std::string> DebugCommands::RunBpList() {
                        [](std::string* out, const DebugBreakpoint& breakpoint) {
                          absl::StrAppend(out, DescribeBreakpoint(breakpoint));
                        });
+}
+
+absl::StatusOr<std::string> DebugCommands::RunModule(const CommandArgs& args) {
+  if (args.GetString("action") == "map") {
+    return RunModuleMap(args);
+  }
+  return RunModuleList();
+}
+
+absl::StatusOr<std::string> DebugCommands::RunModuleList() {
+  const std::vector<int> ids = debugger_->GetModuleIds();
+  if (ids.empty()) {
+    return "There are no modules.";
+  }
+  std::vector<std::string> lines;
+  lines.reserve(ids.size());
+  for (const int id : ids) {
+    const DebugModule* const module = debugger_->GetModule(id);
+    const std::string_view map =
+        module->map != nullptr ? "with a map" : "no map";
+    lines.push_back(absl::StrCat(
+        id, ": ", FormatModuleName(module->name), ", ",
+        DescribeCores(module->cores), ", at ",
+        absl::StrJoin(module->segments, ", ",
+                      [](std::string* out, const DebugSegment& segment) {
+                        absl::StrAppend(out, DescribeSegment(segment));
+                      }),
+        ", ", map));
+  }
+  return absl::StrJoin(lines, "\n");
+}
+
+absl::StatusOr<std::string> DebugCommands::RunModuleMap(
+    const CommandArgs& args) {
+  // The name is written as in a location, where "" is a '"', and the path as
+  // an image is, as written.
+  const std::string name =
+      absl::StrReplaceAll(args.GetString("name"), {{"\"\"", "\""}});
+  const std::string_view path = args.GetString("map");
+  if (const absl::Status status = host_->SetModuleMap(name, path);
+      !status.ok()) {
+    return CommandError(absl::StrCat("Failed to give ", FormatModuleName(name),
+                                     " a map: ", status.message()));
+  }
+  return absl::StrCat("Modules named ", FormatModuleName(name),
+                      " have the map ", path, ", now and whenever one loads.");
 }
 
 }  // namespace oz3

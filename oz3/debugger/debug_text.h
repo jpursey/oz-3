@@ -57,6 +57,10 @@ std::string FormatAddress(const Debugger& debugger, DebugAddress address);
 // source line that wrote it, if its module's map says (", main.oza:12").
 std::string DescribeAddress(const Debugger& debugger, DebugAddress address);
 
+// Returns a module's name as a location writes it: in double quotes, with ""
+// for a '"' ("\"OZOS.SYS\"").
+std::string FormatModuleName(std::string_view name);
+
 // Returns why each core in `stops` stopped ("core 0 at breakpoint 2, core 2
 // stepped, core 3 at a break"), or empty if there are none.
 std::string FormatStops(const DebugStops& stops);

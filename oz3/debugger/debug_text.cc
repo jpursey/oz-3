@@ -364,6 +364,12 @@ std::string DescribeAddress(const Debugger& debugger, DebugAddress address) {
   return text;
 }
 
+std::string FormatModuleName(std::string_view name) {
+  std::string text;
+  AppendString(name, text);
+  return text;
+}
+
 std::string FormatStops(const DebugStops& stops) {
   return absl::StrJoin(
       stops, ", ", [](std::string* out, const DebugStop& stop) {

@@ -624,8 +624,9 @@ The library has two parts, kept apart:
   values to text and back: `ParseLocation` and `FormatLocation` (in the
   syntax above), `FormatAddress` (`"OZOS.SYS"[MAIN@LOOP+2]`, or `0:1234` outside
   every module), `DescribeAddress` (that, the absolute address, and the source
-  line), and `FormatStops`. Commands themselves, with their names, grammar,
-  help, and hot keys, are the host's: in the Ozzy, `ozzy/app`'s.
+  line), `FormatModuleName` (a name as a location writes it), and
+  `FormatStops`. Commands themselves, with their names, grammar, help, and hot
+  keys, are the host's: in the Ozzy, `ozzy/app`'s.
 
 ```
 // A physical address: a memory bank's index, and an address in it.
@@ -1452,7 +1453,7 @@ Depends on: CL9.
 - By hand: setting breakpoints in the boot ROM and the default loader in
   `ozzyterm` (left for the user, and said so in the PR).
 
-### CL26 [ ] debugger, ozzy/app, manual: Module commands
+### CL26 [x] debugger, ozzy/app, manual: Module commands
 
 Depends on: CL16.
 
