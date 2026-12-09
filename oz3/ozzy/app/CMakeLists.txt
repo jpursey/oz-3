@@ -16,6 +16,7 @@ set(oz3_ozzy_app_SOURCE
   frontend_keys.cc frontend_keys.h
   log_view.cc log_view.h
   machine_view.cc machine_view.h
+  memory_view.cc memory_view.h
   off_state.cc off_state.h
   on_state.cc on_state.h
   ozzy_app.cc ozzy_app.h
@@ -74,6 +75,7 @@ set(oz3_ozzy_app_TEST_SOURCE
   frontend_keys_test.cc
   log_view_test.cc
   machine_view_test.cc
+  memory_view_test.cc
   off_state_test.cc
   on_state_test.cc
   ozzy_app_test.cc
