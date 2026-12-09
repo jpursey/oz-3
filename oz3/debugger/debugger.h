@@ -258,7 +258,7 @@ class Debugger final : public TrapHandler {
   std::optional<DebugAddress> FindStatementStart(DebugAddress address) const;
 
   // Returns the code each line of source file `file` of module `module`'s map
-  // wrote, in memory order, indexed by line from 0, up to the last line that
+  // wrote, in the map's order, indexed by line from 0, up to the last line that
   // wrote any. Returns none if there is no such module, or its map has no
   // such file.
   std::vector<std::vector<DebugCode>> GetLineRanges(int module, int file) const;
@@ -385,7 +385,7 @@ class Debugger final : public TrapHandler {
                                             int count) const;
 
   // Returns the address `count` instructions after `address`, as Disassemble
-  // reads them, without their text.
+  // reads them, without their text: `address` itself for a count of 0 or less.
   DebugAddress StepInstructions(int core, DebugAddress address,
                                 int count) const;
 

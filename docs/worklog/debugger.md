@@ -1658,27 +1658,31 @@ Depends on: CL32.
 
 - `Debugger::GetLineRanges(module, file)`: the code each line of a module's
   source file wrote, as `DebugCode` (an address, a size within its bank, and
-  whether a statement starts there), by line, which the
-  code view keeps and reads again only when the modules change.
-- `Debugger::FindStatementStart(address)`: where the statement that wrote a
-  word starts, the statement's own address even where it continues the one
-  before it. The word before an instruction's statement start is the one
-  before it, so no query of its own is needed for that.
+  whether a statement starts there), by line, which the code view keeps and
+  reads again only when the modules change.
+- `Debugger::FindStatementStart(address)`: where the statement that wrote a word
+  starts, the statement's own address even where it continues the one before it.
+  The word before an instruction's statement start is the one before it, so no
+  query of its own is needed for that.
 - `Debugger::StepInstructions(core, address, count)`: the address `count`
   instructions on, as `Disassemble` reads them, from their forms' sizes alone,
-  with no text, so the code view steps through disassembly without
-  disassembling pages it doesn't show.
+  with no text, so the code view steps through disassembly without disassembling
+  pages it doesn't show.
 - `GetLineRanges` shares the segment arithmetic `Resolve` uses
-  (`GetSegmentAddress`), and `StepInstructions` shares `Disassemble`'s checks
-  and its rule that a word that is no instruction is one word long.
+  (`GetSegmentAddress`), whose results stay in their segments, as `AddModule`
+  now refuses a module whose map's statements pass the end of a segment; and
+  `StepInstructions` shares `Disassemble`'s checks and its rule that a word that
+  is no instruction is one word long.
 
 **Verify**
 - Standard checks.
-- Unit tests: a statement's start from a word partway through it, and none
-  where no statement wrote the word or no module holds it; each line's code in
-  a file and an included one, and none for a file or module that isn't there;
-  `DebugCode::Contains` at the end of a bank; stepping by instructions of
-  one and two words, past the end of a bank, over words that are no
+- Unit tests: a statement's start from a word partway through it and in a
+  statement that continues another, and none where no statement wrote the word
+  or no module or map holds it; each line's code in a file and an included one,
+  a macro's continuing statements not starting, and none for a file or module
+  that isn't there; a module whose segment is smaller than its map's statements
+  refused; `DebugCode::Contains` at the end of a bank; stepping by instructions
+  of one and two words, past the end of a bank, over words that are no
   instruction, and for a core with no syntax.
 
 ### CL13 [ ] ozzy/app, manual: The code view

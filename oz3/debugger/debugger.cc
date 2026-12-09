@@ -313,11 +313,21 @@ absl::Status Debugger::ValidateModule(const DebugModule& module) const {
       }
     }
   }
-  if (module.map != nullptr &&
-      static_cast<int>(module.map->GetSegments().size()) != count) {
+  if (module.map == nullptr) {
+    return absl::OkStatus();
+  }
+  if (static_cast<int>(module.map->GetSegments().size()) != count) {
     return absl::InvalidArgumentError(absl::StrCat(
         "Module ", module.name, " has ", count, " segments, but its map has ",
         module.map->GetSegments().size()));
+  }
+  for (const ProgramMap::Statement& statement : module.map->GetStatements()) {
+    if (statement.offset + statement.size >
+        module.segments[statement.segment].size) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("Segment ", statement.segment, " of ", module.name,
+                       " is smaller than its map's statements"));
+    }
   }
   return absl::OkStatus();
 }
@@ -455,8 +465,8 @@ std::vector<std::vector<DebugCode>> Debugger::GetLineRanges(int module,
                                                             int file) const {
   std::vector<std::vector<DebugCode>> lines;
   auto it = modules_.find(module);
-  if (it == modules_.end() || it->second.map == nullptr ||
-      it->second.map->GetFile(file).empty()) {
+  if (it == modules_.end() || it->second.map == nullptr || file < 0 ||
+      file >= static_cast<int>(it->second.map->GetFiles().size())) {
     return lines;
   }
   for (const ProgramMap::Statement& statement :
