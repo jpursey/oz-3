@@ -175,8 +175,10 @@ bool CodeView::ShowFile(int module, int file, int line) {
     module_name_ = debug_module->name;
     map_ = debug_module->map;
     file_ = file;
-    line_code_ = debugger_->GetLineRanges(module, file);
   }
+
+  // The module may have moved since the modules were last read.
+  line_code_ = debugger_->GetLineRanges(module, file);
   selected_line_ = std::clamp(line, 0, static_cast<int>(lines.size()) - 1);
   Changed();
   return true;
@@ -393,6 +395,14 @@ void CodeView::ReadModules() {
 
 void CodeView::ReadLines() {
   // Code with no source may have it now that a file was added or read again.
+  if (content_ == Content::kDisassembly) {
+    if (const std::optional<SourceLine> line =
+            FindSourceLine(selected_address_);
+        line.has_value()) {
+      ShowFile(line->module, line->file, line->line);
+    }
+    return;
+  }
   if (content_ == Content::kNoSource) {
     ShowAddress(selected_address_);
     return;
@@ -860,9 +870,12 @@ void CodeView::LayOutDisassembly(TextContent& content) const {
   const int rows = content.size.rows - 1;
   const DebugInstruction* const selected =
       FindInstruction(instructions_, selected_address_);
+  const int count_read = static_cast<int>(instructions_.size());
   int first = 0;
   if (selected != nullptr && selected - instructions_.data() >= rows) {
-    first = static_cast<int>(selected - instructions_.data()) - rows / 3;
+    first =
+        std::min(static_cast<int>(selected - instructions_.data()) - rows / 3,
+                 count_read - rows);
   }
   const absl::Span<const DebugInstruction> instructions =
       absl::MakeConstSpan(instructions_).subspan(first);

@@ -1722,8 +1722,8 @@ Depends on: CL20, CL24, CL32, CL35.
 - Unit tests, with `view_testing.h`: the text at a stop with source, without a
   map, and without source files; breakpoints enabled and disabled; an address
   and a file shown; source while the Ozzy runs and with no stop; a module with a
-  new map or removed; source read again when the modules change; a file that no
-  longer reads; an Update that changes nothing unless the modules, the files, or
+  new map or removed; source read again when the modules change; a file read
+  again shorter, keeping the selection in it; a file that no longer reads; an Update that changes nothing unless the modules, the files, or
   the breakpoints did; tabs after text and after a two-byte character; and off,
   running before a stop, stopped, running on, off after a stop (dropped), and a
   restart (off and running with only the view's own Update between).
@@ -1743,8 +1743,8 @@ Depends on: CL27, CL35.
   statement's, from `Debugger::FindStatementStart`, CL35), however the words
   before it decode, stepping back a statement at a time and checking each step
   from the instructions' sizes alone (`Debugger::StepInstructions`, CL35), so
-  only the rows shown are disassembled. A module change gives disassembly its
-  source if it has some now.
+  only the rows shown are disassembled. A module change, or a file that reads,
+  gives disassembly its source if it has some now.
 
 **Verify**
 - Standard checks.
@@ -1753,8 +1753,8 @@ Depends on: CL27, CL35.
   before the next instruction; a bank that is no memory bank's; an address
   with no source; faint while running on, read again at the next stop, and
   gone off and across a restart; none before a stop; giving way to source
-  when its module gets a map; no source while the Ozzy runs, following the
-  modules.
+  when its module gets a map, and when its file reads; no source while the
+  Ozzy runs, following the modules.
 
 ### CL29 [x] ozzy/app: The code view's keys
 
