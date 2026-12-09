@@ -324,6 +324,33 @@ TEST_F(RegistersViewTest, LaysOutForItsSize) {
             (TextSize{.columns = 40, .rows = 7}));
 }
 
+TEST_F(RegistersViewTest, PrefersTheRowsItWrites) {
+  // Laid out with rows to spare, wide and narrow, off and at a stop, the view
+  // writes exactly the rows it prefers.
+  RegistersView view(&target_);
+  view.Update();
+  for (int pass = 0; pass < 2; ++pass) {
+    if (pass == 1) {
+      Start(1, kSetProgram);
+      RunToLabel("STOP");
+      ShowStopped(view, 0);
+    }
+    for (const int columns :
+         {RegistersView::kWideColumns, RegistersView::kWideColumns - 1}) {
+      const TextSize max = {.columns = columns, .rows = 30};
+      const std::vector<std::string> rows = GetRows(view.GetText(max));
+      int written = 0;
+      for (int row = 0; row < static_cast<int>(rows.size()); ++row) {
+        if (rows[row].find_first_not_of(' ') != std::string::npos) {
+          written = row + 1;
+        }
+      }
+      EXPECT_EQ(view.GetPreferredTextSize(max).rows, written)
+          << "columns " << columns << ", pass " << pass;
+    }
+  }
+}
+
 TEST_F(RegistersViewTest, OnlyACoreBetweenInstructionsHasValues) {
   // Core 1 counts too, in bank 1, so it runs on while core 0 is stopped, and
   // it is partway through an instruction, as it runs ahead of the processor.
