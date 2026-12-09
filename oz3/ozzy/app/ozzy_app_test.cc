@@ -1168,14 +1168,13 @@ TEST_F(OzzyAppTest, ViewThatIsNone) {
   AddFrame({kKeyEscape});
   AddLine("view");
   EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_THAT(
-      GetLogLines(),
-      ElementsAre("> view machine",
-                  "\"machine\" isn't a view. The views are status, "
-                  "log, modules, code, registers, and",
-                  " memory.", "> view",
-                  "The views are status, log, modules, code, registers, and "
-                  "memory."));
+  // The log wraps its lines, so they are read joined.
+  EXPECT_EQ(absl::StrJoin(GetLogLines(), ""),
+            "> view machine"
+            "\"machine\" isn't a view. The views are status, log, modules, "
+            "code, registers, and memory."
+            "> view"
+            "The views are status, log, modules, code, registers, and memory.");
 }
 
 TEST_F(OzzyAppTest, AreaShowsAndHidesAnArea) {

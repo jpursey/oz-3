@@ -102,8 +102,9 @@ void DebuggerViews::ShowCode(DebugAddress address) {
 }
 
 void DebuggerViews::ShowFile(int module, int file) {
-  // Only the open modules view calls this, so it opens nothing, and a file the
-  // module doesn't have, or that doesn't read, shows nothing.
+  // It opens nothing, as Enter in the modules view, which takes keys only
+  // while the group is open, calls it. A file the module doesn't have, or that
+  // doesn't read, shows nothing.
   if (open_ && code_view_.ShowFile(module, file, 0)) {
     views_->Reveal(&code_view_);
   }
