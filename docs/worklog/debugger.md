@@ -384,11 +384,11 @@ leaves out.
   returning from one). It takes focus, as every view of the right does.
 - The registers and memory views are live only at a stop. While the Ozzy runs,
   each keeps what it showed at the last stop, drawn faint, and its keys do
-  nothing, so the layout doesn't jump and the last values stay readable. Before the
-  first stop, and once a restart or power off ends the Ozzy, the registers
-  show `????` for every value, faint, saying the core is `running` or `off`,
-  and the memory view says so in one line (`The Ozzy isn't stopped.`), faint,
-  and starts again from 0:0000 for the next Ozzy.
+  nothing, so the layout doesn't jump and the last values stay readable.
+  Before the first stop, and once a restart or power off ends the Ozzy, the
+  registers show `????` for every value, faint, saying the core is `running`
+  or `off`, and the memory view says so in one line (`The Ozzy isn't
+  stopped.`), faint, and starts again from 0:0000 for the next Ozzy.
 - **Memory** (bottom): 8 words a row, each row its address, the words in
   hexadecimal, and the words' bytes as characters, low byte first, as packed
   strings are, with a faint `.` for a byte that isn't printable ASCII. So a
