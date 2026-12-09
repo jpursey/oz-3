@@ -1652,30 +1652,32 @@ Depends on: CL20.
   breakpoint that isn't there, forgetting no files read); `GetFile` in range
   and out of it.
 
-### CL35 [x] debugger: Source line ranges and statement starts
+### CL35 [x] debugger: Line ranges, statement starts, and instruction steps
 
 Depends on: CL32.
 
 - `Debugger::GetLineRanges(module, file)`: the code each line of a module's
-  source file wrote, as `DebugCode` (an address, a size that may wrap at the
-  end of its bank, and whether a statement starts there), by line, which the
+  source file wrote, as `DebugCode` (an address, a size within its bank, and
+  whether a statement starts there), by line, which the
   code view keeps and reads again only when the modules change.
 - `Debugger::FindStatementStart(address)`: where the statement that wrote a
-  word starts. The word before an instruction's statement start is the one
+  word starts, the statement's own address even where it continues the one
+  before it. The word before an instruction's statement start is the one
   before it, so no query of its own is needed for that.
 - `Debugger::StepInstructions(core, address, count)`: the address `count`
   instructions on, as `Disassemble` reads them, from their forms' sizes alone,
   with no text, so the code view steps through disassembly without
   disassembling pages it doesn't show.
-- They share the segment arithmetic `Resolve` uses (`GetSegmentAddress`), and
-  the instruction reading `Disassemble` uses (`ReadForm`).
+- `GetLineRanges` shares the segment arithmetic `Resolve` uses
+  (`GetSegmentAddress`), and `StepInstructions` shares `Disassemble`'s checks
+  and its rule that a word that is no instruction is one word long.
 
 **Verify**
 - Standard checks.
 - Unit tests: a statement's start from a word partway through it, and none
   where no statement wrote the word or no module holds it; each line's code in
   a file and an included one, and none for a file or module that isn't there;
-  `DebugCode::Contains` across the end of a bank; stepping by instructions of
+  `DebugCode::Contains` at the end of a bank; stepping by instructions of
   one and two words, past the end of a bank, over words that are no
   instruction, and for a core with no syntax.
 

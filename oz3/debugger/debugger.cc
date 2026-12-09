@@ -83,6 +83,25 @@ absl::Status ValidateLocation(const DebugSegmentOffset& offset) {
   return ValidateOffset(offset.offset);
 }
 
+// Returns the form of the instruction `code_word` starts, as `syntax` reads
+// it, or null for a word that is no instruction, or with no syntax.
+const InstructionForm* FindForm(const InstructionSetSyntax* syntax,
+                                uint16_t code_word) {
+  if (syntax == nullptr) {
+    return nullptr;
+  }
+  return syntax->FindForm(code_word);
+}
+
+// Returns the size of the instruction of `form` in words, where a word that
+// is no instruction (a null form) is one.
+int GetInstructionSize(const InstructionForm* form) {
+  if (form == nullptr) {
+    return 1;
+  }
+  return form->GetSize();
+}
+
 // Returns the address `offset` words into `module`'s segment `segment`, or
 // nullopt if the segment doesn't have it.
 std::optional<DebugAddress> GetSegmentAddress(const DebugModule& module,
@@ -415,13 +434,21 @@ std::optional<DebugAddressInfo> Debugger::FindAddress(
 
 std::optional<DebugAddress> Debugger::FindStatementStart(
     DebugAddress address) const {
-  const std::optional<DebugAddressInfo> info = FindAddress(address);
-  if (!info.has_value() || info->statement == nullptr) {
+  const SegmentEntry* entry = FindSegment(address);
+  if (entry == nullptr) {
+    return std::nullopt;
+  }
+  const ProgramMap* map = modules_.find(entry->module)->second.map.get();
+  if (map == nullptr) {
+    return std::nullopt;
+  }
+  const ProgramMap::Statement* statement =
+      map->FindStatement(entry->segment, address.address - entry->begin);
+  if (statement == nullptr) {
     return std::nullopt;
   }
   return DebugAddress{address.bank,
-                      static_cast<uint16_t>(address.address - info->offset +
-                                            info->statement->offset)};
+                      static_cast<uint16_t>(entry->begin + statement->offset)};
 }
 
 std::vector<std::vector<DebugCode>> Debugger::GetLineRanges(int module,
@@ -435,9 +462,12 @@ std::vector<std::vector<DebugCode>> Debugger::GetLineRanges(int module,
   for (const ProgramMap::Statement& statement :
        it->second.map->GetStatements()) {
     const int line = statement.location.line;
+    if (statement.location.file != file || line < 0) {
+      continue;
+    }
     const std::optional<DebugAddress> address =
         GetSegmentAddress(it->second, statement.segment, statement.offset);
-    if (statement.location.file != file || line < 0 || !address.has_value()) {
+    if (!address.has_value()) {
       continue;
     }
     if (line >= static_cast<int>(lines.size())) {
@@ -739,22 +769,19 @@ uint16_t Debugger::ReadWord(int bank, uint16_t address) const {
 std::vector<DebugInstruction> Debugger::Disassemble(int core,
                                                     DebugAddress address,
                                                     int count) const {
-  CHECK(processor_ != nullptr) << "The debugger isn't attached";
-  CHECK(core >= 0 && core < processor_->GetNumCores());
-  CHECK(address.bank >= 0 && address.bank < kMaxMemoryBanks);
-  const InstructionSetSyntax* syntax = syntax_[core];
+  CheckCoreAddress(core, address);
   std::vector<DebugInstruction> instructions;
   instructions.reserve(std::max(count, 0));
   std::vector<uint16_t> words;
   for (int i = 0; i < count; ++i) {
-    const InstructionForm* form = ReadForm(syntax, address);
+    const uint16_t code_word = ReadWord(address.bank, address.address);
+    const InstructionForm* form = FindForm(syntax_[core], code_word);
     DebugInstruction& instruction = instructions.emplace_back();
     instruction.address = address;
+    instruction.size = GetInstructionSize(form);
     if (form == nullptr) {
-      instruction.text = absl::StrCat(
-          ".DW ", FormatHexNumber(ReadWord(address.bank, address.address), 4));
+      instruction.text = absl::StrCat(".DW ", FormatHexNumber(code_word, 4));
     } else {
-      instruction.size = form->GetSize();
       words.clear();
       for (int word = 0; word < instruction.size; ++word) {
         words.push_back(ReadWord(
@@ -769,23 +796,20 @@ std::vector<DebugInstruction> Debugger::Disassemble(int core,
 
 DebugAddress Debugger::StepInstructions(int core, DebugAddress address,
                                         int count) const {
-  CHECK(processor_ != nullptr) << "The debugger isn't attached";
-  CHECK(core >= 0 && core < processor_->GetNumCores());
-  CHECK(address.bank >= 0 && address.bank < kMaxMemoryBanks);
+  CheckCoreAddress(core, address);
   for (int i = 0; i < count; ++i) {
-    const InstructionForm* form = ReadForm(syntax_[core], address);
-    const int size = form != nullptr ? form->GetSize() : 1;
-    address.address = static_cast<uint16_t>(address.address + size);
+    const InstructionForm* form =
+        FindForm(syntax_[core], ReadWord(address.bank, address.address));
+    address.address =
+        static_cast<uint16_t>(address.address + GetInstructionSize(form));
   }
   return address;
 }
 
-const InstructionForm* Debugger::ReadForm(const InstructionSetSyntax* syntax,
-                                          DebugAddress address) const {
-  if (syntax == nullptr) {
-    return nullptr;
-  }
-  return syntax->FindForm(ReadWord(address.bank, address.address));
+void Debugger::CheckCoreAddress(int core, DebugAddress address) const {
+  CHECK(processor_ != nullptr) << "The debugger isn't attached";
+  CHECK(core >= 0 && core < processor_->GetNumCores());
+  CHECK(address.bank >= 0 && address.bank < kMaxMemoryBanks);
 }
 
 }  // namespace oz3

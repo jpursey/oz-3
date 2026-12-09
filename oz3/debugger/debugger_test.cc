@@ -413,13 +413,13 @@ TEST_F(DebuggerTest, GetLineRanges) {
   EXPECT_THAT(debugger_.GetLineRanges(2, 0), IsEmpty());
 }
 
-TEST(DebugCodeTest, ContainsWrapsAtTheEndOfItsBank) {
-  const DebugCode code = {.address = {1, 0xFFFF}, .size = 2};
+TEST(DebugCodeTest, ContainsItsWordsInItsBank) {
+  const DebugCode code = {.address = {1, 0xFFFE}, .size = 2};
+  EXPECT_TRUE(code.Contains({1, 0xFFFE}));
   EXPECT_TRUE(code.Contains({1, 0xFFFF}));
-  EXPECT_TRUE(code.Contains({1, 0}));
-  EXPECT_FALSE(code.Contains({1, 1}));
-  EXPECT_FALSE(code.Contains({1, 0xFFFE}));
-  EXPECT_FALSE(code.Contains({0, 0}));
+  EXPECT_FALSE(code.Contains({1, 0xFFFD}));
+  EXPECT_FALSE(code.Contains({1, 0}));
+  EXPECT_FALSE(code.Contains({0, 0xFFFE}));
 }
 
 TEST_F(DebuggerTest, MakeDebugModule) {

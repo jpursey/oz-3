@@ -75,9 +75,9 @@ struct DebugAddressInfo {
   const ProgramMap::Label* label = nullptr;
 };
 
-// Words that code fills: `size` words from `address`, wrapping at the end of
-// its bank. `starts` is set where a statement starts there, as one that
-// continues the statement before it (ProgramMap::Statement::continues)
+// Words that code fills: `size` words from `address`, within its bank, as a
+// module's segments are. `starts` is set where a statement starts there, as one
+// that continues the statement before it (ProgramMap::Statement::continues)
 // doesn't.
 struct DebugCode {
   DebugAddress address;
@@ -85,8 +85,8 @@ struct DebugCode {
   bool starts = true;
 
   bool Contains(DebugAddress word) const {
-    return word.bank == address.bank &&
-           static_cast<uint16_t>(word.address - address.address) < size;
+    return word.bank == address.bank && word.address >= address.address &&
+           word.address < address.address + size;
   }
 
   bool operator==(const DebugCode&) const = default;
@@ -253,7 +253,8 @@ class Debugger final : public TrapHandler {
   std::optional<DebugAddressInfo> FindAddress(DebugAddress address) const;
 
   // Returns the address of the statement that wrote the word at `address`,
-  // partway through it or not, or nullopt if no statement did.
+  // partway through it or not, or nullopt if no statement did. It is that
+  // statement's own address, even where it continues the one before it.
   std::optional<DebugAddress> FindStatementStart(DebugAddress address) const;
 
   // Returns the code each line of source file `file` of module `module`'s map
@@ -441,10 +442,9 @@ class Debugger final : public TrapHandler {
   // Returns the segment that holds `address`, or null if none does.
   const SegmentEntry* FindSegment(DebugAddress address) const;
 
-  // Returns the form of the instruction at `address`, as `syntax` reads it,
-  // or null for a word that is no instruction, or with no syntax.
-  const InstructionForm* ReadForm(const InstructionSetSyntax* syntax,
-                                  DebugAddress address) const;
+  // Checks the debugger is attached, and `core` and `address`'s bank are in
+  // range, for the queries of a core's code.
+  void CheckCoreAddress(int core, DebugAddress address) const;
 
   // Rebuilds segments_ from modules_, after the modules changed.
   void UpdateSegments();
