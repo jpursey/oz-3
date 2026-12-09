@@ -194,6 +194,8 @@ void CodeView::ShowNothing() {
 
 void CodeView::ClearDisassembly() {
   instructions_.clear();
+  labels_.clear();
+  disassembly_module_.clear();
   read_.reset();
   faint_ = false;
 }
@@ -307,11 +309,12 @@ void CodeView::ReadModules() {
   // A module added, removed, or given a map may change what the view shows.
   Changed();
 
-  // Code with no source may have it now. Disassembly is kept otherwise.
+  // Code with no source may have it now. Disassembly is kept otherwise, with
+  // the labels of the modules there now.
   if (content_ == Content::kDisassembly) {
     const std::optional<SourceLine> line = FindSourceLine(selected_address_);
-    if (line.has_value()) {
-      ShowFile(line->module, line->file, line->line);
+    if (!line.has_value() || !ShowFile(line->module, line->file, line->line)) {
+      ReadLabels();
     }
     return;
   }
@@ -392,8 +395,10 @@ void CodeView::ReadDisassembly() {
   }
   if (instructions != instructions_) {
     instructions_ = std::move(instructions);
-    Changed();
   }
+
+  // The labels and the title's module are held, so a layout only writes them.
+  ReadLabels();
 }
 
 std::vector<DebugInstruction> CodeView::ReadInstructions(int rows) {
@@ -528,14 +533,10 @@ std::string CodeView::GetTitle() const {
     return absl::StrCat(FormatModuleName(module_name_), " ",
                         gb::RemoveFolder(map_->GetFile(file_)));
   }
-  const std::optional<DebugAddressInfo> info =
-      debugger_->FindAddress(selected_address_);
-  if (!info.has_value()) {
+  if (disassembly_module_.empty()) {
     return "Disassembly";
   }
-  return absl::StrCat(
-      FormatModuleName(debugger_->GetModule(info->module)->name),
-      " disassembly");
+  return absl::StrCat(FormatModuleName(disassembly_module_), " disassembly");
 }
 
 void CodeView::LayOutText(TextContent& content) const {
@@ -594,6 +595,27 @@ void CodeView::LayOutSource(TextContent& content) const {
   }
 }
 
+void CodeView::ReadLabels() {
+  labels_.clear();
+  labels_.reserve(instructions_.size());
+  for (const DebugInstruction& instruction : instructions_) {
+    std::string& label = labels_.emplace_back();
+    const std::optional<DebugAddressInfo> info =
+        debugger_->FindAddress(instruction.address);
+    if (info.has_value() && info->label != nullptr &&
+        info->label->offset == info->offset) {
+      label = absl::StrCat(info->label->name, ":");
+    }
+  }
+  const std::optional<DebugAddressInfo> info =
+      debugger_->FindAddress(selected_address_);
+  disassembly_module_.clear();
+  if (info.has_value()) {
+    disassembly_module_ = debugger_->GetModule(info->module)->name;
+  }
+  Changed();
+}
+
 void CodeView::LayOutDisassembly(TextContent& content) const {
   // The instructions were read for the size last laid out, so at another size
   // they start where the selected one is in view.
@@ -617,17 +639,12 @@ void CodeView::LayOutDisassembly(TextContent& content) const {
   const int count = std::min(rows, static_cast<int>(instructions.size()));
 
   // Labels are written in a column as wide as the widest shown.
-  std::vector<std::string> labels;
+  const absl::Span<const std::string> labels =
+      absl::MakeConstSpan(labels_).subspan(first);
   int label_cells = 0;
   for (int row = 0; row < count; ++row) {
-    const DebugAddress address = instructions[row].address;
-    std::string& label = labels.emplace_back();
-    const std::optional<DebugAddressInfo> info =
-        debugger_->FindAddress(address);
-    if (info.has_value() && info->label != nullptr &&
-        info->label->offset == info->offset) {
-      label = absl::StrCat(info->label->name, ":");
-      label_cells = std::max(label_cells, GetTextCellCount(label) + 1);
+    if (!labels[row].empty()) {
+      label_cells = std::max(label_cells, GetTextCellCount(labels[row]) + 1);
     }
   }
 
