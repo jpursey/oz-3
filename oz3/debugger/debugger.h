@@ -164,6 +164,12 @@ DebugModule MakeDebugModule(std::string_view name, const Program& program,
                             std::shared_ptr<const ProgramMap> map,
                             uint8_t cores = kAllCores);
 
+// Returns whether `map` fits a module whose segments are `segments`, as a
+// module's map must, or an error saying why not: it doesn't have a segment for
+// each of them, or one of its statements passes the end of its segment.
+absl::Status ValidateModuleMap(const ProgramMap& map,
+                               absl::Span<const DebugSegment> segments);
+
 //==============================================================================
 // Debugger
 //==============================================================================
@@ -442,9 +448,9 @@ class Debugger final : public TrapHandler {
   // Returns the segment that holds `address`, or null if none does.
   const SegmentEntry* FindSegment(DebugAddress address) const;
 
-  // Checks the debugger is attached, and `core` and `address`'s bank are in
-  // range, for the queries of a core's code.
-  void CheckCoreAddress(int core, DebugAddress address) const;
+  // Validates that the debugger is attached, and `core` and `address`'s bank
+  // are in range, for the queries of a core's code, or fails a CHECK.
+  void ValidateCoreAddress(int core, DebugAddress address) const;
 
   // Rebuilds segments_ from modules_, after the modules changed.
   void UpdateSegments();
