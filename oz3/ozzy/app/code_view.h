@@ -110,9 +110,6 @@ class CodeView final : public View {
   // that file since the modules last changed.
   void ReadLineCode();
 
-  // Returns the code line `line` of the file shown wrote, or none.
-  absl::Span<const DebugCode> GetLineCode(int line) const;
-
   // Shows the core's next instruction if the target is stopped, or else
   // nothing, as the source shown is gone.
   void ShowSourceGone();
@@ -155,7 +152,7 @@ class CodeView final : public View {
   std::shared_ptr<const ProgramMap> map_;
   int file_ = -1;
   int selected_line_ = 0;
-  std::vector<std::vector<DebugCode>> line_code_;
+  DebugFileCode line_code_;
   int64_t line_code_stamp_ = -1;
 
   // Without source, the address shown.
