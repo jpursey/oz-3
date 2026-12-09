@@ -294,8 +294,8 @@ void OzzyHost::AddDebugPortModule(const DebugPortModule& record) {
 
   // The debug port checks each field's range, and FindModuleMap gives only a
   // map that fits, so what the debugger rejects is a module whose segments
-  // overlap each other, which can't be debugged. The
-  // id's module before it is gone all the same, as its memory has been reused.
+  // overlap each other, which can't be debugged. The id's module before it is
+  // gone all the same, as its memory has been reused.
   if (!debugger_.AddModule(record.id, std::move(module)).ok()) {
     debugger_.RemoveModule(record.id);
   }
