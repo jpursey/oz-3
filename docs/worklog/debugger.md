@@ -1711,19 +1711,19 @@ Depends on: CL20, CL24, CL32, CL35.
   for the rest. It shows a module's source where its map and file allow, whether
   the Ozzy is stopped or running, with the next instruction marked while stopped
   and each line's breakpoints, enabled or disabled. Code with no source is one
-  line saying so (`No source at 0:2000.`), and with nothing to show,
-  `The Ozzy isn't stopped.`, faint. It shows the next instruction, an address,
-  or a file's line when asked (`ShowNextInstruction`, `ShowAddress`, and
-  `ShowFile`), and selects it. Source whose module goes, or gets a new map, or
-  whose file no longer reads, gives way to the next instruction, or to nothing.
-  Off, it drops everything it shows at its own `Update`, as a restart powers the
-  Ozzy on again before the view set next updates it. It keeps the code each
-  line wrote, from `Debugger::GetLineRanges` (CL35), with the modules stamp it
-  was read at, reading it again only for another file or once the modules
-  change, so a step in the same file doesn't. It reads the modules, the
-  source files, and the breakpoints again only when their stamps change (CL32),
-  so a frame in which nothing did costs it a few compares. Source tabs stop
-  every 4 cells. Nothing constructs it outside its tests until CL13.
+  line saying so (`No source at 0:2000.`), and with nothing to show, `The Ozzy
+  isn't stopped.`, faint. It shows the next instruction, an address, or a file's
+  line when asked (`ShowNextInstruction`, `ShowAddress`, and `ShowFile`), and
+  selects it. Source whose module goes, or gets a new map, or whose file no
+  longer reads, gives way to the next instruction, or to nothing. Off, it drops
+  everything it shows at its own `Update`, as a restart powers the Ozzy on again
+  before the view set next updates it. It keeps the code each line wrote, from
+  `Debugger::GetLineRanges` (CL35), with the modules stamp it was read at,
+  reading it again only for another file or once the modules change, so a step
+  in the same file doesn't. It reads the modules, the source files, and the
+  breakpoints again only when their stamps change (CL32), so a frame in which
+  nothing did costs it a few compares. Source tabs stop every 4 cells. Nothing
+  constructs it outside its tests until CL13.
 
 **Verify**
 - Standard checks.
@@ -1732,10 +1732,11 @@ Depends on: CL20, CL24, CL32, CL35.
   and a file shown; source while the Ozzy runs and with no stop; a module with a
   new map or removed; source read again when the modules change; a file read
   again shorter, keeping the selection in it; a stop in the same file, and one
-  after its module moved; a file that no longer reads; an Update that changes nothing unless the modules, the files, or
-  the breakpoints did; tabs after text and after a two-byte character; and off,
-  running before a stop, stopped, running on, off after a stop (dropped), and a
-  restart (off and running with only the view's own Update between).
+  after its module moved; a file that no longer reads; an Update that changes
+  nothing unless the modules, the files, or the breakpoints did; tabs after text
+  and after a two-byte character; and off, running before a stop, stopped,
+  running on, off after a stop (dropped), and a restart (off and running with
+  only the view's own Update between).
 
 ### CL13 [ ] ozzy/app, manual: The code view
 
