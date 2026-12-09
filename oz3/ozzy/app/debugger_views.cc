@@ -19,10 +19,7 @@ DebuggerViews::DebuggerViews(ViewSet* views, CommandRegistry* commands,
   AddView(&code_view_, {.area = ViewArea::kRight, .tab = "Debug", .order = 0});
   AddView(&registers_view_,
           {.area = ViewArea::kRight, .tab = "Debug", .order = 1});
-  AddView(&memory_view_,
-          {.area = ViewArea::kBottom,
-           .tab = "Memory",
-           .between = ViewPlacement::InTab{.tab = "Log", .order = -1}});
+  AddView(&memory_view_, {.area = ViewArea::kBottom, .tab = "Memory"});
   debug_registration_ =
       commands->Register(std::make_unique<CommandDef>(CommandDef{
           .name = "debug",

@@ -315,9 +315,9 @@ set it, all shown at first, and opening or closing it changes no view's own
 shown state, no area, no tab, and no focus. Its views:
 - **Left:** the modules, to find code by.
 - **Right:** a `Debug` tab of the code, above the registers.
-- **Bottom:** the memory. In the full layout, it and the log are tabs of their
-  own (`Log` and `Memory`), as the bottom is short. In the between layout,
-  they are side by side in one tab, as the bottom is narrow but taller.
+- **Bottom:** the memory, in a `Memory` tab of its own beside the log's, in
+  both layouts, as the bottom is short in the full layout and narrow in the
+  between layout.
 
 ```
  Layout 1 (full)
@@ -339,9 +339,9 @@ shown state, no area, no tab, and no focus. Its views:
  │▾ <BOOTROM> 0     │ machine                       │→ 0042 LOOP: LD R0, .. │
  │▾ OZOS.SYS 2      │                               │  0043       ADD R0,.. │
  │    kernel.oza    │                               │● 0044       JP NZ, .. │
- │    memory.oza    ├────────────────────┬──────────┼───────────────────────┤
- │                  │0:1200  0048 0065.. │ log      │R0 0000  R1 1200  ...  │
- └──────────────────┴────────────────────┴──────────┴───────────────────────┘
+ │    memory.oza    ├─ Log ─ Memory ────────────────┼───────────────────────┤
+ │                  │0:1200  0048 0065 006C 006C 006│R0 0000  R1 1200  ...  │
+ └──────────────────┴───────────────────────────────┴───────────────────────┘
  > _
 ```
 
@@ -1155,11 +1155,8 @@ What follows from it:
   switch` read, and `MemoryView` the address of its first row.
 - **Placing them:** the modules view is on the left; the code and registers
   views in a `Debug` tab on the right; and the memory view on the bottom, in a
-  `Memory` tab of its own in the full layout, or in the log's tab beside it in
-  the between layout, before the log. A `ViewPlacement` may name another tab
-  and order in its area for the between layout (`between`), which the view
-  set uses while that is the layout, so nothing places a view again when the
-  layout changes.
+  `Memory` tab of its own in both layouts, as the log is too narrow beside it
+  in the between layout.
 - `break`, `bp`, `module`, `code`, and `mem` are registered by `OnState`,
   while the Ozzy is on (`bp`, `module`, and `mem` as `DebugCommands`, which
   it creates), as they only read the debugger (`mem` says it needs a stop while
@@ -1771,29 +1768,24 @@ Depends on: CL24.
   with only the view's own Update between); and its address kept through
   stops.
 
-### CL14 [x] ozzy/ui, ozzy/app, manual: The memory view in the debugger
+### CL14 [x] ozzy/app, manual: The memory view in the debugger
 
 Depends on: CL12, CL25.
 
-- `ViewPlacement` (ozzy/ui) gains `between`, a tab and order in the view's
-  area that the view set uses while the bottom's layout is between, so
-  nothing places a view again when the layout changes.
 - `DebuggerViews` adds CL25's memory view on the bottom, in its own `Memory`
-  tab in the full layout, and in the log's tab, before the log, in the between
-  layout, shown at first as the debugger's views are; and `ShowMemory`, which
-  `mem` calls. `mem`, one of `DebugCommands` beside `bp` and `module`, moves
-  the view at a stop, opening the debugger and showing the view and its tab,
-  and says it needs a stop otherwise. Its location is held to one address by
-  the member `bp toggle` and `bp switch` use, so the error is the same text.
+  tab in both layouts, shown at first as the debugger's views are; and
+  `ShowMemory`, which `mem` calls. `mem`, one of `DebugCommands` beside `bp`
+  and `module`, moves the view at a stop, opening the debugger and showing the
+  view and its tab, and says it needs a stop otherwise. Its location is held
+  to one address by the member `bp toggle` and `bp switch` use, so the error
+  is the same text.
 - Manual: the memory view and `mem`, in the Debugging section.
 
 **Verify**
 - Standard checks.
-- Unit tests: a view placed for the between layout, following layout changes,
-  with focus moving off it where it is no longer drawn; the memory view on the
-  bottom, shown at first, and kept hidden by `view` through stops and
-  `debug`; `mem` at a
-  stop moving it and selecting its tab without showing the log, with an
+- Unit tests: the memory view on the bottom, in its own tab in both layouts,
+  shown at first, and kept hidden by `view` through stops and `debug`; `mem`
+  at a stop moving it and selecting its tab without showing the log, with an
   absolute and a relative location, and its errors; `mem` saying it needs a
   stop while the Ozzy runs, with the view faint and passed over by F6; the
   view saying it has no stop after a restart; `view memory` with the debugger
