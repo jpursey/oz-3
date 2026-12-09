@@ -1487,12 +1487,41 @@ Depends on: CL9 (and CL22 only by the stack).
   instruction before it starts, at a trap, and partway through one whose
   microcode moves `IP`.
 
+### CL24 [x] ozzy/app: The registers view
+
+Depends on: CL23 (and CL11 for the view framework).
+
+- `DebugTarget` (`debug_target.h`): the Ozzy as the debugger's views see it,
+  which each reads at its `Update`: off, running, or stopped in the debugger
+  (the only state with the debugger and the processor), and the current core.
+  Its owner sets it with `SetOff`, `SetRunning`, `SetStopped`, and `EndStop`
+  (which leaves an Ozzy that is off, off), and updates the views each time it
+  sets the Ozzy off.
+- `IsBetweenInstructions` (`debug_text.h`), on the same split as
+  `FormatCoreState`: a core before an instruction, idle, or waiting.
+- `RegistersView`, reading a `DebugTarget`: the current core's state,
+  registers, flags, and banks, the registers four to a row where its width
+  allows and otherwise two. At a stop it reads them, with `????` for a core
+  that isn't between instructions; while the Ozzy runs on it keeps them,
+  faint; and off, or running before a stop, it shows `????`, faint. Nothing
+  constructs it outside its tests until CL12. Left and Right, a core of its
+  own, and scrolling are CL31.
+
+**Verify**
+- Standard checks.
+- Unit tests, with `view_testing.h`: the registers view off and running before
+  a stop, at a stop in both layouts, its preferred size by width, a core
+  partway through an instruction and an idle one, faint while running on and
+  read again at the next stop, and back to `????` when off. A `DebugTarget`
+  off, running, and stopped, and a stop that ends after off.
+  `IsBetweenInstructions` with `FormatCoreState`'s tests.
+
 ### CL12 [ ] ozzy/app, manual: The registers view
 
-Depends on: CL9, CL11, CL22, CL23.
+Depends on: CL9, CL11, CL22, CL23, CL24.
 
-- `RegistersView`, in `DebuggerViews`, which holds the debugger's views and
-  where each goes: the `Debug` tab on the right, and enables them while
+- `DebuggerViews`, which holds the debugger's views and where each goes: the
+  registers in the `Debug` tab on the right, and enables them while
   `BreakState` has given it a stop. The machine view takes no keys while
   stopped, so F6 passes over it.
 - Manual: the registers view, and the debugger's views in break mode, in the
@@ -1500,10 +1529,9 @@ Depends on: CL9, CL11, CL22, CL23.
 
 **Verify**
 - Standard checks.
-- Unit tests, with `view_testing.h`: the registers view's text at a stop, with
-  one core and with several, and cores partway through an instruction; the
-  view drawn only in break mode; F6 passing over the machine view; and `view`
-  hiding the view through later stops, in and out of break mode.
+- Unit tests: the view drawn only in break mode; F6 passing over the machine
+  view; and `view` hiding the view through later stops, in and out of break
+  mode.
 - By hand: the registers at a stop in `ozzyterm` (left for the user).
 
 ### CL20 [x] program, asm, debugger, ozzy/machine: Built-in source
@@ -1579,3 +1607,22 @@ Depends on: CL13.
   Enter on a file and on a module.
 - By hand: finding and stepping through the OS's files in `ozzyterm` (left for
   the user).
+
+### CL31 [ ] ozzy/app, manual: The registers view's keys
+
+Depends on: CL24, and CL15 (it is built at the top of the stack: a view that
+takes keys joins the focus order, which the focus tests and the manual of
+every CL above CL24 cover, and the code view's core exists only there).
+
+- While the registers view has focus, Left and Right change the core it
+  shows, and only that: the view's core is its own. It shows the debugger's
+  current core again whenever that changes (a stop on another core, or `core
+  N`, which changes both).
+- Up and Down, and Page Up and Page Down, scroll it when it doesn't fit, as
+  the log view.
+- Manual: the registers paragraph, and its keys.
+
+**Verify**
+- Standard checks.
+- Unit tests: the keys, the view following the current core when it changes,
+  scrolling at a size too small, and the focus order with the view in it.

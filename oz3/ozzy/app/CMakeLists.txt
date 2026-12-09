@@ -7,6 +7,7 @@ set(oz3_ozzy_app_SOURCE
   app_state_context.h
   break_state.cc break_state.h
   character_code_point.cc character_code_point.h
+  debug_target.h
   disk_commands.cc disk_commands.h
   error_view.cc error_view.h
   frontend.h
@@ -19,6 +20,7 @@ set(oz3_ozzy_app_SOURCE
   ozzy_host.cc ozzy_host.h
   panel.cc panel.h
   prompt_view.cc prompt_view.h
+  registers_view.cc registers_view.h
   run_state.cc run_state.h
   status_view.cc status_view.h
   teletype_view.cc teletype_view.h
@@ -61,6 +63,7 @@ set(oz3_ozzy_app_TEST_SOURCE
   app_state_testing.h
   break_state_test.cc
   character_code_point_test.cc
+  debug_target_test.cc
   disk_commands_test.cc
   error_view_test.cc
   fake_frontend.h
@@ -74,6 +77,7 @@ set(oz3_ozzy_app_TEST_SOURCE
   ozzy_host_test.cc
   panel_test.cc
   prompt_view_test.cc
+  registers_view_test.cc
   run_state_test.cc
   status_view_test.cc
   teletype_view_test.cc

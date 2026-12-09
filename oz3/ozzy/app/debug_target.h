@@ -1,0 +1,88 @@
+// Copyright (c) 2026 John Pursey
+//
+// Use of this source code is governed by an MIT-style License that can be found
+// in the LICENSE file or at https://opensource.org/licenses/MIT.
+
+#ifndef OZ3_OZZY_APP_DEBUG_TARGET_H_
+#define OZ3_OZZY_APP_DEBUG_TARGET_H_
+
+#include "absl/log/check.h"
+#include "oz3/core/processor.h"
+#include "oz3/debugger/debugger.h"
+
+namespace oz3 {
+
+// The Ozzy as the debugger's views see it, which each reads at its Update: off,
+// running, or stopped in the debugger, and the current core. One owner changes
+// it, and the views only read it. The owner updates the views each time it sets
+// the Ozzy off, as a restart can power the Ozzy on again before they next
+// update.
+class DebugTarget final {
+ public:
+  enum class State {
+    kOff,      // The Ozzy is off: there is none.
+    kRunning,  // The Ozzy is on and running.
+    kStopped,  // The Ozzy is stopped in the debugger.
+  };
+
+  DebugTarget() = default;
+
+  State GetState() const { return state_; }
+
+  // The debugger and the processor stopped in it, while stopped, and
+  // otherwise null, so a view never reads a processor that isn't stopped.
+  const Debugger* GetDebugger() const { return debugger_; }
+  const Processor* GetProcessor() const { return processor_; }
+
+  // The current core, which steps run and the views show.
+  int GetCore() const { return core_; }
+
+  // Sets the Ozzy off, with core 0 the current core.
+  void SetOff() { *this = DebugTarget(); }
+
+  // Sets the Ozzy running, as it powers on.
+  void SetRunning() {
+    state_ = State::kRunning;
+    debugger_ = nullptr;
+    processor_ = nullptr;
+  }
+
+  // Sets the Ozzy stopped: `processor`, stopped in `debugger`, with `core`, one
+  // of its cores, the current core. Both must outlive the views, or the target
+  // must stop being stopped first.
+  void SetStopped(const Debugger* debugger, const Processor* processor,
+                  int core) {
+    CHECK(debugger != nullptr && processor != nullptr);
+    state_ = State::kStopped;
+    debugger_ = debugger;
+    processor_ = processor;
+    SetCore(core);
+  }
+
+  // Sets a stopped Ozzy running, as its stop ends. An Ozzy that is off stays
+  // off, as when the stop ends because it powers off.
+  void EndStop() {
+    if (state_ == State::kStopped) {
+      SetRunning();
+    }
+  }
+
+  // Makes `core` the current core, which must be one of a stopped processor's
+  // cores.
+  void SetCore(int core) {
+    CHECK(processor_ == nullptr ||
+          (core >= 0 && core < processor_->GetNumCores()))
+        << "Core " << core << " isn't one of the processor's";
+    core_ = core;
+  }
+
+ private:
+  State state_ = State::kOff;
+  const Debugger* debugger_ = nullptr;
+  const Processor* processor_ = nullptr;
+  int core_ = 0;
+};
+
+}  // namespace oz3
+
+#endif  // OZ3_OZZY_APP_DEBUG_TARGET_H_

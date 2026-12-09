@@ -259,6 +259,45 @@ std::string DescribeAddress(const Debugger& debugger, DebugAddress address) {
   return text;
 }
 
+// Where a core is, as FormatCoreState writes it.
+enum class CorePhase {
+  kIdle,
+  kWaiting,
+  kStartingInterrupt,
+  kReturningFromInterrupt,
+  kPartway,
+  kBeforeInstruction,
+};
+
+// Returns where `core` is.
+CorePhase GetCorePhase(const CpuCore& core) {
+  switch (core.GetState()) {
+    case CpuCore::State::kIdle:
+      return CorePhase::kIdle;
+    case CpuCore::State::kWaiting:
+      return CorePhase::kWaiting;
+    case CpuCore::State::kHandleInterrupt:
+    case CpuCore::State::kPushInterruptState:
+    case CpuCore::State::kStartInterrupt:
+      return CorePhase::kStartingInterrupt;
+    case CpuCore::State::kReturnFromInterrupt:
+      return CorePhase::kReturningFromInterrupt;
+    case CpuCore::State::kRunInstruction:
+      return CorePhase::kPartway;
+    case CpuCore::State::kStartInstruction:
+      // A pending interrupt is handled before the next instruction.
+      if (core.IsInterruptPending()) {
+        return CorePhase::kStartingInterrupt;
+      }
+      break;
+    case CpuCore::State::kPendingTrap:
+    case CpuCore::State::kTrap:
+    case CpuCore::State::kFetchInstruction:
+      break;
+  }
+  return CorePhase::kBeforeInstruction;
+}
+
 }  // namespace
 
 //==============================================================================
@@ -349,32 +388,28 @@ std::string FormatStops(const DebugStops& stops) {
 std::string FormatCoreState(const Debugger& debugger, const CpuCore& core) {
   const DebugAddress address = {.bank = core.GetInstructionBank(),
                                 .address = core.GetInstructionAddress()};
-  switch (core.GetState()) {
-    case CpuCore::State::kIdle:
+  switch (GetCorePhase(core)) {
+    case CorePhase::kIdle:
       return "idle";
-    case CpuCore::State::kWaiting:
+    case CorePhase::kWaiting:
       return "waiting";
-    case CpuCore::State::kHandleInterrupt:
-    case CpuCore::State::kPushInterruptState:
-    case CpuCore::State::kStartInterrupt:
+    case CorePhase::kStartingInterrupt:
       return "starting an interrupt";
-    case CpuCore::State::kReturnFromInterrupt:
+    case CorePhase::kReturningFromInterrupt:
       return "returning from an interrupt";
-    case CpuCore::State::kRunInstruction:
+    case CorePhase::kPartway:
       return absl::StrCat("partway through the instruction at ",
                           DescribeAddress(debugger, address));
-    case CpuCore::State::kStartInstruction:
-      // A pending interrupt is handled before the next instruction.
-      if (core.IsInterruptPending()) {
-        return "starting an interrupt";
-      }
-      break;
-    case CpuCore::State::kPendingTrap:
-    case CpuCore::State::kTrap:
-    case CpuCore::State::kFetchInstruction:
+    case CorePhase::kBeforeInstruction:
       break;
   }
   return absl::StrCat("at ", DescribeAddress(debugger, address));
+}
+
+bool IsBetweenInstructions(const CpuCore& core) {
+  const CorePhase phase = GetCorePhase(core);
+  return phase == CorePhase::kIdle || phase == CorePhase::kWaiting ||
+         phase == CorePhase::kBeforeInstruction;
 }
 
 }  // namespace oz3
