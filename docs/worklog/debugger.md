@@ -1670,18 +1670,21 @@ Depends on: CL20, CL24, CL32.
   `ShowFile`), and selects it. Source whose module goes, or gets a new map, or
   whose file no longer reads, gives way to the next instruction, or to nothing.
   Off, it drops everything it shows at its own `Update`, as a restart powers the
-  Ozzy on again before the view set next updates it. Nothing constructs it
-  outside its tests until CL13.
+  Ozzy on again before the view set next updates it. It reads the modules, the
+  source files, and the breakpoints again only when their stamps change (CL32),
+  so a frame in which nothing did costs it a few compares. Source tabs stop
+  every 4 cells. Nothing constructs it outside its tests until CL13.
 
 **Verify**
 - Standard checks.
 - Unit tests, with `view_testing.h`: the text at a stop with source, without a
-  map, and without source files; breakpoints enabled and disabled; an
-  address and a file shown; source while the Ozzy runs and with no stop; a
-  module with a new map or removed; source read again when the modules
-  change; a file that no longer reads; and off, running before a stop,
-  stopped, running on, off after a stop (dropped), and a restart (off and
-  running with only the view's own Update between).
+  map, and without source files; breakpoints enabled and disabled; an address
+  and a file shown; source while the Ozzy runs and with no stop; a module with a
+  new map or removed; source read again when the modules change; a file that no
+  longer reads; an Update that changes nothing unless the modules, the files, or
+  the breakpoints did; tabs after text and after a two-byte character; and off,
+  running before a stop, stopped, running on, off after a stop (dropped), and a
+  restart (off and running with only the view's own Update between).
 
 ### CL13 [ ] ozzy/app, manual: The code view
 
