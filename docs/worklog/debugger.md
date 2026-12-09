@@ -1743,8 +1743,8 @@ Depends on: CL27, CL35.
   statement's, from `Debugger::FindStatementStart`, CL35), however the words
   before it decode, stepping back a statement at a time and checking each step
   from the instructions' sizes alone (`Debugger::StepInstructions`, CL35), so
-  only the rows shown are disassembled. A module change gives disassembly its
-  source if it has some now.
+  only the rows shown are disassembled. A module change, or a file that reads,
+  gives disassembly its source if it has some now.
 
 **Verify**
 - Standard checks.
@@ -1753,8 +1753,8 @@ Depends on: CL27, CL35.
   before the next instruction; a bank that is no memory bank's; an address
   with no source; faint while running on, read again at the next stop, and
   gone off and across a restart; none before a stop; giving way to source
-  when its module gets a map; no source while the Ozzy runs, following the
-  modules.
+  when its module gets a map, and when its file reads; no source while the
+  Ozzy runs, following the modules.
 
 ### CL13 [ ] ozzy/app, manual: The code view
 
