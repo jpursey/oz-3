@@ -6,6 +6,7 @@
 #ifndef OZ3_DEBUGGER_DEBUG_FILES_H_
 #define OZ3_DEBUGGER_DEBUG_FILES_H_
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -77,6 +78,10 @@ class SourceFiles final {
   // files.
   void ForgetFiles();
 
+  // Returns a stamp that changes whenever a span GetLines returned may be
+  // invalid: a file is added, or files that were read are forgotten.
+  int64_t GetStamp() const { return stamp_; }
+
  private:
   // Reads the lines of the file at `path`, or returns nullopt if it doesn't
   // read.
@@ -91,6 +96,7 @@ class SourceFiles final {
   // valid.
   absl::flat_hash_map<std::string, std::vector<std::string>> added_files_;
   absl::flat_hash_map<std::string, std::vector<std::string>> files_;
+  int64_t stamp_ = 0;
 };
 
 }  // namespace oz3
