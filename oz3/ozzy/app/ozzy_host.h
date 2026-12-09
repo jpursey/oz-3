@@ -212,8 +212,8 @@ class OzzyHost final {
   // `path`, in the context's file system: those added now, and those added
   // later, through restarts and power cycles, until another map is given for
   // the name. Returns an error, changing nothing, for the boot ROM's name, as
-  // its map is built in, or if the map doesn't read, or doesn't fit a module
-  // of that name added now (see ValidateModuleMap).
+  // its map is built in, or if the map doesn't read, or doesn't fit a module of
+  // that name added now (see ValidateModuleMap).
   absl::Status SetModuleMap(std::string_view name, std::string_view path);
 
  private:
