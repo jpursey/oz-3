@@ -236,6 +236,9 @@ void Debugger::OnProcessorDestroyed() { ForgetProcessor(); }
 void Debugger::ForgetProcessor() {
   processor_ = nullptr;
   syntax_ = {};
+  if (!modules_.empty()) {
+    ++modules_stamp_;
+  }
   modules_.clear();
   segments_.clear();
   steps_ = {};
@@ -307,6 +310,7 @@ absl::Status Debugger::AddModule(int id, DebugModule module) {
     }
   }
   modules_[id] = std::move(module);
+  ++modules_stamp_;
   UpdateSegments();
   UpdateBreakpoints();
   return absl::OkStatus();
@@ -314,6 +318,7 @@ absl::Status Debugger::AddModule(int id, DebugModule module) {
 
 void Debugger::RemoveModule(int id) {
   if (modules_.erase(id) > 0) {
+    ++modules_stamp_;
     UpdateSegments();
     UpdateBreakpoints();
   }
@@ -434,6 +439,7 @@ absl::StatusOr<int> Debugger::AddBreakpoint(DebugLocation location,
   const int id = next_breakpoint_id_++;
   breakpoints_[id] = {
       .id = id, .location = std::move(location), .cores = cores};
+  ++breakpoints_stamp_;
   UpdateBreakpoints();
   return id;
 }
@@ -442,6 +448,7 @@ bool Debugger::RemoveBreakpoint(int id) {
   if (breakpoints_.erase(id) == 0) {
     return false;
   }
+  ++breakpoints_stamp_;
   UpdateBreakpoints();
   return true;
 }
@@ -453,6 +460,7 @@ bool Debugger::EnableBreakpoint(int id, bool enabled) {
   }
   if (it->second.enabled != enabled) {
     it->second.enabled = enabled;
+    ++breakpoints_stamp_;
     UpdateBreakpoints();
   }
   return true;
@@ -486,9 +494,14 @@ void Debugger::UpdateBreakpoints() {
   for (std::vector<CoreBreakpoint>& list : core_breakpoints_) {
     list.clear();
   }
+  bool moved = false;
   for (auto& [id, breakpoint] : breakpoints_) {
     // Each breakpoint's location was valid when it was added, so it resolves.
-    breakpoint.addresses = *Resolve(breakpoint.location);
+    std::vector<DebugAddress> addresses = *Resolve(breakpoint.location);
+    if (addresses != breakpoint.addresses) {
+      breakpoint.addresses = std::move(addresses);
+      moved = true;
+    }
     if (!breakpoint.enabled) {
       continue;
     }
@@ -521,6 +534,9 @@ void Debugger::UpdateBreakpoints() {
                       return a.address == b.address;
                     }),
         list.end());
+  }
+  if (moved) {
+    ++breakpoints_stamp_;
   }
   UpdateTraps();
 }
