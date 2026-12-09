@@ -392,7 +392,8 @@ leaves out.
   strings are, with a faint `.` for a byte that isn't printable ASCII. So a
   string of a character a word reads `H.e.l.l.o.`, and a packed one `Hello.`.
   A label in a module's map gets a faint line of its own, above the row it is
-  in. `mem <location>` moves it to a location, and selects its tab. It takes
+  in, with a `*` over its word's characters, and the word a `>` before it.
+  `mem <location>` moves it to a location, and selects its tab. It takes
   focus: Up and Down scroll a row, Page Up and Page Down a page of the view,
   Ctrl+Up and Ctrl+Down a memory page (1000h words), Ctrl+Left and Ctrl+Right
   go to the same address in the previous and next bank, and Home goes back to

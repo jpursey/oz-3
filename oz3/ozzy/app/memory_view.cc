@@ -6,6 +6,7 @@
 #include "oz3/ozzy/app/memory_view.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -28,9 +29,27 @@ namespace oz3 {
 
 namespace {
 
-// The columns of a row: its address, the words, and their characters.
-constexpr int kRowColumns =
-    6 + 2 + MemoryView::kRowWords * 5 - 1 + 2 + MemoryView::kRowWords * 2;
+// The columns of a row: its address and a space, then the words, each 4 digits
+// after a space, or after a ">" where it has a label, then two spaces, and the
+// words' characters, 2 each.
+constexpr int kAddressColumns = 6;
+constexpr int kWordColumns = 5;
+constexpr int kWordsColumn = kAddressColumns + 2;
+constexpr int kCharactersColumn =
+    kWordsColumn + MemoryView::kRowWords * kWordColumns - 1 + 2;
+constexpr int kRowColumns = kCharactersColumn + MemoryView::kRowWords * 2;
+
+// Returns the column of the ">" before the word `word` of a row, where it has a
+// label.
+constexpr int GetMarkColumn(int word) {
+  return kWordsColumn - 1 + word * kWordColumns;
+}
+
+// Returns the column of the word `word`'s first character in a row, which its
+// labels' lines mark with a "*".
+constexpr int GetCharacterColumn(int word) {
+  return kCharactersColumn + word * 2;
+}
 
 // Appends `text`, which is ASCII, to `line`, a cell each character, with
 // `attributes` on each.
@@ -198,29 +217,39 @@ void MemoryView::LayOutText(TextContent& content) const {
   }
 }
 
-void MemoryView::AppendLabels(DebugAddress address,
-                              std::vector<Line>& lines) const {
+int MemoryView::AppendLabels(DebugAddress address, int word,
+                             std::vector<Line>& lines) const {
   // A label at a segment's end, past its last word, is at no word, so it gets
   // no line.
   const Debugger* const debugger = target_->GetDebugger();
   const std::optional<DebugAddressInfo> info = debugger->FindAddress(address);
   if (!info.has_value() || info->label == nullptr ||
       info->label->offset != info->offset) {
-    return;
+    return 0;
   }
 
   // The info's label is the first by name at its offset, and the map's labels
-  // are in order, so the others at the word follow it.
+  // are in order, so the others at the word follow it. Each line has a "*"
+  // over the word's characters, unless the label reaches it.
   const absl::Span<const ProgramMap::Label> labels =
       debugger->GetModule(info->module)->map->GetLabels();
+  const int mark_column = GetCharacterColumn(word);
+  int count = 0;
   for (const ProgramMap::Label* label = info->label;
        label != labels.data() + labels.size() &&
        label->segment == info->segment && label->offset == info->offset;
        ++label) {
-    AppendText(lines.emplace_back(),
+    Line& line = lines.emplace_back();
+    AppendText(line,
                absl::StrCat(FormatLocation(address), "  ", label->name, ":"),
                kTextFaint);
+    if (static_cast<int>(line.size()) < mark_column) {
+      line.resize(mark_column, {.attributes = kTextFaint});
+      AppendText(line, "*", kTextFaint);
+    }
+    ++count;
   }
+  return count;
 }
 
 MemoryView::Lines MemoryView::ReadLines(int count) const {
@@ -231,37 +260,44 @@ MemoryView::Lines MemoryView::ReadLines(int count) const {
   DebugAddress row_address = address_;
   while (static_cast<int>(lines.lines.size()) < count) {
     // The labels of the row's words, each a line above it.
+    std::array<bool, kRowWords> labeled = {};
     for (int word = 0; word < kRowWords; ++word) {
-      AppendLabels(
-          {.bank = row_address.bank,
-           .address = static_cast<uint16_t>(row_address.address + word)},
-          lines.lines);
+      labeled[word] =
+          AppendLabels(
+              {.bank = row_address.bank,
+               .address = static_cast<uint16_t>(row_address.address + word)},
+              word, lines.lines) > 0;
     }
     if (static_cast<int>(lines.lines.size()) >= count) {
       lines.lines.resize(count);
       break;
     }
 
-    // The row: its address, its words, and their characters.
+    // The row: its address, its words, each with a ">" before it if it has a
+    // label, and their characters.
     Line& line = lines.lines.emplace_back();
     AppendText(line, absl::StrCat(FormatLocation(row_address), " "));
     Line characters;
     for (int word = 0; word < kRowWords; ++word) {
+      DCHECK_EQ(static_cast<int>(line.size()), GetMarkColumn(word));
+      const std::string_view mark = labeled[word] ? ">" : " ";
+      AppendText(line, mark);
       // The bank's own word, without a lock, as the processor is stopped. A
       // page a device maps shows the word under the map, not what a program
       // reads there.
       const absl::Span<const uint16_t> mem =
           bank->GetMem(static_cast<uint16_t>(row_address.address + word), 1);
       if (mem.empty()) {
-        AppendText(line, " ----");
+        AppendText(line, "----");
         AppendText(characters, "  ");
         continue;
       }
-      AppendText(line, absl::StrFormat(" %04X", mem[0]));
+      AppendText(line, absl::StrFormat("%04X", mem[0]));
       AppendByte(characters, static_cast<uint8_t>(mem[0] & 0xFF));
       AppendByte(characters, static_cast<uint8_t>(mem[0] >> 8));
     }
     AppendText(line, "  ");
+    DCHECK_EQ(static_cast<int>(line.size()), kCharactersColumn);
     line.insert(line.end(), characters.begin(), characters.end());
     ++lines.rows;
     row_address.address += kRowWords;

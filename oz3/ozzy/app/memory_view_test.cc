@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/types/span.h"
 #include "gmock/gmock.h"
@@ -69,20 +70,37 @@ class MemoryViewTest : public ::testing::Test {
     processor_ = ozzy_->GetProcessor();
     debugger_.Attach(processor_,
                      {{.cores = kAllCores, .syntax = &GetDefaultSyntax()}});
-    program_ = AssembleTestProgram(kDataProgram);
-    ASSERT_NE(program_, nullptr);
     loader_ = std::make_unique<ProgramLoader>(processor_);
-    const ProgramLoader::Handle handle = loader_->Load(program_->GetProgram());
-    ASSERT_NE(handle, ProgramLoader::kInvalidHandle);
-    ASSERT_TRUE(
-        debugger_
-            .AddModule(1, MakeDebugModule(
-                              "TEST", program_->GetProgram(),
-                              *loader_->GetProgram(handle),
-                              std::make_shared<ProgramMap>(program_->GetMap())))
-            .ok());
-    const DebugSegment& segment = debugger_.GetModule(1)->segments[0];
-    start_ = {.bank = segment.bank, .address = segment.address};
+    start_ = AddModule(1, "TEST", kDataProgram);
+    ASSERT_FALSE(HasFailure());
+  }
+
+  // Assembles and loads `source`, and adds it to the debugger as module `id`,
+  // `name`. Returns its first segment's address, or adds a test failure.
+  DebugAddress AddModule(int id, std::string_view name,
+                         std::string_view source) {
+    const std::unique_ptr<AsmProgram>& program =
+        programs_.emplace_back(AssembleTestProgram(source));
+    if (program == nullptr) {
+      ADD_FAILURE() << "The program didn't assemble";
+      return {};
+    }
+    const ProgramLoader::Handle handle = loader_->Load(program->GetProgram());
+    if (handle == ProgramLoader::kInvalidHandle) {
+      ADD_FAILURE() << "The program didn't load";
+      return {};
+    }
+    if (!debugger_
+             .AddModule(id, MakeDebugModule(name, program->GetProgram(),
+                                            *loader_->GetProgram(handle),
+                                            std::make_shared<ProgramMap>(
+                                                program->GetMap())))
+             .ok()) {
+      ADD_FAILURE() << "The module wasn't added";
+      return {};
+    }
+    const DebugSegment& segment = debugger_.GetModule(id)->segments[0];
+    return {.bank = segment.bank, .address = segment.address};
   }
 
   // Sets the target stopped, as the processor is, and updates `view`.
@@ -144,6 +162,12 @@ class MemoryViewTest : public ::testing::Test {
     return GetTrimmedRows(view.GetText({.columns = 80, .rows = rows}));
   }
 
+  // Returns `label`, a label's line, with its "*" at `column`.
+  static std::string WithMark(std::string_view label, int column) {
+    return absl::StrCat(
+        label, std::string(column - static_cast<int>(label.size()), ' '), "*");
+  }
+
   // Returns the address of the view's first row as text.
   static std::string GetAddressText(const MemoryView& view) {
     return FormatLocation(view.GetAddress());
@@ -152,7 +176,7 @@ class MemoryViewTest : public ::testing::Test {
   Debugger debugger_;
   std::unique_ptr<Ozzy> ozzy_;
   Processor* processor_ = nullptr;
-  std::unique_ptr<AsmProgram> program_;
+  std::vector<std::unique_ptr<AsmProgram>> programs_;
   std::unique_ptr<ProgramLoader> loader_;
   DebugAddress start_;  // The module's segment.
   DebugTarget target_;
@@ -271,22 +295,22 @@ TEST_F(MemoryViewTest, WordsCharactersAndLabels) {
   EXPECT_THAT(
       rows,
       ElementsAre(
-          absl::StrFormat("%X:%04X  MAIN:", bank, address),
-          absl::StrFormat("%X:%04X  PACKED:", bank, address + 6),
-          absl::StrFormat("%X:%04X  0048 0065 006C 006C 006F 0000 6548 6C6C  "
+          WithMark(absl::StrFormat("%X:%04X  MAIN:", bank, address), 49),
+          WithMark(absl::StrFormat("%X:%04X  PACKED:", bank, address + 6), 61),
+          absl::StrFormat("%X:%04X >0048 0065 006C 006C 006F 0000>6548 6C6C  "
                           "H.e.l.l.o...Hell",
                           bank, address),
-          absl::StrFormat("%X:%04X  ALIAS:", bank, address + 10),
-          absl::StrFormat("%X:%04X  OTHER:", bank, address + 10),
-          absl::StrFormat("%X:%04X  006F 0000 FFFF 001F 2041 7E7F 0000 8020  "
+          WithMark(absl::StrFormat("%X:%04X  ALIAS:", bank, address + 10), 53),
+          WithMark(absl::StrFormat("%X:%04X  OTHER:", bank, address + 10), 53),
+          absl::StrFormat("%X:%04X  006F 0000>FFFF 001F 2041 7E7F 0000 8020  "
                           "o.......A .~.. .",
                           bank, address + 8),
           absl::StrFormat("%X:%04X  0000 0000 0000 0000 0000 0000 0000 0000  "
                           "................",
                           bank, address + 16)));
 
-  // Labels are faint, and so are the characters of bytes that aren't
-  // printable.
+  // Labels are faint, their marks too, and so are the characters of bytes that
+  // aren't printable. A word's mark isn't.
   const std::vector<uint8_t> label = GetRowAttributes(content, 0);
   EXPECT_THAT(absl::MakeConstSpan(label).first(rows[0].size()),
               Each(kTextFaint));
@@ -303,9 +327,54 @@ TEST_F(MemoryViewTest, LabelsCutOffAtTheLastRow) {
   MemoryView view(&target_);
   ShowStopped(view);
   view.MoveTo(start_);
-  EXPECT_THAT(GetText(view, 1),
-              ElementsAre(absl::StrFormat("%X:%04X  MAIN:", start_.bank,
-                                          start_.address)));
+  EXPECT_THAT(
+      GetText(view, 1),
+      ElementsAre(WithMark(
+          absl::StrFormat("%X:%04X  MAIN:", start_.bank, start_.address), 49)));
+}
+
+TEST_F(MemoryViewTest, LabelsOnTheLastWord) {
+  // From the word before the module, MAIN is the second word, and PACKED the
+  // last.
+  GetMem(start_.bank, start_.address - 1, 1)[0] = 0x3412;
+  MemoryView view(&target_);
+  ShowStopped(view);
+  view.MoveTo({.bank = start_.bank,
+               .address = static_cast<uint16_t>(start_.address - 1)});
+  const int bank = start_.bank;
+  const int address = start_.address;
+  EXPECT_THAT(
+      GetText(view, 3),
+      ElementsAre(
+          WithMark(absl::StrFormat("%X:%04X  MAIN:", bank, address), 51),
+          WithMark(absl::StrFormat("%X:%04X  PACKED:", bank, address + 6), 63),
+          absl::StrFormat("%X:%04X  3412>0048 0065 006C 006C 006F 0000>6548  "
+                          ".4H.e.l.l.o...He",
+                          bank, address - 1)));
+}
+
+TEST_F(MemoryViewTest, LabelsThatReachTheirMarksAreWhole) {
+  // At a row's first word, whose mark is in column 49, a label of 39
+  // characters leaves a space before it, and one of 40 doesn't.
+  const DebugAddress start = AddModule(2, "LONG", R"---(
+    .STACK 0
+    LABEL_OF_THIRTY_NINE_CHARACTERS_LONG_AB:
+    LABEL_OF_THIRTY_NINE_CHARACTERS_LONG_ABC:
+        .DW 1
+)---");
+  ASSERT_FALSE(HasFailure());
+  MemoryView view(&target_);
+  ShowStopped(view);
+  view.MoveTo(start);
+  EXPECT_THAT(
+      GetText(view, 3),
+      ElementsAre(
+          absl::StrFormat("%X:%04X  LABEL_OF_THIRTY_NINE_CHARACTERS_LONG_AB: *",
+                          start.bank, start.address),
+          absl::StrFormat("%X:%04X  LABEL_OF_THIRTY_NINE_CHARACTERS_LONG_ABC:",
+                          start.bank, start.address),
+          StartsWith(
+              absl::StrFormat("%X:%04X >0001 ", start.bank, start.address))));
 }
 
 TEST_F(MemoryViewTest, WordsWithNoMemory) {
