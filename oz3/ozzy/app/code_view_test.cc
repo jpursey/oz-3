@@ -852,5 +852,33 @@ TEST_F(CodeViewTest, SelectedFileIsNamedByAsMuchOfItsPathAsTakes) {
   EXPECT_EQ(GetSelectedText(), "\"TWO\"[\"b/util.oza\":1]");
 }
 
+TEST_F(CodeViewTest, SelectedFileIsNamedByItsWholePathIfItTakesIt) {
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/a"));
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/c"));
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/c/a"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/a/util.oza", "    NOP\n"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/c/a/util.oza", "    NOP\n"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/two.oza",
+                                     ".STACK 16\nMAIN:\n"
+                                     "    .INCLUDE \"a/util.oza\"\n"
+                                     "    .INCLUDE \"c/a/util.oza\"\n"));
+  std::unique_ptr<AsmProgram> program =
+      AssembleProgramFile(GetDefaultSyntax(), file_system_, "mem:/two.oza");
+  ASSERT_NE(program, nullptr);
+  Start();
+  ASSERT_TRUE(
+      debugger_
+          .AddModule(2,
+                     {.name = "TWO",
+                      .segments = {{.address = 0x8000, .size = 0x10}},
+                      .map = std::make_shared<ProgramMap>(program->GetMap())})
+          .ok());
+  ShowRunning();
+
+  // "a/util.oza" names both, so only the whole path, from its root, names it.
+  ASSERT_TRUE(view_->ShowFile(2, 1, 0));
+  EXPECT_EQ(GetSelectedText(), "\"TWO\"[\"mem:/a/util.oza\":1]");
+}
+
 }  // namespace
 }  // namespace oz3
