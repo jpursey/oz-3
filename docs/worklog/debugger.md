@@ -1722,8 +1722,8 @@ Depends on: CL20, CL24, CL32, CL35.
 - Unit tests, with `view_testing.h`: the text at a stop with source, without a
   map, and without source files; breakpoints enabled and disabled; an address
   and a file shown; source while the Ozzy runs and with no stop; a module with a
-  new map or removed; source read again when the modules change; a file that no
-  longer reads; an Update that changes nothing unless the modules, the files, or
+  new map or removed; source read again when the modules change; a file read
+  again shorter, keeping the selection in it; a file that no longer reads; an Update that changes nothing unless the modules, the files, or
   the breakpoints did; tabs after text and after a two-byte character; and off,
   running before a stop, stopped, running on, off after a stop (dropped), and a
   restart (off and running with only the view's own Update between).
