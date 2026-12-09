@@ -21,6 +21,7 @@
 #include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debug_text.h"
 #include "oz3/debugger/debugger.h"
+#include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/modules_view.h"
 #include "oz3/ozzy/machine/boot_rom.h"
 #include "oz3/ozzy/machine/ozzy.h"
@@ -83,6 +84,24 @@ class DebuggerViewsTest : public ::testing::Test {
 
   // Returns the memory view, or null if it isn't in the set.
   View* GetMemory() { return FindView("memory"); }
+
+  // Adds "ROM", module 0, of the boot ROM's map, and its one source file to
+  // `source_files`. Only the map matters, so its segments are anywhere, a page
+  // each.
+  void AddRomModule(SourceFiles* source_files) {
+    source_files->AddFile(kBootRomFile, GetBootRomSource());
+    DebugModule module = {
+        .name = "ROM",
+        .map = std::make_shared<ProgramMap>(GetBootRom().GetMap())};
+    const int segments = static_cast<int>(module.map->GetSegments().size());
+    for (int segment = 0; segment < segments; ++segment) {
+      module.segments.push_back(
+          {.bank = 1,
+           .address = static_cast<uint16_t>(segment * kMemoryBankPageSize),
+           .size = kMemoryBankPageSize});
+    }
+    ASSERT_TRUE(debugger_.AddModule(0, std::move(module)).ok());
+  }
 
   // Returns the modules view, or null if it isn't in the set.
   View* GetModules() { return FindView("modules"); }
@@ -286,21 +305,8 @@ TEST_F(DebuggerViewsTest, ModulesOnTheLeftShownAtFirst) {
 }
 
 TEST_F(DebuggerViewsTest, ShowFileShowsTheCodeViewAndItsTab) {
-  // A module of the boot ROM's map, and its one source file. Only the map
-  // matters, so its segments are anywhere, a page each.
   SourceFiles source_files(nullptr, {});
-  source_files.AddFile(kBootRomFile, GetBootRomSource());
-  DebugModule module = {
-      .name = "ROM",
-      .map = std::make_shared<ProgramMap>(GetBootRom().GetMap())};
-  const int segments = static_cast<int>(module.map->GetSegments().size());
-  for (int segment = 0; segment < segments; ++segment) {
-    module.segments.push_back(
-        {.bank = 1,
-         .address = static_cast<uint16_t>(segment * kMemoryBankPageSize),
-         .size = kMemoryBankPageSize});
-  }
-  ASSERT_TRUE(debugger_.AddModule(0, std::move(module)).ok());
+  AddRomModule(&source_files);
   DebuggerViews debugger_views(&views_, &commands_, &debugger_, &source_files);
   View* const code = GetCode();
   FakeView other("other");
@@ -315,16 +321,17 @@ TEST_F(DebuggerViewsTest, ShowFileShowsTheCodeViewAndItsTab) {
   debugger_views.ShowFile(0, 0);
   EXPECT_FALSE(views_.IsShown(code));
   debugger_views.SetOpen(true);
+  views_.SetFocus(GetModules());
   debugger_views.ShowFile(0, 1);
   EXPECT_FALSE(views_.IsShown(code));
+  EXPECT_EQ(views_.GetFocus(), GetModules());
 
-  // Its file is shown from its start, with the view and its tab, leaving focus
-  // where it was.
-  views_.SetFocus(GetModules());
+  // Its file is shown from its start, with the view and its tab, which gets
+  // focus.
   debugger_views.ShowFile(0, 0);
   EXPECT_TRUE(views_.IsDrawn(code));
   EXPECT_EQ(views_.GetSelectedTab(ViewArea::kRight), "Debug");
-  EXPECT_EQ(views_.GetFocus(), GetModules());
+  EXPECT_EQ(views_.GetFocus(), code);
   const absl::StatusOr<DebugLocation> location =
       debugger_views.GetSelectedCode();
   ASSERT_TRUE(location.ok()) << location.status();
@@ -383,6 +390,38 @@ TEST_F(DebuggerViewsTest, OffDropsTheStopBeforeTheNextUpdate) {
   debugger_views.SetRunning();
   EXPECT_EQ(GetRowText(GetModules()->GetText({.columns = 22, .rows = 1}), 0),
             ModulesView::kNoModulesText);
+}
+
+TEST_F(DebuggerViewsTest, EnterInTheModulesViewFocusesTheCodeView) {
+  SourceFiles source_files(nullptr, {});
+  AddRomModule(&source_files);
+  DebuggerViews debugger_views(&views_, &commands_, &debugger_, &source_files);
+  debugger_views.SetRunning();
+  debugger_views.SetOpen(true);
+  View* const modules = GetModules();
+  View* const code = GetCode();
+  views_.Update();
+
+  // Enter on a module shows its start, and focuses the code view.
+  views_.SetFocus(modules);
+  EXPECT_TRUE(modules->HandleKey(kKeyEnter));
+  EXPECT_EQ(views_.GetFocus(), code);
+
+  // Enter on its file too, showing the file from its start.
+  views_.SetFocus(modules);
+  EXPECT_TRUE(modules->HandleKey(kKeyDown));
+  EXPECT_TRUE(modules->HandleKey(kKeyEnter));
+  EXPECT_EQ(views_.GetFocus(), code);
+  const absl::StatusOr<DebugLocation> location =
+      debugger_views.GetSelectedCode();
+  ASSERT_TRUE(location.ok()) << location.status();
+  EXPECT_EQ(FormatLocation(*location),
+            absl::StrCat("\"ROM\"[\"", kBootRomFile, "\":1]"));
+
+  // `code` shows code, leaving focus where it was.
+  views_.SetFocus(&focus_);
+  debugger_views.ShowCode({.bank = 1, .address = 0});
+  EXPECT_EQ(views_.GetFocus(), &focus_);
 }
 
 }  // namespace

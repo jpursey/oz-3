@@ -1672,12 +1672,12 @@ TEST_F(OzzyAppTest, RegistersFollowTheStepsAndTheCurrentCore) {
       AllOf(StartsWith("Core 1: idle\nR0 0000"), Not(HasSubstr("Core 0"))));
 }
 
-TEST_F(OzzyAppTest, ModulesViewShowsCodeAndKeepsFocus) {
+TEST_F(OzzyAppTest, ModulesViewShowsCodeAndFocusesIt) {
   LoadAtFirstPowerOn(kStateTestBreakThenCall);
   AddFrame();
   AddFrame({kKeyF6 | kKeyShift});
   AddFrame({kKeyEnter});
-  AddFrame({kKeyDown, kKeyEnter});
+  AddFrame({kKeyF6 | kKeyShift, kKeyDown, kKeyEnter});
   EXPECT_EQ(RunAppForFrames({}), 0);
 
   // At the stop, the code view has focus, showing the program, which has no
@@ -1690,12 +1690,12 @@ TEST_F(OzzyAppTest, ModulesViewShowsCodeAndKeepsFocus) {
   EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kLeft);
 
   // Enter on the module shows its start, and on its file the file, each
-  // keeping focus.
+  // giving the code view focus.
   const std::string title = absl::StrCat("\"<BOOTROM>\" ", kBootRomFile, "\n");
   EXPECT_THAT(GetViewText("code", 2), StartsWith(title));
-  EXPECT_EQ(GetFrame(2).focus_area, ViewArea::kLeft);
+  EXPECT_EQ(GetFrame(2).focus_area, ViewArea::kRight);
   EXPECT_THAT(GetViewText("code", 3), StartsWith(title));
-  EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kLeft);
+  EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kRight);
 }
 
 TEST_F(OzzyAppTest, FocusPassesOverTheMachineWhileStopped) {
