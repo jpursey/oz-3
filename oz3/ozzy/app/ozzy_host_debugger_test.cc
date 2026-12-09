@@ -229,18 +229,18 @@ class OzzyHostDebuggerTest : public ::testing::Test {
     return os;
   }
 
-  // Writes `map` to the host at `path`.
-  // Returns a map of one segment, as the OS has, with a statement past the
-  // end of the OS's.
-  static ProgramMap LargeMap() {
+  // Writes a map of one segment, as the OS has, with a statement past the end
+  // of the OS's, to the host at `path`.
+  void WriteLargeMap(std::string_view path) {
     absl::StatusOr<ProgramMap> map = ProgramMap::Create(
         {"os.oza"}, {"code"},
         {{.segment = 0, .offset = 0xFFF0, .size = 1, .location = {.line = 0}}},
         {}, {});
-    EXPECT_TRUE(map.ok()) << map.status();
-    return *std::move(map);
+    ASSERT_TRUE(map.ok()) << map.status();
+    WriteMap(path, *map);
   }
 
+  // Writes `map` to the host at `path`.
   void WriteMap(std::string_view path, const ProgramMap& map) {
     const absl::Status status = WriteProgramMapFile(file_system_, path, map);
     EXPECT_TRUE(status.ok()) << status;
@@ -418,7 +418,8 @@ TEST_F(OzzyHostDebuggerTest, ModuleWhoseOnlyMapDoesntFitHasNone) {
       MakeSystemDisk(GetDefaultLoaderBootArea(), kOsSource, /*os_map=*/false),
       nullptr);
   ASSERT_TRUE(file_system_.CreateFolder(kMapFolder));
-  WriteMap(absl::StrFormat("%s/ozos.oz3m", kMapFolder), LargeMap());
+  ASSERT_NO_FATAL_FAILURE(
+      WriteLargeMap(absl::StrFormat("%s/ozos.oz3m", kMapFolder)));
   std::unique_ptr<OzzyHost> host = CreateHost({std::string(kMapFolder)});
   ASSERT_NE(host, nullptr);
 
@@ -613,7 +614,7 @@ TEST_F(OzzyHostDebuggerTest, SetModuleMapFailsForAMapLargerThanTheModule) {
   std::unique_ptr<AsmProgram> os =
       MakeSystemDisk(GetDefaultLoaderBootArea(), kOsSource, /*os_map=*/true);
   ASSERT_NE(os, nullptr);
-  WriteMap(kOsMapPath, LargeMap());
+  ASSERT_NO_FATAL_FAILURE(WriteLargeMap(kOsMapPath));
   std::unique_ptr<OzzyHost> host = CreateHost();
   ASSERT_NE(host, nullptr);
   ASSERT_TRUE(Boot(*host).halted);
