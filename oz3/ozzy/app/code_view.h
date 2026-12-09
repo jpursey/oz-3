@@ -144,6 +144,13 @@ class CodeView final : public View {
   // and sets the top.
   std::vector<DebugInstruction> ReadInstructions(int rows);
 
+  // Returns whether the selected address is known to start an instruction (the
+  // next one, or a statement's), so decoding must reach that start, as data
+  // before it, or a word partway through an instruction, can decode as others
+  // that pass over it. Otherwise it is a word of whichever instruction holds
+  // it.
+  bool SelectedStarts() const;
+
   // Returns whether `rows` instructions from `top` hold the selected word, and
   // if `starts`, have an instruction that starts there.
   bool Reaches(DebugAddress top, int rows, bool starts) const;
