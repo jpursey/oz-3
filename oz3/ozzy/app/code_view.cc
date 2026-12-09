@@ -17,7 +17,6 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
-#include "absl/strings/strip.h"
 #include "gb/base/unicode.h"
 #include "gb/file/path.h"
 #include "oz3/core/cpu_core.h"
@@ -91,17 +90,6 @@ const DebugInstruction* FindInstruction(
     }
   }
   return nullptr;
-}
-
-// Returns the name of the file at `path` one folder wider than `name`, the end
-// of `path` after a separator: with the folder before it, or the whole path
-// where only a protocol or a root is before it.
-std::string_view WidenFileName(std::string_view path, std::string_view name) {
-  const std::string_view before = path.substr(0, path.size() - name.size() - 1);
-  if (gb::RemoveRoot(gb::RemoveProtocol(before)).empty()) {
-    return path;
-  }
-  return absl::StripPrefix(path.substr(gb::RemoveFilename(before).size()), "/");
 }
 
 }  // namespace
@@ -280,22 +268,22 @@ absl::StatusOr<DebugLocation> CodeView::GetSelectedLocation() const {
         "There is no code at or after the code view's selected line.");
   }
 
-  // The file is named by its name, or with as many of its folders as it takes
-  // to name only it.
+  // The file is named by its name, or by its whole path where another file of
+  // the module has that name.
   const std::string_view path = map_->GetFile(file_);
-  std::string_view name = gb::RemoveFolder(path);
-  while (true) {
-    const DebugLine line = {.module = module_name_,
-                            .file = std::string(name),
-                            .line = selected_line_ + 1};
-    if (ResolvesTo(line, *address)) {
-      return line;
-    }
-    if (name.size() == path.size()) {
-      return *address;
-    }
-    name = WidenFileName(path, name);
+  const DebugLine by_name = {.module = module_name_,
+                             .file = std::string(gb::RemoveFolder(path)),
+                             .line = selected_line_ + 1};
+  if (ResolvesTo(by_name, *address)) {
+    return by_name;
   }
+  const DebugLine by_path = {.module = module_name_,
+                             .file = std::string(path),
+                             .line = selected_line_ + 1};
+  if (ResolvesTo(by_path, *address)) {
+    return by_path;
+  }
+  return *address;
 }
 
 bool CodeView::ResolvesTo(const DebugLocation& location,

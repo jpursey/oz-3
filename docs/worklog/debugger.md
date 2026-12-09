@@ -1785,12 +1785,13 @@ Depends on: CL28, CL35.
   nothing.
 - `GetSelectedLocation`: the selected line as a location, for `bp toggle` and
   `bp switch` (CL17), as relative as the view can write it, with its module's
-  name: the source line (its file named by as much of its path as names it
-  alone), in disassembly the address relative to its module as
-  `GetRelativeLocation` (CL35) gives it, the nearest label and an offset or its
-  segment and offset, or the address, which it also is where no module holds it,
-  its module's name isn't printable, or a relative location is in other places
-  too. A source line with no code at or after it in its file is no location.
+  name: the source line (its file named by its name, or by its whole path where
+  another file of the module has that name), in disassembly the address relative
+  to its module as `GetRelativeLocation` (CL35) gives it, the nearest label and
+  an offset or its segment and offset, or the address, which it also is where no
+  module holds it, its module's name isn't printable, or a relative location is
+  in other places too. A source line with no code at or after it in its file is
+  no location.
 
 **Verify**
 - Standard checks.
@@ -1802,8 +1803,7 @@ Depends on: CL28, CL35.
   page's top, and another then shown in view of it, a third of the way down; the
   selected location at a source line, a label, a segment offset, and an address,
   in several places, and in a module whose name isn't printable, and of a file
-  named by part of its path, or by its whole path where no part of it names it
-  alone.
+  named by its whole path where another file has its name.
 
 ### CL13 [ ] ozzy/app, manual: The code view
 
