@@ -1660,9 +1660,12 @@ Depends on: CL20.
 Depends on: CL32.
 
 - `Debugger::GetLineRanges(module, file)`: the code each line of a module's
-  source file wrote, as `DebugCode` (an address, a size within its bank, and
-  whether a statement starts there), by line, which the code view keeps and
-  reads again only when the modules change.
+  source file wrote, as a `DebugFileCode`, whose `GetLine(line)` gives a line's
+  `DebugCode` (an address, a size within its bank, and whether a statement
+  starts there). It holds two vectors, every line's code grouped by line and
+  each line's start, each sized once, as each line's code is counted before it
+  is placed, so a file's code is two allocations however long it is. The code
+  view keeps it and reads it again only when the modules change.
 - `Debugger::FindStatementStart(address)`: where the statement that wrote a word
   starts, the statement's own address even where it continues the one before it.
   The word before an instruction's statement start is the one before it, so no
@@ -1691,16 +1694,16 @@ Depends on: CL32.
 - Unit tests: a statement's start from a word partway through it and in a
   statement that continues another, and none where no statement wrote the word
   or no module or map holds it; each line's code in a file and an included one,
-  a macro's continuing statements not starting, and none for a file or module
-  that isn't there; a map fitting a module's segments, and not with too few
-  segments or a segment too small; a module whose map doesn't fit refused; in
-  the host, `SetModuleMap` failing for a map larger than the module, leaving its
-  map, and a debug port module whose only map is larger added without one; a
-  relative location at a label, at a segment offset, in no module, and in a
-  module whose name isn't printable;
-  `DebugCode::Contains` at the end of a bank; stepping by instructions of one
-  and two words, past the end of a bank, over words that are no instruction, and
-  for a core with no syntax.
+  a macro's continuing statements not starting, a file whose statements are out
+  of line order, a line out of range on either side, and none for a file or
+  module that isn't there, or by default; a map fitting a module's segments, and
+  not with too few segments or a segment too small; a module whose map doesn't
+  fit refused; in the host, `SetModuleMap` failing for a map larger than the
+  module, leaving its map, and a debug port module whose only map is larger
+  added without one; a relative location at a label, at a segment offset, in no
+  module, and in a module whose name isn't printable; `DebugCode::Contains` at
+  the end of a bank; stepping by instructions of one and two words, past the end
+  of a bank, over words that are no instruction, and for a core with no syntax.
 
 ### CL27 [x] ozzy/app: The code view
 
