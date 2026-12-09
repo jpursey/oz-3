@@ -1722,18 +1722,19 @@ Depends on: CL20, CL24, CL32, CL35.
 
 ### CL28 [x] ozzy/app: The code view's disassembly
 
-Depends on: CL27.
+Depends on: CL27, CL35.
 
-- The code view's disassembly, for code with no source, with the current
-  core's instruction set, an instruction a line, with its address and any
-  label there. It reads memory, so it is read only at a stop, and only when
-  the selection, the size, or the core changes, or at a new stop. As the Ozzy
-  runs on, it keeps the rows it last read, faint, and off, it gives way to
-  nothing. Code with no source while the Ozzy runs, before a stop or after,
-  is still one line saying so. A word partway through an instruction selects the instruction,
-  and decoding reaches the start of one known to be an instruction's (the
-  next, or a statement's), however the words before it decode. A module
-  change gives disassembly its source if it has some now.
+- The code view's disassembly, for code with no source, with the current core's
+  instruction set, an instruction a line, with its address and any label there.
+  It reads memory, so it is read only at a stop, and only when the selection,
+  the size, or the core changes, or at a new stop. As the Ozzy runs on, it keeps
+  the rows it last read, faint, and off, it gives way to nothing. Code with no
+  source while the Ozzy runs, before a stop or after, is still one line saying
+  so. A word partway through an instruction selects the instruction, and
+  decoding reaches the start of one known to be an instruction's (the next, or a
+  statement's, from `Debugger::FindStatementStart`, CL35), however the words
+  before it decode, stepping back a statement at a time. A module change gives
+  disassembly its source if it has some now.
 
 **Verify**
 - Standard checks.

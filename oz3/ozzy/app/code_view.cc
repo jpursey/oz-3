@@ -381,11 +381,9 @@ std::vector<DebugInstruction> CodeView::ReadInstructions(int rows) {
   // one, or a statement's), decoding must reach that start, as data before
   // it, or a word partway through an instruction, can decode as others that
   // pass over it. Otherwise it is a word of whichever instruction holds it.
-  const std::optional<DebugAddressInfo> info =
-      debugger_->FindAddress(selected_address_);
-  const bool starts = (next_.has_value() && *next_ == selected_address_) ||
-                      (info.has_value() && info->statement != nullptr &&
-                       info->statement->offset == info->offset);
+  const bool starts =
+      (next_.has_value() && *next_ == selected_address_) ||
+      debugger_->FindStatementStart(selected_address_) == selected_address_;
 
   // The top is kept while decoding from it reaches the selected instruction,
   // and otherwise steps back from it, a third of the rows at most, and less
@@ -460,13 +458,7 @@ DebugAddress CodeView::GetPreviousAddress(DebugAddress address) const {
   const DebugAddress before = {
       .bank = address.bank,
       .address = static_cast<uint16_t>(address.address - 1)};
-  const std::optional<DebugAddressInfo> info = debugger_->FindAddress(before);
-  if (!info.has_value() || info->statement == nullptr) {
-    return before;
-  }
-  return GetSegmentAddress(
-      debugger_->GetModule(info->module)->segments[info->segment],
-      info->statement->offset);
+  return debugger_->FindStatementStart(before).value_or(before);
 }
 
 //------------------------------------------------------------------------------
@@ -621,16 +613,14 @@ void CodeView::LayOutDisassembly(TextContent& content) const {
 
   for (int row = 0; row < count; ++row) {
     const DebugInstruction& instruction = instructions[row];
-    const int begin = instruction.address.address;
-    const int end = begin + instruction.size;
-    std::vector<LineCode> code = {{.bank = instruction.address.bank,
-                                   .begin = begin,
-                                   .end = std::min(end, 0x10000),
-                                   .starts = true}};
-    if (end > 0x10000) {
-      code.push_back(
-          {.bank = instruction.address.bank, .begin = 0, .end = end - 0x10000});
-    }
+    // An instruction that passes the end of its bank wraps to its start.
+    const int bank_words = kMemoryBankMaxSize - instruction.address.address;
+    const DebugCode code[] = {
+        {.address = instruction.address,
+         .size = std::min(instruction.size, bank_words)},
+        {.address = {instruction.address.bank, 0},
+         .size = std::max(instruction.size - bank_words, 0)},
+    };
     std::string text = GetMarks(code);
     absl::StrAppendFormat(&text, "%04X %s", instruction.address.address,
                           labels[row]);
