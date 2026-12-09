@@ -31,7 +31,6 @@ class LogView final : public View {
   // scrolls it to the bottom.
   void AddLines(std::string_view text);
 
-  bool TakesKeys() const override;
   bool HandleKey(uint16_t key) override;
 
   // A third of the rows of `max`, and at least 3 rows, within `max`.
