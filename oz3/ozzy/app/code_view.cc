@@ -161,10 +161,9 @@ bool CodeView::ShowFile(int module, int file, int line) {
     module_name_ = debug_module->name;
     map_ = debug_module->map;
     file_ = file;
+    line_code_stamp_ = -1;
   }
-
-  // The module may have moved since the modules were last read.
-  line_code_ = debugger_->GetLineRanges(module, file);
+  ReadLineCode();
   selected_line_ = std::clamp(line, 0, static_cast<int>(lines.size()) - 1);
   Changed();
   return true;
@@ -218,6 +217,18 @@ void CodeView::ClearSource() {
   map_ = nullptr;
   file_ = -1;
   line_code_.clear();
+  line_code_stamp_ = -1;
+}
+
+void CodeView::ReadLineCode() {
+  // The modules may have changed since Update last read them, so the stamp is
+  // the debugger's, not the one Update keeps.
+  const int64_t stamp = debugger_->GetModulesStamp();
+  if (stamp == line_code_stamp_) {
+    return;
+  }
+  line_code_stamp_ = stamp;
+  line_code_ = debugger_->GetLineRanges(module_, file_);
 }
 
 void CodeView::ShowSourceGone() {
@@ -322,7 +333,7 @@ void CodeView::ReadModules() {
     return;
   }
   module_name_ = module->name;
-  line_code_ = debugger_->GetLineRanges(module_, file_);
+  ReadLineCode();
 }
 
 void CodeView::ReadLines() {

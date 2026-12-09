@@ -478,6 +478,25 @@ TEST_F(CodeViewTest, ModuleMovedWithTheSameMap) {
   EXPECT_THAT(GetText(), Contains("   3001     CALL FUNC"));
 }
 
+TEST_F(CodeViewTest, StopReadsTheLinesCodeOnlyWhenTheModulesChange) {
+  Start();
+  RunTo("[MAIN]");
+  GetText();
+
+  // A stop in the same file, as a step makes, keeps the lines' code.
+  ShowStopped();
+  EXPECT_THAT(GetText(), Contains("   1001     CALL FUNC"));
+
+  // A module moved between stops, before any Update reads it, is read at the
+  // stop.
+  DebugModule module = *debugger_.GetModule(1);
+  module.segments.front().address = 0x3000;
+  ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
+  target_.SetStopped(&debugger_, processor_, 0);
+  view_->ShowAddress({.bank = 0, .address = 0x3001});
+  EXPECT_THAT(GetText(), Contains(Marks(U' ', U' ') + "3001     CALL FUNC"));
+}
+
 TEST_F(CodeViewTest, DisassemblyAfterData) {
   // Data before MAIN decodes as instructions that pass over it.
   Start(/*with_map=*/true, /*with_source=*/false,
