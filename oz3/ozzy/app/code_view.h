@@ -160,10 +160,9 @@ class CodeView final : public View {
   // and sets the top.
   std::vector<DebugInstruction> ReadInstructions(int rows);
 
-  // Returns whether `instructions` hold the selected word, and if `starts`,
-  // have an instruction that starts there.
-  bool Reaches(absl::Span<const DebugInstruction> instructions,
-               bool starts) const;
+  // Returns whether `rows` instructions from `top` hold the selected word, and
+  // if `starts`, have an instruction that starts there.
+  bool Reaches(DebugAddress top, int rows, bool starts) const;
 
   // Returns the rows the view's lines have below its title, as last laid
   // out, or a default before it is.
