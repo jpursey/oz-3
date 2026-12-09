@@ -1412,6 +1412,28 @@ TEST_F(OzzyAppTest, StatusWhileOff) {
   EXPECT_EQ(GetViewText("status"), "Ozzy: off, 1 MHz");
 }
 
+TEST_F(OzzyAppTest, StatusFollowsThePowerAndTheDisks) {
+  MakeTestImage(&file_system_, kImagePath);
+  MakeTestImage(&file_system_, "mem:/b.ozd");
+  WriteConfig(kTwoDrivesConfig);
+  AddFrame({kPanelKey});
+  AddLine("insert b \"mem:/b.ozd\"");
+  AddLine("eject a");
+  AddLine("off");
+  AddLine("view status");
+  AddLine("on");
+  AddLine("view status");
+  EXPECT_EQ(RunAppForFrames({kConfigPath}), 0);
+  EXPECT_EQ(GetViewText("status", 0), "Ozzy: on, 1 MHz   A: a.ozd   B: empty");
+  EXPECT_EQ(GetViewText("status", 1), "Ozzy: on, 1 MHz   A: a.ozd   B: b.ozd");
+  EXPECT_EQ(GetViewText("status", 2), "Ozzy: on, 1 MHz   A: empty   B: b.ozd");
+  EXPECT_EQ(GetViewText("status", 3), "Ozzy: off, 1 MHz   A: empty   B: b.ozd");
+
+  // A change while the status is hidden shows once it is shown again.
+  EXPECT_THAT(GetShownNames(4), Not(Contains("status")));
+  EXPECT_EQ(GetViewText("status", 6), "Ozzy: on, 1 MHz   A: empty   B: b.ozd");
+}
+
 //------------------------------------------------------------------------------
 // Break mode
 //------------------------------------------------------------------------------

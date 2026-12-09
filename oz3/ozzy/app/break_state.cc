@@ -52,7 +52,7 @@ void BreakState::OnEnter() {
   if (!stops.empty()) {
     why = absl::StrCat(": ", FormatStops(stops));
   }
-  status_part_->text = absl::StrCat(", stopped", why);
+  status_part_->SetText(absl::StrCat(", stopped", why));
 
   // The log keeps where each core that stopped is, as the views show only the
   // latest stop. It isn't shown: a stop shows only the code view.
@@ -115,7 +115,7 @@ void BreakState::OnExit() {
   // is off.
   debugger_views_->EndStop();
   machine_view_->SetPaused(false);
-  status_part_->text.clear();
+  status_part_->SetText("");
 }
 
 void BreakState::OnUpdate(absl::Duration) {

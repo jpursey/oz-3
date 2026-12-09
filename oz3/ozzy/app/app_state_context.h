@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "absl/functional/any_invocable.h"
 #include "absl/time/time.h"
@@ -60,8 +61,24 @@ struct OzzySpeed {
 
 // The active state's part of the status, which follows the Ozzy's power and
 // clock rate. A state that sets it clears it as it exits.
-struct OzzyStatusPart {
-  std::string text;
+class OzzyStatusPart final {
+ public:
+  std::string_view GetText() const { return text_; }
+
+  // How many times the text has changed, which only grows.
+  int GetChangeCount() const { return change_count_; }
+
+  // Sets the text, a change only if it differs.
+  void SetText(std::string_view text) {
+    if (text != text_) {
+      text_ = text;
+      ++change_count_;
+    }
+  }
+
+ private:
+  std::string text_;
+  int change_count_ = 0;
 };
 
 // Called with each Ozzy an app powers on, before it first runs.

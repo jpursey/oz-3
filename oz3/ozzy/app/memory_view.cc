@@ -103,10 +103,23 @@ void MemoryView::Update() {
       // What was read at the last stop stays, if there was one.
       return;
     case DebugTarget::State::kStopped: {
-      int rows = GetLaidOutSize().rows;
-      if (rows == 0) {
-        rows = kUnlaidRows;
+      int rows = kUnlaidRows;
+      if (laid_out_) {
+        rows = GetLaidOutSize().rows;
       }
+
+      // Memory changes only between stops, and the labels also as the modules
+      // change.
+      const int stop_count = target_->GetStopCount();
+      const int64_t modules_stamp = target_->GetDebugger()->GetModulesStamp();
+      if (stop_count == read_stop_count_ &&
+          modules_stamp == read_modules_stamp_ && address_ == read_address_ &&
+          rows == static_cast<int>(lines_.lines.size())) {
+        return;
+      }
+      read_stop_count_ = stop_count;
+      read_modules_stamp_ = modules_stamp;
+      read_address_ = address_;
       SetLines(ReadLines(rows));
       return;
     }
@@ -174,6 +187,8 @@ TextSize MemoryView::GetPreferredTextSize(TextSize max) const {
 }
 
 void MemoryView::LayOutText(TextContent& content) const {
+  laid_out_ = true;
+
   // Update reads a stop at the size the view was last laid out, so it is read
   // here only at a new size, and only while the view shows a stop the target
   // still has, as the stop may have ended since the view's last Update.

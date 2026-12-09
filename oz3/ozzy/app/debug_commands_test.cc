@@ -312,7 +312,7 @@ TEST_F(DebugCommandsTest, BreakpointsStopTheOzzyAndWorkWhileItIsStopped) {
   Run("restart");
   states_->Update(kFrameTime);
   ASSERT_TRUE(IsActive<BreakState>());
-  EXPECT_EQ(status_part_.text, ", stopped: core 0 at breakpoint 1");
+  EXPECT_EQ(status_part_.GetText(), ", stopped: core 0 at breakpoint 1");
   EXPECT_EQ(Run("bp list"), "1: 0:0000, set at 0:0000");
   EXPECT_THAT(Run("module list"), StartsWith("0: \"<BOOTROM>\""));
   EXPECT_EQ(Run("bp clear 1"), "Cleared breakpoint 1.");

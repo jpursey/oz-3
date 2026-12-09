@@ -42,6 +42,11 @@ class DebugTarget final {
   // A view showing a core of its own follows it when it moves.
   int GetCoreMoves() const { return core_moves_; }
 
+  // How many times the Ozzy has stopped, which only grows: at each SetStopped.
+  // Its memory and registers change only between stops, so a view that read
+  // them at a stop reads them again only when this moves.
+  int GetStopCount() const { return stop_count_; }
+
   // Sets the Ozzy off, with core 0 the current core.
   void SetOff() {
     state_ = State::kOff;
@@ -64,6 +69,7 @@ class DebugTarget final {
                   int core) {
     CHECK(debugger != nullptr && processor != nullptr);
     state_ = State::kStopped;
+    ++stop_count_;
     debugger_ = debugger;
     processor_ = processor;
     MoveCore(core, /*always=*/false);
@@ -99,6 +105,7 @@ class DebugTarget final {
   const Processor* processor_ = nullptr;
   int core_ = 0;
   int core_moves_ = 0;
+  int stop_count_ = 0;
 };
 
 }  // namespace oz3

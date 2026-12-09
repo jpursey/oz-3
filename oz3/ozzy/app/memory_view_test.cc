@@ -40,6 +40,8 @@ namespace {
 
 using ::testing::Each;
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
+using ::testing::Not;
 using ::testing::StartsWith;
 
 // Words of single and packed characters, and labels, two at one word.
@@ -443,13 +445,13 @@ TEST_F(MemoryViewTest, ChangesOnlyWhenWhatItShowsChanges) {
   view.Update();
   EXPECT_FALSE(in_set.Changed());
 
-  // A word shown changes, and then one that isn't.
+  // A word shown changes at a stop, and then one that isn't.
   GetMem(1, 0x2008, 1)[0] = 0x1234;
-  view.Update();
+  ShowStopped(view);
   EXPECT_TRUE(in_set.Changed());
   EXPECT_EQ(GetText(view, 2)[1].substr(0, 12), "1:2008  1234");
   GetMem(1, 0x2010, 1)[0] = 0x1234;
-  view.Update();
+  ShowStopped(view);
   EXPECT_FALSE(in_set.Changed());
 
   // Keys that move it change it, and those that don't move it don't.
@@ -459,6 +461,64 @@ TEST_F(MemoryViewTest, ChangesOnlyWhenWhatItShowsChanges) {
   EXPECT_TRUE(view.HandleKey(kKeyLeft | kKeyCtrl));
   in_set.Changed();
   EXPECT_TRUE(view.HandleKey(kKeyLeft | kKeyCtrl));
+  EXPECT_FALSE(in_set.Changed());
+}
+
+TEST_F(MemoryViewTest, ReadsOnlyWhenTheStopTheAddressTheSizeOrModulesChange) {
+  const DebugModule module = *debugger_.GetModule(1);
+  debugger_.RemoveModule(1);
+  MemoryView view(&target_);
+  ViewInSet in_set(&view);
+  view.MoveTo({.bank = 1, .address = 0x2000});
+  ShowStopped(view);
+  GetText(view, 2);
+  in_set.Changed();
+
+  // Memory that changes within a stop isn't read again: the view shows what
+  // was read at the stop.
+  GetMem(1, 0x2000, 1)[0] = 0x1111;
+  view.Update();
+  EXPECT_FALSE(in_set.Changed());
+  EXPECT_THAT(GetText(view, 2)[0], StartsWith("1:2000  0000 "));
+
+  // A new stop reads it again.
+  ShowStopped(view);
+  EXPECT_TRUE(in_set.Changed());
+  EXPECT_THAT(GetText(view, 2)[0], StartsWith("1:2000  1111 "));
+
+  // So does a move.
+  GetMem(1, 0x2000, 1)[0] = 0x2222;
+  ASSERT_TRUE(view.HandleKey(kKeyDown));
+  view.Update();
+  ASSERT_TRUE(view.HandleKey(kKeyUp));
+  view.Update();
+  EXPECT_THAT(GetText(view, 2)[0], StartsWith("1:2000  2222 "));
+
+  // So does a new size, which the next Update keeps.
+  GetMem(1, 0x2000, 1)[0] = 0x3333;
+  EXPECT_THAT(GetText(view, 3)[0], StartsWith("1:2000  3333 "));
+  in_set.Changed();
+  view.Update();
+  EXPECT_FALSE(in_set.Changed());
+
+  // So does a module added, whose labels it shows.
+  view.MoveTo(start_);
+  view.Update();
+  EXPECT_THAT(GetText(view, 3)[0], Not(HasSubstr("MAIN:")));
+  ASSERT_TRUE(debugger_.AddModule(1, module).ok());
+  view.Update();
+  EXPECT_THAT(GetText(view, 3)[0], HasSubstr("MAIN:"));
+}
+
+TEST_F(MemoryViewTest, LaidOutAtNoRowsReadsNothingMore) {
+  MemoryView view(&target_);
+  ViewInSet in_set(&view);
+  ShowStopped(view);
+  view.GetText({.columns = 80, .rows = 0});
+  view.Update();
+  in_set.Changed();
+  view.GetText({.columns = 80, .rows = 0});
+  view.Update();
   EXPECT_FALSE(in_set.Changed());
 }
 

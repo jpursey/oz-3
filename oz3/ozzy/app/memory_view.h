@@ -89,6 +89,15 @@ class MemoryView final : public View {
   // as it lays them out at a new size at a stop. Their rows of words are a
   // page.
   mutable Lines lines_;
+
+  // Whether the view was ever laid out, even at no rows.
+  mutable bool laid_out_ = false;
+
+  // The target's stop count, the modules stamp, and the address the lines
+  // were last read at, at a stop.
+  int read_stop_count_ = -1;
+  int64_t read_modules_stamp_ = -1;
+  DebugAddress read_address_;
 };
 
 }  // namespace oz3

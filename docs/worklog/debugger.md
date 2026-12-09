@@ -1981,3 +1981,29 @@ every CL above CL24 cover, and the code view's core exists only there).
 - Standard checks.
 - Unit tests: the keys, the view following the current core when it changes,
   scrolling at a size too small, and the focus order with the view in it.
+
+### CL33 [x] ozzy/app: The registers view, the memory view, and the status line do no work at rest
+
+Depends on: CL31.
+
+- `DebugTarget::GetStopCount`: how many times the Ozzy has stopped, counted at
+  each `SetStopped`, which every stop, each step's included, goes through. A
+  stopped processor's memory and registers change only between stops.
+- At a stop, the registers view reads its core only when the stop count, its
+  core, or the debugger's modules stamp changed since it last read; off and
+  running, it builds nothing unless what it shows changes. The memory view
+  reads its lines only when the stop count, its address, the rows to read, or
+  the modules stamp changed.
+- The status line is built only when what it shows changed:
+  `OzzyHost::GetPowerAndDiskChangeCount` counts each power on and off and
+  each disk inserted or ejected (the clock rate never changes), and
+  `OzzyStatusPart`, now a class, counts each change of its text. Otherwise a
+  frame costs it two compares.
+
+**Verify**
+- Standard checks.
+- Unit tests: memory and registers changed within a stop aren't read again,
+  and a new stop, a core change by key and by `core N`, a move, a new size,
+  and a module added each read them; the counts move on each change and not
+  on a call that changes nothing; the status follows the power and the disks,
+  including a change while it is hidden.

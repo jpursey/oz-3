@@ -27,7 +27,7 @@ void RunState::OnEnter() {
 
 void RunState::OnExit() {
   speed_->percent.reset();
-  status_part_->text.clear();
+  status_part_->SetText("");
 }
 
 void RunState::OnUpdate(absl::Duration delta_time) {
@@ -61,7 +61,7 @@ void RunState::UpdateSpeed() {
   const int percent = static_cast<int>(
       std::lround(100.0 * static_cast<double>(cycles) / expected_cycles));
   speed_->percent = percent;
-  status_part_->text = absl::StrCat(", ", percent, "%");
+  status_part_->SetText(absl::StrCat(", ", percent, "%"));
   speed_start_ = *stats_;
 }
 
