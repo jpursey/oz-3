@@ -13,14 +13,15 @@
 #include <utility>
 #include <vector>
 
-#include "absl/algorithm/container.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_split.h"
 #include "gb/base/unicode.h"
 #include "gb/file/path.h"
 #include "oz3/core/cpu_core.h"
 #include "oz3/debugger/debug_text.h"
 #include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/ui/text_content.h"
 #include "oz3/program/program_map.h"
 
 namespace oz3 {
@@ -38,13 +39,6 @@ constexpr int kAddressCells = 5;
 constexpr int kTabCells = 4;
 constexpr std::string_view kTabSpaces = "    ";
 
-// Returns the cells of `text`, in which a UTF-8 continuation byte is part of
-// the cell before it.
-int CountCells(std::string_view text) {
-  return static_cast<int>(
-      absl::c_count_if(text, [](char c) { return (c & 0xC0) != 0x80; }));
-}
-
 // The rows of lines the view reads disassembly for before it is first laid
 // out.
 constexpr int kDefaultRows = 24;
@@ -53,16 +47,17 @@ constexpr int kDefaultRows = 24;
 std::string ExpandTabs(std::string_view line) {
   std::string text;
   int cells = 0;
-  for (std::string_view::size_type tab = line.find('\t');
-       tab != std::string_view::npos; tab = line.find('\t')) {
-    const std::string_view before = line.substr(0, tab);
-    cells += CountCells(before);
-    const int spaces = kTabCells - cells % kTabCells;
-    absl::StrAppend(&text, before, kTabSpaces.substr(0, spaces));
-    cells += spaces;
-    line.remove_prefix(tab + 1);
+  bool first = true;
+  for (const std::string_view part : absl::StrSplit(line, '\t')) {
+    if (!first) {
+      const int spaces = kTabCells - cells % kTabCells;
+      absl::StrAppend(&text, kTabSpaces.substr(0, spaces));
+      cells += spaces;
+    }
+    first = false;
+    absl::StrAppend(&text, part);
+    cells += GetTextCellCount(part);
   }
-  absl::StrAppend(&text, line);
   return text;
 }
 
@@ -202,6 +197,8 @@ void CodeView::ShowNothing() {
 
 void CodeView::ClearDisassembly() {
   instructions_.clear();
+  labels_.clear();
+  disassembly_module_.clear();
   read_.reset();
   faint_ = false;
 }
@@ -379,11 +376,12 @@ void CodeView::ReadModules() {
   // A module added, removed, or given a map may change what the view shows.
   Changed();
 
-  // Code with no source may have it now. Disassembly is kept otherwise.
+  // Code with no source may have it now. Disassembly is kept otherwise, with
+  // the labels of the modules there now.
   if (content_ == Content::kDisassembly) {
     const std::optional<SourceLine> line = FindSourceLine(selected_address_);
-    if (line.has_value()) {
-      ShowFile(line->module, line->file, line->line);
+    if (!line.has_value() || !ShowFile(line->module, line->file, line->line)) {
+      ReadLabels();
     }
     return;
   }
@@ -404,6 +402,11 @@ void CodeView::ReadModules() {
 }
 
 void CodeView::ReadLines() {
+  // Code with no source may have it now that a file was added or read again.
+  if (content_ == Content::kNoSource) {
+    ShowAddress(selected_address_);
+    return;
+  }
   if (content_ != Content::kSource) {
     return;
   }
@@ -459,8 +462,10 @@ void CodeView::ReadDisassembly() {
   }
   if (instructions != instructions_) {
     instructions_ = std::move(instructions);
-    Changed();
   }
+
+  // The labels and the title's module are held, so a layout only writes them.
+  ReadLabels();
 }
 
 std::vector<DebugInstruction> CodeView::ReadInstructions(int rows) {
@@ -796,14 +801,10 @@ std::string CodeView::GetTitle() const {
     return absl::StrCat(FormatModuleName(module_name_), " ",
                         gb::RemoveFolder(map_->GetFile(file_)));
   }
-  const std::optional<DebugAddressInfo> info =
-      debugger_->FindAddress(selected_address_);
-  if (!info.has_value()) {
+  if (disassembly_module_.empty()) {
     return "Disassembly";
   }
-  return absl::StrCat(
-      FormatModuleName(debugger_->GetModule(info->module)->name),
-      " disassembly");
+  return absl::StrCat(FormatModuleName(disassembly_module_), " disassembly");
 }
 
 void CodeView::LayOutText(TextContent& content) const {
@@ -862,6 +863,27 @@ void CodeView::LayOutSource(TextContent& content) const {
   }
 }
 
+void CodeView::ReadLabels() {
+  labels_.clear();
+  labels_.reserve(instructions_.size());
+  for (const DebugInstruction& instruction : instructions_) {
+    std::string& label = labels_.emplace_back();
+    const std::optional<DebugAddressInfo> info =
+        debugger_->FindAddress(instruction.address);
+    if (info.has_value() && info->label != nullptr &&
+        info->label->offset == info->offset) {
+      label = absl::StrCat(info->label->name, ":");
+    }
+  }
+  const std::optional<DebugAddressInfo> info =
+      debugger_->FindAddress(selected_address_);
+  disassembly_module_.clear();
+  if (info.has_value()) {
+    disassembly_module_ = debugger_->GetModule(info->module)->name;
+  }
+  Changed();
+}
+
 void CodeView::LayOutDisassembly(TextContent& content) const {
   // The instructions were read for the size last laid out, so at another size
   // they start where the selected one is in view.
@@ -885,17 +907,12 @@ void CodeView::LayOutDisassembly(TextContent& content) const {
   const int count = std::min(rows, static_cast<int>(instructions.size()));
 
   // Labels are written in a column as wide as the widest shown.
-  std::vector<std::string> labels;
+  const absl::Span<const std::string> labels =
+      absl::MakeConstSpan(labels_).subspan(first);
   int label_cells = 0;
   for (int row = 0; row < count; ++row) {
-    const DebugAddress address = instructions[row].address;
-    std::string& label = labels.emplace_back();
-    const std::optional<DebugAddressInfo> info =
-        debugger_->FindAddress(address);
-    if (info.has_value() && info->label != nullptr &&
-        info->label->offset == info->offset) {
-      label = absl::StrCat(info->label->name, ":");
-      label_cells = std::max(label_cells, GetTextCellCount(label) + 1);
+    if (!labels[row].empty()) {
+      label_cells = std::max(label_cells, GetTextCellCount(labels[row]) + 1);
     }
   }
 

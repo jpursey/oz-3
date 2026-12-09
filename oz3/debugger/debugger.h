@@ -418,7 +418,7 @@ class Debugger final : public TrapHandler {
   // Resolves every breakpoint again, rebuilds core_breakpoints_, and updates
   // the cores' traps. A breakpoint whose addresses change, or `changed`, as
   // when one is added, removed, enabled, or disabled, changes the stamp.
-  void UpdateBreakpoints(bool changed = false);
+  void UpdateBreakpoints(bool changed);
 
   // Sets the trap on each core that a breakpoint, step, or break can stop, and
   // clears it on the others.
