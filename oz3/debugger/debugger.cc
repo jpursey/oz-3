@@ -121,8 +121,9 @@ std::optional<DebugAddress> GetSegmentAddress(const DebugModule& module,
 // `segment`, if the segment has it.
 void AddSegmentAddress(const DebugModule& module, int segment, int offset,
                        std::vector<DebugAddress>& addresses) {
-  if (const std::optional<DebugAddress> address =
-          GetSegmentAddress(module, segment, offset)) {
+  const std::optional<DebugAddress> address =
+      GetSegmentAddress(module, segment, offset);
+  if (address.has_value()) {
     addresses.push_back(*address);
   }
 }
@@ -519,8 +520,8 @@ absl::StatusOr<std::vector<DebugAddress>> Debugger::Resolve(
       !status.ok()) {
     return status;
   }
-  if (const DebugAddress* address = std::get_if<DebugAddress>(&location)) {
-    return std::vector<DebugAddress>{*address};
+  if (std::holds_alternative<DebugAddress>(location)) {
+    return std::vector<DebugAddress>{std::get<DebugAddress>(location)};
   }
   std::vector<DebugAddress> addresses;
   for (const auto& [id, module] : modules_) {
