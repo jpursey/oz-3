@@ -123,6 +123,7 @@ void ModulesView::ReadLines() {
   }
   lines_ = std::move(lines);
   selected_line_ = std::max(selected, 0);
+  top_line_ = GetTopLine(std::max(GetLaidOutSize().rows, 1));
   Changed();
 }
 
@@ -130,12 +131,14 @@ bool ModulesView::IsFaint(const Line& line) const {
   if (line.file < 0) {
     return false;
   }
-  // The lines may be of modules since removed, until the next Update.
+  // The lines may be of modules since removed or replaced, until the next
+  // Update.
   const DebugModule* const module = debugger_->GetModule(line.module);
   if (source_files_ == nullptr || module == nullptr || module->map == nullptr) {
     return true;
   }
-  return source_files_->GetLines(module->map->GetFile(line.file)).empty();
+  const std::string_view path = module->map->GetFile(line.file);
+  return path.empty() || source_files_->GetLines(path).empty();
 }
 
 bool ModulesView::TakesKeys() const { return true; }

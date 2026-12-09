@@ -331,6 +331,21 @@ TEST_F(ModulesViewTest, SelectionScrollsIntoView) {
                           Open("COPY 3"), "    main.oza", "    lib.oza"));
 }
 
+TEST_F(ModulesViewTest, SelectionStaysInViewAsLinesAreAddedAbove) {
+  Start();
+  constexpr TextSize kShort = {.columns = 24, .rows = 3};
+  Type({kKeyDown, kKeyDown}, kShort);
+  AddMapless(4, "LOW", 0x0000);
+  EXPECT_THAT(GetText(kShort),
+              ElementsAre(Open("TEST 1"), "    main.oza", "    lib.oza"));
+
+  // Up moves the selection within the lines shown, scrolling nothing.
+  Type({kKeyUp}, kShort);
+  EXPECT_THAT(GetText(kShort),
+              ElementsAre(Open("TEST 1"), "    main.oza", "    lib.oza"));
+  EXPECT_THAT(GetAttributes(kShort), ElementsAre(0, kTextInverse, 0));
+}
+
 TEST_F(ModulesViewTest, RightAndLeftOpenAndClose) {
   Start();
   AddData();
