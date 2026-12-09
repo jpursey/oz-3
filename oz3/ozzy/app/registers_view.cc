@@ -103,13 +103,13 @@ std::vector<std::string> RegistersView::GetLines(bool wide) const {
     for (int index = first; index < first + per_row; ++index) {
       const int reg = kRegisters[index];
       if (index != first) {
-        row += "  ";
+        absl::StrAppend(&row, "  ");
       }
       absl::StrAppend(&row, CpuCore::GetWordRegName(reg), " ");
       if (shown_.registers.has_value()) {
         absl::StrAppendFormat(&row, "%04X", (*shown_.registers)[reg]);
       } else {
-        row += "????";
+        absl::StrAppend(&row, "????");
       }
     }
     lines.push_back(std::move(row));
