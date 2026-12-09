@@ -209,6 +209,17 @@ TEST_F(DebuggerTest, DebuggerDestroyedFirst) {
   processor_->SetTrapHandler(nullptr);
 }
 
+// Returns each line's code in `file_code`, as GetLine gives it.
+std::vector<std::vector<DebugCode>> Lines(const DebugFileCode& file_code) {
+  std::vector<std::vector<DebugCode>> lines;
+  lines.reserve(file_code.GetLineCount());
+  for (int line = 0; line < file_code.GetLineCount(); ++line) {
+    const absl::Span<const DebugCode> code = file_code.GetLine(line);
+    lines.emplace_back(code.begin(), code.end());
+  }
+  return lines;
+}
+
 //==============================================================================
 // Modules
 //==============================================================================
@@ -391,8 +402,8 @@ TEST_F(DebuggerTest, FindStatementStart) {
   ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
   ASSERT_TRUE(debugger_.AddModule(2, std::move(no_map)).ok());
 
-  // A word partway through a statement is in it, a statement that continues
-  // the one before it starts where it is, and a word no statement wrote, or no
+  // A word partway through a statement is in it, a statement that continues the
+  // one before it starts where it is, and a word no statement wrote, or no
   // module or map holds, is in none.
   EXPECT_EQ(debugger_.FindStatementStart(At(segment, 1)), At(segment, 1));
   EXPECT_EQ(debugger_.FindStatementStart(At(segment, 3)), At(segment, 2));
@@ -425,7 +436,7 @@ TEST_F(DebuggerTest, GetLineRanges) {
 
   // By line from 0, up to the last that wrote code.
   EXPECT_THAT(
-      debugger_.GetLineRanges(1, 0),
+      Lines(debugger_.GetLineRanges(1, 0)),
       ElementsAre(
           IsEmpty(),
           ElementsAre(DebugCode{.address = At(segment, 0), .size = 1}),
@@ -434,15 +445,52 @@ TEST_F(DebuggerTest, GetLineRanges) {
 
   // A statement that continues the one before it doesn't start there.
   EXPECT_THAT(
-      debugger_.GetLineRanges(1, 1),
+      Lines(debugger_.GetLineRanges(1, 1)),
       ElementsAre(IsEmpty(), IsEmpty(), IsEmpty(), IsEmpty(),
                   ElementsAre(DebugCode{.address = At(segment, 1), .size = 1}),
                   ElementsAre(DebugCode{.address = At(segment, 2), .size = 1},
                               DebugCode{.address = At(segment, 3),
                                         .size = 1,
                                         .starts = false})));
-  EXPECT_THAT(debugger_.GetLineRanges(1, 2), IsEmpty());
-  EXPECT_THAT(debugger_.GetLineRanges(2, 0), IsEmpty());
+  EXPECT_EQ(debugger_.GetLineRanges(1, 2).GetLineCount(), 0);
+  EXPECT_EQ(debugger_.GetLineRanges(2, 0).GetLineCount(), 0);
+
+  // A line out of range, on either side, has no code.
+  const DebugFileCode file_code = debugger_.GetLineRanges(1, 0);
+  EXPECT_THAT(file_code.GetLine(-1), IsEmpty());
+  EXPECT_THAT(file_code.GetLine(5), IsEmpty());
+}
+
+TEST(DebugFileCodeTest, DefaultHasNoLines) {
+  const DebugFileCode file_code;
+  EXPECT_EQ(file_code.GetLineCount(), 0);
+  EXPECT_THAT(file_code.GetLine(0), IsEmpty());
+}
+
+TEST_F(DebuggerTest, GetLineRangesOutOfLineOrder) {
+  // The map's statements are in memory order, segment by segment, so the last
+  // of them is on line 2, and the last line with code is 5.
+  absl::StatusOr<ProgramMap> map = ProgramMap::Create(
+      {"a.oza"}, {"code", "data"},
+      {{.segment = 1, .offset = 0, .size = 1, .location = {.line = 2}},
+       {.segment = 0, .offset = 0, .size = 2, .location = {.line = 5}}},
+      {}, {});
+  ASSERT_TRUE(map.ok()) << map.status();
+  ASSERT_EQ(map->GetStatements().back().location.line, 2);
+  Attach();
+  ASSERT_TRUE(
+      debugger_
+          .AddModule(1, {.name = "A",
+                         .segments = {{.bank = 0, .address = 0x100, .size = 4},
+                                      {.bank = 1, .address = 0x200, .size = 4}},
+                         .map = std::make_shared<ProgramMap>(*std::move(map))})
+          .ok());
+  EXPECT_THAT(
+      Lines(debugger_.GetLineRanges(1, 0)),
+      ElementsAre(IsEmpty(), IsEmpty(),
+                  ElementsAre(DebugCode{.address = {1, 0x200}, .size = 1}),
+                  IsEmpty(), IsEmpty(),
+                  ElementsAre(DebugCode{.address = {0, 0x100}, .size = 2})));
 }
 
 TEST(ValidateModuleMapTest, MapFitsOnlyWithinTheSegments) {
@@ -727,8 +775,8 @@ TEST_F(DebuggerTest, StepInstructions) {
   EXPECT_EQ(debugger_.StepInstructions(0, At(segment, 0), 2), At(segment, 3));
   EXPECT_EQ(debugger_.StepInstructions(0, At(segment, 0), 3), At(segment, 4));
 
-  // As Disassemble reads them: it wraps at the end of the bank, and a word
-  // that is no instruction, or any of a core with no syntax, is one word.
+  // As Disassemble reads them: it wraps at the end of the bank, and a word that
+  // is no instruction, or any of a core with no syntax, is one word.
   processor_->GetMemory(1)->GetMem(0xFFFF, 1)[0] =
       program->GetProgram().segments[0].data[0].data[1];
   EXPECT_EQ(debugger_.StepInstructions(0, {1, 0xFFFF}, 1),
