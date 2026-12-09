@@ -82,10 +82,8 @@ class CodeView final : public View {
   // the view shows differs.
   void Update() override;
 
-  // Always takes keys, so focus finds it in the same place whatever the Ozzy is
-  // doing. A key with nothing to act on, as with nothing shown, does nothing,
-  // and HandleKey returns false.
-  bool TakesKeys() const override { return true; }
+  // Moves through the code shown. A key with nothing to act on, as with nothing
+  // shown, does nothing, and returns false.
   bool HandleKey(uint16_t key) override;
 
   // kPreferredColumns wide, and as tall as it can be, within `max`.

@@ -637,9 +637,7 @@ TEST_F(CodeViewTest, FileThatNoLongerReads) {
 }
 
 TEST_F(CodeViewTest, KeysDoNothingWithNothingShown) {
-  // It takes keys whatever it shows, so focus finds it in the same place.
   Start();
-  EXPECT_TRUE(view_->TakesKeys());
   constexpr uint16_t kKeys[] = {
       kKeyUp,   kKeyDown,           kKeyPageDown,
       kKeyHome, kKeyEnd | kKeyCtrl, kKeyRight | kKeyCtrl,
@@ -654,7 +652,6 @@ TEST_F(CodeViewTest, KeysDoNothingWithNothingShown) {
 TEST_F(CodeViewTest, KeysMoveThroughSource) {
   Start();
   RunTo("[MAIN]");
-  EXPECT_TRUE(view_->TakesKeys());
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":3]");
 
   // Down past the bottom scrolls a line.
@@ -801,7 +798,6 @@ TEST_F(CodeViewTest, KeysBeforeAStopAndOff) {
 
   // Off, it shows nothing, so keys do nothing and it has no line.
   ShowOff();
-  EXPECT_TRUE(view_->TakesKeys());
   EXPECT_FALSE(view_->HandleKey(kKeyDown));
   EXPECT_EQ(view_->GetSelectedLocation().status().message(),
             "The code view shows no code.");

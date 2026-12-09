@@ -1782,10 +1782,9 @@ Depends on: CL28, CL35.
   to disassembly need one. Code with no source is disassembled at a stop to move
   through, stepping forward by the instructions' sizes alone
   (`Debugger::StepInstructions`, CL35), so a key disassembles only the page it
-  shows. The view always takes keys, so focus finds it in the same place
-  whatever the Ozzy is doing, and a key with nothing to act on (nothing shown,
-  disassembly or Home while the Ozzy runs, Tab with nothing to switch to) does
-  nothing.
+  shows. Focus finds it in the same place whatever the Ozzy is doing, as it is
+  in a tab (CL36), and a key with nothing to act on (nothing shown, disassembly
+  or Home while the Ozzy runs, Tab with nothing to switch to) does nothing.
 - `GetSelectedLocation`: the selected line as a location, for `bp toggle` and
   `bp switch` (CL17), as relative as the view can write it, with its module's
   name: the source line (its file named by its name, or by its whole path where
