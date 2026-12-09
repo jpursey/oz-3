@@ -752,8 +752,8 @@ absl::StatusOr<ProgramMap> FindMap(gb::FileSystem& file_system,
                                    absl::Span<const std::string> places,
                                    std::string_view module_name);
 class SourceFiles { ... };  // Reads and keeps a map's source files, at their
-                            // paths or found in folders, and holds the
-                            // text of those the host adds itself.
+                            // paths or found in folders, and holds the text
+                            // of those the host adds itself.
 ```
 
 - **The host runs the processor**, not the debugger. The debugger only says
