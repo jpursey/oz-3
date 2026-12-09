@@ -600,9 +600,7 @@ void CodeView::MoveDisassembly(int lines, int scroll, int rows) {
   // The selected instruction is kept in view, at the top if it moved above
   // it, or at the bottom if below, the top moving on from where it was, so
   // it stays where instructions start.
-  const std::vector<DebugInstruction> shown =
-      target_->GetDebugger()->Disassemble(target_->GetCore(), top, rows);
-  if (FindInstruction(shown, selected_address_) == nullptr) {
+  if (!Reaches(top, rows, /*starts=*/false)) {
     if (lines > 0) {
       top = StepAddress(top, lines - scroll);
     } else {
@@ -631,10 +629,11 @@ void CodeView::GoToEnd(bool end) {
   const DebugSegment& segment =
       debugger_->GetModule(info->module)->segments[info->segment];
   if (end) {
-    ShowDisassembly(
-        GetPreviousAddress(GetSegmentAddress(segment, segment.size)));
+    ShowDisassembly(GetPreviousAddress(
+        {.bank = segment.bank,
+         .address = static_cast<uint16_t>(segment.address + segment.size)}));
   } else {
-    ShowDisassembly(GetSegmentAddress(segment, 0));
+    ShowDisassembly({.bank = segment.bank, .address = segment.address});
   }
 }
 
@@ -676,10 +675,9 @@ bool CodeView::SwitchMode() {
 std::optional<DebugAddress> CodeView::FindLineAddress() const {
   const int count = static_cast<int>(line_code_.size());
   for (int line = selected_line_; line < count; ++line) {
-    for (const LineCode& code : line_code_[line]) {
+    for (const DebugCode& code : line_code_[line]) {
       if (code.starts) {
-        return DebugAddress{.bank = code.bank,
-                            .address = static_cast<uint16_t>(code.begin)};
+        return code.address;
       }
     }
   }
@@ -690,13 +688,8 @@ DebugAddress CodeView::StepAddress(DebugAddress address, int count) const {
   for (; count < 0; ++count) {
     address = GetPreviousAddress(address);
   }
-  if (count > 0) {
-    address = target_->GetDebugger()
-                  ->Disassemble(target_->GetCore(), address, count + 1)
-                  .back()
-                  .address;
-  }
-  return address;
+  return target_->GetDebugger()->StepInstructions(target_->GetCore(), address,
+                                                  count);
 }
 
 TextSize CodeView::GetPreferredTextSize(TextSize max) const {

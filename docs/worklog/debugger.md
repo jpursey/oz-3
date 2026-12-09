@@ -1750,13 +1750,15 @@ Depends on: CL27, CL35.
 
 ### CL29 [x] ozzy/app: The code view's keys
 
-Depends on: CL28.
+Depends on: CL28, CL35.
 
 - The code view's keys: Up and Down, Page Up and Page Down, Ctrl+Home and
   Ctrl+End, Home, Ctrl+Left and Ctrl+Right, and Tab. Source moves whether or not
   the Ozzy is stopped; disassembly moves only at a stop, and Home and switching
   to disassembly need one. Code with no source is disassembled at a stop to move
-  through. The view always takes keys, so focus finds it in the same place
+  through, stepping forward by the instructions' sizes alone
+  (`Debugger::StepInstructions`, CL35), so a key disassembles only the page it
+  shows. The view always takes keys, so focus finds it in the same place
   whatever the Ozzy is doing, and a key with nothing to act on (nothing shown,
   disassembly or Home while the Ozzy runs, Tab with nothing to switch to) does
   nothing.
@@ -1774,7 +1776,7 @@ Depends on: CL28.
   files; switching to disassembly and back; the keys while the Ozzy runs, before
   a stop and after one, and none off; the selected location at a source line, a
   label, and an address, in several places, and of a file named by part of its
-  path.
+  path, or by its whole path where no part of it names it alone.
 
 ### CL13 [ ] ozzy/app, manual: The code view
 
