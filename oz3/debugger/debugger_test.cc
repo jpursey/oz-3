@@ -445,6 +445,32 @@ TEST_F(DebuggerTest, GetLineRanges) {
   EXPECT_THAT(debugger_.GetLineRanges(2, 0), IsEmpty());
 }
 
+TEST_F(DebuggerTest, GetLineRangesOutOfLineOrder) {
+  // The map's statements are in memory order, segment by segment, so the
+  // last of them is on line 2, and the last line with code is 5.
+  absl::StatusOr<ProgramMap> map = ProgramMap::Create(
+      {"a.oza"}, {"code", "data"},
+      {{.segment = 1, .offset = 0, .size = 1, .location = {.line = 2}},
+       {.segment = 0, .offset = 0, .size = 2, .location = {.line = 5}}},
+      {}, {});
+  ASSERT_TRUE(map.ok()) << map.status();
+  ASSERT_EQ(map->GetStatements().back().location.line, 2);
+  Attach();
+  ASSERT_TRUE(
+      debugger_
+          .AddModule(1, {.name = "A",
+                         .segments = {{.bank = 0, .address = 0x100, .size = 4},
+                                      {.bank = 1, .address = 0x200, .size = 4}},
+                         .map = std::make_shared<ProgramMap>(*std::move(map))})
+          .ok());
+  EXPECT_THAT(
+      debugger_.GetLineRanges(1, 0),
+      ElementsAre(IsEmpty(), IsEmpty(),
+                  ElementsAre(DebugCode{.address = {1, 0x200}, .size = 1}),
+                  IsEmpty(), IsEmpty(),
+                  ElementsAre(DebugCode{.address = {0, 0x100}, .size = 2})));
+}
+
 TEST(ValidateModuleMapTest, MapFitsOnlyWithinTheSegments) {
   absl::StatusOr<ProgramMap> map =
       ProgramMap::Create({"a.oza"}, {"code", "data"},

@@ -484,14 +484,24 @@ std::optional<DebugAddress> Debugger::FindStatementStart(
 
 std::vector<std::vector<DebugCode>> Debugger::GetLineRanges(int module,
                                                             int file) const {
-  std::vector<std::vector<DebugCode>> lines;
   auto it = modules_.find(module);
   if (it == modules_.end() || it->second.map == nullptr || file < 0 ||
       file >= static_cast<int>(it->second.map->GetFiles().size())) {
-    return lines;
+    return {};
   }
-  for (const ProgramMap::Statement& statement :
-       it->second.map->GetStatements()) {
+  const absl::Span<const ProgramMap::Statement> statements =
+      it->second.map->GetStatements();
+
+  // The statements are in memory order, not line order, so the file's last line
+  // with code is found first, and the lines are sized once.
+  int last_line = -1;
+  for (const ProgramMap::Statement& statement : statements) {
+    if (statement.location.file == file) {
+      last_line = std::max(last_line, statement.location.line);
+    }
+  }
+  std::vector<std::vector<DebugCode>> lines(last_line + 1);
+  for (const ProgramMap::Statement& statement : statements) {
     const int line = statement.location.line;
     if (statement.location.file != file || line < 0) {
       continue;
@@ -500,9 +510,6 @@ std::vector<std::vector<DebugCode>> Debugger::GetLineRanges(int module,
         GetSegmentAddress(it->second, statement.segment, statement.offset);
     if (!address.has_value()) {
       continue;
-    }
-    if (line >= static_cast<int>(lines.size())) {
-      lines.resize(line + 1);
     }
     lines[line].push_back({.address = *address,
                            .size = statement.size,
