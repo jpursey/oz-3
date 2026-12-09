@@ -115,11 +115,6 @@ void Panel::HandleKeys(const FrontendKeys& keys) {
       views_.SetFocus(main_view_);
     }
   }
-
-  // A view that stopped taking keys since the last frame, as a debugger view
-  // does when the Ozzy restarts as it runs on from a stop, doesn't keep focus,
-  // so the frame's keys don't go nowhere.
-  FocusPromptIfFocusTakesNoKeys();
   bool took_main_view_key = false;
   for (const uint16_t key : keys.typed) {
     if (HandleKey(key)) {
@@ -130,9 +125,12 @@ void Panel::HandleKeys(const FrontendKeys& keys) {
     }
   }
 
-  // Nor does a view left with focus by the keys, as a main view that takes no
-  // keys is when a modal view closed gives focus back to it.
-  FocusPromptIfFocusTakesNoKeys();
+  // A main view left with focus while it takes no keys, as when a modal view
+  // closed gives focus back to it, gives it to the prompt while the panel is
+  // open.
+  if (IsOpen() && views_.GetFocus() == main_view_ && !main_view_->TakesKeys()) {
+    views_.SetFocus(&prompt_view_);
+  }
 
   // In a frame where focus moved to another view, key changes are dropped, so
   // the keys that moved it (such as the panel key's tap, or the hot key that
@@ -181,13 +179,6 @@ bool Panel::HandleKey(uint16_t key) {
 
 bool Panel::MainViewHasKeys() const {
   return !views_.AreToolViewsShown() && main_view_->TakesKeys();
-}
-
-void Panel::FocusPromptIfFocusTakesNoKeys() {
-  const View* const focus = views_.GetFocus();
-  if (IsOpen() && focus != nullptr && !focus->TakesKeys()) {
-    views_.SetFocus(&prompt_view_);
-  }
 }
 
 bool Panel::RunHotKey(uint16_t key) {

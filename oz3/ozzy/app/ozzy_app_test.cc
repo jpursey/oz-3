@@ -1766,17 +1766,22 @@ TEST_F(OzzyAppTest, ContinueFromTheRegistersGivesTheOzzyTheKeys) {
   EXPECT_THAT(GetLogLines(), Contains("The Ozzy shut down, exit code 121."));
 }
 
-TEST_F(OzzyAppTest, RestartFromTheRegistersGivesThePromptTheKeys) {
-  // The Ozzy restarts as it runs on, before it can take focus, so the
-  // registers, which take no keys while it runs, give it to the prompt.
+TEST_F(OzzyAppTest, RestartFromTheRegistersKeepsTheirFocus) {
+  // The Ozzy restarts as it runs on, before it can take focus, so focus stays
+  // on the registers, which still take keys, and Shift+F6 moves on from them
+  // to the prompt, past the modules.
   LoadAtFirstPowerOn(kBreakThenRestart);
   AddFrame();
   AddFrame({kKeyF6, kContinueKey});
-  AddFrame({'a'});
+  AddFrame({kKeyDown});
+  AddFrame({kKeyF6 | kKeyShift});
+  AddFrame({kKeyF6 | kKeyShift, 'a'});
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kRight);
-  EXPECT_EQ(GetFrame(2).focus_area, ViewArea::kFooter);
-  EXPECT_THAT(GetViewText("prompt", 2), HasSubstr("> a"));
+  EXPECT_EQ(GetFrame(2).focus_area, ViewArea::kRight);
+  EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kLeft);
+  EXPECT_EQ(GetFrame(4).focus_area, ViewArea::kFooter);
+  EXPECT_THAT(GetViewText("prompt", 4), HasSubstr("> a"));
 }
 
 TEST_F(OzzyAppTest, ViewHidesTheRegistersThroughLaterStops) {

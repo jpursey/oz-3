@@ -220,6 +220,7 @@ TEST_F(RegistersViewTest, Properties) {
   EXPECT_EQ(view.GetName(), "registers");
   EXPECT_EQ(view.GetBorder(), ViewBorder::kNone);
   EXPECT_FALSE(view.IsModal());
+  EXPECT_TRUE(view.TakesKeys());
 }
 
 TEST_F(RegistersViewTest, OffShowsNoValuesFaint) {
@@ -584,33 +585,41 @@ TEST_F(RegistersViewTest, KeysScrollThroughEveryLineItWrites) {
   }
 }
 
-TEST_F(RegistersViewTest, TakesNoKeysWhileRunningOrOff) {
+TEST_F(RegistersViewTest, OnlyScrollsWhileRunningOrOff) {
   Start(2, kSetProgram);
   RegistersView view(&target_);
-  ViewInSet in_set(&view);
-  view.Update();
-  EXPECT_FALSE(view.TakesKeys());
-  EXPECT_FALSE(view.HandleKey(kKeyRight));
-  EXPECT_FALSE(view.HandleKey(kKeyDown));
-  target_.SetRunning();
-  view.Update();
-  EXPECT_FALSE(view.TakesKeys());
-
-  // While it runs on from a stop, the keys change nothing, even before the
-  // view next updates.
-  RunToLabel("STOP");
-  ShowStopped(view, 0);
   constexpr TextSize kSize = {.columns = RegistersView::kWideColumns,
                               .rows = 3};
-  const std::vector<std::string> stopped = GetTextAt(view, kSize);
-  target_.EndStop();
-  EXPECT_FALSE(view.TakesKeys());
-  in_set.Changed();
-  EXPECT_FALSE(view.HandleKey(kKeyRight));
-  EXPECT_FALSE(view.HandleKey(kKeyDown));
-  EXPECT_FALSE(in_set.Changed());
+
+  // Off, Left and Right do nothing, and the rest scroll.
   view.Update();
-  EXPECT_EQ(GetTextAt(view, kSize), stopped);
+  GetTextAt(view, kSize);
+  EXPECT_FALSE(view.HandleKey(kKeyRight));
+  EXPECT_FALSE(view.HandleKey(kKeyLeft));
+  EXPECT_TRUE(view.HandleKey(kKeyDown));
+  EXPECT_EQ(GetTextAt(view, kSize)[0], "R0 ????  R1 ????  R2 ????  R3 ????");
+  EXPECT_TRUE(view.HandleKey(kKeyHome));
+
+  // Running before a stop, the same.
+  target_.SetRunning();
+  view.Update();
+  EXPECT_FALSE(view.HandleKey(kKeyRight));
+  EXPECT_TRUE(view.HandleKey(kKeyEnd));
+  EXPECT_EQ(GetTextAt(view, kSize)[2], "Banks C? S? D? E?");
+  EXPECT_TRUE(view.HandleKey(kKeyHome));
+
+  // Running on from a stop, even before the view next updates, Right reads
+  // no core, and Down scrolls the stop's lines.
+  RunToLabel("STOP");
+  ShowStopped(view, 0);
+  const std::vector<std::string> stopped = GetText(view);
+  GetTextAt(view, kSize);
+  target_.EndStop();
+  EXPECT_FALSE(view.HandleKey(kKeyRight));
+  EXPECT_TRUE(view.HandleKey(kKeyDown));
+  view.Update();
+  EXPECT_EQ(GetTextAt(view, kSize)[0], stopped[1]);
+  EXPECT_EQ(GetText(view), stopped);
 }
 
 TEST_F(RegistersViewTest, OffDropsItsCoreAndScroll) {

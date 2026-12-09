@@ -125,10 +125,6 @@ class Panel final {
   // main view takes them.
   bool MainViewHasKeys() const;
 
-  // Gives the prompt focus while the panel is open, if the view that has it
-  // takes no keys.
-  void FocusPromptIfFocusTakesNoKeys();
-
   // Runs the panel's hot key `key`, if it is one and is the panel's now (see
   // HandleKeys). Returns whether it ran.
   bool RunHotKey(uint16_t key);

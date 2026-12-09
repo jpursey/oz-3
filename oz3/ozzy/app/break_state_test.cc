@@ -463,7 +463,7 @@ TEST_F(BreakStateTest, FocusMovesThroughTheDebuggerAtAStop) {
               ElementsAre("modules", "prompt", "memory", "registers", "code"));
 }
 
-TEST_F(BreakStateTest, RegistersTakeKeysOnlyAtAStop) {
+TEST_F(BreakStateTest, RegistersChangeCoreOnlyAtAStop) {
   OzzySettings settings;
   settings.cores = 2;
   CreateStates(std::move(settings));
@@ -487,17 +487,17 @@ TEST_F(BreakStateTest, RegistersTakeKeysOnlyAtAStop) {
   EXPECT_EQ(GetRowText(registers->GetText({.columns = 12, .rows = 1}), 0),
             "Core 1: idle");
 
-  // Running on, it takes no keys, and F6 passes over it.
+  // Running on, it keeps focus, with no core to change to, and F6 reaches it
+  // as at a stop.
   Run("continue");
   states_->Update(kFrameTime);
   ASSERT_TRUE(IsActive<RunState>());
-  panel_.SetOpen(true);
-  views->Update();
+  EXPECT_EQ(GetFocus(), "registers");
   EXPECT_FALSE(views->HandleKey(kKeyLeft));
-  for (int i = 0; i < 4; ++i) {
-    views->FocusNext(/*backward=*/false);
-    EXPECT_NE(views->GetFocus(), registers);
-  }
+  views->FocusNext(/*backward=*/true);
+  EXPECT_EQ(GetFocus(), "code");
+  views->FocusNext(/*backward=*/false);
+  EXPECT_EQ(GetFocus(), "registers");
 }
 
 TEST_F(BreakStateTest, BreakStopsEveryCore) {

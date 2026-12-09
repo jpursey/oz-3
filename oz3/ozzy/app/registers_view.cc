@@ -107,18 +107,14 @@ void RegistersView::FollowCurrentCore() {
   }
 }
 
-bool RegistersView::TakesKeys() const {
-  return target_->GetState() == DebugTarget::State::kStopped;
-}
+bool RegistersView::TakesKeys() const { return true; }
 
 bool RegistersView::HandleKey(uint16_t key) {
-  if (!TakesKeys()) {
-    return false;
-  }
-
   // A core the current core moved to since the view's last Update is the one
-  // the keys start from.
+  // the keys start from. Only a stop has cores to show, checked now, as a stop
+  // may have ended since the view's last Update.
   FollowCurrentCore();
+  const bool stopped = target_->GetState() == DebugTarget::State::kStopped;
 
   // Keys scroll by the lines as they were last laid out, from where they were
   // shown, which the layout kept within them.
@@ -129,9 +125,15 @@ bool RegistersView::HandleKey(uint16_t key) {
   int scroll = std::min(scroll_, max_scroll);
   switch (key) {
     case kKeyLeft:
+      if (!stopped) {
+        return false;
+      }
       core_ = std::max(core_ - 1, 0);
       break;
     case kKeyRight:
+      if (!stopped) {
+        return false;
+      }
       core_ = std::min(core_ + 1, target_->GetProcessor()->GetNumCores() - 1);
       break;
     case kKeyUp:
@@ -156,7 +158,7 @@ bool RegistersView::HandleKey(uint16_t key) {
       return false;
   }
   SetScroll(std::clamp(scroll, 0, max_scroll));
-  if (core_ != shown_.core) {
+  if (stopped && core_ != shown_.core) {
     Show(ReadStop());
   }
   return true;
