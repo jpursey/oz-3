@@ -329,22 +329,25 @@ std::string FormatLocation(const DebugLocation& location) {
   return text;
 }
 
-std::string FormatAddress(const Debugger& debugger, DebugAddress address) {
+DebugLocation GetRelativeLocation(const Debugger& debugger,
+                                  DebugAddress address) {
   const std::optional<DebugAddressInfo> info = debugger.FindAddress(address);
   const DebugModule* module =
       info.has_value() ? debugger.GetModule(info->module) : nullptr;
   if (module == nullptr || !IsPrintable(module->name)) {
-    return FormatLocation(address);
+    return address;
   }
   if (info->label != nullptr) {
-    return FormatLocation(
-        DebugLabel{.module = module->name,
-                   .label = info->label->name,
-                   .offset = info->offset - info->label->offset});
+    return DebugLabel{.module = module->name,
+                      .label = info->label->name,
+                      .offset = info->offset - info->label->offset};
   }
-  return FormatLocation(DebugSegmentOffset{.module = module->name,
-                                           .segment = info->segment,
-                                           .offset = info->offset});
+  return DebugSegmentOffset{
+      .module = module->name, .segment = info->segment, .offset = info->offset};
+}
+
+std::string FormatAddress(const Debugger& debugger, DebugAddress address) {
+  return FormatLocation(GetRelativeLocation(debugger, address));
 }
 
 std::string DescribeAddress(const Debugger& debugger, DebugAddress address) {

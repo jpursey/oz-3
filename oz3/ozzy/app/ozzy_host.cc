@@ -83,18 +83,10 @@ DebugModule GetBootRomModule() {
   };
 }
 
-// Returns whether `map` has a segment for each of `module`'s, as the debugger
-// requires of a module's map.
+// Returns whether `map` fits `module`, as the debugger requires of a module's
+// map (see ValidateModuleMap).
 bool MapFits(const ProgramMap& map, const DebugModule& module) {
-  return map.GetSegments().size() == module.segments.size();
-}
-
-// Returns the error for the map at `path`, `map`, not fitting `module`.
-absl::Status MapDoesntFitError(std::string_view path, const ProgramMap& map,
-                               const DebugModule& module) {
-  return absl::InvalidArgumentError(
-      absl::StrCat(path, " has ", map.GetSegments().size(), " segments, but ",
-                   module.name, " has ", module.segments.size(), "."));
+  return ValidateModuleMap(map, module.segments).ok();
 }
 
 }  // namespace
@@ -275,8 +267,10 @@ absl::Status OzzyHost::SetModuleMap(std::string_view name,
     if (!absl::EqualsIgnoreCase(module->name, name)) {
       continue;
     }
-    if (!MapFits(*map, *module)) {
-      return MapDoesntFitError(path, *map, *module);
+    if (const absl::Status status = ValidateModuleMap(*map, module->segments);
+        !status.ok()) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          path, " doesn't fit ", module->name, ": ", status.message(), "."));
     }
     ids.push_back(id);
   }
@@ -324,9 +318,10 @@ void OzzyHost::AddDebugPortModule(const DebugPortModule& record) {
     source_files_.ForgetFiles();
   }
 
-  // The debug port checks each field's range, so what the debugger rejects is
-  // a module whose segments overlap each other, which can't be debugged. The
-  // id's module before it is gone all the same, as its memory has been reused.
+  // The debug port checks each field's range, and FindModuleMap gives only a
+  // map that fits, so what the debugger rejects is a module whose segments
+  // overlap each other, which can't be debugged. The id's module before it is
+  // gone all the same, as its memory has been reused.
   if (!debugger_.AddModule(record.id, std::move(module)).ok()) {
     debugger_.RemoveModule(record.id);
   }

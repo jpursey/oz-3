@@ -75,6 +75,23 @@ struct DebugAddressInfo {
   const ProgramMap::Label* label = nullptr;
 };
 
+// Words that code fills: `size` words from `address`, within its bank, as a
+// module's segments are. `starts` is set where a statement starts there, as one
+// that continues the statement before it (ProgramMap::Statement::continues)
+// doesn't.
+struct DebugCode {
+  DebugAddress address;
+  int size = 0;
+  bool starts = true;
+
+  bool Contains(DebugAddress word) const {
+    return word.bank == address.bank && word.address >= address.address &&
+           word.address < address.address + size;
+  }
+
+  bool operator==(const DebugCode&) const = default;
+};
+
 // The syntax of the instruction set of the cores in `cores`, for disassembly.
 struct DebugSyntax {
   uint8_t cores = kAllCores;
@@ -146,6 +163,12 @@ DebugModule MakeDebugModule(std::string_view name, const Program& program,
                             const ProgramLoader::LoadedProgram& loaded,
                             std::shared_ptr<const ProgramMap> map,
                             uint8_t cores = kAllCores);
+
+// Returns whether `map` fits a module whose segments are `segments`, as a
+// module's map must, or an error saying why not: it doesn't have a segment for
+// each of them, or one of its statements passes the end of its segment.
+absl::Status ValidateModuleMap(const ProgramMap& map,
+                               absl::Span<const DebugSegment> segments);
 
 //==============================================================================
 // Debugger
@@ -234,6 +257,17 @@ class Debugger final : public TrapHandler {
   // The info's statement and label are valid until its module is replaced or
   // removed.
   std::optional<DebugAddressInfo> FindAddress(DebugAddress address) const;
+
+  // Returns the address of the statement that wrote the word at `address`,
+  // partway through it or not, or nullopt if no statement did. It is that
+  // statement's own address, even where it continues the one before it.
+  std::optional<DebugAddress> FindStatementStart(DebugAddress address) const;
+
+  // Returns the code each line of source file `file` of module `module`'s map
+  // wrote, in the map's order, indexed by line from 0, up to the last line that
+  // wrote any. Returns none if there is no such module, or its map has no
+  // such file.
+  std::vector<std::vector<DebugCode>> GetLineRanges(int module, int file) const;
 
   // Returns every address `location` is in the current modules, in memory
   // order: none, if it is in none of them.
@@ -356,6 +390,11 @@ class Debugger final : public TrapHandler {
   std::vector<DebugInstruction> Disassemble(int core, DebugAddress address,
                                             int count) const;
 
+  // Returns the address `count` instructions after `address`, as Disassemble
+  // reads them, without their text: `address` itself for a count of 0 or less.
+  DebugAddress StepInstructions(int core, DebugAddress address,
+                                int count) const;
+
   //----------------------------------------------------------------------------
   // TrapHandler
   //----------------------------------------------------------------------------
@@ -409,6 +448,10 @@ class Debugger final : public TrapHandler {
   // Returns the segment that holds `address`, or null if none does.
   const SegmentEntry* FindSegment(DebugAddress address) const;
 
+  // Validates that the debugger is attached, and `core` and `address`'s bank
+  // are in range, for the queries of a core's code, or fails a CHECK.
+  void ValidateCoreAddress(int core, DebugAddress address) const;
+
   // Rebuilds segments_ from modules_, after the modules changed.
   void UpdateSegments();
 
@@ -418,7 +461,7 @@ class Debugger final : public TrapHandler {
   // Resolves every breakpoint again, rebuilds core_breakpoints_, and updates
   // the cores' traps. A breakpoint whose addresses change, or `changed`, as
   // when one is added, removed, enabled, or disabled, changes the stamp.
-  void UpdateBreakpoints(bool changed = false);
+  void UpdateBreakpoints(bool changed);
 
   // Sets the trap on each core that a breakpoint, step, or break can stop, and
   // clears it on the others.
