@@ -106,6 +106,10 @@ class CodeView final : public View {
   // file doesn't read.
   absl::Span<const std::string> GetLines() const;
 
+  // Reads the code each line of the file shown wrote, unless it was read for
+  // that file since the modules last changed.
+  void ReadLineCode();
+
   // Returns the code line `line` of the file shown wrote, or none.
   absl::Span<const DebugCode> GetLineCode(int line) const;
 
@@ -143,14 +147,16 @@ class CodeView final : public View {
   // In source, the module's id, its name, and its map as it was when the file
   // was shown, which is kept so the view stays valid if the module is removed
   // or given another map, until Update reads it. Then the file, the selected
-  // line, and the code each line wrote (Debugger::GetLineRanges), which is
-  // read again when the modules change.
+  // line, and the code each line wrote (Debugger::GetLineRanges), with the
+  // modules stamp it was read at, as it is read again only when the modules
+  // change, or another file is shown.
   int module_ = -1;
   std::string module_name_;
   std::shared_ptr<const ProgramMap> map_;
   int file_ = -1;
   int selected_line_ = 0;
   std::vector<std::vector<DebugCode>> line_code_;
+  int64_t line_code_stamp_ = -1;
 
   // Without source, the address shown.
   DebugAddress selected_address_;
