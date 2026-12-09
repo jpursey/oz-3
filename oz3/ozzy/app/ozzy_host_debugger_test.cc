@@ -46,6 +46,7 @@ namespace oz3 {
 namespace {
 
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
 constexpr int kBootRomId = OzzyHost::kBootRomModuleId;
@@ -224,6 +225,17 @@ class OzzyHostDebuggerTest : public ::testing::Test {
   }
 
   // Writes `map` to the host at `path`.
+  // Returns a map of one segment, as the OS has, with a statement past the
+  // end of the OS's.
+  static ProgramMap LargeMap() {
+    absl::StatusOr<ProgramMap> map = ProgramMap::Create(
+        {"os.oza"}, {"code"},
+        {{.segment = 0, .offset = 0xFFF0, .size = 1, .location = {.line = 0}}},
+        {}, {});
+    EXPECT_TRUE(map.ok()) << map.status();
+    return *std::move(map);
+  }
+
   void WriteMap(std::string_view path, const ProgramMap& map) {
     const absl::Status status = WriteProgramMapFile(file_system_, path, map);
     EXPECT_TRUE(status.ok()) << status;
@@ -394,6 +406,21 @@ TEST_F(OzzyHostDebuggerTest, MapFoundInTheSettingsMaps) {
 
   EXPECT_TRUE(Boot(*host).halted);
   ExpectMap(host->GetDebugger()->GetModule(kOsId), os->GetMap());
+}
+
+TEST_F(OzzyHostDebuggerTest, ModuleWhoseOnlyMapDoesntFitHasNone) {
+  ASSERT_NE(
+      MakeSystemDisk(GetDefaultLoaderBootArea(), kOsSource, /*os_map=*/false),
+      nullptr);
+  ASSERT_TRUE(file_system_.CreateFolder(kMapFolder));
+  WriteMap(absl::StrFormat("%s/ozos.oz3m", kMapFolder), LargeMap());
+  std::unique_ptr<OzzyHost> host = CreateHost({std::string(kMapFolder)});
+  ASSERT_NE(host, nullptr);
+
+  EXPECT_TRUE(Boot(*host).halted);
+  const DebugModule* const os = host->GetDebugger()->GetModule(kOsId);
+  ASSERT_NE(os, nullptr);
+  EXPECT_EQ(os->map, nullptr);
 }
 
 TEST_F(OzzyHostDebuggerTest, MapOnTheDiskComesBeforeTheSettingsMaps) {
@@ -573,6 +600,22 @@ TEST_F(OzzyHostDebuggerTest, SetModuleMapFailsForAMapThatDoesntFit) {
 
   EXPECT_EQ(host->SetModuleMap("OZOS.SYS", kOsMapPath).code(),
             absl::StatusCode::kInvalidArgument);
+  ExpectMap(host->GetDebugger()->GetModule(kOsId), os->GetMap());
+}
+
+TEST_F(OzzyHostDebuggerTest, SetModuleMapFailsForAMapLargerThanTheModule) {
+  // The map has the OS's one segment, with a statement past its end.
+  std::unique_ptr<AsmProgram> os =
+      MakeSystemDisk(GetDefaultLoaderBootArea(), kOsSource, /*os_map=*/true);
+  ASSERT_NE(os, nullptr);
+  WriteMap(kOsMapPath, LargeMap());
+  std::unique_ptr<OzzyHost> host = CreateHost();
+  ASSERT_NE(host, nullptr);
+  ASSERT_TRUE(Boot(*host).halted);
+
+  const absl::Status status = host->SetModuleMap("OZOS.SYS", kOsMapPath);
+  EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
+  EXPECT_THAT(status.message(), HasSubstr("doesn't fit OZOS.SYS"));
   ExpectMap(host->GetDebugger()->GetModule(kOsId), os->GetMap());
 }
 

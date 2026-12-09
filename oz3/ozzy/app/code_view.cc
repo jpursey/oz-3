@@ -60,6 +60,17 @@ std::string ExpandTabs(std::string_view line) {
   return text;
 }
 
+// Returns the first of `code` where a statement starts, or null if there is
+// none.
+const DebugCode* FindStart(absl::Span<const DebugCode> code) {
+  for (const DebugCode& words : code) {
+    if (words.starts) {
+      return &words;
+    }
+  }
+  return nullptr;
+}
+
 // Returns the instruction of `instructions` that holds the word at `address`,
 // or null if none does.
 const DebugInstruction* FindInstruction(
@@ -539,9 +550,7 @@ void CodeView::LayOutSource(TextContent& content) const {
     const int line = top + row;
     const absl::Span<const DebugCode> code = GetLineCode(line);
     std::string text = GetMarks(code);
-    const auto starts = std::find_if(
-        code.begin(), code.end(), [](const DebugCode& c) { return c.starts; });
-    if (starts != code.end()) {
+    if (const DebugCode* const starts = FindStart(code); starts != nullptr) {
       absl::StrAppendFormat(&text, "%04X ", starts->address.address);
     } else {
       text.append(kAddressCells, ' ');
