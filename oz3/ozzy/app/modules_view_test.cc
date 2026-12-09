@@ -190,8 +190,56 @@ class ModulesViewTest : public ::testing::Test {
 TEST_F(ModulesViewTest, NoModules) {
   EXPECT_THAT(GetText(),
               ElementsAre(ModulesView::kNoModulesText, "", "", "", "", ""));
-  EXPECT_FALSE(view_.TakesKeys());
-  EXPECT_FALSE(view_.HandleKey(kKeyDown));
+
+  // It takes keys, which do nothing.
+  EXPECT_TRUE(view_.TakesKeys());
+  for (const uint16_t key :
+       {kKeyUp, kKeyDown, kKeyLeft, kKeyRight, kKeyEnter}) {
+    EXPECT_FALSE(view_.HandleKey(key)) << key;
+  }
+  EXPECT_THAT(shown_files_, IsEmpty());
+  EXPECT_THAT(shown_addresses_, IsEmpty());
+}
+
+TEST_F(ModulesViewTest, UpdateDoesNothingUntilSomethingChanges) {
+  Start();
+  GetText();
+  in_set_.Changed();
+  view_.Update();
+  EXPECT_FALSE(in_set_.Changed());
+
+  // A change of the source files, as the files laid out are forgotten, only
+  // lays the lines out again.
+  source_files_.ForgetFiles();
+  view_.Update();
+  EXPECT_TRUE(in_set_.Changed());
+  view_.Update();
+  EXPECT_FALSE(in_set_.Changed());
+}
+
+TEST_F(ModulesViewTest, FilesAreReadOnlyAsTheyAreLaidOut) {
+  Start();
+  AddCopy();
+
+  // Updated, but never laid out, it has read no file, so one deleted since is
+  // faint once laid out.
+  view_.Update();
+  ASSERT_TRUE(file_system_.DeleteFile("mem:/lib.oza"));
+  EXPECT_THAT(GetAttributes(),
+              ElementsAre(kTextInverse, 0, kTextFaint, 0, 0, kTextFaint));
+
+  // Laid out in two rows, it reads only the files in them, so lib.oza, below
+  // them, is read only once scrolled to.
+  constexpr TextSize kShort = {.columns = 24, .rows = 2};
+  ASSERT_TRUE(file_system_.WriteFile("mem:/lib.oza", kLibSource));
+  source_files_.ForgetFiles();
+  GetText(kShort);
+  ASSERT_TRUE(file_system_.DeleteFile("mem:/lib.oza"));
+  Type({kKeyDown, kKeyDown}, kShort);
+  EXPECT_THAT(GetText(kShort), ElementsAre("    main.oza", "    lib.oza"));
+  const TextContent& content = view_.GetText(kShort);
+  EXPECT_EQ(GetRowAttributes(content, 0).front(), 0);
+  EXPECT_EQ(GetRowAttributes(content, 1).front(), kTextFaint | kTextInverse);
 }
 
 TEST_F(ModulesViewTest, PrefersItsColumnsAndEveryRow) {
@@ -358,7 +406,6 @@ TEST_F(ModulesViewTest, FollowsModulesAddedAndRemoved) {
   debugger_.Detach();
   EXPECT_THAT(GetText(),
               ElementsAre(ModulesView::kNoModulesText, "", "", "", "", ""));
-  EXPECT_FALSE(view_.TakesKeys());
 }
 
 TEST_F(ModulesViewTest, EnterShowsAFile) {
@@ -391,7 +438,6 @@ TEST_F(ModulesViewTest, OffListsNoneThroughARestart) {
   // modules, and powers the new one on before the view next updates.
   target_.SetOff();
   view_.Update();
-  EXPECT_FALSE(view_.TakesKeys());
   debugger_.Detach();
   debugger_.Attach(processor_,
                    {{.cores = kAllCores, .syntax = &GetDefaultSyntax()}});
