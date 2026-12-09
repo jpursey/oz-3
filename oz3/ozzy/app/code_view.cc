@@ -88,11 +88,6 @@ std::string_view WidenFileName(std::string_view path, std::string_view name) {
 }
 
 // Returns the address `offset` words into `segment`.
-DebugAddress GetSegmentAddress(const DebugSegment& segment, int offset) {
-  return {.bank = segment.bank,
-          .address = static_cast<uint16_t>(segment.address + offset)};
-}
-
 }  // namespace
 
 CodeView::CodeView(const DebugTarget* target, const Debugger* debugger,
@@ -157,7 +152,7 @@ bool CodeView::ShowFile(int module, int file, int line) {
     return false;
   }
   if (content_ != Content::kSource || module_ != module || file_ != file ||
-      map_ != debug_module->map || line_code_.size() != lines.size()) {
+      map_ != debug_module->map) {
     content_ = Content::kSource;
     ClearDisassembly();
     top_line_ = 0;
@@ -165,7 +160,7 @@ bool CodeView::ShowFile(int module, int file, int line) {
     module_name_ = debug_module->name;
     map_ = debug_module->map;
     file_ = file;
-    ReadLineCode(*debug_module);
+    line_code_ = debugger_->GetLineRanges(module, file);
   }
   selected_line_ = std::clamp(line, 0, static_cast<int>(lines.size()) - 1);
   Changed();
@@ -302,32 +297,11 @@ absl::Span<const std::string> CodeView::GetLines() const {
   return source_files_->GetLines(map_->GetFile(file_));
 }
 
-void CodeView::ReadLineCode(const DebugModule& module) {
-  line_code_.clear();
-  line_code_.resize(GetLines().size());
-  for (const ProgramMap::Statement& statement : map_->GetStatements()) {
-    const int line = statement.location.line;
-    if (statement.location.file != file_ || line < 0 ||
-        line >= static_cast<int>(line_code_.size()) || statement.segment < 0 ||
-        statement.segment >= static_cast<int>(module.segments.size())) {
-      continue;
-    }
-    const DebugAddress address =
-        GetSegmentAddress(module.segments[statement.segment], statement.offset);
-    const int end = address.address + statement.size;
-    line_code_[line].push_back({.bank = address.bank,
-                                .begin = address.address,
-                                .end = std::min(end, 0x10000),
-                                .starts = !statement.continues});
-
-    // Words past the end of the bank wrap to its start.
-    if (end > 0x10000) {
-      line_code_[line].push_back(
-          {.bank = address.bank, .begin = 0, .end = end - 0x10000});
-    }
+absl::Span<const DebugCode> CodeView::GetLineCode(int line) const {
+  if (line < 0 || line >= static_cast<int>(line_code_.size())) {
+    return {};
   }
-  selected_line_ =
-      std::clamp(selected_line_, 0, static_cast<int>(line_code_.size()) - 1);
+  return line_code_[line];
 }
 
 //------------------------------------------------------------------------------
@@ -399,7 +373,7 @@ void CodeView::ReadModules() {
     return;
   }
   module_name_ = module->name;
-  ReadLineCode(*module);
+  line_code_ = debugger_->GetLineRanges(module_, file_);
 }
 
 void CodeView::ReadLines() {
@@ -418,10 +392,8 @@ void CodeView::ReadLines() {
   }
 
   // The file may have changed, whether or not its lines did in number.
-  const DebugModule* const module = debugger_->GetModule(module_);
-  if (module != nullptr && lines.size() != line_code_.size()) {
-    ReadLineCode(*module);
-  }
+  selected_line_ =
+      std::clamp(selected_line_, 0, static_cast<int>(lines.size()) - 1);
   Changed();
 }
 
@@ -477,11 +449,9 @@ std::vector<DebugInstruction> CodeView::ReadInstructions(int rows) {
   // one, or a statement's), decoding must reach that start, as data before
   // it, or a word partway through an instruction, can decode as others that
   // pass over it. Otherwise it is a word of whichever instruction holds it.
-  const std::optional<DebugAddressInfo> info =
-      debugger_->FindAddress(selected_address_);
-  const bool starts = (next_.has_value() && *next_ == selected_address_) ||
-                      (info.has_value() && info->statement != nullptr &&
-                       info->statement->offset == info->offset);
+  const bool starts =
+      (next_.has_value() && *next_ == selected_address_) ||
+      debugger_->FindStatementStart(selected_address_) == selected_address_;
 
   // The top is kept while decoding from it reaches the selected instruction,
   // and otherwise steps back from it, a third of the rows at most, and less
@@ -757,23 +727,17 @@ DebugAddress CodeView::GetPreviousAddress(DebugAddress address) const {
   const DebugAddress before = {
       .bank = address.bank,
       .address = static_cast<uint16_t>(address.address - 1)};
-  const std::optional<DebugAddressInfo> info = debugger_->FindAddress(before);
-  if (!info.has_value() || info->statement == nullptr) {
-    return before;
-  }
-  return GetSegmentAddress(
-      debugger_->GetModule(info->module)->segments[info->segment],
-      info->statement->offset);
+  return debugger_->FindStatementStart(before).value_or(before);
 }
 
 //------------------------------------------------------------------------------
 // Text
 //------------------------------------------------------------------------------
 
-std::string CodeView::GetMarks(absl::Span<const LineCode> code) const {
+std::string CodeView::GetMarks(absl::Span<const DebugCode> code) const {
   bool next = false;
   std::optional<bool> enabled;
-  for (const LineCode& words : code) {
+  for (const DebugCode& words : code) {
     if (next_.has_value() && words.Contains(*next_)) {
       next = true;
     }
@@ -838,16 +802,15 @@ void CodeView::LayOutSource(TextContent& content) const {
   const absl::Span<const std::string> lines = GetLines();
   const int rows = content.size.rows - 1;
   const int top = GetTopLine(rows);
-  const int count = std::min(
-      rows, static_cast<int>(std::min(lines.size(), line_code_.size())) - top);
+  const int count = std::min(rows, static_cast<int>(lines.size()) - top);
   for (int row = 0; row < count; ++row) {
     const int line = top + row;
-    const std::vector<LineCode>& code = line_code_[line];
+    const absl::Span<const DebugCode> code = GetLineCode(line);
     std::string text = GetMarks(code);
     const auto starts = std::find_if(
-        code.begin(), code.end(), [](const LineCode& c) { return c.starts; });
+        code.begin(), code.end(), [](const DebugCode& c) { return c.starts; });
     if (starts != code.end()) {
-      absl::StrAppendFormat(&text, "%04X ", starts->begin);
+      absl::StrAppendFormat(&text, "%04X ", starts->address.address);
     } else {
       text.append(kAddressCells, ' ');
     }
@@ -919,16 +882,14 @@ void CodeView::LayOutDisassembly(TextContent& content) const {
 
   for (int row = 0; row < count; ++row) {
     const DebugInstruction& instruction = instructions[row];
-    const int begin = instruction.address.address;
-    const int end = begin + instruction.size;
-    std::vector<LineCode> code = {{.bank = instruction.address.bank,
-                                   .begin = begin,
-                                   .end = std::min(end, 0x10000),
-                                   .starts = true}};
-    if (end > 0x10000) {
-      code.push_back(
-          {.bank = instruction.address.bank, .begin = 0, .end = end - 0x10000});
-    }
+    // An instruction that passes the end of its bank wraps to its start.
+    const int bank_words = kMemoryBankMaxSize - instruction.address.address;
+    const DebugCode code[] = {
+        {.address = instruction.address,
+         .size = std::min(instruction.size, bank_words)},
+        {.address = {instruction.address.bank, 0},
+         .size = std::max(instruction.size - bank_words, 0)},
+    };
     std::string text = GetMarks(code);
     absl::StrAppendFormat(&text, "%04X %s", instruction.address.address,
                           labels[row]);
