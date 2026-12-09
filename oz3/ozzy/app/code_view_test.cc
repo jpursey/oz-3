@@ -839,8 +839,19 @@ TEST_F(CodeViewTest, KeysOnCodeWithNoSource) {
   // through.
   target_.SetStopped(&debugger_, processor_, 0);
   Type({kKeyDown});
-  EXPECT_EQ(GetSelectedText(), "0:1005");
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[0:5]");
   EXPECT_THAT(GetText(), Contains("\"TEST\" disassembly"));
+}
+
+TEST_F(CodeViewTest, SelectedDisassemblyInAModuleWhoseNameIsntPrintable) {
+  Start(/*with_map=*/false);
+  DebugModule module = *debugger_.GetModule(1);
+  module.name = "A\nB";
+  ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
+  RunTo("0:1001");
+
+  // Its name couldn't be read back, so the location is the address.
+  EXPECT_EQ(GetSelectedText(), "0:1001");
 }
 
 TEST_F(CodeViewTest, KeyThatDoesNothingLeavesCodeWithNoSource) {

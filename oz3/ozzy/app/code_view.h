@@ -69,9 +69,11 @@ class CodeView final : public View {
 
   // Returns the selected line as a location, as relative as the view can
   // write it, with its module's name: the source line where it shows source
-  // (its file named by as much of its path as names it alone), the nearest
-  // label and an offset where the module has a map, and the address otherwise,
-  // or where that location is in other places too. Returns the error for the
+  // (its file named by as much of its path as names it alone), and in
+  // disassembly, the address relative to its module as GetRelativeLocation
+  // gives it: the nearest label and an offset, or its segment and offset. It is
+  // the address where no module holds it, or that location is in other places
+  // too. Returns the error for the
   // user if the view shows nothing, or no code is at or after the selected
   // source line in its file.
   absl::StatusOr<DebugLocation> GetSelectedLocation() const;

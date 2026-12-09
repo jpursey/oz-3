@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "absl/strings/str_cat.h"
@@ -265,16 +266,11 @@ absl::StatusOr<DebugLocation> CodeView::GetSelectedLocation() const {
     return selected_address_;
   }
   if (content_ == Content::kDisassembly) {
-    const std::optional<DebugAddressInfo> info =
-        debugger_->FindAddress(selected_address_);
-    if (info.has_value() && info->label != nullptr) {
-      const DebugLabel label = {
-          .module = debugger_->GetModule(info->module)->name,
-          .label = info->label->name,
-          .offset = info->offset - info->label->offset};
-      if (ResolvesTo(label, selected_address_)) {
-        return label;
-      }
+    const DebugLocation location =
+        GetRelativeLocation(*debugger_, selected_address_);
+    if (std::holds_alternative<DebugAddress>(location) ||
+        ResolvesTo(location, selected_address_)) {
+      return location;
     }
     return selected_address_;
   }
