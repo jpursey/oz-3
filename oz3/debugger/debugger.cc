@@ -83,17 +83,28 @@ absl::Status ValidateLocation(const DebugSegmentOffset& offset) {
   return ValidateOffset(offset.offset);
 }
 
+// Returns the address `offset` words into `module`'s segment `segment`, or
+// nullopt if the segment doesn't have it.
+std::optional<DebugAddress> GetSegmentAddress(const DebugModule& module,
+                                              int segment, int offset) {
+  if (segment < 0 || segment >= static_cast<int>(module.segments.size())) {
+    return std::nullopt;
+  }
+  const DebugSegment& placed = module.segments[segment];
+  if (offset < 0 || offset >= placed.size) {
+    return std::nullopt;
+  }
+  return DebugAddress{placed.bank,
+                      static_cast<uint16_t>(placed.address + offset)};
+}
+
 // Appends to `addresses` the address `offset` words into `module`'s segment
 // `segment`, if the segment has it.
 void AddSegmentAddress(const DebugModule& module, int segment, int offset,
                        std::vector<DebugAddress>& addresses) {
-  if (segment < 0 || segment >= static_cast<int>(module.segments.size())) {
-    return;
-  }
-  const DebugSegment& placed = module.segments[segment];
-  if (offset < placed.size) {
-    addresses.push_back(
-        {placed.bank, static_cast<uint16_t>(placed.address + offset)});
+  if (const std::optional<DebugAddress> address =
+          GetSegmentAddress(module, segment, offset)) {
+    addresses.push_back(*address);
   }
 }
 
@@ -402,6 +413,43 @@ std::optional<DebugAddressInfo> Debugger::FindAddress(
   return info;
 }
 
+std::optional<DebugAddress> Debugger::FindStatementStart(
+    DebugAddress address) const {
+  const std::optional<DebugAddressInfo> info = FindAddress(address);
+  if (!info.has_value() || info->statement == nullptr) {
+    return std::nullopt;
+  }
+  return DebugAddress{address.bank,
+                      static_cast<uint16_t>(address.address - info->offset +
+                                            info->statement->offset)};
+}
+
+std::vector<std::vector<DebugCode>> Debugger::GetLineRanges(int module,
+                                                            int file) const {
+  std::vector<std::vector<DebugCode>> lines;
+  auto it = modules_.find(module);
+  if (it == modules_.end() || it->second.map == nullptr ||
+      it->second.map->GetFile(file).empty()) {
+    return lines;
+  }
+  for (const ProgramMap::Statement& statement :
+       it->second.map->GetStatements()) {
+    const int line = statement.location.line;
+    const std::optional<DebugAddress> address =
+        GetSegmentAddress(it->second, statement.segment, statement.offset);
+    if (statement.location.file != file || line < 0 || !address.has_value()) {
+      continue;
+    }
+    if (line >= static_cast<int>(lines.size())) {
+      lines.resize(line + 1);
+    }
+    lines[line].push_back({.address = *address,
+                           .size = statement.size,
+                           .starts = !statement.continues});
+  }
+  return lines;
+}
+
 absl::StatusOr<std::vector<DebugAddress>> Debugger::Resolve(
     const DebugLocation& location) const {
   // Each kind of location has its own overload, so a kind without one doesn't
@@ -699,13 +747,12 @@ std::vector<DebugInstruction> Debugger::Disassemble(int core,
   instructions.reserve(std::max(count, 0));
   std::vector<uint16_t> words;
   for (int i = 0; i < count; ++i) {
-    const uint16_t code_word = ReadWord(address.bank, address.address);
-    const InstructionForm* form =
-        syntax != nullptr ? syntax->FindForm(code_word) : nullptr;
+    const InstructionForm* form = ReadForm(syntax, address);
     DebugInstruction& instruction = instructions.emplace_back();
     instruction.address = address;
     if (form == nullptr) {
-      instruction.text = absl::StrCat(".DW ", FormatHexNumber(code_word, 4));
+      instruction.text = absl::StrCat(
+          ".DW ", FormatHexNumber(ReadWord(address.bank, address.address), 4));
     } else {
       instruction.size = form->GetSize();
       words.clear();
@@ -718,6 +765,27 @@ std::vector<DebugInstruction> Debugger::Disassemble(int core,
     address.address = static_cast<uint16_t>(address.address + instruction.size);
   }
   return instructions;
+}
+
+DebugAddress Debugger::StepInstructions(int core, DebugAddress address,
+                                        int count) const {
+  CHECK(processor_ != nullptr) << "The debugger isn't attached";
+  CHECK(core >= 0 && core < processor_->GetNumCores());
+  CHECK(address.bank >= 0 && address.bank < kMaxMemoryBanks);
+  for (int i = 0; i < count; ++i) {
+    const InstructionForm* form = ReadForm(syntax_[core], address);
+    const int size = form != nullptr ? form->GetSize() : 1;
+    address.address = static_cast<uint16_t>(address.address + size);
+  }
+  return address;
+}
+
+const InstructionForm* Debugger::ReadForm(const InstructionSetSyntax* syntax,
+                                          DebugAddress address) const {
+  if (syntax == nullptr) {
+    return nullptr;
+  }
+  return syntax->FindForm(ReadWord(address.bank, address.address));
 }
 
 }  // namespace oz3

@@ -362,6 +362,66 @@ TEST_F(DebuggerTest, FindAddressWithMap) {
   EXPECT_EQ(info->label->name, "MAIN@LOOP");
 }
 
+TEST_F(DebuggerTest, FindStatementStart) {
+  Attach();
+  std::unique_ptr<AsmProgram> program = Assemble(
+      ".STACK 1\n"
+      "MAIN: NOP\n"
+      "  ADD.W R3, R5\n"
+      "@LOOP: .DW 1, 2\n"
+      "  .DS 4\n");
+  ASSERT_NE(program, nullptr);
+  DebugModule module = Load(*program, "A");
+  const DebugSegment segment = module.segments[0];
+  ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
+
+  // A word partway through a statement is in it, and one no statement wrote,
+  // or no module holds, is in none.
+  EXPECT_EQ(debugger_.FindStatementStart(At(segment, 1)), At(segment, 1));
+  EXPECT_EQ(debugger_.FindStatementStart(At(segment, 3)), At(segment, 2));
+  EXPECT_EQ(debugger_.FindStatementStart(At(segment, 5)), std::nullopt);
+  EXPECT_EQ(debugger_.FindStatementStart({2, 0}), std::nullopt);
+}
+
+TEST_F(DebuggerTest, GetLineRanges) {
+  ASSERT_TRUE(file_system_.WriteFile("mem:/main.oza",
+                                     ".STACK 1\n"              // 1
+                                     "MAIN: NOP\n"             // 2
+                                     "\n"                      // 3
+                                     ".INCLUDE \"lib.oza\"\n"  // 4
+                                     "  .DW 1, 2\n"));         // 5
+  ASSERT_TRUE(file_system_.WriteFile("mem:/lib.oza", "  NOP\n"));
+  std::unique_ptr<AsmProgram> program = AssembleFile("mem:/main.oza");
+  ASSERT_NE(program, nullptr);
+  Attach();
+  DebugModule module = Load(*program, "A");
+  const DebugSegment segment = module.segments[0];
+  ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
+
+  // By line from 0, up to the last that wrote code.
+  EXPECT_THAT(
+      debugger_.GetLineRanges(1, 0),
+      ElementsAre(
+          IsEmpty(),
+          ElementsAre(DebugCode{.address = At(segment, 0), .size = 1}),
+          IsEmpty(), IsEmpty(),
+          ElementsAre(DebugCode{.address = At(segment, 2), .size = 2})));
+  EXPECT_THAT(debugger_.GetLineRanges(1, 1),
+              ElementsAre(ElementsAre(
+                  DebugCode{.address = At(segment, 1), .size = 1})));
+  EXPECT_THAT(debugger_.GetLineRanges(1, 2), IsEmpty());
+  EXPECT_THAT(debugger_.GetLineRanges(2, 0), IsEmpty());
+}
+
+TEST(DebugCodeTest, ContainsWrapsAtTheEndOfItsBank) {
+  const DebugCode code = {.address = {1, 0xFFFF}, .size = 2};
+  EXPECT_TRUE(code.Contains({1, 0xFFFF}));
+  EXPECT_TRUE(code.Contains({1, 0}));
+  EXPECT_FALSE(code.Contains({1, 1}));
+  EXPECT_FALSE(code.Contains({1, 0xFFFE}));
+  EXPECT_FALSE(code.Contains({0, 0}));
+}
+
 TEST_F(DebuggerTest, MakeDebugModule) {
   Program program = {
       .banks = {{}, {}},
@@ -609,6 +669,27 @@ TEST_F(DebuggerTest, Disassemble) {
   EXPECT_THAT(debugger_.Disassemble(0, start, 0), IsEmpty());
 }
 
+TEST_F(DebuggerTest, StepInstructions) {
+  Attach();
+  std::unique_ptr<AsmProgram> program = Assemble(
+      ".STACK 1\n"
+      "MAIN: NOP\n"
+      "  PUSH.W 1234h\n"
+      "  NOP\n");
+  ASSERT_NE(program, nullptr);
+  const DebugSegment segment = Load(*program, "A").segments[0];
+  EXPECT_EQ(debugger_.StepInstructions(0, At(segment, 0), 0), At(segment, 0));
+  EXPECT_EQ(debugger_.StepInstructions(0, At(segment, 0), 2), At(segment, 3));
+  EXPECT_EQ(debugger_.StepInstructions(0, At(segment, 0), 3), At(segment, 4));
+
+  // As Disassemble reads them: it wraps at the end of the bank, and a word
+  // that is no instruction, or any of a core with no syntax, is one word.
+  processor_->GetMemory(1)->GetMem(0xFFFF, 1)[0] =
+      program->GetProgram().segments[0].data[0].data[1];
+  EXPECT_EQ(debugger_.StepInstructions(0, {1, 0xFFFF}, 1),
+            (DebugAddress{1, 1}));
+}
+
 TEST_F(DebuggerTest, DisassembleWordsThatAreNoInstruction) {
   // A core without a syntax disassembles words.
   debugger_.Attach(processor_.get(),
@@ -629,6 +710,9 @@ TEST_F(DebuggerTest, DisassembleWordsThatAreNoInstruction) {
           DebugInstruction{{1, 0}, 1, "NOP"}));
   EXPECT_THAT(debugger_.Disassemble(1, {1, 0}, 1),
               ElementsAre(DebugInstruction{{1, 0}, 1, ".DW 0000h"}));
+  EXPECT_EQ(debugger_.StepInstructions(0, {1, 0xFFFF}, 2),
+            (DebugAddress{1, 1}));
+  EXPECT_EQ(debugger_.StepInstructions(1, {1, 0}, 3), (DebugAddress{1, 3}));
 }
 
 TEST_F(DebuggerTest, DisassembleWrapsAndReadsMissingMemoryAsZero) {
