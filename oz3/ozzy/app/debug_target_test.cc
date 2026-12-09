@@ -80,9 +80,12 @@ TEST_F(DebugTargetTest, CountsTheCurrentCoresMoves) {
   target_.SetCore(0);
   EXPECT_EQ(target_.GetCoreMoves(), 3);
 
-  // Off starts the count again.
+  // Off moves it too, so the count only grows.
   target_.SetOff();
-  EXPECT_EQ(target_.GetCoreMoves(), 0);
+  EXPECT_EQ(target_.GetCoreMoves(), 4);
+  target_.SetRunning();
+  target_.SetStopped(&debugger_, processor_, 0);
+  EXPECT_EQ(target_.GetCoreMoves(), 4);
 }
 
 TEST_F(DebugTargetTest, EndStopOnlyEndsAStop) {

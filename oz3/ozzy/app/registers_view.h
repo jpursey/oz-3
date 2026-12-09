@@ -79,7 +79,7 @@ class RegistersView final : public View {
   std::vector<std::string> GetLines(bool wide) const;
 
   // Moves the view's core to the target's current core, if that moved since
-  // the view last looked, or the Ozzy is off.
+  // the view last looked.
   void FollowCurrentCore();
 
   // Sets what the view shows, a change only if it differs.

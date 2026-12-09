@@ -53,6 +53,14 @@ std::string FormatFlags(uint16_t st) {
   return text;
 }
 
+// Returns how many lines the view writes, with the registers four to a row if
+// `wide`: where the core is, the registers' rows, ST and the flags, and the
+// banks.
+int GetLineCount(bool wide) {
+  const int per_row = wide ? 4 : 2;
+  return 1 + static_cast<int>(std::ssize(kRegisters)) / per_row + 2;
+}
+
 // Returns the most lines a view of `lines` lines can be scrolled down in
 // `rows` rows.
 int GetMaxScroll(int lines, int rows) {
@@ -93,11 +101,10 @@ void RegistersView::FollowCurrentCore() {
   // A stop on the core that was already current leaves the view on its own
   // core, and `core N` moves it to core N even if that was already current.
   const int moves = target_->GetCoreMoves();
-  if (target_->GetState() == DebugTarget::State::kOff ||
-      moves != followed_moves_) {
+  if (moves != followed_moves_) {
     core_ = target_->GetCore();
+    followed_moves_ = moves;
   }
-  followed_moves_ = moves;
 }
 
 bool RegistersView::TakesKeys() const {
@@ -116,9 +123,8 @@ bool RegistersView::HandleKey(uint16_t key) {
   // Keys scroll by the lines as they were last laid out, from where they were
   // shown, which the layout kept within them.
   const TextSize size = GetLaidOutSize();
-  const int max_scroll = GetMaxScroll(
-      static_cast<int>(GetLines(size.columns >= kWideColumns).size()),
-      size.rows);
+  const int max_scroll =
+      GetMaxScroll(GetLineCount(size.columns >= kWideColumns), size.rows);
   const int page = std::max(size.rows - 1, 1);
   int scroll = std::min(scroll_, max_scroll);
   switch (key) {
@@ -150,7 +156,9 @@ bool RegistersView::HandleKey(uint16_t key) {
       return false;
   }
   SetScroll(std::clamp(scroll, 0, max_scroll));
-  Show(ReadStop());
+  if (core_ != shown_.core) {
+    Show(ReadStop());
+  }
   return true;
 }
 
@@ -180,13 +188,13 @@ std::vector<std::string> RegistersView::GetLines(bool wide) const {
     for (int index = first; index < first + per_row; ++index) {
       const int reg = kRegisters[index];
       if (index != first) {
-        row += "  ";
+        absl::StrAppend(&row, "  ");
       }
       absl::StrAppend(&row, CpuCore::GetWordRegName(reg), " ");
       if (shown_.registers.has_value()) {
         absl::StrAppendFormat(&row, "%04X", (*shown_.registers)[reg]);
       } else {
-        row += "????";
+        absl::StrAppend(&row, "????");
       }
     }
     lines.push_back(std::move(row));

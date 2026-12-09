@@ -608,5 +608,22 @@ TEST_F(RegistersViewTest, OffDropsItsCoreAndScroll) {
   EXPECT_THAT(GetTextAt(view, kSize)[0], StartsWith("Core 0: at "));
 }
 
+TEST_F(RegistersViewTest, RestartBetweenUpdatesShowsTheCurrentCore) {
+  // Even if the view never updated while the Ozzy was off, it follows the
+  // current core of the next stop.
+  Start(2, kSetProgram);
+  RunToLabel("STOP");
+  RegistersView view(&target_);
+  ShowStopped(view, 0);
+  ASSERT_TRUE(view.HandleKey(kKeyRight));
+  ASSERT_EQ(GetText(view)[0], "Core 1: idle");
+
+  target_.SetOff();
+  target_.SetRunning();
+  target_.SetStopped(&debugger_, processor_, 0);
+  view.Update();
+  EXPECT_THAT(GetText(view)[0], StartsWith("Core 0: at "));
+}
+
 }  // namespace
 }  // namespace oz3

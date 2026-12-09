@@ -53,10 +53,11 @@ constexpr uint16_t kNextTabKey = kKeyPageDown | kKeyCtrl;
 // A key no view or command of the panel takes.
 constexpr uint16_t kPlainKey = 'x';
 
-// A main view that takes every key while `takes_keys`, and keeps them.
+// A view, the main view by default, that takes every key while `takes_keys`,
+// and keeps them.
 class KeyView final : public View {
  public:
-  KeyView() : View("main") {}
+  explicit KeyView(std::string_view name = "main") : View(name) {}
 
   bool takes_keys = true;
   std::vector<uint16_t> keys;
@@ -365,6 +366,25 @@ TEST_F(PanelTest, HotKeysRunWhileTheMainViewTakesNoKeys) {
   EXPECT_THAT(GetLog(), ElementsAre("Other."));
   panel_.SetOpen(true);
   EXPECT_TRUE(IsDrawn("log"));
+  EXPECT_THAT(main_view_.keys, IsEmpty());
+}
+
+TEST_F(PanelTest, FocusOnAViewThatStoppedTakingKeysGoesToThePrompt) {
+  KeyView side("side");
+  ViewRegistration registration =
+      panel_.GetViews()->Add(&side, {.area = ViewArea::kRight});
+  panel_.GetViews()->SetShown(&side, true);
+  panel_.SetOpen(true);
+  panel_.GetViews()->SetFocus(&side);
+  Press({kPlainKey});
+  EXPECT_THAT(side.keys, ElementsAre(kPlainKey));
+
+  // It stops taking keys between frames, so the next frame's keys go to the
+  // prompt.
+  side.takes_keys = false;
+  Press({kPlainKey});
+  EXPECT_EQ(GetFocusName(), "prompt");
+  EXPECT_THAT(side.keys, ElementsAre(kPlainKey));
   EXPECT_THAT(main_view_.keys, IsEmpty());
 }
 

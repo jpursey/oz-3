@@ -160,6 +160,20 @@ constexpr std::string_view kShutDownWithKeysHeld = R"---(
         HALT
 )---";
 
+// Breaks core 0, then restarts.
+constexpr std::string_view kBreakThenRestart = R"---(
+    .STACK 16
+        MVQ R1, 0
+    start:
+        OUTS.ID 5, 00010003h
+        JC NS, start
+    core:
+        OUTS.IW 5, R1
+        JC NS, core
+        OUT.ID 0, 2
+        HALT
+)---";
+
 // Breaks core 0, then shuts down with the first key typed as the exit code.
 constexpr std::string_view kBreakThenShutDownWithTypedKey = R"---(
     .STACK 16
@@ -1737,6 +1751,32 @@ TEST_F(OzzyAppTest, RegistersKeysShowAnotherCoreUntilCoreChoosesOne) {
   EXPECT_THAT(GetViewText("registers", 4), StartsWith("Core 1: idle\n"));
   EXPECT_EQ(GetFrame(4).focus_area, ViewArea::kFooter);
   EXPECT_THAT(GetViewText("registers"), StartsWith("Core 0: at 0:100D\n"));
+}
+
+TEST_F(OzzyAppTest, ContinueFromTheRegistersGivesTheOzzyTheKeys) {
+  LoadAtFirstPowerOn(kBreakThenShutDownWithTypedKey);
+  AddFrame();
+  AddFrame({kKeyF6, kContinueKey});
+  AddFrame({'y'});
+  AddFrame({kLogKey});
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  // The key typed after the continue reaches the Ozzy, which shuts down with
+  // it.
+  EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kRight);
+  EXPECT_THAT(GetLogLines(), Contains("The Ozzy shut down, exit code 121."));
+}
+
+TEST_F(OzzyAppTest, RestartFromTheRegistersGivesThePromptTheKeys) {
+  // The Ozzy restarts as it runs on, before it can take focus, so the
+  // registers, which take no keys while it runs, give it to the prompt.
+  LoadAtFirstPowerOn(kBreakThenRestart);
+  AddFrame();
+  AddFrame({kKeyF6, kContinueKey});
+  AddFrame({'a'});
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kRight);
+  EXPECT_EQ(GetFrame(2).focus_area, ViewArea::kFooter);
+  EXPECT_THAT(GetViewText("prompt", 2), HasSubstr("> a"));
 }
 
 TEST_F(OzzyAppTest, ViewHidesTheRegistersThroughLaterStops) {

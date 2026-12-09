@@ -37,13 +37,18 @@ class DebugTarget final {
   // The current core, which steps run and the code view shows.
   int GetCore() const { return core_; }
 
-  // How many times the current core has moved since the Ozzy was last off: at
-  // each stop on another core, and each SetCore, even of the current core. A
-  // view showing a core of its own follows it when it moves.
+  // How many times the current core has moved, which only grows: at each stop
+  // on another core, each SetCore, even of the current core, and each SetOff.
+  // A view showing a core of its own follows it when it moves.
   int GetCoreMoves() const { return core_moves_; }
 
   // Sets the Ozzy off, with core 0 the current core.
-  void SetOff() { *this = DebugTarget(); }
+  void SetOff() {
+    state_ = State::kOff;
+    debugger_ = nullptr;
+    processor_ = nullptr;
+    MoveCore(0, /*always=*/true);
+  }
 
   // Sets the Ozzy running, as it powers on.
   void SetRunning() {
@@ -61,11 +66,7 @@ class DebugTarget final {
     state_ = State::kStopped;
     debugger_ = debugger;
     processor_ = processor;
-    ValidateCore(core);
-    if (core != core_) {
-      core_ = core;
-      ++core_moves_;
-    }
+    MoveCore(core, /*always=*/false);
   }
 
   // Sets a stopped Ozzy running, as its stop ends. An Ozzy that is off stays
@@ -78,17 +79,19 @@ class DebugTarget final {
 
   // Chooses `core` as the current core, as `core N` does, which must be one of
   // a stopped processor's cores.
-  void SetCore(int core) {
-    ValidateCore(core);
-    core_ = core;
-    ++core_moves_;
-  }
+  void SetCore(int core) { MoveCore(core, /*always=*/true); }
 
  private:
-  void ValidateCore(int core) const {
+  // Makes `core` the current core, which must be one of a stopped processor's
+  // cores, counting a move if it differs, or `always`.
+  void MoveCore(int core, bool always) {
     CHECK(processor_ == nullptr ||
           (core >= 0 && core < processor_->GetNumCores()))
         << "Core " << core << " isn't one of the processor's";
+    if (always || core != core_) {
+      ++core_moves_;
+    }
+    core_ = core;
   }
 
   State state_ = State::kOff;
