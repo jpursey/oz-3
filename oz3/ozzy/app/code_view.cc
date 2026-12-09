@@ -701,9 +701,9 @@ bool CodeView::SwitchMode() {
 }
 
 std::optional<DebugAddress> CodeView::FindLineAddress() const {
-  const int count = static_cast<int>(line_code_.size());
+  const int count = line_code_.GetLineCount();
   for (int line = selected_line_; line < count; ++line) {
-    for (const DebugCode& code : line_code_[line]) {
+    for (const DebugCode& code : line_code_.GetLine(line)) {
       if (code.starts) {
         return code.address;
       }
