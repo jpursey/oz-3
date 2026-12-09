@@ -82,8 +82,8 @@ class DebuggerViews final {
   void ShowCode(DebugAddress address);
 
   // Shows the start of file `file` of module `module`'s map in the code view,
-  // with the view and its tab, as Enter in the modules view does, while the
-  // group is open.
+  // with the view and its tab, and gives it focus, as Enter in the modules
+  // view does, while the group is open.
   void ShowFile(int module, int file);
 
   // Returns the code view's selected line as a location (see
@@ -98,6 +98,13 @@ class DebuggerViews final {
 
   // The handler of `debug`.
   absl::StatusOr<std::string> RunDebug(const CommandArgs& args);
+
+  // Shows a module's start at `address` as ShowCode does, and gives the code
+  // view focus, as Enter in the modules view does.
+  void ShowModuleStart(DebugAddress address);
+
+  // Gives the code view focus, if it is drawn.
+  void FocusCodeView();
 
   ViewSet* const views_;
   DebugTarget target_;
