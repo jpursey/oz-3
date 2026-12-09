@@ -50,6 +50,14 @@ std::optional<std::string> FindFile(gb::FileSystem& file_system,
   return std::nullopt;
 }
 
+// Returns `paths`, each normalized.
+std::vector<std::string> NormalizePaths(std::vector<std::string> paths) {
+  for (std::string& path : paths) {
+    path = gb::NormalizePath(path);
+  }
+  return paths;
+}
+
 // Returns the lines of source text `text`, as the map numbers them.
 std::vector<std::string> SplitLines(std::string_view text) {
   const std::vector<std::string_view> lines = SplitSourceLines(text);
@@ -84,7 +92,7 @@ absl::StatusOr<ProgramMap> FindMap(gb::FileSystem& file_system,
 
 SourceFiles::SourceFiles(gb::FileSystem* file_system,
                          std::vector<std::string> folders)
-    : file_system_(file_system), folders_(std::move(folders)) {}
+    : file_system_(file_system), folders_(NormalizePaths(std::move(folders))) {}
 
 void SourceFiles::AddFile(std::string_view path, std::string_view text) {
   added_files_[path] = SplitLines(text);
@@ -100,11 +108,7 @@ absl::Span<const std::string> SourceFiles::GetLines(std::string_view path) {
   }
   auto it = files_.find(path);
   if (it == files_.end()) {
-    it = files_.try_emplace(path).first;
-    if (std::optional<std::vector<std::string>> lines = FindLines(path);
-        lines.has_value()) {
-      it->second = *std::move(lines);
-    }
+    it = files_.try_emplace(path, FindLines(path)).first;
   }
   return it->second;
 }
@@ -116,34 +120,33 @@ void SourceFiles::ForgetFiles() {
   }
 }
 
-std::optional<std::vector<std::string>> SourceFiles::FindLines(
-    std::string_view path) {
+std::vector<std::string> SourceFiles::FindLines(std::string_view path) {
   if (std::optional<std::vector<std::string>> lines = ReadLines(path);
       lines.has_value()) {
-    return lines;
+    return *std::move(lines);
   }
   const std::string normalized = gb::NormalizePath(path);
   if (!gb::IsPathAbsolute(normalized)) {
     for (const std::string& folder : folders_) {
       if (std::optional<std::vector<std::string>> lines =
-              ReadLines(gb::JoinPath(gb::NormalizePath(folder), normalized));
+              ReadLines(gb::JoinPath(folder, normalized));
           lines.has_value()) {
-        return lines;
+        return *std::move(lines);
       }
     }
   }
   const std::string name = gb::RemoveFolder(normalized);
   for (const std::string& folder : folders_) {
-    if (std::optional<std::string> found =
-            FindFile(*file_system_, folder, name);
-        found.has_value()) {
-      if (std::optional<std::vector<std::string>> lines = ReadLines(*found);
-          lines.has_value()) {
-        return lines;
-      }
+    std::optional<std::string> found = FindFile(*file_system_, folder, name);
+    if (!found.has_value()) {
+      continue;
+    }
+    if (std::optional<std::vector<std::string>> lines = ReadLines(*found);
+        lines.has_value()) {
+      return *std::move(lines);
     }
   }
-  return std::nullopt;
+  return {};
 }
 
 std::optional<std::vector<std::string>> SourceFiles::ReadLines(

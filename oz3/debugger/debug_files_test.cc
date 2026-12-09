@@ -173,15 +173,14 @@ TEST_F(DebugFilesTest, AbsolutePathIsNotJoinedToFolders) {
 }
 
 TEST_F(DebugFilesTest, PathAsGivenBeatsFolders) {
-  ASSERT_TRUE(
-      file_system_.CreateFolder("mem:/a/lib", gb::FolderMode::kRecursive));
   ASSERT_TRUE(file_system_.CreateFolder("mem:/b"));
-  ASSERT_TRUE(file_system_.WriteFile("mem:/a/lib/io.oza", "A\n"));
-  ASSERT_TRUE(file_system_.WriteFile("mem:/b/io.oza", "B\n"));
   ASSERT_TRUE(file_system_.CreateFolder("mem:/lib"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/b/io.oza", "B\n"));
   ASSERT_TRUE(file_system_.WriteFile("mem:/lib/io.oza", "MAIN\n"));
-  SourceFiles files(&file_system_, {"mem:/a", "mem:/b"});
+  SourceFiles files(&file_system_, {"mem:/b"});
 
+  // The in-memory file system has no current folder, so only an absolute path
+  // reads as given here.
   EXPECT_THAT(files.GetLines("mem:/lib/io.oza"), ElementsAre("MAIN"));
 }
 

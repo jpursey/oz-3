@@ -86,8 +86,8 @@ class SourceFiles final {
 
  private:
   // Returns the lines of the file a map names as `path`, wherever it is found,
-  // or nullopt if it isn't.
-  std::optional<std::vector<std::string>> FindLines(std::string_view path);
+  // or no lines if it isn't.
+  std::vector<std::string> FindLines(std::string_view path);
 
   // Reads the lines of the file at `path`, or returns nullopt if it doesn't
   // read.
