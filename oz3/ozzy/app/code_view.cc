@@ -251,7 +251,7 @@ absl::StatusOr<DebugLocation> CodeView::GetSelectedLocation() const {
 
   // The file is named by its name, or with as many of its folders as it takes
   // to name only it.
-  const std::string_view path = map_->GetFiles()[file_];
+  const std::string_view path = map_->GetFile(file_);
   std::string_view name = gb::RemoveFolder(path);
   while (true) {
     const DebugLine line = {.module = module_name_,

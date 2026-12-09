@@ -646,9 +646,10 @@ TEST_F(CodeViewTest, ModulesFilesInTurn) {
   Start();
   RunTo("[MAIN]");
   Type({kKeyRight | kKeyCtrl});
-  EXPECT_THAT(GetText(), ElementsAre("\"TEST\" lib.oza", "        FUNC:",
-                                     "   1005         MOV R1, 1234h",
-                                     "   1007     RET", "", "", ""));
+  EXPECT_THAT(GetText(),
+              ElementsAre("\"TEST\" lib.oza", "        FUNC:",
+                          "   1005     MOV R1, 1234h ; a   \xC3\xA9   b",
+                          "   1007     RET", "", "", ""));
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"lib.oza\":1]");
 
   // There is no file after the last, or before the first.
