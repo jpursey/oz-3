@@ -233,6 +233,13 @@ absl::StatusOr<ProgramMap> ProgramMap::Create(std::vector<std::string> files,
   return map;
 }
 
+std::string_view ProgramMap::GetFile(int file) const {
+  if (file < 0 || file >= static_cast<int>(files_.size())) {
+    return {};
+  }
+  return files_[file];
+}
+
 const ProgramMap::Statement* ProgramMap::FindStatement(int segment,
                                                        int offset) const {
   // The statement that starts last at or before the offset is the only one
