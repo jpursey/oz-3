@@ -85,6 +85,24 @@ class DebuggerViewsTest : public ::testing::Test {
   // Returns the memory view, or null if it isn't in the set.
   View* GetMemory() { return FindView("memory"); }
 
+  // Adds "ROM", module 0, of the boot ROM's map, and its one source file to
+  // `source_files`. Only the map matters, so its segments are anywhere, a page
+  // each.
+  void AddRomModule(SourceFiles* source_files) {
+    source_files->AddFile(kBootRomFile, GetBootRomSource());
+    DebugModule module = {
+        .name = "ROM",
+        .map = std::make_shared<ProgramMap>(GetBootRom().GetMap())};
+    const int segments = static_cast<int>(module.map->GetSegments().size());
+    for (int segment = 0; segment < segments; ++segment) {
+      module.segments.push_back(
+          {.bank = 1,
+           .address = static_cast<uint16_t>(segment * kMemoryBankPageSize),
+           .size = kMemoryBankPageSize});
+    }
+    ASSERT_TRUE(debugger_.AddModule(0, std::move(module)).ok());
+  }
+
   // Returns the modules view, or null if it isn't in the set.
   View* GetModules() { return FindView("modules"); }
 
@@ -287,21 +305,8 @@ TEST_F(DebuggerViewsTest, ModulesOnTheLeftShownAtFirst) {
 }
 
 TEST_F(DebuggerViewsTest, ShowFileShowsTheCodeViewAndItsTab) {
-  // A module of the boot ROM's map, and its one source file. Only the map
-  // matters, so its segments are anywhere, a page each.
   SourceFiles source_files(nullptr, {});
-  source_files.AddFile(kBootRomFile, GetBootRomSource());
-  DebugModule module = {
-      .name = "ROM",
-      .map = std::make_shared<ProgramMap>(GetBootRom().GetMap())};
-  const int segments = static_cast<int>(module.map->GetSegments().size());
-  for (int segment = 0; segment < segments; ++segment) {
-    module.segments.push_back(
-        {.bank = 1,
-         .address = static_cast<uint16_t>(segment * kMemoryBankPageSize),
-         .size = kMemoryBankPageSize});
-  }
-  ASSERT_TRUE(debugger_.AddModule(0, std::move(module)).ok());
+  AddRomModule(&source_files);
   DebuggerViews debugger_views(&views_, &commands_, &debugger_, &source_files);
   View* const code = GetCode();
   FakeView other("other");
@@ -388,20 +393,8 @@ TEST_F(DebuggerViewsTest, OffDropsTheStopBeforeTheNextUpdate) {
 }
 
 TEST_F(DebuggerViewsTest, EnterInTheModulesViewFocusesTheCodeView) {
-  // A module of the boot ROM's map, whose one file reads.
   SourceFiles source_files(nullptr, {});
-  source_files.AddFile(kBootRomFile, GetBootRomSource());
-  DebugModule rom = {
-      .name = "ROM",
-      .map = std::make_shared<ProgramMap>(GetBootRom().GetMap())};
-  const int segments = static_cast<int>(rom.map->GetSegments().size());
-  for (int segment = 0; segment < segments; ++segment) {
-    rom.segments.push_back(
-        {.bank = 1,
-         .address = static_cast<uint16_t>(segment * kMemoryBankPageSize),
-         .size = kMemoryBankPageSize});
-  }
-  ASSERT_TRUE(debugger_.AddModule(0, std::move(rom)).ok());
+  AddRomModule(&source_files);
   DebuggerViews debugger_views(&views_, &commands_, &debugger_, &source_files);
   debugger_views.SetRunning();
   debugger_views.SetOpen(true);
