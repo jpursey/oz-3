@@ -237,15 +237,15 @@ TEST_F(BreakStateTest, CodeViewShowsTheBootRomsSource) {
 TEST_F(BreakStateTest, CodeViewHasNoStopAfterARestartOrPowerOff) {
   CreateStates();
   StopAtFirstBreak();
-  const View* const code = FindView("code");
-  EXPECT_TRUE(code->TakesKeys());
+  View* const code = FindView("code");
   Run("restart");
   states_->Update(kFrameTime);
   ASSERT_TRUE(IsActive<RunState>());
   panel_.GetViews()->Update();
   EXPECT_EQ(GetRowText(code->GetText({.columns = 23, .rows = 1}), 0),
             "The Ozzy isn't stopped.");
-  EXPECT_FALSE(code->TakesKeys());
+  EXPECT_TRUE(code->TakesKeys());
+  EXPECT_FALSE(code->HandleKey(kKeyDown));
 
   Run("break");
   states_->Update(kFrameTime);
@@ -256,7 +256,8 @@ TEST_F(BreakStateTest, CodeViewHasNoStopAfterARestartOrPowerOff) {
   panel_.GetViews()->Update();
   EXPECT_EQ(GetRowText(code->GetText({.columns = 23, .rows = 1}), 0),
             "The Ozzy isn't stopped.");
-  EXPECT_FALSE(code->TakesKeys());
+  EXPECT_TRUE(code->TakesKeys());
+  EXPECT_FALSE(code->HandleKey(kKeyDown));
 }
 
 TEST_F(BreakStateTest, StepsLeaveThePanelAsItIs) {
