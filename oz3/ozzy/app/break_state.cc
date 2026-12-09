@@ -41,6 +41,7 @@ void BreakState::OnEnter() {
   commands_ = Context().GetPtr<CommandRegistry>();
   machine_view_ = Context().GetPtr<MachineView>();
   status_part_ = Context().GetPtr<OzzyStatusPart>();
+  debugger_views_ = Context().GetPtr<DebuggerViews>();
 
   const DebugStops& stops = debugger_->GetStops();
   core_ = 0;
@@ -53,8 +54,9 @@ void BreakState::OnEnter() {
   }
   status_part_->text = absl::StrCat(", stopped", why);
 
-  // The log says where each core that stopped is, until views show it. It isn't
-  // shown, so the stop shows no view but the panel.
+  // The log keeps where each core that stopped is, as the views show only the
+  // latest stop. It isn't shown: a stop shows only the panel and the
+  // debugger.
   const Processor* const processor = host_->GetOzzy()->GetProcessor();
   std::vector<std::string> lines = {absl::StrCat("Stopped", why)};
   for (const DebugStop& stop : stops) {
@@ -64,12 +66,19 @@ void BreakState::OnEnter() {
   }
   Context().GetPtr<LogView>()->AddLines(absl::StrJoin(lines, "\n"));
 
+  // The debugger's views show the stop, opening if they are closed, which
+  // moves no focus.
+  debugger_views_->Show(debugger_, processor, core_);
+
+  // The Ozzy gets no keys while it is stopped.
   machine_view_->SetPaused(true);
 
   // Opening an open panel would move its focus.
   if (!panel_->IsOpen()) {
     panel_->SetOpen(true);
   }
+
+  // The paused machine view can't take keys, so the prompt has focus.
   panel_->MoveFocusOffMainView();
 
   AddCommand({.name = "continue",
@@ -109,6 +118,10 @@ void BreakState::OnEnter() {
 
 void BreakState::OnExit() {
   command_registrations_.clear();
+
+  // The debugger's views keep the stop, faint, as the Ozzy runs on, unless it
+  // is off.
+  debugger_views_->EndStop();
   machine_view_->SetPaused(false);
   status_part_->text.clear();
 }
@@ -136,6 +149,8 @@ void BreakState::AddCommand(CommandDef def) {
 }
 
 absl::StatusOr<std::string> BreakState::Resume() {
+  // The panel stays open, and the machine view has focus once the Ozzy runs on
+  // and it takes keys again.
   panel_->FocusMainViewOnceItTakesKeys();
   ChangeState<RunState>();
   return std::string();
@@ -185,6 +200,7 @@ absl::StatusOr<std::string> BreakState::RunCore(const CommandArgs& args) {
         "%d isn't a core. The Ozzy's cores are 0 to %d.", value, count - 1));
   }
   core_ = static_cast<int>(value);
+  debugger_views_->SetCore(core_);
   return absl::StrCat("Core ", core_, " is the current core, ",
                       FormatCoreState(*debugger_, *processor->GetCore(core_)),
                       ".");

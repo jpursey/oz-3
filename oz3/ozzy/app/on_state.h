@@ -14,6 +14,7 @@
 #include "gb/base/validated_context.h"
 #include "gb/game/game_state.h"
 #include "oz3/ozzy/app/app_state_context.h"
+#include "oz3/ozzy/app/debugger_views.h"
 #include "oz3/ozzy/app/machine_view.h"
 #include "oz3/ozzy/app/ozzy_host.h"
 #include "oz3/ozzy/app/panel.h"
@@ -26,21 +27,17 @@ namespace oz3 {
 absl::Status PowerOnHost(OzzyHost* host);
 
 // The app's state while the Ozzy is on, at the top of its state machine (see
-// app_state_context.h), with RunState as its child.
-//
-// As it enters, it powers the Ozzy on (see PowerOnHost), unless it is on
-// already. If that fails, it shows the error and changes to OffState. Otherwise
-// it calls the power on callback, attaches the Ozzy to the machine view,
-// registers `off`, `restart`, and `break` (Ctrl+Alt+B, a hot key with the panel
-// open or closed), and enters RunState. As it exits, it detaches the Ozzy and
-// powers it off, and drops its commands. So everything that exists only while
-// the Ozzy is on is in this state.
+// app_state_context.h), with RunState as its child. Entering it powers the
+// Ozzy on (see PowerOnHost), changing to OffState if that fails, and exiting
+// it powers the Ozzy off, so everything that exists only while the Ozzy is on
+// is in this state.
 class OnState final : public gb::GameState {
  public:
   using Contract =
       gb::ContextContract<kConstraintOzzyHost, kConstraintPanel,
                           kConstraintCommandRegistry, kConstraintMachineView,
-                          kConstraintAppPowerOnCallback>;
+                          kConstraintAppPowerOnCallback,
+                          kConstraintDebuggerViews>;
   using ParentStates = gb::NoGameStates;
   using Lifetime = gb::ActiveGameStateLifetime;
 
@@ -56,14 +53,15 @@ class OnState final : public gb::GameState {
   void OnExit() override;
 
  private:
-  // Powers the Ozzy on, unless it is on, then calls the power on callback and
-  // attaches it to the machine view. If it doesn't power on, it changes to
-  // OffState, and returns the error for the user.
+  // Powers the Ozzy on, unless it is on, then sets the debugger's views
+  // running, calls the power on callback, and attaches it to the machine view.
+  // If it doesn't power on, it changes to OffState, and returns the error for
+  // the user.
   absl::Status PowerOn();
 
-  // Detaches the Ozzy from the machine view, and powers it off, if it is on,
-  // and drops a resume's request for the machine view's focus (see
-  // Panel::FocusMainViewOnceItTakesKeys).
+  // Sets the debugger's views off, detaches the Ozzy from the machine view,
+  // and powers it off, if it is on, and drops a resume's request for the
+  // machine view's focus (see Panel::FocusMainViewOnceItTakesKeys).
   void PowerOff();
 
   // The handlers of the commands, which return what each says.
@@ -75,6 +73,7 @@ class OnState final : public gb::GameState {
   Panel* panel_ = nullptr;
   MachineView* machine_view_ = nullptr;
   OzzyPowerOnCallback* power_on_callback_ = nullptr;
+  DebuggerViews* debugger_views_ = nullptr;
   std::vector<CommandRegistration> command_registrations_;
 };
 

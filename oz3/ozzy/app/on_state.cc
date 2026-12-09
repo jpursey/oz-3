@@ -41,6 +41,7 @@ void OnState::OnEnter() {
   panel_ = Context().GetPtr<Panel>();
   machine_view_ = Context().GetPtr<MachineView>();
   power_on_callback_ = Context().GetPtr<OzzyPowerOnCallback>();
+  debugger_views_ = Context().GetPtr<DebuggerViews>();
   if (const absl::Status status = PowerOn(); !status.ok()) {
     panel_->ShowError(status.message());
     return;
@@ -89,6 +90,7 @@ absl::Status OnState::PowerOn() {
     ChangeState<OffState>();
     return status;
   }
+  debugger_views_->SetRunning();
   Ozzy* const ozzy = host_->GetOzzy();
   (*power_on_callback_)(*ozzy);
   machine_view_->Attach(ozzy);
@@ -96,8 +98,10 @@ absl::Status OnState::PowerOn() {
 }
 
 void OnState::PowerOff() {
-  // A resume that asked for the machine view's focus ends with the Ozzy, so the
-  // panel is left as it is.
+  // The Ozzy is gone, so the debugger's views drop what they showed of it, and
+  // a resume that asked for the machine view's focus ends with it, so the panel
+  // is left as it is.
+  debugger_views_->SetOff();
   panel_->CancelFocusMainView();
   if (!host_->IsOn()) {
     return;

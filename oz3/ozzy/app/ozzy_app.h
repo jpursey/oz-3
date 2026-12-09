@@ -171,6 +171,10 @@ class OzzyApp final : public gb::Game {
   Panel panel_{&machine_view_};
   CommandRegistration stats_registration_;
 
+  // The debugger's views, and `debug`, in the panel while the app lives, which
+  // show the stops the states give them.
+  DebuggerViews debugger_views_{panel_.GetViews(), panel_.GetCommands()};
+
   // What the states write, which the app reads.
   OzzyAppStats stats_;
   OzzySpeed speed_;

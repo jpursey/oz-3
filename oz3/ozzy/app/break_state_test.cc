@@ -19,10 +19,15 @@
 #include "oz3/ozzy/app/run_state.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
+#include "oz3/ozzy/ui/text_content.h"
+#include "oz3/ozzy/ui/view.h"
+#include "oz3/ozzy/ui/view_set.h"
+#include "oz3/ozzy/ui/view_testing.h"
 
 namespace oz3 {
 namespace {
 
+using ::testing::Each;
 using ::testing::ElementsAre;
 using ::testing::IsEmpty;
 
@@ -54,6 +59,16 @@ class BreakStateTest : public AppStateTest {
     Enter<OnState>();
     states_->Update(kFrameTime);
     ASSERT_TRUE(IsActive<BreakState>());
+  }
+
+  // Returns the drawn view named `name`, or null if none is drawn.
+  const View* FindDrawnView(std::string_view name) {
+    for (const View* const view : panel_.GetViews()->GetDrawn()) {
+      if (view->GetName() == name) {
+        return view;
+      }
+    }
+    return nullptr;
   }
 
   // Returns the name of the view that has focus.
@@ -299,6 +314,45 @@ TEST_F(BreakStateTest, CoreMakesACoreCurrent) {
   EXPECT_TRUE(IsActive<RunState>());
 }
 
+TEST_F(BreakStateTest, DebuggerViewsShowTheStopAndStayAsItRunsOn) {
+  OzzySettings settings;
+  settings.cores = 2;
+  CreateStates(std::move(settings));
+  StopAtFirstBreak();
+
+  // The registers are drawn, taking no focus, and follow the current core.
+  const View* const registers = FindDrawnView("registers");
+  ASSERT_NE(registers, nullptr);
+  ASSERT_NE(panel_.GetViews()->GetFocus(), nullptr);
+  EXPECT_EQ(panel_.GetViews()->GetFocus()->GetName(), "prompt");
+  panel_.GetViews()->Update();
+  EXPECT_EQ(GetRowText(registers->GetText({.columns = 17, .rows = 1}), 0),
+            "Core 0: at 0:100B");
+  Run("core 1");
+  panel_.GetViews()->Update();
+  EXPECT_EQ(GetRowText(registers->GetText({.columns = 17, .rows = 1}), 0),
+            "Core 1: idle     ");
+
+  // Running on, they stay, keeping the stop, faint, and the panel's focus,
+  // areas, and tabs are as they were.
+  ViewSet* const views = panel_.GetViews();
+  const std::string_view right_tab = views->GetSelectedTab(ViewArea::kRight);
+  Run("core 0");
+  views->Update();
+  Run("continue");
+  states_->Update(kFrameTime);
+  ASSERT_TRUE(IsActive<RunState>());
+  panel_.SetOpen(true);
+  views->Update();
+  EXPECT_EQ(FindDrawnView("registers"), registers);
+  const TextContent& text = registers->GetText({.columns = 17, .rows = 1});
+  EXPECT_EQ(GetRowText(text, 0), "Core 0: at 0:100B");
+  EXPECT_THAT(GetRowAttributes(text, 0), Each(kTextFaint));
+  EXPECT_EQ(views->GetFocus()->GetName(), "prompt");
+  EXPECT_EQ(views->GetSelectedTab(ViewArea::kRight), right_tab);
+  EXPECT_FALSE(views->IsDrawn(panel_.GetLog()));
+}
+
 TEST_F(BreakStateTest, BreakStopsEveryCore) {
   CreateStates();
   LoadAtFirstPowerOn(kLoop);
@@ -316,9 +370,19 @@ TEST_F(BreakStateTest, RestartRunsTheNewOzzyAndKeepsThePanel) {
   CreateStates();
   StopAtFirstBreak();
   EXPECT_EQ(Run("restart"), "The Ozzy restarted.");
+
+  // The restart took the stop back from the debugger's views, so they read
+  // nothing of the old Ozzy, even before the state leaves, and stay open,
+  // showing the new Ozzy running.
+  panel_.GetViews()->Update();
+  const View* const registers = FindDrawnView("registers");
+  ASSERT_NE(registers, nullptr);
+  EXPECT_EQ(GetRowText(registers->GetText({.columns = 15, .rows = 1}), 0),
+            "Core 0: running");
   states_->Update(kFrameTime);
   EXPECT_TRUE(IsActive<RunState>());
   EXPECT_TRUE(panel_.IsOpen());
+  EXPECT_EQ(FindDrawnView("registers"), registers);
   EXPECT_FALSE(HasCommand("continue"));
   EXPECT_EQ(status_part_.text, "");
   EXPECT_GT(stats_.cycles, 0);

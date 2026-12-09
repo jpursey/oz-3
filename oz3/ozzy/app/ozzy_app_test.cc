@@ -55,6 +55,7 @@ using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
 using ::testing::Optional;
+using ::testing::StartsWith;
 
 // The keys of the panel.
 constexpr uint16_t kPanelKey = CtrlKey('P') | kKeyAlt;
@@ -1153,11 +1154,12 @@ TEST_F(OzzyAppTest, ViewThatIsNone) {
   AddFrame({kKeyEscape});
   AddLine("view");
   EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_THAT(GetLogLines(),
-              ElementsAre("> view machine",
-                          "\"machine\" isn't a view. The views are status "
-                          "and log.",
-                          "> view", "The views are status and log."));
+  EXPECT_THAT(
+      GetLogLines(),
+      ElementsAre("> view machine",
+                  "\"machine\" isn't a view. The views are status, "
+                  "log, and registers.",
+                  "> view", "The views are status, log, and registers."));
 }
 
 TEST_F(OzzyAppTest, AreaShowsAndHidesAnArea) {
@@ -1391,7 +1393,8 @@ TEST_F(OzzyAppTest, StopOpensThePanelWithoutShowingTheLog) {
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_EQ(GetViewText("status"),
             "Ozzy: on, 1 MHz, stopped: core 0 at a break");
-  EXPECT_THAT(GetShownNames(), ElementsAre("machine", "status", "prompt"));
+  EXPECT_THAT(GetShownNames(),
+              ElementsAre("machine", "status", "prompt", "registers"));
   EXPECT_EQ(GetFrame(-1).focus_area, ViewArea::kFooter);
 }
 
@@ -1424,7 +1427,8 @@ TEST_F(OzzyAppTest, StepKeepsThePanelFocusAndPrompt) {
   // The step leaves the panel the stop opened as it is, with its focus and the
   // prompt's line.
   EXPECT_EQ(GetViewText("status"), "Ozzy: on, 1 MHz, stopped: core 0 stepped");
-  EXPECT_THAT(GetShownNames(), ElementsAre("machine", "status", "prompt"));
+  EXPECT_THAT(GetShownNames(),
+              ElementsAre("machine", "status", "prompt", "registers"));
   EXPECT_EQ(GetFrame(-1).focus_area, ViewArea::kFooter);
   EXPECT_THAT(GetViewText("prompt"), HasSubstr("> ab"));
 }
@@ -1526,6 +1530,13 @@ TEST_F(OzzyAppTest, RestartWhileStoppedRunsAndKeepsThePanel) {
   AddLine("restart");
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(GetShownNames(), Contains("prompt"));
+
+  // The registers drop the stop of the Ozzy that was on.
+  EXPECT_THAT(GetViewText("registers", 0),
+              AllOf(StartsWith("Core 0: at 0:100B\n"), HasSubstr("R0 0000")));
+  EXPECT_THAT(GetViewText("registers"),
+              AllOf(StartsWith("Core 0: running\n"), HasSubstr("R0 ????"),
+                    Not(HasSubstr("R0 0"))));
   EXPECT_THAT(GetViewText("status"), Not(HasSubstr("stopped")));
   EXPECT_THAT(state().calls, Contains("PowerOn").Times(2));
 }
@@ -1549,6 +1560,130 @@ TEST_F(OzzyAppTest, BreakModeCommandsOnlyWhileStopped) {
             HasSubstr("next instruction. (F11)"),
             HasSubstr("interrupts. (F10)"),
             HasSubstr("function returns. (Shift+F11)"), HasSubstr("core <n>")));
+}
+
+//------------------------------------------------------------------------------
+// The debugger's views
+//------------------------------------------------------------------------------
+
+TEST_F(OzzyAppTest, DebugOpensAndClosesTheDebugger) {
+  AddFrame({kPanelKey});
+  AddLine("debug");
+  AddLine("debug");
+  AddLine("break");
+  AddFrame();  // The boot ROM waits between polls, which runs no instruction.
+  AddFrame();  // So the break comes two frames on.
+  AddLine("off");
+  EXPECT_EQ(RunAppForFrames({}), 0);
+
+  // Closed at first, and opened by `debug` with no stop yet. A stop opens it
+  // again once `debug` closes it, and it stays open as the Ozzy powers off.
+  EXPECT_THAT(GetShownNames(0), Not(Contains("registers")));
+  EXPECT_THAT(GetViewText("registers", 1),
+              StartsWith("Core 0: running\nR0 ????"));
+  EXPECT_THAT(GetShownNames(2), Not(Contains("registers")));
+  EXPECT_THAT(GetViewText("registers", 5),
+              StartsWith("Core 0: at \"<BOOTROM>\"["));
+  EXPECT_EQ(GetFrame(5).focus_area, ViewArea::kFooter);
+  EXPECT_THAT(GetViewText("registers"), StartsWith("Core 0: off\nR0 ????"));
+  for (int frame = 0; frame < 7; ++frame) {
+    EXPECT_THAT(GetShownNames(frame), Not(Contains("log"))) << frame;
+  }
+}
+
+TEST_F(OzzyAppTest, DebuggerStaysOpenThroughStepsAndRuns) {
+  LoadAtFirstPowerOn(kStateTestBreakThenCall);
+  AddFrame({kPanelKey});  // Open before the stop, so it stays open.
+  AddFrame({kStepKey});
+  AddFrame({kContinueKey});
+  AddFrame({kBreakKey});
+  EXPECT_EQ(RunAppForFrames({}), 0);
+
+  // Running on, the registers keep the last stop.
+  EXPECT_THAT(GetViewText("registers", 1), StartsWith("Core 0: at 0:100D\n"));
+  EXPECT_EQ(GetViewText("registers", 2), GetViewText("registers", 1));
+  EXPECT_THAT(GetViewText("registers", 3), StartsWith("Core 0: at 0:1013\n"));
+  for (int frame = 0; frame < 4; ++frame) {
+    EXPECT_EQ(GetFrame(frame).focus_area, ViewArea::kFooter) << frame;
+    EXPECT_THAT(GetShownNames(frame), Not(Contains("log"))) << frame;
+  }
+}
+
+TEST_F(OzzyAppTest, StopOpensTheDebuggerItClosed) {
+  LoadAtFirstPowerOn(kStateTestBreakThenCall);
+  AddFrame();
+  AddLine("debug");
+  AddFrame({kStepKey});
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_THAT(GetShownNames(1), Not(Contains("registers")));
+  EXPECT_THAT(GetViewText("registers"), StartsWith("Core 0: at 0:100D\n"));
+}
+
+TEST_F(OzzyAppTest, RegistersFollowTheStepsAndTheCurrentCore) {
+  WriteConfig("cores: 2");
+  LoadAtFirstPowerOn(kStateTestBreakThenCall);
+  AddFrame();
+  AddFrame({kStepKey});
+  AddLine("core 1");
+  EXPECT_EQ(RunAppForFrames({kConfigPath}), 0);
+  EXPECT_THAT(GetViewText("registers", 0), StartsWith("Core 0: at 0:100B\n"));
+  EXPECT_THAT(GetViewText("registers", 1), StartsWith("Core 0: at 0:100D\n"));
+  EXPECT_THAT(
+      GetViewText("registers"),
+      AllOf(StartsWith("Core 1: idle\nR0 0000"), Not(HasSubstr("Core 0"))));
+}
+
+TEST_F(OzzyAppTest, FocusPassesOverTheMachineWhileStopped) {
+  LoadAtFirstPowerOn(kStateTestBreakThenCall);
+  AddFrame({kPanelKey, kLogKey, kPanelKey});  // Shows the log, panel closed.
+  AddFrame({kKeyF6});
+  AddFrame({kKeyF6});
+  AddFrame({kKeyF6 | kKeyShift});
+  AddFrame({kKeyF6 | kKeyShift});
+  EXPECT_EQ(RunAppForFrames({}), 0);
+
+  // The log and the prompt take keys, and the machine and the registers don't.
+  EXPECT_EQ(GetFrame(0).focus_area, ViewArea::kFooter);
+  EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kBottom);
+  EXPECT_EQ(GetFrame(2).focus_area, ViewArea::kFooter);
+  EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kBottom);
+  EXPECT_EQ(GetFrame(4).focus_area, ViewArea::kFooter);
+}
+
+TEST_F(OzzyAppTest, ViewHidesTheRegistersThroughLaterStops) {
+  LoadAtFirstPowerOn(kStateTestBreakThenCall);
+  AddFrame();
+  AddLine("view registers");
+  AddFrame({kStepKey});
+  AddLine("view registers");
+  AddFrame({kStepKey});
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_THAT(GetShownNames(0), Contains("registers"));
+  EXPECT_THAT(GetShownNames(1), Not(Contains("registers")));
+  EXPECT_THAT(GetShownNames(2), Not(Contains("registers")));
+  EXPECT_THAT(GetShownNames(3), Contains("registers"));
+  EXPECT_THAT(GetShownNames(4), Contains("registers"));
+}
+
+TEST_F(OzzyAppTest, ViewHidesTheRegistersWhileRunning) {
+  AddFrame({kPanelKey});
+  AddLine("view registers");
+  AddLine("break");
+  EXPECT_EQ(RunAppForFrames({}, 3), 0);  // The boot ROM waits between polls.
+  EXPECT_THAT(GetViewText("status"), HasSubstr("stopped"));
+  EXPECT_THAT(GetShownNames(), Not(Contains("registers")));
+}
+
+TEST_F(OzzyAppTest, ViewRevealsTheRegistersWithTheirArea) {
+  LoadAtFirstPowerOn(kStateTestBreakThenCall);
+  AddFrame();
+  AddLine("area right");
+  AddLine("view registers");
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_THAT(GetShownNames(1), Not(Contains("registers")));
+  EXPECT_THAT(GetShownNames(), Contains("registers"));
+  EXPECT_THAT(GetFrame(-1).shown_areas, Contains(ViewArea::kRight));
+  EXPECT_EQ(GetFrame(-1).focus_area, ViewArea::kFooter);
 }
 
 //------------------------------------------------------------------------------

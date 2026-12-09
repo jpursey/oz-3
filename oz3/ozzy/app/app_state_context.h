@@ -14,6 +14,7 @@
 #include "absl/time/time.h"
 #include "gb/base/validated_context.h"
 #include "oz3/core/core_types.h"
+#include "oz3/ozzy/app/debugger_views.h"
 #include "oz3/ozzy/app/log_view.h"
 #include "oz3/ozzy/app/machine_view.h"
 #include "oz3/ozzy/app/ozzy_host.h"
@@ -82,6 +83,9 @@ GB_CONTEXT_CONSTRAINT(kConstraintMachineView, kInRequired, MachineView);
 GB_CONTEXT_CONSTRAINT(kConstraintAppStats, kInRequired, OzzyAppStats);
 GB_CONTEXT_CONSTRAINT(kConstraintSpeed, kInRequired, OzzySpeed);
 GB_CONTEXT_CONSTRAINT(kConstraintStatusPart, kInRequired, OzzyStatusPart);
+
+// REQUIRED: The debugger's views, which show a stop.
+GB_CONTEXT_CONSTRAINT(kConstraintDebuggerViews, kInRequired, DebuggerViews);
 
 // REQUIRED: Called with each Ozzy the app powers on.
 GB_CONTEXT_CONSTRAINT(kConstraintAppPowerOnCallback, kInRequired,

@@ -15,6 +15,7 @@
 #include "gb/game/game_state.h"
 #include "oz3/debugger/debugger.h"
 #include "oz3/ozzy/app/app_state_context.h"
+#include "oz3/ozzy/app/debugger_views.h"
 #include "oz3/ozzy/app/log_view.h"
 #include "oz3/ozzy/app/machine_view.h"
 #include "oz3/ozzy/app/on_state.h"
@@ -25,24 +26,17 @@
 namespace oz3 {
 
 // The app's state while the Ozzy is stopped in the debugger (break mode), a
-// child of OnState (see app_state_context.h), which doesn't run the Ozzy.
-//
-// As it enters, it writes why each core stopped, and where it is, to the log,
-// without showing the log, and the stop is the status's part. It pauses the
-// machine view, so the Ozzy gets no keys, opens the panel if it is closed,
-// moves focus off the machine view, and registers `continue`, `step`, `over`,
-// `out`, and `core`, with their hot keys. The first core that stopped is the
-// current core, which steps run. The steps and `continue` change to RunState,
-// and ask the panel to give the machine view focus once the Ozzy runs on (see
-// Panel::FocusMainViewOnceItTakesKeys), leaving the panel open. As it exits, it
-// drops its commands, and resumes the machine view. If the Ozzy isn't stopped
-// at an update, as after a restart, it changes to RunState.
+// child of OnState (see app_state_context.h), which doesn't run the Ozzy. It
+// has the commands that step and continue the Ozzy, which change to RunState,
+// and it changes to RunState by itself if the Ozzy isn't stopped, as after a
+// restart.
 class BreakState final : public gb::GameState {
  public:
   using Contract =
       gb::ContextContract<kConstraintOzzyHost, kConstraintPanel,
                           kConstraintCommandRegistry, kConstraintLogView,
-                          kConstraintMachineView, kConstraintStatusPart>;
+                          kConstraintMachineView, kConstraintStatusPart,
+                          kConstraintDebuggerViews>;
   using ParentStates = gb::GameStates<OnState>;
   using Lifetime = gb::ActiveGameStateLifetime;
 
@@ -78,6 +72,7 @@ class BreakState final : public gb::GameState {
   CommandRegistry* commands_ = nullptr;
   MachineView* machine_view_ = nullptr;
   OzzyStatusPart* status_part_ = nullptr;
+  DebuggerViews* debugger_views_ = nullptr;
 
   // The current core, which steps run.
   int core_ = 0;

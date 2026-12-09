@@ -303,8 +303,16 @@ all still there: the status, the log, the prompt, where commands are typed,
 and the error, which reports a command that fails. The machine stays where it
 stopped, and its view shows what it last drew. The status says why it stopped,
 for each core that did (`Stopped: core 0 at breakpoint 2, core 2 stepped`), and
-the first of them becomes the current core. Four views are added, in the
-panel's areas (see The panel's layout above):
+the first of them becomes the current core.
+
+**The debugger** is a group of four views, in the panel's areas (see The
+panel's layout above), which is open or closed, apart from break mode. `debug`
+opens and closes it, and a stop opens it if it is closed. It starts closed,
+and once open, it stays open through `continue`, steps, runs, restarts, and
+power changes, until `debug` closes it, so its views don't come and go as the
+Ozzy stops and runs. Within it, each view is shown or hidden as `view` last
+set it, all shown at first, and opening or closing it changes no view's own
+shown state, no area, no tab, and no focus. Its views:
 - **Left:** the modules, to find code by.
 - **Right:** a `Debug` tab of the code, above the registers.
 - **Bottom:** the memory. In the full layout, it and the log are tabs of their
@@ -343,7 +351,8 @@ leaves out.
 
 - **Modules** (left): each module, in memory order, with its name and id, and
   under it, the source files its map names, in the map's order; a module
-  without a map has none. It takes focus: Up and Down move a selected line,
+  without a map has none. It works whether the Ozzy is stopped or runs, to
+  find code by. It takes focus: Up and Down move a selected line,
   shown inverse, Right and Left open and close a module, and Enter shows the
   selected file in the code view, or a module's start, its first segment's
   first word.
@@ -363,10 +372,20 @@ leaves out.
   any module's files (`code ["kernel.oza":1]`, `code
   "OZOS.SYS"["kernel.oza":120]`, or `code [MAIN@LOOP]`), as the modules view
   does a file. Disassembly scrolls back by the map's statements, or a word at
-  a time outside them.
-- **Registers** (right, below the code): the current core's registers, flags,
-  banks, and state, and a line for each other core, with its state, where it
-  is, and whether it is partway through an instruction. It takes no focus.
+  a time outside them. It works while the Ozzy runs too, to browse files and
+  set breakpoints, with no next instruction marked, and `code` works whenever
+  the Ozzy is on.
+- **Registers** (right, below the code): the current core's state,
+  registers, flags, and banks, the registers four to a row where the view is
+  wide enough and otherwise two, with `????` for each value of a core that
+  isn't between instructions (partway through one, starting an interrupt, or
+  returning from one). It takes no focus.
+- The registers and memory views are live only at a stop. While the Ozzy runs,
+  each keeps what it showed at the last stop, drawn faint, and takes no keys,
+  so the layout doesn't jump and the last values stay readable. Before the
+  first stop, and once a restart or power off ends the Ozzy, the registers
+  show `????` for every value, faint, saying the core is `running` or `off`,
+  and the memory view says so in one line (`The Ozzy isn't stopped.`).
 - **Memory** (bottom): 8 words a row, each row its address, the words in
   hexadecimal, and the words' bytes as characters, low byte first, as packed
   strings are, with a faint `.` for a byte that isn't printable ASCII. So a
@@ -376,16 +395,19 @@ leaves out.
   focus: Up and Down scroll a row, Page Up and Page Down a page of the view,
   Ctrl+Up and Ctrl+Down a memory page (1000h words), Ctrl+Left and Ctrl+Right
   go to the same address in the previous and next bank, and Home goes back to
-  where `mem` last put it. Editing memory in it comes later (*Changing state
-  in the debugger* in the backlog).
+  where `mem` last put it, all only at a stop: while the Ozzy runs, `mem` says
+  it needs a stop. Editing memory in it comes later (*Changing state in the
+  debugger* in the backlog).
 
-At a stop, the code view has focus, and F6 moves it to the prompt and the
-other views, as it does now. The hot keys work whatever has focus, and keys
-never reach the machine while it is stopped. The left and right are empty
-outside break mode, so they appear with it, unless `area` hid them. Continuing
-closes break mode, and the panel with it, if break mode opened it. A view of
-the breakpoints is in the backlog (*Breakpoints view*), as another tab on the
-left.
+A stop shows the code view at the stopped line and gives it focus: it is the
+only view a stop shows or focuses, and a stop never shows or hides any other
+view (the log included). F6 moves focus to the prompt and the other views, as
+it does now. The hot keys work whatever has focus, and keys never reach the
+machine while it is stopped. The left and right hold nothing but the
+debugger's views, so they appear as it opens, unless `area` hid them.
+Continuing and steps leave break mode, and leave the panel and the debugger
+open: only the user closes either. A view of the breakpoints is in the
+backlog (*Breakpoints view*), as another tab on the left.
 
 Commands that do several things for one part of the debugger are one command,
 with the thing to do as its first argument (`bp set`, `bp list`), so the
@@ -408,6 +430,7 @@ debugger's commands stay grouped as more come.
 | `bp list`                                |            | Lists the breakpoints, and whether each is set, pending, or disabled       |
 | `code <location>`                        |            | Shows a location in the code view: a file, a line, a label, or an address  |
 | `mem <location>`                         |            | Shows memory from a location in the memory view                           |
+| `debug`                                  |            | Opens or closes the debugger                                               |
 | `view <name>`                            |            | Hides or shows a view: `status`, `log`, `modules`, `code`, `registers`, or `memory` |
 | `area left \| right \| bottom`           | Ctrl+Alt+Left, Right, Down | Hides or shows an area of the panel, in or out of break mode |
 | `layout full \| between`                 | Ctrl+Alt+Up | Lays the bottom out across the whole width, or between the left and right (the key switches) |
@@ -1045,23 +1068,24 @@ What follows from it:
   for a loader that is the default one and has no other map.
 - **Break mode** is `BreakState`, a child of `OnState` (see The app's
   structure), in its own files. Its contract is the host, for the debugger and
-  the processor, and the panel, command registry, log, machine view, and the
-  status's part. As it enters, it writes where each core that stopped is to the
-  log, without showing the log, pauses the machine view, opens the panel if it
-  is closed, and registers its commands and hot keys through
-  `CommandRegistration`; as it exits, it drops them. `continue` and the steps
-  arm the debugger and change to `RunState`, which runs the Ozzy until the next
-  stop. Neither closes the panel: once open, it stays open until it is closed by
-  hand, and nothing tracks what opened it. Each resume also asks the panel to
-  give the machine view focus once it takes keys
+  the processor, and the panel, command registry, log, machine view, the
+  status's part, and the debugger's views. As it enters, it writes where each
+  core that stopped is to the log, without showing the log, pauses the machine
+  view, opens the panel if it is closed, and registers its commands and hot keys
+  through `CommandRegistration`; as it exits, it drops them. `continue` and the
+  steps arm the debugger and change to `RunState`, which runs the Ozzy until the
+  next stop. Neither closes the panel: once open, it stays open until it is
+  closed by hand, and nothing tracks what opened it. Each resume also asks the
+  panel to give the machine view focus once it takes keys
   (`Panel::FocusMainViewOnceItTakesKeys`), which the panel settles as it takes
   the next frame's keys: if the Ozzy ran on, the machine view takes keys and
   gets focus, and if the step stopped again, it is paused, and focus stays. A
   stop moves focus off the paused machine view to the prompt
   (`MoveFocusOffMainView`). Power changes move no focus. A restart leaves the
   new Ozzy unstopped, so at its next update `BreakState` changes to `RunState`,
-  leaving the panel as it is. `break` is `OnState`'s, as it applies while the
-  Ozzy runs.
+  leaving the panel as it is. It gives the debugger's views the stop as it
+  enters, and freezes them as it exits (see The views). `break` is `OnState`'s,
+  as it applies while the Ozzy runs.
 - **Hot keys while the panel is closed:** a hot key is the panel's while the
   panel is open, or while the main view takes no keys, as when the Ozzy is
   stopped. While the Ozzy has the keys, only a hot key marked for it
@@ -1083,13 +1107,37 @@ What follows from it:
 - **The views** (`ModulesView`, `CodeView`, `RegistersView`, and
   `MemoryView`) only read the debugger and the processor, and source lines
   through `SourceFiles`. They are tool views, so the panel's key closes them
-  with the rest. `DebuggerViews` owns them, and adds them to the view set for
-  the app's life, disabled: a disabled view isn't drawn and takes no focus,
-  whatever `view` last set (`ViewSet::SetEnabled`, new). `BreakState` gives
-  `DebuggerViews` the debugger, the processor, and the current core as it
-  enters, which enables the views and gives the code view focus, and takes
-  them back as it exits, which disables them. So `view` shows and hides a
-  debugger view by its name in or out of break mode, as it does any view,
+  with the rest. `DebuggerViews` owns them, and the debugger's open or closed
+  state, closed at first, and registers `debug`, which opens and closes it,
+  for its life. It adds the views to the view set for the app's life, all
+  shown, and enables them while the debugger is open (`ViewSet::SetEnabled`):
+  a disabled view isn't drawn and takes no focus, whatever `view` last set,
+  so opening and closing changes no view's own shown state, area, tab, or
+  focus. What the views show is one `DebugTarget` (`debug_target.h`), which
+  `DebuggerViews` owns, and each view is given at its construction and reads
+  at its `Update`: the Ozzy's state, off, running, or stopped in the debugger
+  (the only state with the debugger and the processor), and the current core.
+  What a view keeps of an earlier stop is its own. `DebuggerViews` is given
+  the Ozzy's power and stops in four calls, which set it:
+  - `SetRunning()`, from `OnState` as it powers the host on: the Ozzy is
+    running, with no stop yet.
+  - `Show(debugger, processor, core)`, from `BreakState` as it enters: opens
+    the debugger if it is closed, and sets the Ozzy stopped; from CL13, it
+    also shows and focuses the code view at the stopped line, the only view
+    a stop shows or focuses. `SetCore(core)`, from `core`, makes another
+    core the current one.
+  - `EndStop()`, from `BreakState` as it exits: a stopped Ozzy is running
+    again, so the views keep what they show, and the registers and memory
+    views draw it faint and take no keys, as the Ozzy runs on. An Ozzy that
+    is off stays off, whichever state exits first.
+  - `SetOff()`, from `OnState` as it powers the host off (in a restart, and
+    as it exits): the Ozzy is off, and `DebuggerViews` updates its views
+    then, so none keeps the old Ozzy's stop, even when a restart powers it
+    on again before the view set next updates them.
+
+  So the target holds a processor only while it is stopped, and the views
+  read nothing else of it. `view` shows
+  and hides a debugger view by its name, open or closed, as it does any view,
   and nothing keeps a list of them but the view set: `view` names the views
   in the header and the tabbed areas (not the main view, the footer's prompt,
   or a floating view), and without a name lists them. A disabled view is
@@ -1103,8 +1151,10 @@ What follows from it:
   the between layout. A `ViewPlacement` may name another placement for the
   between layout, which the view set uses while that is the layout, so
   nothing places a view again when the layout changes.
-- `break`, `bp`, `module`, and `mem` are registered by `OnState`, while the
-  Ozzy is on (`bp` and `module` as `DebugCommands`, which it creates); the
+- `break`, `bp`, `module`, `code`, and `mem` are registered by `OnState`,
+  while the Ozzy is on (`bp` and `module` as `DebugCommands`, which it
+  creates), as they only read the debugger (`mem` says it needs a stop while
+  the Ozzy runs); `debug` by `DebuggerViews`, for the app's life; and the
   others by `BreakState`, only in break mode.
 
 ### To confirm
@@ -1516,22 +1566,30 @@ Depends on: CL23 (and CL11 for the view framework).
   off, running, and stopped, and a stop that ends after off.
   `IsBetweenInstructions` with `FormatCoreState`'s tests.
 
-### CL12 [ ] ozzy/app, manual: The registers view
+### CL12 [x] ozzy/app, manual: The debugger's views, opened by `debug` or a stop
 
 Depends on: CL9, CL11, CL22, CL23, CL24.
 
-- `DebuggerViews`, which holds the debugger's views and where each goes: the
-  registers in the `Debug` tab on the right, and enables them while
-  `BreakState` has given it a stop. The machine view takes no keys while
-  stopped, so F6 passes over it.
-- Manual: the registers view, and the debugger's views in break mode, in the
-  Debugging section.
+- `DebuggerViews`, which holds the debugger's views and where each goes, the
+  debugger's open or closed state, `debug`, and the `DebugTarget` the views
+  read, which it is given the Ozzy's power and stops to set: `SetRunning`
+  from `OnState` as it powers the host on, `Show` from `BreakState` as it
+  enters (which opens it), `EndStop` as it exits, and `SetOff` from `OnState`
+  as it powers the host off, which updates the views. It adds CL24's registers view, in the `Debug`
+  tab on the right. The machine view takes no keys while stopped, so F6
+  passes over it.
+- Manual: the debugger, `debug`, and the registers view, in the Debugging
+  section.
 
 **Verify**
 - Standard checks.
-- Unit tests: the view drawn only in break mode; F6 passing over the machine
-  view; and `view` hiding the view through later stops, in and out of break
-  mode.
+- Unit tests: the debugger closed at first, opened and closed by `debug`,
+  opened by a stop (again once closed), and staying open through `continue`,
+  steps, runs, and restarts, with no view's shown state, area, tab, or focus
+  changing, and the log never shown; the registers read at a stop, faint as
+  the Ozzy runs on, and `????` before a stop, after a restart (the old
+  Ozzy's stop gone, even before the view set updates), and after power off; F6 passing over the machine view; and `view` hiding
+  the registers through later stops, with the debugger open or closed.
 - By hand: the registers at a stop in `ozzyterm` (left for the user).
 
 ### CL20 [x] program, asm, debugger, ozzy/machine: Built-in source
@@ -1555,9 +1613,14 @@ Depends on: CL4, CL8.
 
 Depends on: CL12, CL16, CL20.
 
-- `CodeView` in the `Debug` tab, above the registers, with its keys, focus at
-  each stop, `code`, and `bp toggle` (F9) and `bp switch` (Ctrl+F9) at its
-  selected line.
+- `CodeView`, reading the `DebugTarget` (as `RegistersView` does), and added
+  by `DebuggerViews` in the `Debug` tab, above the registers, with its keys,
+  `bp toggle` (F9) and `bp switch` (Ctrl+F9) at its selected line, and
+  `code`, which `OnState` registers. It works while the Ozzy runs too, to
+  browse files and set breakpoints, with no next instruction marked. A stop
+  (`DebuggerViews::Show`) shows it and gives it focus at the stopped line,
+  the only view a stop shows or focuses. It may be split as CL24 and CL12
+  were: the view and its tests first, then its wiring.
 - The host's `SourceFiles`, with the boot ROM's and the default loader's
   source added to it.
 - Manual: the code view, in the Debugging section.
@@ -1568,7 +1631,9 @@ Depends on: CL12, CL16, CL20.
   source, without a map, and with breakpoints enabled and disabled; scrolling
   through source and disassembly, moving between a module's files, and
   switching to disassembly; `code` at a file, a line, a label, and an address;
-  F9 and Ctrl+F9 at a source line, a label, and an address; focus at a stop;
+  F9 and Ctrl+F9 at a source line, a label, and an address; shown and
+  focused at a stop, when hidden or another tab is selected; browsing and
+  setting breakpoints while the Ozzy runs;
   the boot ROM's and the default loader's source shown with no map or source
   file on the host.
 - By hand: stepping through the boot ROM and the loader in `ozzyterm` (left for
@@ -1578,9 +1643,14 @@ Depends on: CL12, CL16, CL20.
 
 Depends on: CL12.
 
-- `MemoryView` on the bottom, in `DebuggerViews`, with its keys, `mem`, which
-  `OnState` registers, and a `ViewPlacement`'s placement for the between
-  layout.
+- `MemoryView`, reading the `DebugTarget`, and added by `DebuggerViews` on
+  the bottom, with its keys, `mem`, which `OnState` registers, and a
+  `ViewPlacement`'s placement for the between layout. As the registers view
+  does, it is live only at a stop, keeps the last stop's rows faint while
+  the Ozzy runs, and says it has no stop before one and once the Ozzy is
+  gone. Its keys and `mem` work only at a stop, and `mem` says so otherwise.
+  It may be split as CL24 and CL12 were: the view and its tests first, then
+  its wiring.
 - Manual: the memory view, in the Debugging section.
 
 **Verify**
@@ -1588,23 +1658,27 @@ Depends on: CL12.
 - Unit tests, with `view_testing.h`: the memory view's text at a stop, with
   memory across a module's end, labels, and words of single and packed
   characters; scrolling by rows, pages, memory pages, and banks, and Home;
-  `mem` moving it and selecting its tab; the view in its own tab in the full
-  layout and beside the log in the between layout, following layout changes.
+  `mem` moving it and selecting its tab, and saying it needs a stop while the
+  Ozzy runs; faint and taking no keys while the Ozzy runs; the view in its
+  own tab in the full layout and beside the log in the between layout,
+  following layout changes.
 - By hand: the memory view in `ozzyterm`'s layouts (left for the user).
 
 ### CL15 [ ] ozzy/app, manual: The modules view
 
 Depends on: CL13.
 
-- `ModulesView` on the left, opening and closing modules, and showing a file
-  or a module's start in the code view.
+- `ModulesView`, reading the `DebugTarget` where it needs the processor, and
+  added by `DebuggerViews` on the left, opening and closing modules, and
+  showing a file or a module's start in the code view, whether the Ozzy is
+  stopped or runs.
 - Manual: the view, in the Debugging section.
 
 **Verify**
 - Standard checks.
 - Unit tests, with `view_testing.h`: modules with and without maps, opened and
-  closed, the list following modules added and removed while stopped, and
-  Enter on a file and on a module.
+  closed, the list following modules added and removed, while stopped and
+  while the Ozzy runs, and Enter on a file and on a module.
 - By hand: finding and stepping through the OS's files in `ozzyterm` (left for
   the user).
 

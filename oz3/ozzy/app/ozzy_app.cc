@@ -314,6 +314,7 @@ void OzzyApp::StartStates() {
           .SetPtr<OzzyAppStats>(&stats_)
           .SetPtr<OzzySpeed>(&speed_)
           .SetPtr<OzzyStatusPart>(&status_part_)
+          .SetPtr<DebuggerViews>(&debugger_views_)
           .SetPtr<OzzyPowerOnCallback>(&power_on_callback_)
           .Build());
   states_->Register<OffState>();

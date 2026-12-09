@@ -1,0 +1,78 @@
+// Copyright (c) 2026 John Pursey
+//
+// Use of this source code is governed by an MIT-style License that can be found
+// in the LICENSE file or at https://opensource.org/licenses/MIT.
+
+#ifndef OZ3_OZZY_APP_DEBUGGER_VIEWS_H_
+#define OZ3_OZZY_APP_DEBUGGER_VIEWS_H_
+
+#include <string>
+#include <vector>
+
+#include "absl/status/statusor.h"
+#include "oz3/core/processor.h"
+#include "oz3/debugger/debugger.h"
+#include "oz3/ozzy/app/debug_target.h"
+#include "oz3/ozzy/app/registers_view.h"
+#include "oz3/ozzy/ui/command_registry.h"
+#include "oz3/ozzy/ui/view.h"
+#include "oz3/ozzy/ui/view_set.h"
+
+namespace oz3 {
+
+// The debugger: a group of views in a view set, open or closed, closed at
+// first, which `debug` and each stop open (see Show). Its views show its
+// DebugTarget, which only this changes, from the stops it is given.
+class DebuggerViews final {
+ public:
+  // Adds the views to `views`, and `debug` to `commands`, both of which must
+  // outlive this.
+  DebuggerViews(ViewSet* views, CommandRegistry* commands);
+  DebuggerViews(const DebuggerViews&) = delete;
+  DebuggerViews& operator=(const DebuggerViews&) = delete;
+  ~DebuggerViews() = default;
+
+  // Opens or closes the group, as `debug` does.
+  void SetOpen(bool open);
+  bool IsOpen() const { return open_; }
+
+  // Sets the Ozzy running, as it powers on.
+  void SetRunning();
+
+  // Opens the group, and sets the Ozzy stopped: `processor`, stopped in
+  // `debugger`, with `core` the current core. Both must outlive the views, or
+  // the stop must end first (see EndStop and SetOff).
+  void Show(const Debugger* debugger, const Processor* processor, int core);
+
+  // Makes `core` the current core, while the Ozzy is stopped.
+  void SetCore(int core);
+
+  // Sets a stopped Ozzy running, as its stop ends. An Ozzy that is off stays
+  // off.
+  void EndStop();
+
+  // Sets the Ozzy off, and updates the views, so none keeps what it showed of
+  // the Ozzy that was on.
+  void SetOff();
+
+ private:
+  // Adds `view` to the view set at `placement`, shown and disabled.
+  void AddView(View* view, ViewPlacement placement);
+
+  // The handler of `debug`.
+  absl::StatusOr<std::string> RunDebug(const CommandArgs& args);
+
+  ViewSet* const views_;
+  DebugTarget target_;
+  RegistersView registers_view_{&target_};
+  bool open_ = false;
+
+  // The views, each in the set while this lives, and `debug`.
+  std::vector<View*> added_views_;
+  std::vector<ViewRegistration> view_registrations_;
+  CommandRegistration debug_registration_;
+};
+
+}  // namespace oz3
+
+#endif  // OZ3_OZZY_APP_DEBUGGER_VIEWS_H_

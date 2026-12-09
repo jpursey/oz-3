@@ -111,6 +111,7 @@ class AppStateTest : public ::testing::Test {
             .SetPtr<OzzyAppStats>(&stats_)
             .SetPtr<OzzySpeed>(&speed_)
             .SetPtr<OzzyStatusPart>(&status_part_)
+            .SetPtr<DebuggerViews>(&debugger_views_)
             .SetPtr<OzzyPowerOnCallback>(&power_on_callback_)
             .Build());
     states_->Register<OffState>();
@@ -191,6 +192,7 @@ class AppStateTest : public ::testing::Test {
   FaultyFileProtocol* protocol_ = nullptr;  // Owned by file_system_.
   MachineView machine_view_;
   Panel panel_{&machine_view_};
+  DebuggerViews debugger_views_{panel_.GetViews(), panel_.GetCommands()};
   OzzyAppStats stats_;
   OzzySpeed speed_;
   OzzyStatusPart status_part_;
