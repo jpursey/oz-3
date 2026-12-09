@@ -16,6 +16,7 @@
 
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_replace.h"
 #include "gb/file/file_system.h"
@@ -695,9 +696,10 @@ TEST_F(CodeViewTest, ModulesFilesInTurn) {
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"lib.oza\":1]");
 
   // There is no file after the last, or before the first.
-  Type({kKeyRight | kKeyCtrl});
+  EXPECT_FALSE(view_->HandleKey(kKeyRight | kKeyCtrl));
   EXPECT_THAT(GetText(), Contains("\"TEST\" lib.oza"));
-  Type({kKeyLeft | kKeyCtrl, kKeyLeft | kKeyCtrl});
+  Type({kKeyLeft | kKeyCtrl});
+  EXPECT_FALSE(view_->HandleKey(kKeyLeft | kKeyCtrl));
   EXPECT_THAT(GetText(), Contains("\"TEST\" main.oza"));
 
   // From the disassembly, it is the file after the selected line's.
@@ -820,6 +822,38 @@ TEST_F(CodeViewTest, KeysOnCodeWithNoSource) {
   Type({kKeyDown});
   EXPECT_EQ(GetSelectedText(), "0:1005");
   EXPECT_THAT(GetText(), Contains("\"TEST\" disassembly"));
+}
+
+TEST_F(CodeViewTest, KeyThatDoesNothingLeavesCodeWithNoSource) {
+  Start(/*with_map=*/false);
+  RunTo("\"TEST\"[0:1]");
+  ShowEndStop();
+  view_->ShowAddress({.bank = 0, .address = 0x1003});
+  target_.SetStopped(&debugger_, processor_, 0);
+  EXPECT_FALSE(view_->HandleKey('x'));
+  EXPECT_FALSE(view_->HandleKey(kKeyRight | kKeyCtrl));
+  EXPECT_THAT(GetText(), Contains("No source at \"TEST\"[0:3] (0:1003)."));
+}
+
+TEST_F(CodeViewTest, LineShownOutOfViewIsCentredAfterAnother) {
+  std::string source = ".STACK 16\nMAIN:\n";
+  for (int i = 0; i < 30; ++i) {
+    absl::StrAppend(&source, "    NOP\n");
+  }
+  absl::StrAppend(&source, "STOP:\n    JP STOP\n    .INCLUDE \"lib.oza\"\n");
+  Start(/*with_map=*/true, /*with_source=*/true, source);
+  RunTo("[MAIN]");
+
+  // A page down keeps its top while lines are shown in view of it, and is
+  // left once one is shown out of view, so a line shown in view of it again
+  // is a third of the way down.
+  Type({kKeyPageDown});
+  ASSERT_TRUE(view_->ShowFile(1, 0, 30));
+  GetText();
+  ASSERT_TRUE(view_->ShowFile(1, 0, 8));
+  EXPECT_THAT(GetText(),
+              ElementsAre(_, "   1004     NOP", _, "   1006     NOP", _, _, _));
+  EXPECT_EQ(GetAttributes()[3], kTextInverse);
 }
 
 TEST_F(CodeViewTest, AnotherFileStartsAtItsTop) {

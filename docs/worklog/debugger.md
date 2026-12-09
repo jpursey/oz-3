@@ -1781,8 +1781,11 @@ Depends on: CL28, CL35.
 - Standard checks.
 - Unit tests, with `view_testing.h`: scrolling through source and disassembly,
   by lines, pages, and to the start and end; Home; moving between a module's
-  files; switching to disassembly and back; the keys while the Ozzy runs, before
-  a stop and after one, and none off; the selected location at a source line, a
+  files, and none past the first or last; switching to disassembly and back;
+  the keys while the Ozzy runs, before a stop and after one, and none off; a
+  key that does nothing leaving code with no source; a line shown out of view
+  of a page's top, and another then shown in view of it, a third of the way
+  down; the selected location at a source line, a
   label, and an address, in several places, and of a file named by part of its
   path, or by its whole path where no part of it names it alone.
 

@@ -175,6 +175,9 @@ bool CodeView::ShowFile(int module, int file, int line) {
     module_name_ = debug_module->name;
     map_ = debug_module->map;
     file_ = file;
+  } else {
+    // The top shown is kept while the line is in view.
+    top_line_ = GetTopLine(GetShownRows());
   }
 
   // The module may have moved since the modules were last read.
@@ -534,17 +537,6 @@ bool CodeView::HandleKey(uint16_t key) {
     return false;
   }
 
-  // Code with no source is shown as disassembly at a stop, to move through.
-  if (content_ == Content::kNoSource) {
-    ShowDisassembly(selected_address_);
-  }
-
-  // Source moves whether or not the Ozzy is stopped, and disassembly, or the
-  // next instruction, only at a stop.
-  const bool stopped = target_->GetState() == DebugTarget::State::kStopped;
-  const bool moves = content_ == Content::kSource ||
-                     (content_ == Content::kDisassembly && stopped);
-
   // Keys move through the code as it was last laid out, below its title.
   const int rows = GetShownRows();
   const int page = std::max(rows - 1, 1);
@@ -566,30 +558,28 @@ bool CodeView::HandleKey(uint16_t key) {
       scroll = page;
       break;
     case kKeyHome:
-      if (!stopped) {
+      if (target_->GetState() != DebugTarget::State::kStopped) {
         return false;
       }
       ShowNextInstruction();
       return true;
     case kKeyHome | kKeyCtrl:
     case kKeyEnd | kKeyCtrl:
-      if (!moves) {
+      if (!ReadyToMove()) {
         return false;
       }
       GoToEnd(/*end=*/key == (kKeyEnd | kKeyCtrl));
       return true;
     case kKeyLeft | kKeyCtrl:
-      GoToFile(/*next=*/false);
-      return true;
+      return GoToFile(/*next=*/false);
     case kKeyRight | kKeyCtrl:
-      GoToFile(/*next=*/true);
-      return true;
+      return GoToFile(/*next=*/true);
     case kKeyTab:
       return SwitchMode();
     default:
       return false;
   }
-  if (!moves) {
+  if (!ReadyToMove()) {
     return false;
   }
   if (content_ == Content::kSource) {
@@ -603,6 +593,19 @@ bool CodeView::HandleKey(uint16_t key) {
 //------------------------------------------------------------------------------
 // Moving
 //------------------------------------------------------------------------------
+
+bool CodeView::ReadyToMove() {
+  // Code with no source is shown as disassembly at a stop, to move through.
+  if (content_ == Content::kNoSource) {
+    ShowDisassembly(selected_address_);
+  }
+
+  // Source moves whether or not the Ozzy is stopped, and disassembly only at a
+  // stop.
+  return content_ == Content::kSource ||
+         (content_ == Content::kDisassembly &&
+          target_->GetState() == DebugTarget::State::kStopped);
+}
 
 void CodeView::MoveSource(int lines, int scroll, int rows) {
   const int count = static_cast<int>(GetLines().size());
@@ -661,13 +664,13 @@ void CodeView::GoToEnd(bool end) {
   }
 }
 
-void CodeView::GoToFile(bool next) {
+bool CodeView::GoToFile(bool next) {
   int module = module_;
   int file = file_;
   if (content_ != Content::kSource) {
     const std::optional<SourceLine> line = FindSourceLine(selected_address_);
     if (!line.has_value()) {
-      return;
+      return false;
     }
     module = line->module;
     file = line->file;
@@ -677,9 +680,10 @@ void CodeView::GoToFile(bool next) {
   const int step = next ? 1 : -1;
   for (file += step; file >= 0 && file < count; file += step) {
     if (ShowFile(module, file, 0)) {
-      return;
+      return true;
     }
   }
+  return false;
 }
 
 bool CodeView::SwitchMode() {
