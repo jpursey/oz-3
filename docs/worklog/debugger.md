@@ -2027,4 +2027,5 @@ Depends on: CL33 (only for the manual's text; the code is independent).
 - Unit tests: a relative path found under a folder, in the folders' order; a
   relative path in a later folder beating a file of its name in an earlier
   one; an absolute path not joined to a folder, but found by name; the path as
-  the map holds it beating both.
+  the map holds it beating a file of its name in a folder (absolute, as the
+  in-memory file system has no current folder for a relative one).
