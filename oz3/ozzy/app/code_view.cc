@@ -16,6 +16,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "gb/base/unicode.h"
 #include "gb/file/path.h"
 #include "oz3/core/cpu_core.h"
@@ -73,6 +74,17 @@ const DebugInstruction* FindInstruction(
     }
   }
   return nullptr;
+}
+
+// Returns the name of the file at `path` one folder wider than `name`, the end
+// of `path` after a separator: with the folder before it, or the whole path
+// where only a protocol or a root is before it.
+std::string_view WidenFileName(std::string_view path, std::string_view name) {
+  const std::string_view before = path.substr(0, path.size() - name.size() - 1);
+  if (gb::RemoveRoot(gb::RemoveProtocol(before)).empty()) {
+    return path;
+  }
+  return absl::StripPrefix(path.substr(gb::RemoveFilename(before).size()), "/");
 }
 
 // Returns the address `offset` words into `segment`.
@@ -260,18 +272,7 @@ absl::StatusOr<DebugLocation> CodeView::GetSelectedLocation() const {
     if (name.size() == path.size()) {
       return *address;
     }
-
-    // The name widens to the folder before it, or to the whole path where
-    // what is before it is a protocol or the root.
-    const std::string_view before =
-        path.substr(0, path.size() - name.size() - 1);
-    const auto separator = before.find_last_of("/:");
-    if (separator == std::string_view::npos || path[separator] == ':' ||
-        separator == 0) {
-      name = path;
-    } else {
-      name = path.substr(separator + 1);
-    }
+    name = WidenFileName(path, name);
   }
 }
 
