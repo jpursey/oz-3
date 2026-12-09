@@ -87,7 +87,7 @@ std::vector<std::string> GetNoValueRows(std::string first) {
           "IP ????  SP ????  FP ????  MB ????",
           "BC ????  BS ????  BD ????  BE ????",
           "ST ????  ???????",
-          "Banks C? S? D? E?"};
+          "MB C:? S:? D:? E:?"};
 }
 
 // Tests of the registers view, of an Ozzy whose debugger has a module, "TEST",
@@ -233,7 +233,7 @@ TEST_F(RegistersViewTest, OffShowsNoValuesFaint) {
       ElementsAre("Core 0: off", "R0 ????  R1 ????", "R2 ????  R3 ????",
                   "R4 ????  R5 ????", "R6 ????  R7 ????", "IP ????  SP ????",
                   "FP ????  MB ????", "BC ????  BS ????", "BD ????  BE ????",
-                  "ST ????  ???????", "Banks C? S? D? E?"));
+                  "ST ????  ???????", "MB C:? S:? D:? E:?"));
 }
 
 TEST_F(RegistersViewTest, RunningBeforeAStopShowsNoValuesFaint) {
@@ -268,7 +268,7 @@ TEST_F(RegistersViewTest, StoppedFourToARow) {
           absl::StrFormat("BC %04X  BS %04X  BD %04X  BE %04X", r[CpuCore::BC],
                           r[CpuCore::BS], r[CpuCore::BD], r[CpuCore::BE]),
           "ST 0011  Z---I--",
-          absl::StrFormat("Banks C%X S%X D%X E%X", banks.code, banks.stack,
+          absl::StrFormat("MB C:%X S:%X D:%X E:%X", banks.code, banks.stack,
                           banks.data, banks.extra)));
   EXPECT_THAT(GetAttributes(view), Each(0));
 }
@@ -295,7 +295,7 @@ TEST_F(RegistersViewTest, StoppedTwoToARow) {
           absl::StrFormat("BC %04X  BS %04X", r[CpuCore::BC], r[CpuCore::BS]),
           absl::StrFormat("BD %04X  BE %04X", r[CpuCore::BD], r[CpuCore::BE]),
           "ST 0011  Z---I--",
-          absl::StrFormat("Banks C%X S%X D%X E%X", banks.code, banks.stack,
+          absl::StrFormat("MB C:%X S:%X D:%X E:%X", banks.code, banks.stack,
                           banks.data, banks.extra)));
 }
 
@@ -308,7 +308,7 @@ TEST_F(RegistersViewTest, LaysOutForItsSize) {
             (TextSize{.columns = RegistersView::kWideColumns, .rows = 7}));
   EXPECT_EQ(view.GetPreferredTextSize(
                 {.columns = RegistersView::kWideColumns - 1, .rows = 25}),
-            (TextSize{.columns = 17, .rows = 11}));
+            (TextSize{.columns = 18, .rows = 11}));
   EXPECT_EQ(view.GetPreferredTextSize({.columns = 10, .rows = 5}),
             (TextSize{.columns = 10, .rows = 5}));
   EXPECT_THAT(GetRows(view.GetText({.columns = 8, .rows = 3})),
@@ -525,7 +525,7 @@ TEST_F(RegistersViewTest, ScrollsWhenItDoesNotFit) {
   EXPECT_TRUE(view.HandleKey(kKeyPageDown));
   EXPECT_THAT(
       GetTextAt(view, kWide),
-      ElementsAre(StartsWith("BC "), "ST 0011  Z---I--", StartsWith("Banks ")));
+      ElementsAre(StartsWith("BC "), "ST 0011  Z---I--", StartsWith("MB C:")));
   in_set.Changed();
   EXPECT_TRUE(view.HandleKey(kKeyDown));
   EXPECT_FALSE(in_set.Changed());
@@ -543,7 +543,7 @@ TEST_F(RegistersViewTest, ScrollsWhenItDoesNotFit) {
   EXPECT_TRUE(view.HandleKey(kKeyEnd));
   EXPECT_THAT(
       GetTextAt(view, kNarrow),
-      ElementsAre(StartsWith("BD "), "ST 0011  Z---I--", StartsWith("Banks ")));
+      ElementsAre(StartsWith("BD "), "ST 0011  Z---I--", StartsWith("MB C:")));
 
   // Four to a row again, it is kept within the lines, and scrolls from there.
   EXPECT_THAT(GetTextAt(view, kWide)[0], StartsWith("BC "));
@@ -576,9 +576,9 @@ TEST_F(RegistersViewTest, KeysScrollThroughEveryLineItWrites) {
     for (int line = 1; line < lines; ++line) {
       ASSERT_TRUE(view.HandleKey(kKeyDown));
     }
-    EXPECT_THAT(GetTextAt(view, size)[0], StartsWith("Banks "));
+    EXPECT_THAT(GetTextAt(view, size)[0], StartsWith("MB C:"));
     ASSERT_TRUE(view.HandleKey(kKeyDown));
-    EXPECT_THAT(GetTextAt(view, size)[0], StartsWith("Banks "));
+    EXPECT_THAT(GetTextAt(view, size)[0], StartsWith("MB C:"));
     ASSERT_TRUE(view.HandleKey(kKeyEnd));
     ASSERT_TRUE(view.HandleKey(kKeyUp));
     EXPECT_THAT(GetTextAt(view, size)[0], StartsWith("ST "));
@@ -605,7 +605,7 @@ TEST_F(RegistersViewTest, OnlyScrollsWhileRunningOrOff) {
   view.Update();
   EXPECT_FALSE(view.HandleKey(kKeyRight));
   EXPECT_TRUE(view.HandleKey(kKeyEnd));
-  EXPECT_EQ(GetTextAt(view, kSize)[2], "Banks C? S? D? E?");
+  EXPECT_EQ(GetTextAt(view, kSize)[2], "MB C:? S:? D:? E:?");
   EXPECT_TRUE(view.HandleKey(kKeyHome));
 
   // Running on from a stop, even before the view next updates, Right reads

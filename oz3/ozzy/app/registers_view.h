@@ -30,7 +30,7 @@ namespace oz3 {
 // IP 000B  SP 0000  FP 0000  MB 0000
 // BC 1000  BS 0000  BD 0000  BE 0000
 // ST 0014  --C-I--
-// Banks C0 S0 D0 E0
+// MB C:0 S:0 D:0 E:0
 // ```
 class RegistersView final : public View {
  public:

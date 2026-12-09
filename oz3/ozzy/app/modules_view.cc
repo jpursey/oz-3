@@ -50,8 +50,35 @@ ModulesView::ModulesView(const DebugTarget* target, const Debugger* debugger,
 //------------------------------------------------------------------------------
 
 void ModulesView::Update() {
+  const bool off = target_->GetState() == DebugTarget::State::kOff;
+  const int64_t modules_stamp = debugger_->GetModulesStamp();
+  if (off != off_ || modules_stamp != modules_stamp_) {
+    off_ = off;
+    modules_stamp_ = modules_stamp;
+    ReadLines();
+  }
+
+  // Which files read is asked only as the lines are laid out, so a change of
+  // the source files only lays them out again.
+  int64_t files_stamp = -1;
+  if (source_files_ != nullptr) {
+    files_stamp = source_files_->GetStamp();
+  }
+  if (files_stamp != files_stamp_) {
+    files_stamp_ = files_stamp;
+    Changed();
+  }
+}
+
+void ModulesView::ReadLines() {
+  // Off, the debugger may still hold the old Ozzy's modules, as a restart sets
+  // the target off before the host powers the Ozzy off.
+  std::vector<int> ids;
+  if (!off_) {
+    ids = debugger_->GetModuleIds();
+  }
   std::vector<Line> lines;
-  for (const int id : GetModuleIds()) {
+  for (const int id : ids) {
     const DebugModule* const module = debugger_->GetModule(id);
     const bool open = !closed_.contains(module->name);
     const absl::Span<const std::string> files = GetFiles(*module);
@@ -67,20 +94,12 @@ void ModulesView::Update() {
     if (!open) {
       continue;
     }
-    // A file that doesn't read, or has no lines, is faint, as the code view
-    // can't show it.
     for (int file = 0; file < static_cast<int>(files.size()); ++file) {
-      const bool reads = source_files_ != nullptr &&
-                         !source_files_->GetLines(files[file]).empty();
       lines.push_back(
           {.module = id,
            .file = file,
-           .text = absl::StrCat(kFileIndent, gb::RemoveFolder(files[file])),
-           .faint = !reads});
+           .text = absl::StrCat(kFileIndent, gb::RemoveFolder(files[file]))});
     }
-  }
-  if (lines == lines_) {
-    return;
   }
 
   // The selection stays on its module and file, or else its module, which is
@@ -104,10 +123,25 @@ void ModulesView::Update() {
   }
   lines_ = std::move(lines);
   selected_line_ = std::max(selected, 0);
+  top_line_ = GetTopLine(std::max(GetLaidOutSize().rows, 1));
   Changed();
 }
 
-bool ModulesView::TakesKeys() const { return !GetModuleIds().empty(); }
+bool ModulesView::IsFaint(const Line& line) const {
+  if (line.file < 0) {
+    return false;
+  }
+  // The lines may be of modules since removed or replaced, until the next
+  // Update.
+  const DebugModule* const module = debugger_->GetModule(line.module);
+  if (source_files_ == nullptr || module == nullptr || module->map == nullptr) {
+    return true;
+  }
+  const std::string_view path = module->map->GetFile(line.file);
+  return path.empty() || source_files_->GetLines(path).empty();
+}
+
+bool ModulesView::TakesKeys() const { return true; }
 
 bool ModulesView::HandleKey(uint16_t key) {
   // Keys act on the modules as they are now, which a command may have changed
@@ -142,21 +176,16 @@ TextSize ModulesView::GetPreferredTextSize(TextSize max) const {
           .rows = max.rows};
 }
 
-std::vector<int> ModulesView::GetModuleIds() const {
-  // Off, the debugger may still hold the old Ozzy's modules, as a restart sets
-  // the target off before the host powers the Ozzy off.
-  if (target_->GetState() == DebugTarget::State::kOff) {
-    return {};
-  }
-  return debugger_->GetModuleIds();
-}
-
 //------------------------------------------------------------------------------
 // Keys
 //------------------------------------------------------------------------------
 
 void ModulesView::Select(int line) {
-  selected_line_ = std::clamp(line, 0, static_cast<int>(lines_.size()) - 1);
+  line = std::clamp(line, 0, static_cast<int>(lines_.size()) - 1);
+  if (line == selected_line_) {
+    return;
+  }
+  selected_line_ = line;
   top_line_ = GetTopLine(std::max(GetLaidOutSize().rows, 1));
   Changed();
 }
@@ -165,12 +194,13 @@ void ModulesView::SetOpen(bool open) {
   // Left on a file selects its module, above it, leaving it open.
   int line = selected_line_;
   if (lines_[line].file >= 0) {
-    if (!open) {
-      while (lines_[line].file >= 0) {
-        --line;
-      }
-      Select(line);
+    if (open) {
+      return;
     }
+    while (lines_[line].file >= 0) {
+      --line;
+    }
+    Select(line);
     return;
   }
 
@@ -186,13 +216,13 @@ void ModulesView::SetOpen(bool open) {
   } else {
     closed_.insert(module->name);
   }
-  Update();
+  ReadLines();
 }
 
 void ModulesView::ShowSelected() {
   const Line& line = lines_[selected_line_];
   if (line.file >= 0) {
-    if (!line.faint) {
+    if (!IsFaint(line)) {
       show_file_(line.module, line.file);
     }
     return;
@@ -232,7 +262,7 @@ void ModulesView::LayOutText(TextContent& content) const {
   for (int row = 0; row < count; ++row) {
     const Line& line = lines_[top + row];
     WriteText(content, {.row = row}, line.text);
-    uint8_t attributes = line.faint ? kTextFaint : 0;
+    uint8_t attributes = IsFaint(line) ? kTextFaint : 0;
     if (top + row == selected_line_) {
       attributes |= kTextInverse;
     }

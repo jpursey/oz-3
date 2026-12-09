@@ -83,17 +83,47 @@ absl::Status ValidateLocation(const DebugSegmentOffset& offset) {
   return ValidateOffset(offset.offset);
 }
 
+// Returns the form of the instruction `code_word` starts, as `syntax` reads
+// it, or null for a word that is no instruction, or with no syntax.
+const InstructionForm* FindForm(const InstructionSetSyntax* syntax,
+                                uint16_t code_word) {
+  if (syntax == nullptr) {
+    return nullptr;
+  }
+  return syntax->FindForm(code_word);
+}
+
+// Returns the size of the instruction of `form` in words, where a word that
+// is no instruction (a null form) is one.
+int GetInstructionSize(const InstructionForm* form) {
+  if (form == nullptr) {
+    return 1;
+  }
+  return form->GetSize();
+}
+
+// Returns the address `offset` words into `module`'s segment `segment`, or
+// nullopt if the segment doesn't have it.
+std::optional<DebugAddress> GetSegmentAddress(const DebugModule& module,
+                                              int segment, int offset) {
+  if (segment < 0 || segment >= static_cast<int>(module.segments.size())) {
+    return std::nullopt;
+  }
+  const DebugSegment& placed = module.segments[segment];
+  if (offset < 0 || offset >= placed.size) {
+    return std::nullopt;
+  }
+  return DebugAddress{placed.bank,
+                      static_cast<uint16_t>(placed.address + offset)};
+}
+
 // Appends to `addresses` the address `offset` words into `module`'s segment
 // `segment`, if the segment has it.
 void AddSegmentAddress(const DebugModule& module, int segment, int offset,
                        std::vector<DebugAddress>& addresses) {
-  if (segment < 0 || segment >= static_cast<int>(module.segments.size())) {
-    return;
-  }
-  const DebugSegment& placed = module.segments[segment];
-  if (offset < placed.size) {
-    addresses.push_back(
-        {placed.bank, static_cast<uint16_t>(placed.address + offset)});
+  if (const std::optional<DebugAddress> address =
+          GetSegmentAddress(module, segment, offset)) {
+    addresses.push_back(*address);
   }
 }
 
@@ -170,7 +200,34 @@ void ResolveInModule(const DebugLocation& location, const DebugModule& module,
       location);
 }
 
+// Returns `count` segments as text: "1 segment" or "2 segments".
+std::string CountSegments(int64_t count) {
+  if (count == 1) {
+    return "1 segment";
+  }
+  return absl::StrCat(count, " segments");
+}
+
 }  // namespace
+
+absl::Status ValidateModuleMap(const ProgramMap& map,
+                               absl::Span<const DebugSegment> segments) {
+  if (map.GetSegments().size() != segments.size()) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("the map has ", CountSegments(map.GetSegments().size()),
+                     ", but the module has ", CountSegments(segments.size())));
+  }
+  for (const ProgramMap::Statement& statement : map.GetStatements()) {
+    const int size = segments[statement.segment].size;
+    if (statement.offset + statement.size > size) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          "a statement of the map, at word ", statement.offset, " of segment ",
+          statement.segment, ", passes the end of the module's ", size,
+          " words there"));
+    }
+  }
+  return absl::OkStatus();
+}
 
 DebugModule MakeDebugModule(std::string_view name, const Program& program,
                             const ProgramLoader::LoadedProgram& loaded,
@@ -217,7 +274,7 @@ void Debugger::Attach(Processor* processor,
       }
     }
   }
-  UpdateBreakpoints();
+  UpdateBreakpoints(/*changed=*/false);
 }
 
 void Debugger::Detach() {
@@ -237,11 +294,11 @@ void Debugger::ForgetProcessor() {
   processor_ = nullptr;
   syntax_ = {};
   modules_.clear();
-  segments_.clear();
+  UpdateSegments();
   steps_ = {};
   break_cores_ = 0;
   stops_.clear();
-  UpdateBreakpoints();
+  UpdateBreakpoints(/*changed=*/false);
 }
 
 //------------------------------------------------------------------------------
@@ -283,11 +340,14 @@ absl::Status Debugger::ValidateModule(const DebugModule& module) const {
       }
     }
   }
-  if (module.map != nullptr &&
-      static_cast<int>(module.map->GetSegments().size()) != count) {
+  if (module.map == nullptr) {
+    return absl::OkStatus();
+  }
+  if (const absl::Status status =
+          ValidateModuleMap(*module.map, module.segments);
+      !status.ok()) {
     return absl::InvalidArgumentError(absl::StrCat(
-        "Module ", module.name, " has ", count, " segments, but its map has ",
-        module.map->GetSegments().size()));
+        "Module ", module.name, "'s map doesn't fit it: ", status.message()));
   }
   return absl::OkStatus();
 }
@@ -308,14 +368,14 @@ absl::Status Debugger::AddModule(int id, DebugModule module) {
   }
   modules_[id] = std::move(module);
   UpdateSegments();
-  UpdateBreakpoints();
+  UpdateBreakpoints(/*changed=*/false);
   return absl::OkStatus();
 }
 
 void Debugger::RemoveModule(int id) {
   if (modules_.erase(id) > 0) {
     UpdateSegments();
-    UpdateBreakpoints();
+    UpdateBreakpoints(/*changed=*/false);
   }
 }
 
@@ -336,6 +396,11 @@ std::vector<int> Debugger::GetModuleIds() const {
 }
 
 void Debugger::UpdateSegments() {
+  // Every change to the modules comes here, but forgetting none.
+  if (segments_.empty() && modules_.empty()) {
+    return;
+  }
+  ++modules_stamp_;
   segments_.clear();
   for (const auto& [id, module] : modules_) {
     const int count = static_cast<int>(module.segments.size());
@@ -397,6 +462,54 @@ std::optional<DebugAddressInfo> Debugger::FindAddress(
   return info;
 }
 
+std::optional<DebugAddress> Debugger::FindStatementStart(
+    DebugAddress address) const {
+  const SegmentEntry* const entry = FindSegment(address);
+  if (entry == nullptr) {
+    return std::nullopt;
+  }
+  const ProgramMap* const map = modules_.find(entry->module)->second.map.get();
+  if (map == nullptr) {
+    return std::nullopt;
+  }
+  const ProgramMap::Statement* const statement =
+      map->FindStatement(entry->segment, address.address - entry->begin);
+  if (statement == nullptr) {
+    return std::nullopt;
+  }
+  return DebugAddress{address.bank,
+                      static_cast<uint16_t>(entry->begin + statement->offset)};
+}
+
+std::vector<std::vector<DebugCode>> Debugger::GetLineRanges(int module,
+                                                            int file) const {
+  std::vector<std::vector<DebugCode>> lines;
+  auto it = modules_.find(module);
+  if (it == modules_.end() || it->second.map == nullptr || file < 0 ||
+      file >= static_cast<int>(it->second.map->GetFiles().size())) {
+    return lines;
+  }
+  for (const ProgramMap::Statement& statement :
+       it->second.map->GetStatements()) {
+    const int line = statement.location.line;
+    if (statement.location.file != file || line < 0) {
+      continue;
+    }
+    const std::optional<DebugAddress> address =
+        GetSegmentAddress(it->second, statement.segment, statement.offset);
+    if (!address.has_value()) {
+      continue;
+    }
+    if (line >= static_cast<int>(lines.size())) {
+      lines.resize(line + 1);
+    }
+    lines[line].push_back({.address = *address,
+                           .size = statement.size,
+                           .starts = !statement.continues});
+  }
+  return lines;
+}
+
 absl::StatusOr<std::vector<DebugAddress>> Debugger::Resolve(
     const DebugLocation& location) const {
   // Each kind of location has its own overload, so a kind without one doesn't
@@ -434,7 +547,7 @@ absl::StatusOr<int> Debugger::AddBreakpoint(DebugLocation location,
   const int id = next_breakpoint_id_++;
   breakpoints_[id] = {
       .id = id, .location = std::move(location), .cores = cores};
-  UpdateBreakpoints();
+  UpdateBreakpoints(/*changed=*/true);
   return id;
 }
 
@@ -442,7 +555,7 @@ bool Debugger::RemoveBreakpoint(int id) {
   if (breakpoints_.erase(id) == 0) {
     return false;
   }
-  UpdateBreakpoints();
+  UpdateBreakpoints(/*changed=*/true);
   return true;
 }
 
@@ -453,7 +566,7 @@ bool Debugger::EnableBreakpoint(int id, bool enabled) {
   }
   if (it->second.enabled != enabled) {
     it->second.enabled = enabled;
-    UpdateBreakpoints();
+    UpdateBreakpoints(/*changed=*/true);
   }
   return true;
 }
@@ -482,13 +595,17 @@ std::vector<int> Debugger::FindBreakpoints(DebugAddress address) const {
   return ids;
 }
 
-void Debugger::UpdateBreakpoints() {
+void Debugger::UpdateBreakpoints(bool changed) {
   for (std::vector<CoreBreakpoint>& list : core_breakpoints_) {
     list.clear();
   }
   for (auto& [id, breakpoint] : breakpoints_) {
     // Each breakpoint's location was valid when it was added, so it resolves.
-    breakpoint.addresses = *Resolve(breakpoint.location);
+    std::vector<DebugAddress> addresses = *Resolve(breakpoint.location);
+    if (addresses != breakpoint.addresses) {
+      breakpoint.addresses = std::move(addresses);
+      changed = true;
+    }
     if (!breakpoint.enabled) {
       continue;
     }
@@ -521,6 +638,9 @@ void Debugger::UpdateBreakpoints() {
                       return a.address == b.address;
                     }),
         list.end());
+  }
+  if (changed) {
+    ++breakpoints_stamp_;
   }
   UpdateTraps();
 }
@@ -679,23 +799,19 @@ uint16_t Debugger::ReadWord(int bank, uint16_t address) const {
 std::vector<DebugInstruction> Debugger::Disassemble(int core,
                                                     DebugAddress address,
                                                     int count) const {
-  CHECK(processor_ != nullptr) << "The debugger isn't attached";
-  CHECK(core >= 0 && core < processor_->GetNumCores());
-  CHECK(address.bank >= 0 && address.bank < kMaxMemoryBanks);
-  const InstructionSetSyntax* syntax = syntax_[core];
+  ValidateCoreAddress(core, address);
   std::vector<DebugInstruction> instructions;
   instructions.reserve(std::max(count, 0));
   std::vector<uint16_t> words;
   for (int i = 0; i < count; ++i) {
     const uint16_t code_word = ReadWord(address.bank, address.address);
-    const InstructionForm* form =
-        syntax != nullptr ? syntax->FindForm(code_word) : nullptr;
+    const InstructionForm* const form = FindForm(syntax_[core], code_word);
     DebugInstruction& instruction = instructions.emplace_back();
     instruction.address = address;
+    instruction.size = GetInstructionSize(form);
     if (form == nullptr) {
       instruction.text = absl::StrCat(".DW ", FormatHexNumber(code_word, 4));
     } else {
-      instruction.size = form->GetSize();
       words.clear();
       for (int word = 0; word < instruction.size; ++word) {
         words.push_back(ReadWord(
@@ -706,6 +822,24 @@ std::vector<DebugInstruction> Debugger::Disassemble(int core,
     address.address = static_cast<uint16_t>(address.address + instruction.size);
   }
   return instructions;
+}
+
+DebugAddress Debugger::StepInstructions(int core, DebugAddress address,
+                                        int count) const {
+  ValidateCoreAddress(core, address);
+  for (int i = 0; i < count; ++i) {
+    const InstructionForm* const form =
+        FindForm(syntax_[core], ReadWord(address.bank, address.address));
+    address.address =
+        static_cast<uint16_t>(address.address + GetInstructionSize(form));
+  }
+  return address;
+}
+
+void Debugger::ValidateCoreAddress(int core, DebugAddress address) const {
+  CHECK(processor_ != nullptr) << "The debugger isn't attached";
+  CHECK(core >= 0 && core < processor_->GetNumCores());
+  CHECK(address.bank >= 0 && address.bank < kMaxMemoryBanks);
 }
 
 }  // namespace oz3

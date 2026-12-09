@@ -54,7 +54,7 @@ std::string FormatFlags(uint16_t st) {
 }
 
 // Returns how many lines the view writes, with the registers four to a row if
-// `wide`: where the core is, the registers' rows, ST and the flags, and the
+// `wide`: where the core is, the registers' rows, ST and its flags, and MB as
 // banks.
 int GetLineCount(bool wide) {
   const int per_row = wide ? 4 : 2;
@@ -203,14 +203,14 @@ std::vector<std::string> RegistersView::GetLines(bool wide) const {
   }
   if (!shown_.registers.has_value()) {
     lines.push_back("ST ????  ???????");
-    lines.push_back("Banks C? S? D? E?");
+    lines.push_back("MB C:? S:? D:? E:?");
     return lines;
   }
   const uint16_t st = (*shown_.registers)[CpuCore::ST];
   lines.push_back(absl::StrFormat("ST %04X  %s", st, FormatFlags(st)));
   const CpuCore::Banks banks =
       CpuCore::Banks::FromWord((*shown_.registers)[CpuCore::MB]);
-  lines.push_back(absl::StrFormat("Banks C%X S%X D%X E%X", banks.code,
+  lines.push_back(absl::StrFormat("MB C:%X S:%X D:%X E:%X", banks.code,
                                   banks.stack, banks.data, banks.extra));
   return lines;
 }

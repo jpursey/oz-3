@@ -1182,14 +1182,13 @@ TEST_F(OzzyAppTest, ViewThatIsNone) {
   AddFrame({kKeyEscape});
   AddLine("view");
   EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_THAT(
-      GetLogLines(),
-      ElementsAre("> view machine",
-                  "\"machine\" isn't a view. The views are status, "
-                  "log, modules, code, registers, and",
-                  " memory.", "> view",
-                  "The views are status, log, modules, code, registers, and "
-                  "memory."));
+  // The log wraps its lines, so they are read joined.
+  EXPECT_EQ(absl::StrJoin(GetLogLines(), ""),
+            "> view machine"
+            "\"machine\" isn't a view. The views are status, log, modules, "
+            "code, registers, and memory."
+            "> view"
+            "The views are status, log, modules, code, registers, and memory.");
 }
 
 TEST_F(OzzyAppTest, AreaShowsAndHidesAnArea) {
@@ -1769,19 +1768,21 @@ TEST_F(OzzyAppTest, ContinueFromTheRegistersGivesTheOzzyTheKeys) {
 TEST_F(OzzyAppTest, RestartFromTheRegistersKeepsTheirFocus) {
   // The Ozzy restarts as it runs on, before it can take focus, so focus stays
   // on the registers, which still take keys, and Shift+F6 moves on from them
-  // to the prompt, past the modules.
+  // to the prompt, past the code view and the modules.
   LoadAtFirstPowerOn(kBreakThenRestart);
   AddFrame();
   AddFrame({kKeyF6, kContinueKey});
   AddFrame({kKeyDown});
   AddFrame({kKeyF6 | kKeyShift});
+  AddFrame({kKeyF6 | kKeyShift});
   AddFrame({kKeyF6 | kKeyShift, 'a'});
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kRight);
   EXPECT_EQ(GetFrame(2).focus_area, ViewArea::kRight);
-  EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kLeft);
-  EXPECT_EQ(GetFrame(4).focus_area, ViewArea::kFooter);
-  EXPECT_THAT(GetViewText("prompt", 4), HasSubstr("> a"));
+  EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kRight);
+  EXPECT_EQ(GetFrame(4).focus_area, ViewArea::kLeft);
+  EXPECT_EQ(GetFrame(5).focus_area, ViewArea::kFooter);
+  EXPECT_THAT(GetViewText("prompt", 5), HasSubstr("> a"));
 }
 
 TEST_F(OzzyAppTest, ViewHidesTheRegistersThroughLaterStops) {
