@@ -557,6 +557,33 @@ TEST_F(RegistersViewTest, ScrollsWhenItDoesNotFit) {
   EXPECT_THAT(GetTextAt(view, kTall)[0], StartsWith("Core 0: "));
 }
 
+TEST_F(RegistersViewTest, KeysScrollThroughEveryLineItWrites) {
+  // The keys count the lines the view writes in each layout: Down reaches the
+  // last of them, and stops there, and Up from End shows the one before it.
+  Start(1, kSetProgram);
+  RunToLabel("STOP");
+  RegistersView view(&target_);
+  ShowStopped(view, 0);
+  for (const int columns :
+       {RegistersView::kWideColumns, RegistersView::kWideColumns - 1}) {
+    SCOPED_TRACE(columns);
+    const int lines =
+        view.GetPreferredTextSize({.columns = columns, .rows = 25}).rows;
+    const TextSize size = {.columns = columns, .rows = 1};
+    GetTextAt(view, size);
+    ASSERT_TRUE(view.HandleKey(kKeyHome));
+    for (int line = 1; line < lines; ++line) {
+      ASSERT_TRUE(view.HandleKey(kKeyDown));
+    }
+    EXPECT_THAT(GetTextAt(view, size)[0], StartsWith("Banks "));
+    ASSERT_TRUE(view.HandleKey(kKeyDown));
+    EXPECT_THAT(GetTextAt(view, size)[0], StartsWith("Banks "));
+    ASSERT_TRUE(view.HandleKey(kKeyEnd));
+    ASSERT_TRUE(view.HandleKey(kKeyUp));
+    EXPECT_THAT(GetTextAt(view, size)[0], StartsWith("ST "));
+  }
+}
+
 TEST_F(RegistersViewTest, TakesNoKeysWhileRunningOrOff) {
   Start(2, kSetProgram);
   RegistersView view(&target_);
