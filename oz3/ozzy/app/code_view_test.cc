@@ -301,6 +301,19 @@ TEST_F(CodeViewTest, UpdateChangesNothingUnlessSomethingDid) {
   EXPECT_TRUE(in_set_->Changed());
 }
 
+TEST_F(CodeViewTest, NoSourceHasItOnceItsFileReads) {
+  Start();
+  ShowRunning();
+  ASSERT_TRUE(file_system_.DeleteFile("mem:/main.oza"));
+  view_->ShowAddress(GetAddress("[MAIN]"));
+  EXPECT_THAT(GetText(), Contains("No source at \"TEST\"[MAIN] (0:1000), "
+                                  "main.oza:3."));
+
+  // A file added, as the host's own are, is source from the next Update.
+  source_files_.AddFile("mem:/main.oza", kMainSource);
+  EXPECT_THAT(GetText(), Contains("\"TEST\" main.oza"));
+}
+
 TEST_F(CodeViewTest, BreakpointsEnabledAndDisabled) {
   Start();
   RunTo("[MAIN]");
