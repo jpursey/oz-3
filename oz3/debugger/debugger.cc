@@ -217,7 +217,7 @@ void Debugger::Attach(Processor* processor,
       }
     }
   }
-  UpdateBreakpoints();
+  UpdateBreakpoints(/*changed=*/false);
 }
 
 void Debugger::Detach() {
@@ -241,7 +241,7 @@ void Debugger::ForgetProcessor() {
   steps_ = {};
   break_cores_ = 0;
   stops_.clear();
-  UpdateBreakpoints();
+  UpdateBreakpoints(/*changed=*/false);
 }
 
 //------------------------------------------------------------------------------
@@ -308,14 +308,14 @@ absl::Status Debugger::AddModule(int id, DebugModule module) {
   }
   modules_[id] = std::move(module);
   UpdateSegments();
-  UpdateBreakpoints();
+  UpdateBreakpoints(/*changed=*/false);
   return absl::OkStatus();
 }
 
 void Debugger::RemoveModule(int id) {
   if (modules_.erase(id) > 0) {
     UpdateSegments();
-    UpdateBreakpoints();
+    UpdateBreakpoints(/*changed=*/false);
   }
 }
 

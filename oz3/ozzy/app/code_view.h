@@ -168,6 +168,10 @@ class CodeView final : public View {
   void ReadDisassembly();
   void ReadBreakpoints();
 
+  // Reads the label at each instruction read, and the name of the selected
+  // one's module, which the layout writes.
+  void ReadLabels();
+
   // Reads `rows` instructions from a top that keeps the selected one in view,
   // and sets the top.
   std::vector<DebugInstruction> ReadInstructions(int rows);
@@ -254,6 +258,8 @@ class CodeView final : public View {
   DebugAddress selected_address_;
   DebugAddress top_address_;
   std::vector<DebugInstruction> instructions_;
+  std::vector<std::string> labels_;  // Each instruction's, or empty.
+  std::string disassembly_module_;   // The selected one's, or empty.
   std::optional<DisassemblyRead> read_;
   bool faint_ = false;
 
