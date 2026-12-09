@@ -64,13 +64,14 @@ constexpr int kDataId = 2;
 constexpr int kCopyId = 3;
 
 // Returns the line of an open or closed module, whose name and id are `text`.
+std::string Marked(char32_t mark, std::string_view text) {
+  return absl::StrCat(Utf8(std::u32string(1, mark)), " ", text);
+}
 std::string Open(std::string_view text) {
-  return Utf8(std::u32string({ModulesView::kOpenMark, U' '})) +
-         std::string(text);
+  return Marked(ModulesView::kOpenMark, text);
 }
 std::string Closed(std::string_view text) {
-  return Utf8(std::u32string({ModulesView::kClosedMark, U' '})) +
-         std::string(text);
+  return Marked(ModulesView::kClosedMark, text);
 }
 
 // A file Enter asked to show: its module's id and its index in the map.
@@ -146,10 +147,11 @@ class ModulesViewTest : public ::testing::Test {
     return rows;
   }
 
-  // Returns the attributes of the first cell of each row of the view.
-  std::vector<uint8_t> GetAttributes() {
+  // Returns the attributes of the first cell of each row of the view, laid
+  // out at `size`.
+  std::vector<uint8_t> GetAttributes(TextSize size = kSize) {
     view_.Update();
-    const TextContent& content = view_.GetText(kSize);
+    const TextContent& content = view_.GetText(size);
     std::vector<uint8_t> attributes;
     for (int row = 0; row < content.size.rows; ++row) {
       attributes.push_back(GetRowAttributes(content, row).front());
@@ -237,9 +239,7 @@ TEST_F(ModulesViewTest, FilesAreReadOnlyAsTheyAreLaidOut) {
   ASSERT_TRUE(file_system_.DeleteFile("mem:/lib.oza"));
   Type({kKeyDown, kKeyDown}, kShort);
   EXPECT_THAT(GetText(kShort), ElementsAre("    main.oza", "    lib.oza"));
-  const TextContent& content = view_.GetText(kShort);
-  EXPECT_EQ(GetRowAttributes(content, 0).front(), 0);
-  EXPECT_EQ(GetRowAttributes(content, 1).front(), kTextFaint | kTextInverse);
+  EXPECT_THAT(GetAttributes(kShort), ElementsAre(0, kTextFaint | kTextInverse));
 }
 
 TEST_F(ModulesViewTest, PrefersItsColumnsAndEveryRow) {
@@ -441,7 +441,7 @@ TEST_F(ModulesViewTest, OffListsNoneThroughARestart) {
   debugger_.Detach();
   debugger_.Attach(processor_,
                    {{.cores = kAllCores, .syntax = &GetDefaultSyntax()}});
-  AddMapless(kDataId, "DATA", 0x3000);
+  AddData();
   ASSERT_TRUE(debugger_.AddModule(kCopyId, module_).ok());
   target_.SetRunning();
   EXPECT_THAT(GetRows(view_.GetText(kSize)).front(),

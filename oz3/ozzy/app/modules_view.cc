@@ -178,7 +178,11 @@ TextSize ModulesView::GetPreferredTextSize(TextSize max) const {
 //------------------------------------------------------------------------------
 
 void ModulesView::Select(int line) {
-  selected_line_ = std::clamp(line, 0, static_cast<int>(lines_.size()) - 1);
+  line = std::clamp(line, 0, static_cast<int>(lines_.size()) - 1);
+  if (line == selected_line_) {
+    return;
+  }
+  selected_line_ = line;
   top_line_ = GetTopLine(std::max(GetLaidOutSize().rows, 1));
   Changed();
 }
@@ -187,12 +191,13 @@ void ModulesView::SetOpen(bool open) {
   // Left on a file selects its module, above it, leaving it open.
   int line = selected_line_;
   if (lines_[line].file >= 0) {
-    if (!open) {
-      while (lines_[line].file >= 0) {
-        --line;
-      }
-      Select(line);
+    if (open) {
+      return;
     }
+    while (lines_[line].file >= 0) {
+      --line;
+    }
+    Select(line);
     return;
   }
 
@@ -254,10 +259,7 @@ void ModulesView::LayOutText(TextContent& content) const {
   for (int row = 0; row < count; ++row) {
     const Line& line = lines_[top + row];
     WriteText(content, {.row = row}, line.text);
-    uint8_t attributes = 0;
-    if (IsFaint(line)) {
-      attributes = kTextFaint;
-    }
+    uint8_t attributes = IsFaint(line) ? kTextFaint : 0;
     if (top + row == selected_line_) {
       attributes |= kTextInverse;
     }
