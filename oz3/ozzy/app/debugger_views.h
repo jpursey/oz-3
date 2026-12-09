@@ -100,7 +100,7 @@ class DebuggerViews final {
   absl::StatusOr<std::string> RunDebug(const CommandArgs& args);
 
   // Shows a module's start at `address` as ShowCode does, and gives the code
-  // view focus, as Enter in the modules view does.
+  // view focus, as Enter in the modules view does, while the group is open.
   void ShowModuleStart(DebugAddress address);
 
   // Gives the code view focus, if it is drawn.

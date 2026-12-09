@@ -112,6 +112,10 @@ void DebuggerViews::ShowFile(int module, int file) {
 }
 
 void DebuggerViews::ShowModuleStart(DebugAddress address) {
+  // As ShowFile, it opens nothing, as only the open modules view calls it.
+  if (!open_) {
+    return;
+  }
   ShowCode(address);
   FocusCodeView();
 }

@@ -407,11 +407,16 @@ TEST_F(DebuggerViewsTest, EnterInTheModulesViewFocusesTheCodeView) {
   EXPECT_TRUE(modules->HandleKey(kKeyEnter));
   EXPECT_EQ(views_.GetFocus(), code);
 
-  // Enter on its file too.
+  // Enter on its file too, showing the file from its start.
   views_.SetFocus(modules);
   EXPECT_TRUE(modules->HandleKey(kKeyDown));
   EXPECT_TRUE(modules->HandleKey(kKeyEnter));
   EXPECT_EQ(views_.GetFocus(), code);
+  const absl::StatusOr<DebugLocation> location =
+      debugger_views.GetSelectedCode();
+  ASSERT_TRUE(location.ok()) << location.status();
+  EXPECT_EQ(FormatLocation(*location),
+            absl::StrCat("\"ROM\"[\"", kBootRomFile, "\":1]"));
 
   // `code` shows code, leaving focus where it was.
   views_.SetFocus(&focus_);
