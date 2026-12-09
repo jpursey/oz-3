@@ -51,7 +51,16 @@ void MachineView::Attach(Ozzy* ozzy) {
   CHECK(ozzy != nullptr);
   CHECK(ozzy_ == nullptr) << "An Ozzy is already attached";
   ozzy_ = ozzy;
-  if (ozzy_->GetScreen() == nullptr && ozzy_->GetTeletype() != nullptr) {
+
+  // The picture has the screen's size from the start, blank until the first
+  // refresh.
+  const Screen* const screen = ozzy_->GetScreen();
+  preferred_size_ = {};
+  if (screen != nullptr) {
+    const ScreenPicture& picture = screen->GetPicture();
+    preferred_size_ = {.columns = picture.columns, .rows = picture.rows};
+  }
+  if (screen == nullptr && ozzy_->GetTeletype() != nullptr) {
     teletype_view_.emplace();
   }
   Changed();
@@ -144,6 +153,14 @@ bool MachineView::HandleKeyChange(const KeyChange& change) {
     held_keys_[change.key] = change.held;
   }
   return true;
+}
+
+TextSize MachineView::GetPreferredTextSize(TextSize max) const {
+  if (preferred_size_.columns == 0) {
+    return max;
+  }
+  return {.columns = std::min(max.columns, preferred_size_.columns),
+          .rows = std::min(max.rows, preferred_size_.rows)};
 }
 
 const ImageContent* MachineView::GetImage() const {

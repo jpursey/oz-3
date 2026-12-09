@@ -258,8 +258,8 @@ TEST(DebugTextTest, GetRelativeLocation) {
                       .segments = {{.bank = 0, .address = 0x2000, .size = 1}}})
           .ok());
 
-  // A label and an offset, or a segment and offset before every label; and
-  // the address in no module, or in one whose name isn't printable.
+  // A label and an offset, or a segment and offset before every label; and the
+  // address in no module, or in one whose name isn't printable.
   EXPECT_EQ(GetRelativeLocation(debugger, {0, 0x1012}),
             DebugLocation(DebugLabel{
                 .module = "OZOS.SYS", .label = "MAIN", .offset = 2}));

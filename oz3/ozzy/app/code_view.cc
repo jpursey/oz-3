@@ -216,7 +216,7 @@ void CodeView::ClearSource() {
   module_name_.clear();
   map_ = nullptr;
   file_ = -1;
-  line_code_.clear();
+  line_code_ = {};
   line_code_stamp_ = -1;
 }
 
@@ -255,13 +255,6 @@ absl::Span<const std::string> CodeView::GetLines() const {
     return {};
   }
   return source_files_->GetLines(map_->GetFile(file_));
-}
-
-absl::Span<const DebugCode> CodeView::GetLineCode(int line) const {
-  if (line < 0 || line >= static_cast<int>(line_code_.size())) {
-    return {};
-  }
-  return line_code_[line];
 }
 
 //------------------------------------------------------------------------------
@@ -571,7 +564,7 @@ void CodeView::LayOutSource(TextContent& content) const {
   const int count = std::min(rows, static_cast<int>(lines.size()) - top);
   for (int row = 0; row < count; ++row) {
     const int line = top + row;
-    const absl::Span<const DebugCode> code = GetLineCode(line);
+    const absl::Span<const DebugCode> code = line_code_.GetLine(line);
     std::string text = GetMarks(code);
     if (const DebugCode* const starts = FindStart(code); starts != nullptr) {
       absl::StrAppendFormat(&text, "%04X ", starts->address.address);
