@@ -319,8 +319,8 @@ std::optional<ViewArea> ViewSet::GetFocusArea() const {
 const View* ViewSet::GetKeyFocus() const { return FindKeyFocus(); }
 
 View* ViewSet::FindKeyFocus() const {
-  if (focus_ == nullptr ||
-      !IsGivenKeys(*focus_, entries_[FindIndex(focus_)].placement.area)) {
+  const std::optional<ViewArea> area = GetFocusArea();
+  if (!area.has_value() || !IsGivenKeys(*focus_, *area)) {
     return nullptr;
   }
   return focus_;
