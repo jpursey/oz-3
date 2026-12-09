@@ -25,6 +25,9 @@
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
+#include "oz3/ozzy/ui/view.h"
+#include "oz3/ozzy/ui/view_set.h"
+#include "oz3/ozzy/ui/view_testing.h"
 #include "oz3/program/program_map.h"
 #include "oz3/program/program_map_file.h"
 
@@ -397,6 +400,74 @@ TEST_F(DebugCommandsTest, ModuleMapErrors) {
   // The boot ROM's map is built in.
   EXPECT_THAT(RunError("module map \"<BOOTROM>\" \"mem:/two.oz3m\""),
               HasSubstr("built in"));
+}
+
+//==============================================================================
+// mem
+//==============================================================================
+
+// Tests of `mem`, whose memory view shows the processor as if it were
+// stopped once ShowStop is called.
+class MemCommandTest : public DebugCommandsTest {
+ protected:
+  // Gives the debugger's views the processor, as a stop does, and opens the
+  // panel.
+  void ShowStop() {
+    debugger_views_.Show(debugger(), host_->GetOzzy()->GetProcessor(), 0);
+    panel_.SetOpen(true);
+  }
+
+  // Returns the memory view's first row, at 8 columns, if it is drawn, or
+  // "<not drawn>".
+  std::string GetMemoryRow() {
+    for (const View* const view : panel_.GetViews()->GetDrawn()) {
+      if (view->GetName() == "memory") {
+        panel_.GetViews()->Update();
+        return GetRowText(view->GetText({.columns = 8, .rows = 1}), 0);
+      }
+    }
+    return "<not drawn>";
+  }
+};
+
+TEST_F(MemCommandTest, ThereWhileTheOzzyIsOn) {
+  EXPECT_TRUE(HasCommand("mem"));
+  Run("off");
+  states_->Update(absl::ZeroDuration());
+  EXPECT_FALSE(HasCommand("mem"));
+}
+
+TEST_F(MemCommandTest, NeedsAStop) {
+  // It says so before it reads the location.
+  constexpr std::string_view kError =
+      "The memory view needs a stop: the Ozzy isn't stopped.";
+  EXPECT_EQ(RunError("mem 1:1000"), kError);
+  EXPECT_EQ(RunError("mem [NOWHERE]"), kError);
+  EXPECT_EQ(GetMemoryRow(), "<not drawn>");
+}
+
+TEST_F(MemCommandTest, ShowsTheMemoryAndSelectsItsTab) {
+  ShowStop();
+  EXPECT_EQ(Run("mem 1:1000"), "");
+  EXPECT_EQ(GetMemoryRow(), "1:1000  ");
+  EXPECT_EQ(panel_.GetViews()->GetSelectedTab(ViewArea::kBottom), "Memory");
+
+  // A location in a module, read as typed, and no log shown.
+  EXPECT_EQ(Run(R"(mem "b"[0:4])"), "");
+  EXPECT_EQ(GetMemoryRow(), "1:2004  ");
+  EXPECT_FALSE(panel_.GetViews()->IsShown(panel_.GetLog()));
+}
+
+TEST_F(MemCommandTest, Errors) {
+  ShowStop();
+  EXPECT_EQ(RunError("mem [NOWHERE]"), "No module has [NOWHERE].");
+  EXPECT_THAT(RunError("mem 10:0"), HasSubstr("bank"));
+  EXPECT_THAT(RunError("mem ["), HasSubstr("[ isn't a location: "));
+
+  // A location in several places fails as `bp toggle`'s does.
+  const std::string several = RunError("mem [LOOP]");
+  EXPECT_THAT(several, StartsWith("[LOOP] is in several places: "));
+  EXPECT_EQ(several, RunError("bp toggle [LOOP]"));
 }
 
 }  // namespace

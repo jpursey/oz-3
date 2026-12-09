@@ -29,6 +29,7 @@ namespace {
 
 using ::testing::Each;
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
 // The time of an update, at about 60 frames a second.
@@ -59,6 +60,16 @@ class BreakStateTest : public AppStateTest {
     Enter<OnState>();
     states_->Update(kFrameTime);
     ASSERT_TRUE(IsActive<BreakState>());
+  }
+
+  // Returns the view named `name`, or null if it isn't in the panel.
+  const View* FindView(std::string_view name) {
+    for (const View* const view : panel_.GetViews()->GetViews()) {
+      if (view->GetName() == name) {
+        return view;
+      }
+    }
+    return nullptr;
   }
 
   // Returns the drawn view named `name`, or null if none is drawn.
@@ -413,6 +424,94 @@ TEST_F(BreakStateTest, OffLeavesBreakState) {
   EXPECT_FALSE(HasCommand("continue"));
   EXPECT_FALSE(HasCommand("break"));
   EXPECT_THAT(status_part_.text, IsEmpty());
+}
+
+//------------------------------------------------------------------------------
+// The memory view
+//------------------------------------------------------------------------------
+
+TEST_F(BreakStateTest, StopDrawsTheMemoryWithTheDebuggerTakingNoFocus) {
+  // With the log hidden, the memory's is the bottom's only tab.
+  CreateStates();
+  StopAtFirstBreak();
+  EXPECT_NE(FindDrawnView("memory"), nullptr);
+  EXPECT_EQ(GetFocus(), "prompt");
+}
+
+TEST_F(BreakStateTest, MemoryIsFaintAndTakesNoKeysWhileTheOzzyRuns) {
+  CreateStates();
+  StopAtFirstBreak();
+  Run("mem 0:1000");
+  ViewSet* const views = panel_.GetViews();
+  const View* const memory = FindDrawnView("memory");
+  ASSERT_NE(memory, nullptr);
+  views->Update();
+  const std::string row =
+      GetRowText(memory->GetText({.columns = 8, .rows = 1}), 0);
+  Run("continue");
+  states_->Update(kFrameTime);
+  ASSERT_TRUE(IsActive<RunState>());
+  panel_.SetOpen(true);
+  views->Update();
+  ASSERT_EQ(FindDrawnView("memory"), memory);
+  const TextContent& text = memory->GetText({.columns = 8, .rows = 1});
+  EXPECT_EQ(GetRowText(text, 0), row);
+  EXPECT_THAT(GetRowAttributes(text, 0), Each(kTextFaint));
+
+  // F6 passes over it.
+  for (int i = 0; i < 4; ++i) {
+    views->FocusNext(/*backward=*/false);
+    EXPECT_NE(views->GetFocus(), memory);
+  }
+}
+
+TEST_F(BreakStateTest, MemorySaysThereIsNoStopAfterARestart) {
+  CreateStates();
+  StopAtFirstBreak();
+  Run("mem 0:1000");
+  Run("restart");
+  states_->Update(kFrameTime);
+  const View* const memory = FindDrawnView("memory");
+  ASSERT_NE(memory, nullptr);
+  panel_.GetViews()->Update();
+  EXPECT_EQ(GetRowText(memory->GetText({.columns = 23, .rows = 1}), 0),
+            "The Ozzy isn't stopped.");
+}
+
+TEST_F(BreakStateTest, MemoryHiddenByViewStaysHiddenThroughStopsAndDebug) {
+  // `view` hides it while the debugger is closed, for when it opens.
+  CreateStates();
+  LoadAtFirstPowerOn(kStateTestBreakThenCall);
+  Enter<OnState>();
+  panel_.SetOpen(true);
+  Run("view memory");
+  EXPECT_FALSE(panel_.GetViews()->IsShown(FindView("memory")));
+  states_->Update(kFrameTime);
+  ASSERT_TRUE(IsActive<BreakState>());
+  EXPECT_EQ(FindDrawnView("memory"), nullptr);
+
+  // It stays hidden through closing and opening the debugger, and later stops.
+  Run("debug");
+  Run("debug");
+  Run("step");
+  states_->Update(kFrameTime);
+  ASSERT_TRUE(IsActive<BreakState>());
+  EXPECT_EQ(FindDrawnView("memory"), nullptr);
+
+  // `view` shows it again, at a stop.
+  Run("view memory");
+  EXPECT_NE(FindDrawnView("memory"), nullptr);
+
+  // Shown while the log's tab is selected, it is in its own tab, so it isn't
+  // drawn until that is selected.
+  Run("view memory");
+  Run("view log");
+  Run("debug");
+  Run("view memory");
+  Run("debug");
+  EXPECT_TRUE(panel_.GetViews()->IsShown(FindView("memory")));
+  EXPECT_EQ(FindDrawnView("memory"), nullptr);
+  EXPECT_NE(FindDrawnView("log"), nullptr);
 }
 
 }  // namespace

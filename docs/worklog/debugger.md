@@ -315,9 +315,9 @@ set it, all shown at first, and opening or closing it changes no view's own
 shown state, no area, no tab, and no focus. Its views:
 - **Left:** the modules, to find code by.
 - **Right:** a `Debug` tab of the code, above the registers.
-- **Bottom:** the memory. In the full layout, it and the log are tabs of their
-  own (`Log` and `Memory`), as the bottom is short. In the between layout,
-  they are side by side in one tab, as the bottom is narrow but taller.
+- **Bottom:** the memory, in a `Memory` tab of its own beside the log's, in
+  both layouts, as the bottom is short in the full layout and narrow in the
+  between layout.
 
 ```
  Layout 1 (full)
@@ -339,9 +339,9 @@ shown state, no area, no tab, and no focus. Its views:
  │▾ <BOOTROM> 0     │ machine                       │→ 0042 LOOP: LD R0, .. │
  │▾ OZOS.SYS 2      │                               │  0043       ADD R0,.. │
  │    kernel.oza    │                               │● 0044       JP NZ, .. │
- │    memory.oza    ├────────────────────┬──────────┼───────────────────────┤
- │                  │0:1200  0048 0065.. │ log      │R0 0000  R1 1200  ...  │
- └──────────────────┴────────────────────┴──────────┴───────────────────────┘
+ │    memory.oza    ├─ Log ─ Memory ────────────────┼───────────────────────┤
+ │                  │0:1200  0048 0065 006C 006C 006│R0 0000  R1 1200  ...  │
+ └──────────────────┴───────────────────────────────┴───────────────────────┘
  > _
 ```
 
@@ -385,7 +385,8 @@ leaves out.
   so the layout doesn't jump and the last values stay readable. Before the
   first stop, and once a restart or power off ends the Ozzy, the registers
   show `????` for every value, faint, saying the core is `running` or `off`,
-  and the memory view says so in one line (`The Ozzy isn't stopped.`).
+  and the memory view says so in one line (`The Ozzy isn't stopped.`), faint,
+  and starts again from 0:0000 for the next Ozzy.
 - **Memory** (bottom): 8 words a row, each row its address, the words in
   hexadecimal, and the words' bytes as characters, low byte first, as packed
   strings are, with a faint `.` for a byte that isn't printable ASCII. So a
@@ -1149,13 +1150,11 @@ What follows from it:
   switch` read, and `MemoryView` the address of its first row.
 - **Placing them:** the modules view is on the left; the code and registers
   views in a `Debug` tab on the right; and the memory view on the bottom, in a
-  `Memory` tab of its own in the full layout, or in the log's tab beside it in
-  the between layout. A `ViewPlacement` may name another placement for the
-  between layout, which the view set uses while that is the layout, so
-  nothing places a view again when the layout changes.
+  `Memory` tab of its own in both layouts, as the log is too narrow beside it
+  in the between layout.
 - `break`, `bp`, `module`, `code`, and `mem` are registered by `OnState`,
-  while the Ozzy is on (`bp` and `module` as `DebugCommands`, which it
-  creates), as they only read the debugger (`mem` says it needs a stop while
+  while the Ozzy is on (`bp`, `module`, and `mem` as `DebugCommands`, which
+  it creates), as they only read the debugger (`mem` says it needs a stop while
   the Ozzy runs); `debug` by `DebuggerViews`, for the app's life; and the
   others by `BreakState`, only in break mode.
 
@@ -1681,29 +1680,28 @@ Depends on: CL24.
   with only the view's own Update between); and its address kept through
   stops.
 
-### CL14 [ ] ozzy/app, manual: The memory view
+### CL14 [x] ozzy/app, manual: The memory view in the debugger
 
-Depends on: CL12.
+Depends on: CL12, CL25.
 
-- `MemoryView`, reading the `DebugTarget`, and added by `DebuggerViews` on
-  the bottom, with its keys, `mem`, which `OnState` registers, and a
-  `ViewPlacement`'s placement for the between layout. As the registers view
-  does, it is live only at a stop, keeps the last stop's rows faint while
-  the Ozzy runs, and says it has no stop before one and once the Ozzy is
-  gone. Its keys and `mem` work only at a stop, and `mem` says so otherwise.
-  It may be split as CL24 and CL12 were: the view and its tests first, then
-  its wiring.
-- Manual: the memory view, in the Debugging section.
+- `DebuggerViews` adds CL25's memory view on the bottom, in its own `Memory`
+  tab in both layouts, shown at first as the debugger's views are; and
+  `ShowMemory`, which `mem` calls. `mem`, one of `DebugCommands` beside `bp`
+  and `module`, moves the view at a stop, opening the debugger and showing the
+  view and its tab, and says it needs a stop otherwise. Its location is held
+  to one address by the member `bp toggle` and `bp switch` use, so the error
+  is the same text.
+- Manual: the memory view and `mem`, in the Debugging section.
 
 **Verify**
 - Standard checks.
-- Unit tests, with `view_testing.h`: the memory view's text at a stop, with
-  memory across a module's end, labels, and words of single and packed
-  characters; scrolling by rows, pages, memory pages, and banks, and Home;
-  `mem` moving it and selecting its tab, and saying it needs a stop while the
-  Ozzy runs; faint and taking no keys while the Ozzy runs; the view in its
-  own tab in the full layout and beside the log in the between layout,
-  following layout changes.
+- Unit tests: the memory view on the bottom, in its own tab in both layouts,
+  shown at first, and kept hidden by `view` through stops and `debug`; `mem`
+  at a stop moving it and selecting its tab without showing the log, with an
+  absolute and a relative location, and its errors; `mem` saying it needs a
+  stop while the Ozzy runs, with the view faint and passed over by F6; the
+  view saying it has no stop after a restart; `view memory` with the debugger
+  closed and open; and `mem` only while the Ozzy is on.
 - By hand: the memory view in `ozzyterm`'s layouts (left for the user).
 
 ### CL15 [ ] ozzy/app, manual: The modules view

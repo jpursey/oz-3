@@ -16,6 +16,7 @@ DebuggerViews::DebuggerViews(ViewSet* views, CommandRegistry* commands)
     : views_(views) {
   AddView(&registers_view_,
           {.area = ViewArea::kRight, .tab = "Debug", .order = 1});
+  AddView(&memory_view_, {.area = ViewArea::kBottom, .tab = "Memory"});
   debug_registration_ =
       commands->Register(std::make_unique<CommandDef>(CommandDef{
           .name = "debug",
@@ -60,6 +61,24 @@ void DebuggerViews::SetOff() {
   for (View* const view : added_views_) {
     view->Update();
   }
+}
+
+absl::Status DebuggerViews::ValidateMemoryStop() const {
+  if (target_.GetState() != DebugTarget::State::kStopped) {
+    return absl::FailedPreconditionError(
+        "The memory view needs a stop: the Ozzy isn't stopped.");
+  }
+  return absl::OkStatus();
+}
+
+absl::Status DebuggerViews::ShowMemory(DebugAddress address) {
+  if (absl::Status status = ValidateMemoryStop(); !status.ok()) {
+    return status;
+  }
+  memory_view_.MoveTo(address);
+  SetOpen(true);
+  views_->Reveal(&memory_view_);
+  return absl::OkStatus();
 }
 
 absl::StatusOr<std::string> DebuggerViews::RunDebug(const CommandArgs&) {

@@ -14,6 +14,7 @@
 #include "absl/status/statusor.h"
 #include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debugger.h"
+#include "oz3/ozzy/app/debugger_views.h"
 #include "oz3/ozzy/app/ozzy_host.h"
 #include "oz3/ozzy/ui/command_registry.h"
 
@@ -23,14 +24,15 @@ namespace oz3 {
 // DebugCommands
 //==============================================================================
 
-// The commands of a host's debugger, `bp` for its breakpoints and `module` for
-// its modules, registered while this lives. Its owner keeps it while the
-// host's Ozzy is on.
+// The commands of a host's debugger, `bp` for its breakpoints, `module` for
+// its modules, and `mem` for the memory view, registered while this lives. Its
+// owner keeps it while the host's Ozzy is on.
 class DebugCommands final {
  public:
   // Registers the commands in `commands`. The host's Ozzy must be on, and
-  // `host` and `commands` must outlive this.
-  DebugCommands(OzzyHost* host, CommandRegistry* commands);
+  // `host`, `debugger_views`, and `commands` must outlive this.
+  DebugCommands(OzzyHost* host, DebuggerViews* debugger_views,
+                CommandRegistry* commands);
 
   DebugCommands(const DebugCommands&) = delete;
   DebugCommands& operator=(const DebugCommands&) = delete;
@@ -44,6 +46,12 @@ class DebugCommands final {
   // Returns the location the command's `where` argument writes, or the error
   // for the user.
   absl::StatusOr<DebugLocation> GetLocation(const CommandArgs& args) const;
+
+  // Validates that `location` is at one address at most, and returns it, or
+  // none if it is in no module. Returns the error for the user if it isn't
+  // valid, or is in several places, listing them.
+  absl::StatusOr<std::optional<DebugAddress>> ValidateOneAddress(
+      const DebugLocation& location) const;
 
   // Returns the ids of the breakpoints at the one address `location` is at,
   // however they were written, or if it is in no module, those written as it
@@ -85,8 +93,10 @@ class DebugCommands final {
   absl::StatusOr<std::string> RunModule(const CommandArgs& args);
   absl::StatusOr<std::string> RunModuleList();
   absl::StatusOr<std::string> RunModuleMap(const CommandArgs& args);
+  absl::StatusOr<std::string> RunMem(const CommandArgs& args);
 
   OzzyHost* const host_;
+  DebuggerViews* const debugger_views_;
   Debugger* const debugger_;
   std::vector<CommandRegistration> registrations_;
 };

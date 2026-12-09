@@ -142,8 +142,11 @@ std::string DescribeSegment(const DebugSegment& segment) {
 // DebugCommands
 //==============================================================================
 
-DebugCommands::DebugCommands(OzzyHost* host, CommandRegistry* commands)
-    : host_(host), debugger_(host->GetDebugger()) {
+DebugCommands::DebugCommands(OzzyHost* host, DebuggerViews* debugger_views,
+                             CommandRegistry* commands)
+    : host_(host),
+      debugger_views_(debugger_views),
+      debugger_(host->GetDebugger()) {
   registrations_.push_back(commands->Register(std::make_unique<CommandDef>(
       CommandDef{.name = "bp",
                  .args = std::string(kBpArgs),
@@ -180,6 +183,18 @@ DebugCommands::DebugCommands(OzzyHost* host, CommandRegistry* commands)
                      "one loads. The name is written as in a location, and "
                      "the map as an image is.",
                  .run = std::bind_front(&DebugCommands::RunModule, this)})));
+  registrations_.push_back(commands->Register(std::make_unique<CommandDef>(
+      CommandDef{.name = "mem",
+                 .args = "$where=Text",
+                 .usage = "mem <location>",
+                 .summary = "Shows memory from a location in the memory view.",
+                 .description =
+                     "It needs a stop. While the view has focus, Up and Down "
+                     "scroll it a row, PageUp and PageDown a page, Ctrl+Up "
+                     "and Ctrl+Down a memory page (1000h words), Ctrl+Left "
+                     "and Ctrl+Right go to the previous and next bank, and "
+                     "Home goes back to the location.",
+                 .run = std::bind_front(&DebugCommands::RunMem, this)})));
 }
 
 //------------------------------------------------------------------------------
@@ -197,7 +212,7 @@ absl::StatusOr<DebugLocation> DebugCommands::GetLocation(
   return location;
 }
 
-absl::StatusOr<std::vector<int>> DebugCommands::FindBreakpointsAt(
+absl::StatusOr<std::optional<DebugAddress>> DebugCommands::ValidateOneAddress(
     const DebugLocation& location) const {
   absl::StatusOr<std::vector<DebugAddress>> addresses =
       debugger_->Resolve(location);
@@ -214,8 +229,21 @@ absl::StatusOr<std::vector<int>> DebugCommands::FindBreakpointsAt(
                       }),
         ". Name its module, or give an address."));
   }
-  if (addresses->size() == 1) {
-    return debugger_->FindBreakpoints(addresses->front());
+  if (addresses->empty()) {
+    return std::nullopt;
+  }
+  return addresses->front();
+}
+
+absl::StatusOr<std::vector<int>> DebugCommands::FindBreakpointsAt(
+    const DebugLocation& location) const {
+  absl::StatusOr<std::optional<DebugAddress>> address =
+      ValidateOneAddress(location);
+  if (!address.ok()) {
+    return address.status();
+  }
+  if (address->has_value()) {
+    return debugger_->FindBreakpoints(**address);
   }
 
   // A location in no module has only the pending breakpoints written as it is,
@@ -443,6 +471,31 @@ absl::StatusOr<std::string> DebugCommands::RunModuleMap(
   }
   return absl::StrCat("Modules named ", FormatModuleName(name),
                       " have the map ", path, ", now and whenever one loads.");
+}
+
+absl::StatusOr<std::string> DebugCommands::RunMem(const CommandArgs& args) {
+  if (absl::Status status = debugger_views_->ValidateMemoryStop();
+      !status.ok()) {
+    return status;
+  }
+  absl::StatusOr<DebugLocation> location = GetLocation(args);
+  if (!location.ok()) {
+    return location.status();
+  }
+  absl::StatusOr<std::optional<DebugAddress>> address =
+      ValidateOneAddress(*location);
+  if (!address.ok()) {
+    return address.status();
+  }
+  if (!address->has_value()) {
+    return CommandError(
+        absl::StrCat("No module has ", FormatLocation(*location), "."));
+  }
+  if (absl::Status status = debugger_views_->ShowMemory(**address);
+      !status.ok()) {
+    return status;
+  }
+  return std::string();
 }
 
 }  // namespace oz3

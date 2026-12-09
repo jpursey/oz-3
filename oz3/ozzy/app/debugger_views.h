@@ -9,10 +9,13 @@
 #include <string>
 #include <vector>
 
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "oz3/core/processor.h"
+#include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debugger.h"
 #include "oz3/ozzy/app/debug_target.h"
+#include "oz3/ozzy/app/memory_view.h"
 #include "oz3/ozzy/app/registers_view.h"
 #include "oz3/ozzy/ui/command_registry.h"
 #include "oz3/ozzy/ui/view.h"
@@ -55,6 +58,16 @@ class DebuggerViews final {
   // the Ozzy that was on.
   void SetOff();
 
+  // Validates that the views show a stop, which the memory view needs to move,
+  // returning an error for the user if not.
+  absl::Status ValidateMemoryStop() const;
+
+  // Shows memory from `address`, whose bank must be a memory bank's index, in
+  // the memory view, opening the group and showing the view and its tab, as
+  // `mem` does. Returns an error for the user, changing nothing, unless the
+  // views show a stop (see ValidateMemoryStop).
+  absl::Status ShowMemory(DebugAddress address);
+
  private:
   // Adds `view` to the view set at `placement`, shown and disabled.
   void AddView(View* view, ViewPlacement placement);
@@ -65,6 +78,7 @@ class DebuggerViews final {
   ViewSet* const views_;
   DebugTarget target_;
   RegistersView registers_view_{&target_};
+  MemoryView memory_view_{&target_};
   bool open_ = false;
 
   // The views, each in the set while this lives, and `debug`.
