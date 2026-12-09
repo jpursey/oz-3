@@ -211,7 +211,8 @@ void MemoryView::LayOutText(TextContent& content) const {
                 content.cells.begin() + row * content.size.columns);
   }
   if (state_ != DebugTarget::State::kStopped) {
-    // Faint, keeping the labeled words' underlines.
+    // Faint, keeping the attributes the lines have, such as a labeled word's
+    // underline.
     for (TextCell& cell : content.cells) {
       cell.attributes |= kTextFaint;
     }

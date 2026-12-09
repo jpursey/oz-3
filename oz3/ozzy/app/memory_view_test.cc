@@ -343,6 +343,7 @@ TEST_F(MemoryViewTest, WordsCharactersAndLabels) {
 TEST_F(MemoryViewTest, LabelsOnTheLastWord) {
   // From the word before the module, MAIN is the second word, and PACKED the
   // last.
+  ASSERT_GT(start_.address, 0);
   GetMem(start_.bank, start_.address - 1, 1)[0] = 0x3412;
   MemoryView view(&target_);
   ShowStopped(view);
