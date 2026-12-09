@@ -108,6 +108,16 @@ TEST(ProgramMapTest, CreateKeepsFilesAndSegmentsInOrder) {
   EXPECT_THAT(map->GetSegments(), ElementsAre("z", "y"));
 }
 
+TEST(ProgramMapTest, GetFileIsEmptyOutOfRange) {
+  absl::StatusOr<ProgramMap> map =
+      ProgramMap::Create({"b.oza", "a.oza"}, {"z", "y"}, {}, {}, {});
+  ASSERT_TRUE(map.ok()) << map.status();
+  EXPECT_EQ(map->GetFile(0), "b.oza");
+  EXPECT_EQ(map->GetFile(1), "a.oza");
+  EXPECT_EQ(map->GetFile(2), "");
+  EXPECT_EQ(map->GetFile(-1), "");
+}
+
 TEST(ProgramMapTest, CreateSorts) {
   MapParts parts;
   parts.statements = {

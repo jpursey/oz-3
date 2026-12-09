@@ -1630,6 +1630,30 @@ Depends on: CL4, CL8.
   files; an added file's lines returned for its path, ahead of a file of that
   path in the file system, and after `ForgetFiles`.
 
+### CL32 [x] program, debugger: Change stamps, and a map's file
+
+Depends on: CL20.
+
+- `Debugger::GetModulesStamp` and `GetBreakpointsStamp`, and
+  `SourceFiles::GetStamp`: each changes whenever what it stamps does (a module
+  added, replaced, or removed, detaching included; a breakpoint added,
+  removed, enabled or disabled, or resolved to other addresses; a file added,
+  or files that were read forgotten), and never on a call that changes
+  nothing. A view that reads them keeps the stamps it last read, and reads
+  them again only when one differs, so a frame in which nothing changed costs
+  it a few compares. Two stamps on the debugger, as a breakpoint change needs
+  only the code view's marks read again, not its modules and source.
+- `ProgramMap::GetFile(file)`: a source file's path, or empty if the map has
+  no such file, so callers need no range check of their own.
+
+**Verify**
+- Standard checks.
+- Unit tests: each stamp changes on each kind of change, and not on a call
+  that changes nothing (a module that fails to add or isn't there to remove,
+  a breakpoint enabled that is enabled or a module that resolves none, a
+  breakpoint that isn't there, forgetting no files read); `GetFile` in range
+  and out of it.
+
 ### CL13 [ ] ozzy/app, manual: The code view
 
 Depends on: CL12, CL16, CL20.
