@@ -645,6 +645,7 @@ void CodeView::LayOutDisassembly(TextContent& content) const {
 
   for (int row = 0; row < count; ++row) {
     const DebugInstruction& instruction = instructions[row];
+
     // An instruction that passes the end of its bank wraps to its start.
     const int bank_words = kMemoryBankMaxSize - instruction.address.address;
     const DebugCode code[] = {

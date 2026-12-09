@@ -111,8 +111,7 @@ class CodeView final : public View {
   void ClearDisassembly();
 
   // Shows the disassembly at `address`, selecting it, if the target is
-  // stopped.
-  // Returns whether it does.
+  // stopped. Returns whether it does.
   bool ShowDisassembly(DebugAddress address);
 
   // Returns the source line the word at `address` is in, if its module has a
