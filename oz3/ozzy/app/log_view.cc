@@ -44,8 +44,6 @@ void LogView::AddLines(std::string_view text) {
   Changed();
 }
 
-bool LogView::TakesKeys() const { return true; }
-
 bool LogView::HandleKey(uint16_t key) {
   // Keys scroll the log as it was last laid out, which is what was shown.
   const TextSize size = GetLaidOutSize();
