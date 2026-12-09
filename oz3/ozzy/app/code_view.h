@@ -128,8 +128,7 @@ class CodeView final : public View {
   void ClearDisassembly();
 
   // Shows the disassembly at `address`, selecting it, if the target is
-  // stopped.
-  // Returns whether it does.
+  // stopped. Returns whether it does.
   bool ShowDisassembly(DebugAddress address);
 
   // Returns the source line the word at `address` is in, if its module has a
@@ -139,6 +138,10 @@ class CodeView final : public View {
   // Returns the lines of the file shown, or none if it shows no source or the
   // file doesn't read.
   absl::Span<const std::string> GetLines() const;
+
+  // Reads the code each line of the file shown wrote, unless it was read for
+  // that file since the modules last changed.
+  void ReadLineCode();
 
   // Returns the code line `line` of the file shown wrote, or none.
   absl::Span<const DebugCode> GetLineCode(int line) const;
@@ -239,7 +242,8 @@ class CodeView final : public View {
   // was shown, which is kept so the view stays valid if the module is removed
   // or given another map, until Update reads it. Then the file, the selected
   // and top lines, and the code each line wrote (Debugger::GetLineRanges),
-  // which is read again when the modules change.
+  // with the modules stamp it was read at, as it is read again only when the
+  // modules change, or another file is shown.
   int module_ = -1;
   std::string module_name_;
   std::shared_ptr<const ProgramMap> map_;
@@ -247,6 +251,7 @@ class CodeView final : public View {
   int selected_line_ = 0;
   int top_line_ = 0;
   std::vector<std::vector<DebugCode>> line_code_;
+  int64_t line_code_stamp_ = -1;
 
   // In disassembly, or without source, the address shown. In disassembly, the
   // top instruction too, and the instructions last read, at a stop, which are
