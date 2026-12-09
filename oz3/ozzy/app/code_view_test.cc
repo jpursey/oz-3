@@ -581,10 +581,17 @@ TEST_F(CodeViewTest, FileThatNoLongerReads) {
                                      _, _, _));
 }
 
-TEST_F(CodeViewTest, NoKeysWithNothingShown) {
+TEST_F(CodeViewTest, KeysDoNothingWithNothingShown) {
+  // It takes keys whatever it shows, so focus finds it in the same place.
   Start();
-  EXPECT_FALSE(view_->TakesKeys());
-  EXPECT_FALSE(view_->HandleKey(kKeyDown));
+  EXPECT_TRUE(view_->TakesKeys());
+  constexpr uint16_t kKeys[] = {
+      kKeyUp,   kKeyDown,           kKeyPageDown,
+      kKeyHome, kKeyEnd | kKeyCtrl, kKeyRight | kKeyCtrl,
+      kKeyTab};
+  for (const uint16_t key : kKeys) {
+    EXPECT_FALSE(view_->HandleKey(key)) << key;
+  }
   EXPECT_EQ(view_->GetSelectedLocation().status().message(),
             "The code view shows no code.");
 }
@@ -710,8 +717,10 @@ TEST_F(CodeViewTest, KeysWhileTheOzzyRuns) {
   ShowEndStop();
 
   // Source moves and changes files, but has no next instruction to go to,
-  // and no disassembly to switch to.
-  Type({kKeyDown, kKeyHome, kKeyTab});
+  // and no disassembly to switch to, so those keys do nothing.
+  Type({kKeyDown});
+  EXPECT_FALSE(view_->HandleKey(kKeyHome));
+  EXPECT_FALSE(view_->HandleKey(kKeyTab));
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":4]");
   Type({kKeyRight | kKeyCtrl});
   EXPECT_THAT(GetText(), Contains("\"TEST\" lib.oza"));
@@ -721,7 +730,7 @@ TEST_F(CodeViewTest, KeysWhileTheOzzyRuns) {
   Type({kKeyHome, kKeyTab});
   ShowEndStop();
   GetText();
-  EXPECT_TRUE(view_->HandleKey(kKeyDown));
+  EXPECT_FALSE(view_->HandleKey(kKeyDown));
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[MAIN]");
   EXPECT_TRUE(view_->HandleKey(kKeyTab));
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":3]");
@@ -734,9 +743,10 @@ TEST_F(CodeViewTest, KeysBeforeAStopAndOff) {
   Type({kKeyDown});
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":4]");
 
-  // Off, it shows nothing, so it takes no keys and has no line.
+  // Off, it shows nothing, so keys do nothing and it has no line.
   ShowOff();
-  EXPECT_FALSE(view_->TakesKeys());
+  EXPECT_TRUE(view_->TakesKeys());
+  EXPECT_FALSE(view_->HandleKey(kKeyDown));
   EXPECT_EQ(view_->GetSelectedLocation().status().message(),
             "The code view shows no code.");
 }
@@ -751,6 +761,15 @@ TEST_F(CodeViewTest, RestartDropsWhereTheViewWasScrolled) {
   ShowRunning();
   ShowStopped();
   EXPECT_EQ(GetText(), stopped);
+}
+
+TEST_F(CodeViewTest, TabKeepsDisassemblyWithNoSourceWhileTheOzzyRuns) {
+  Start(/*with_map=*/false);
+  RunTo("\"TEST\"[0:1]");
+  const std::vector<std::string> stopped = GetText();
+  ShowEndStop();
+  EXPECT_FALSE(view_->HandleKey(kKeyTab));
+  EXPECT_EQ(GetText().front(), stopped.front());
 }
 
 TEST_F(CodeViewTest, KeysOnCodeWithNoSource) {

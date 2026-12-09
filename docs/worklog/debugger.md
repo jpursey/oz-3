@@ -1716,10 +1716,13 @@ Depends on: CL27.
 Depends on: CL28.
 
 - The code view's keys: Up and Down, Page Up and Page Down, Ctrl+Home and
-  Ctrl+End, Home, Ctrl+Left and Ctrl+Right, and Tab. Source moves whether or
-  not the Ozzy is stopped; disassembly moves only at a stop, and Home and
-  switching to disassembly need one. Code with no source is disassembled at
-  a stop to move through.
+  Ctrl+End, Home, Ctrl+Left and Ctrl+Right, and Tab. Source moves whether or not
+  the Ozzy is stopped; disassembly moves only at a stop, and Home and switching
+  to disassembly need one. Code with no source is disassembled at a stop to move
+  through. The view always takes keys, so focus finds it in the same place
+  whatever the Ozzy is doing, and a key with nothing to act on (nothing shown,
+  disassembly or Home while the Ozzy runs, Tab with nothing to switch to) does
+  nothing.
 - `GetSelectedLocation`: the selected line as a location, for `bp toggle` and
   `bp switch` (CL17), as relative as the view can write it, with its module's
   name: the source line (its file named by as much of its path as names it
