@@ -200,20 +200,30 @@ void ResolveInModule(const DebugLocation& location, const DebugModule& module,
       location);
 }
 
+// Returns `count` segments as text: "1 segment" or "2 segments".
+std::string CountSegments(int64_t count) {
+  if (count == 1) {
+    return "1 segment";
+  }
+  return absl::StrCat(count, " segments");
+}
+
 }  // namespace
 
 absl::Status ValidateModuleMap(const ProgramMap& map,
                                absl::Span<const DebugSegment> segments) {
   if (map.GetSegments().size() != segments.size()) {
     return absl::InvalidArgumentError(
-        absl::StrCat("the map has ", map.GetSegments().size(),
-                     " segments, but the module has ", segments.size()));
+        absl::StrCat("the map has ", CountSegments(map.GetSegments().size()),
+                     ", but the module has ", CountSegments(segments.size())));
   }
   for (const ProgramMap::Statement& statement : map.GetStatements()) {
-    if (statement.offset + statement.size > segments[statement.segment].size) {
+    const int size = segments[statement.segment].size;
+    if (statement.offset + statement.size > size) {
       return absl::InvalidArgumentError(absl::StrCat(
-          "the map's segment ", statement.segment, " is larger than the ",
-          segments[statement.segment].size, " words of the module's"));
+          "a statement of the map, at word ", statement.offset, " of segment ",
+          statement.segment, ", passes the end of the module's ", size,
+          " words there"));
     }
   }
   return absl::OkStatus();
