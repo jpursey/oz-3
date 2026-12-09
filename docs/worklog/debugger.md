@@ -1657,9 +1657,42 @@ Depends on: CL20.
   breakpoint that isn't there, forgetting no files read); `GetFile` in range
   and out of it.
 
+### CL35 [x] debugger: Line ranges, statement starts, and instruction steps
+
+Depends on: CL32.
+
+- `Debugger::GetLineRanges(module, file)`: the code each line of a module's
+  source file wrote, as `DebugCode` (an address, a size within its bank, and
+  whether a statement starts there), by line, which the code view keeps and
+  reads again only when the modules change.
+- `Debugger::FindStatementStart(address)`: where the statement that wrote a word
+  starts, the statement's own address even where it continues the one before it.
+  The word before an instruction's statement start is the one before it, so no
+  query of its own is needed for that.
+- `Debugger::StepInstructions(core, address, count)`: the address `count`
+  instructions on, as `Disassemble` reads them, from their forms' sizes alone,
+  with no text, so the code view steps through disassembly without disassembling
+  pages it doesn't show.
+- `GetLineRanges` shares the segment arithmetic `Resolve` uses
+  (`GetSegmentAddress`), whose results stay in their segments, as `AddModule`
+  now refuses a module whose map's statements pass the end of a segment; and
+  `StepInstructions` shares `Disassemble`'s checks and its rule that a word that
+  is no instruction is one word long.
+
+**Verify**
+- Standard checks.
+- Unit tests: a statement's start from a word partway through it and in a
+  statement that continues another, and none where no statement wrote the word
+  or no module or map holds it; each line's code in a file and an included one,
+  a macro's continuing statements not starting, and none for a file or module
+  that isn't there; a module whose segment is smaller than its map's statements
+  refused; `DebugCode::Contains` at the end of a bank; stepping by instructions
+  of one and two words, past the end of a bank, over words that are no
+  instruction, and for a core with no syntax.
+
 ### CL27 [x] ozzy/app: The code view
 
-Depends on: CL20, CL24, CL32.
+Depends on: CL20, CL24, CL32, CL35.
 
 - `CodeView`, reading a `DebugTarget` for the Ozzy's state and the current core,
   and the host's `Debugger` (modules, maps, and breakpoints) and `SourceFiles`
@@ -1672,7 +1705,8 @@ Depends on: CL20, CL24, CL32.
   `ShowFile`), and selects it. Source whose module goes, or gets a new map, or
   whose file no longer reads, gives way to the next instruction, or to nothing.
   Off, it drops everything it shows at its own `Update`, as a restart powers the
-  Ozzy on again before the view set next updates it. It reads the modules, the
+  Ozzy on again before the view set next updates it. It keeps the code each
+  line wrote, from `Debugger::GetLineRanges` (CL35). It reads the modules, the
   source files, and the breakpoints again only when their stamps change (CL32),
   so a frame in which nothing did costs it a few compares. Source tabs stop
   every 4 cells. Nothing constructs it outside its tests until CL13.
@@ -1690,18 +1724,21 @@ Depends on: CL20, CL24, CL32.
 
 ### CL28 [x] ozzy/app: The code view's disassembly
 
-Depends on: CL27.
+Depends on: CL27, CL35.
 
-- The code view's disassembly, for code with no source, with the current
-  core's instruction set, an instruction a line, with its address and any
-  label there. It reads memory, so it is read only at a stop, and only when
-  the selection, the size, or the core changes, or at a new stop. As the Ozzy
-  runs on, it keeps the rows it last read, faint, and off, it gives way to
-  nothing. Code with no source while the Ozzy runs, before a stop or after,
-  is still one line saying so. A word partway through an instruction selects the instruction,
-  and decoding reaches the start of one known to be an instruction's (the
-  next, or a statement's), however the words before it decode. A module
-  change gives disassembly its source if it has some now.
+- The code view's disassembly, for code with no source, with the current core's
+  instruction set, an instruction a line, with its address and any label there.
+  It reads memory, so it is read only at a stop, and only when the selection,
+  the size, or the core changes, or at a new stop. As the Ozzy runs on, it keeps
+  the rows it last read, faint, and off, it gives way to nothing. Code with no
+  source while the Ozzy runs, before a stop or after, is still one line saying
+  so. A word partway through an instruction selects the instruction, and
+  decoding reaches the start of one known to be an instruction's (the next, or a
+  statement's, from `Debugger::FindStatementStart`, CL35), however the words
+  before it decode, stepping back a statement at a time and checking each step
+  from the instructions' sizes alone (`Debugger::StepInstructions`, CL35), so
+  only the rows shown are disassembled. A module change gives disassembly its
+  source if it has some now.
 
 **Verify**
 - Standard checks.
@@ -1715,13 +1752,15 @@ Depends on: CL27.
 
 ### CL29 [x] ozzy/app: The code view's keys
 
-Depends on: CL28.
+Depends on: CL28, CL35.
 
 - The code view's keys: Up and Down, Page Up and Page Down, Ctrl+Home and
   Ctrl+End, Home, Ctrl+Left and Ctrl+Right, and Tab. Source moves whether or not
   the Ozzy is stopped; disassembly moves only at a stop, and Home and switching
   to disassembly need one. Code with no source is disassembled at a stop to move
-  through. The view always takes keys, so focus finds it in the same place
+  through, stepping forward by the instructions' sizes alone
+  (`Debugger::StepInstructions`, CL35), so a key disassembles only the page it
+  shows. The view always takes keys, so focus finds it in the same place
   whatever the Ozzy is doing, and a key with nothing to act on (nothing shown,
   disassembly or Home while the Ozzy runs, Tab with nothing to switch to) does
   nothing.
@@ -1739,7 +1778,7 @@ Depends on: CL28.
   files; switching to disassembly and back; the keys while the Ozzy runs, before
   a stop and after one, and none off; the selected location at a source line, a
   label, and an address, in several places, and of a file named by part of its
-  path.
+  path, or by its whole path where no part of it names it alone.
 
 ### CL13 [x] ozzy/app, manual: The code view in the debugger
 
