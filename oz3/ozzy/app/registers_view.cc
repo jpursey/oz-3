@@ -137,11 +137,7 @@ void RegistersView::Show(Shown shown) {
 
 TextSize RegistersView::GetPreferredTextSize(TextSize max) const {
   const std::vector<std::string> lines = GetLines(max.columns >= kWideColumns);
-  int columns = 0;
-  for (const std::string& line : lines) {
-    columns = std::max(columns, GetTextCellCount(line));
-  }
-  return {.columns = std::min(max.columns, columns),
+  return {.columns = std::min(max.columns, kPreferredColumns),
           .rows = std::min(max.rows, static_cast<int>(lines.size()))};
 }
 
