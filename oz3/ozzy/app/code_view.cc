@@ -386,35 +386,37 @@ std::vector<DebugInstruction> CodeView::ReadInstructions(int rows) {
 
   // The top is kept while decoding from it reaches the selected instruction,
   // and otherwise steps back from it, a third of the rows at most, and less
-  // where decoding from there doesn't.
-  std::vector<DebugInstruction> instructions =
-      debugger->Disassemble(core, top_address_, rows);
-  if (Reaches(instructions, starts)) {
-    return instructions;
-  }
-  for (int steps = rows / 3; steps >= 0; --steps) {
-    DebugAddress top = selected_address_;
-    for (int step = 0; step < steps; ++step) {
-      top = GetPreviousAddress(top);
-    }
-    instructions = debugger->Disassemble(core, top, rows);
-    if (Reaches(instructions, starts)) {
-      top_address_ = top;
-      return instructions;
+  // where decoding from there doesn't, which is found from the instructions'
+  // sizes alone, so only the rows shown are disassembled.
+  if (!Reaches(top_address_, rows, starts)) {
+    top_address_ = selected_address_;
+    for (int steps = rows / 3; steps > 0; --steps) {
+      DebugAddress top = selected_address_;
+      for (int step = 0; step < steps; ++step) {
+        top = GetPreviousAddress(top);
+      }
+      if (Reaches(top, rows, starts)) {
+        top_address_ = top;
+        break;
+      }
     }
   }
-  top_address_ = selected_address_;
   return debugger->Disassemble(core, top_address_, rows);
 }
 
-bool CodeView::Reaches(absl::Span<const DebugInstruction> instructions,
-                       bool starts) const {
-  const DebugInstruction* const found =
-      FindInstruction(instructions, selected_address_);
-  if (found == nullptr) {
-    return false;
+bool CodeView::Reaches(DebugAddress top, int rows, bool starts) const {
+  const Debugger* const debugger = target_->GetDebugger();
+  const int core = target_->GetCore();
+  for (int row = 0; row < rows; ++row) {
+    const DebugAddress next = debugger->StepInstructions(core, top, 1);
+    if (top.bank == selected_address_.bank &&
+        static_cast<uint16_t>(selected_address_.address - top.address) <
+            static_cast<uint16_t>(next.address - top.address)) {
+      return !starts || top == selected_address_;
+    }
+    top = next;
   }
-  return !starts || found->address == selected_address_;
+  return false;
 }
 
 void CodeView::ReadBreakpoints() {

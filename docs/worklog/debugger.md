@@ -1733,8 +1733,10 @@ Depends on: CL27, CL35.
   so. A word partway through an instruction selects the instruction, and
   decoding reaches the start of one known to be an instruction's (the next, or a
   statement's, from `Debugger::FindStatementStart`, CL35), however the words
-  before it decode, stepping back a statement at a time. A module change gives
-  disassembly its source if it has some now.
+  before it decode, stepping back a statement at a time and checking each step
+  from the instructions' sizes alone (`Debugger::StepInstructions`, CL35), so
+  only the rows shown are disassembled. A module change gives disassembly its
+  source if it has some now.
 
 **Verify**
 - Standard checks.
