@@ -431,8 +431,9 @@ void CodeView::ReadDisassembly() {
   }
 
   // Memory doesn't change while stopped, so it is read again only for
-  // another selection, size, or core.
+  // another selection, top, size, or core.
   const DisassemblyRead read = {.selected = selected_address_,
+                                .top = top_address_,
                                 .rows = GetShownRows(),
                                 .core = target_->GetCore()};
   if (read_ == read) {
@@ -448,6 +449,7 @@ void CodeView::ReadDisassembly() {
     selected_address_ = selected->address;
     read_->selected = selected_address_;
   }
+  read_->top = top_address_;
   instructions_ = std::move(instructions);
 
   // The labels and the title's module are held, so a layout only writes them.
@@ -606,17 +608,14 @@ void CodeView::MoveSource(int lines, int scroll, int rows) {
 }
 
 void CodeView::MoveDisassembly(int lines, int scroll, int rows) {
-  if (content_ != Content::kDisassembly ||
-      target_->GetState() != DebugTarget::State::kStopped) {
-    return;
-  }
   DebugAddress top = StepAddress(top_address_, scroll);
   selected_address_ = StepAddress(selected_address_, lines);
 
   // The selected instruction is kept in view, at the top if it moved above
   // it, or at the bottom if below, the top moving on from where it was, so
-  // it stays where instructions start.
-  if (!Reaches(top, rows, /*starts=*/false)) {
+  // it stays where instructions start. It is kept as reading keeps it, so the
+  // read finds it already in place.
+  if (!Reaches(top, rows, SelectedStarts())) {
     if (lines > 0) {
       top = StepAddress(top, lines - scroll);
     } else {
@@ -625,7 +624,6 @@ void CodeView::MoveDisassembly(int lines, int scroll, int rows) {
   }
   top_address_ = top;
   ReadDisassembly();
-  Changed();
 }
 
 void CodeView::GoToEnd(bool end) {

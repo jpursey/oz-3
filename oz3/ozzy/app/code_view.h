@@ -115,6 +115,7 @@ class CodeView final : public View {
   // when one of these changes, or at the next stop.
   struct DisassemblyRead {
     DebugAddress selected;
+    DebugAddress top;
     int rows = 0;
     int core = 0;
 
