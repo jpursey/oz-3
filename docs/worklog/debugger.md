@@ -1946,11 +1946,11 @@ Depends on: CL30.
 
 - `DebuggerViews` owns CL30's modules view, and adds it on the left, in a
   `Modules` tab, shown at first as the debugger's views are. A stop neither
-  shows, hides, nor focuses it. Its Enter calls `DebuggerViews::ShowCode` for
-  a module's start, and a new sibling, `ShowFile(module, file)`, for a file's
-  start, which shows the code view and its tab where the file reads, opening
-  nothing, and leaves focus on the modules view, so several files can be
-  looked at in turn.
+  shows, hides, nor focuses it. Its Enter shows a module's start as
+  `DebuggerViews::ShowCode` does, and a file's start through a new sibling,
+  `ShowFile(module, file)`, which shows the code view and its tab where the
+  file reads, opening nothing. Either gives the code view focus, as the user
+  asked in review; `code`, which shares `ShowCode`, leaves focus where it is.
 - Manual: the view and its keys in the Debugging section, the left in the
   debugger's group, and `modules` in the panel's views and in `view`.
 
@@ -1958,8 +1958,9 @@ Depends on: CL30.
 - Standard checks.
 - Unit tests: the view on the left, shown at first, and not shown or focused
   by a stop; `ShowFile` showing a file with the code view and its tab, and
-  nothing for a file the module doesn't have; and, in the app, Enter on the
-  boot ROM's file and on its module at a stop, keeping focus on the modules.
+  nothing for a file the module doesn't have; Enter on a module and on a file
+  focusing the code view, and `code` not; and, in the app, Enter on the boot
+  ROM's file and on its module at a stop, each focusing the code view.
 - By hand: finding and stepping through the OS's files in `ozzyterm` (left for
   the user).
 
