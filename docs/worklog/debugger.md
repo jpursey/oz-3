@@ -422,10 +422,10 @@ debugger's commands stay grouped as more come.
 | `out`                                    | Shift+F11  | Runs until the current function returns (see below)                        |
 | `core <n>`                               |            | Makes core `n` the current core, which the views show and steps run        |
 | `bp set <location> [core <n> \| all]`    |            | Sets a breakpoint, on its module's cores, one core, or all                 |
-| `bp clear <n> \| all`                    |            | Clears a breakpoint, by its number, or all of them                         |
+| `bp clear <id> \| all`                   |            | Clears a breakpoint, by its id, or all of them                             |
 | `bp toggle [<location>]`                 | F9         | Sets a breakpoint, or clears those there: at a location, or the code view's selected line |
-| `bp enable <n> \| all`                   |            | Enables a breakpoint, or all of them                                       |
-| `bp disable <n> \| all`                  |            | Disables a breakpoint, or all of them, keeping it to enable again          |
+| `bp enable <id> \| all`                  |            | Enables a breakpoint, or all of them                                       |
+| `bp disable <id> \| all`                 |            | Disables a breakpoint, or all of them, keeping it to enable again          |
 | `bp switch [<location>]`                 | Ctrl+F9    | Disables the breakpoints there, or enables them if all are disabled        |
 | `bp list`                                |            | Lists the breakpoints, and whether each is set, pending, or disabled       |
 | `code <location>`                        |            | Shows a location in the code view: a file, a line, a label, or an address  |
@@ -623,8 +623,9 @@ The library has two parts, kept apart:
 - **Text:** functions any host's commands and views can share, which turn
   values to text and back: `ParseLocation` and `FormatLocation` (in the
   syntax above), `FormatAddress` (`"OZOS.SYS"[MAIN@LOOP+2]`, or `0:1234` outside
-  every module), and `FormatStops`. Commands themselves, with their names,
-  grammar, help, and hot keys, are the host's: in the Ozzy, `ozzy/app`'s.
+  every module), `DescribeAddress` (that, the absolute address, and the source
+  line), and `FormatStops`. Commands themselves, with their names, grammar,
+  help, and hot keys, are the host's: in the Ozzy, `ozzy/app`'s.
 
 ```
 // A physical address: a memory bank's index, and an address in it.
@@ -1430,24 +1431,42 @@ Depends on: CL8, CL19, CL21.
 - By hand: stopping and stepping through the boot ROM and the default loader in
   `ozzyterm` (left for the user, and said so in the PR).
 
-### CL16 [ ] ozzy/app, manual: Breakpoint and module commands
+### CL16 [x] debugger, ozzy/app, manual: Breakpoint commands
 
 Depends on: CL9.
 
 - `bp`'s sub-commands (`set`, `clear`, `toggle`, `enable`, `disable`, `switch`,
-  and `list`), and `module`'s (`list` and `map`). Without the code view yet,
-  `bp toggle` and `bp switch` need their location. A location in several
-  places fails a command that needs one, listing them. They are
-  `DebugCommands`, which `OnState` creates as it enters.
+  and `list`). Without the code view yet, `bp toggle` and `bp switch` need
+  their location. A location in several places fails a command that needs
+  one, listing them. They are `DebugCommands`, which `OnState` creates as it
+  enters.
+- `debugger`: `DescribeAddress` in `debug_text.h`, for the commands' text, so
+  `ozzy/app` keeps no copy of the library's.
 - Manual: the commands, in the Debugging section.
 
 **Verify**
 - Standard checks.
 - Unit tests, with the fake frontend: each sub-command, `bp toggle` setting and
   clearing, `bp switch` disabling and enabling, a location in several places,
-  and `module map` kept through a power cycle.
+  and `bp` while the Ozzy runs and while it is stopped.
 - By hand: setting breakpoints in the boot ROM and the default loader in
   `ozzyterm` (left for the user, and said so in the PR).
+
+### CL26 [ ] debugger, ozzy/app, manual: Module commands
+
+Depends on: CL16.
+
+- `module`'s sub-commands (`list` and `map`), in `DebugCommands`. `module map`
+  calls `OzzyHost::SetModuleMap`, and refuses the boot ROM, whose map is built
+  in.
+- `debugger`: `FormatModuleName` in `debug_text.h`, a name as a location
+  writes it.
+- Manual: the commands, in the Debugging section.
+
+**Verify**
+- Standard checks.
+- Unit tests, with the fake frontend: each sub-command, and `module map` kept
+  through a power cycle.
 
 ### CL10 [x] ozzy/ui, ozzy/app, ozzy/term, manual: Areas and tabs
 

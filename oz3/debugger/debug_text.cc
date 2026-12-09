@@ -239,26 +239,6 @@ void AppendLocation(const DebugSegmentOffset& location, std::string& text) {
   absl::StrAppendFormat(&text, "[%d:%X]", location.segment, location.offset);
 }
 
-// Returns `address` for the user: where it is in its module, if it is in one,
-// and the address ("\"OZOS.SYS\"[MAIN+2] (2:1012)"), and the source line that
-// wrote it, if its module's map says (", main.oza:12").
-std::string DescribeAddress(const Debugger& debugger, DebugAddress address) {
-  std::string text = FormatAddress(debugger, address);
-  const std::string absolute = FormatLocation(address);
-  if (text != absolute) {
-    absl::StrAppend(&text, " (", absolute, ")");
-  }
-  const std::optional<DebugAddressInfo> info = debugger.FindAddress(address);
-  if (!info.has_value() || info->statement == nullptr) {
-    return text;
-  }
-  const ProgramMap* const map = debugger.GetModule(info->module)->map.get();
-  const ProgramMap::Location& location = info->statement->location;
-  absl::StrAppend(&text, ", ", gb::RemoveFolder(map->GetFiles()[location.file]),
-                  ":", location.line + 1);
-  return text;
-}
-
 // Where a core is, as FormatCoreState writes it.
 enum class CorePhase {
   kIdle,
@@ -365,6 +345,23 @@ std::string FormatAddress(const Debugger& debugger, DebugAddress address) {
   return FormatLocation(DebugSegmentOffset{.module = module->name,
                                            .segment = info->segment,
                                            .offset = info->offset});
+}
+
+std::string DescribeAddress(const Debugger& debugger, DebugAddress address) {
+  std::string text = FormatAddress(debugger, address);
+  const std::string absolute = FormatLocation(address);
+  if (text != absolute) {
+    absl::StrAppend(&text, " (", absolute, ")");
+  }
+  const std::optional<DebugAddressInfo> info = debugger.FindAddress(address);
+  if (!info.has_value() || info->statement == nullptr) {
+    return text;
+  }
+  const ProgramMap* const map = debugger.GetModule(info->module)->map.get();
+  const ProgramMap::Location& location = info->statement->location;
+  absl::StrAppend(&text, ", ", gb::RemoveFolder(map->GetFiles()[location.file]),
+                  ":", location.line + 1);
+  return text;
 }
 
 std::string FormatStops(const DebugStops& stops) {

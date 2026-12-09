@@ -7,6 +7,7 @@ set(oz3_ozzy_app_SOURCE
   app_state_context.h
   break_state.cc break_state.h
   character_code_point.cc character_code_point.h
+  debug_commands.cc debug_commands.h
   debug_target.h
   debugger_views.cc debugger_views.h
   disk_commands.cc disk_commands.h
@@ -64,6 +65,7 @@ set(oz3_ozzy_app_TEST_SOURCE
   app_state_testing.h
   break_state_test.cc
   character_code_point_test.cc
+  debug_commands_test.cc
   debug_target_test.cc
   debugger_views_test.cc
   disk_commands_test.cc

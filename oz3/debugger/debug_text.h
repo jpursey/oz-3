@@ -52,6 +52,11 @@ std::string FormatLocation(const DebugLocation& location);
 // printable ASCII, is written as an absolute address (0:1200).
 std::string FormatAddress(const Debugger& debugger, DebugAddress address);
 
+// Returns `address` for the user: as FormatAddress writes it, then the
+// absolute address if that differs ("\"OZOS.SYS\"[MAIN+2] (2:1012)"), and the
+// source line that wrote it, if its module's map says (", main.oza:12").
+std::string DescribeAddress(const Debugger& debugger, DebugAddress address);
+
 // Returns why each core in `stops` stopped ("core 0 at breakpoint 2, core 2
 // stepped, core 3 at a break"), or empty if there are none.
 std::string FormatStops(const DebugStops& stops);
