@@ -45,7 +45,6 @@ class MemoryView final : public View {
   // Reads the target, a change only if what the view shows differs.
   void Update() override;
 
-  bool TakesKeys() const override;
   bool HandleKey(uint16_t key) override;
 
   // As wide as a row, and a third of the rows of `max`, and at least 3 rows,

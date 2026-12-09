@@ -201,13 +201,12 @@ TEST_F(MemoryViewTest, Properties) {
 }
 
 TEST_F(MemoryViewTest, OffSaysItIsntStopped) {
-  // Off, it says the Ozzy isn't stopped, faint, and takes no keys.
+  // Off, it says the Ozzy isn't stopped, faint, and its keys do nothing.
   MemoryView view(&target_);
   view.Update();
   EXPECT_THAT(GetText(view, 2), ElementsAre("The Ozzy isn't stopped.", ""));
   EXPECT_THAT(GetAttributes(view, {.columns = 23, .rows = 1}),
               Each(kTextFaint));
-  EXPECT_FALSE(view.TakesKeys());
   EXPECT_FALSE(view.HandleKey(kKeyDown));
   EXPECT_EQ(GetAddressText(view), "0:0000");
 }
@@ -218,7 +217,8 @@ TEST_F(MemoryViewTest, RunningBeforeAStopSaysItIsntStopped) {
   EXPECT_THAT(GetText(view, 1), ElementsAre("The Ozzy isn't stopped."));
   EXPECT_THAT(GetAttributes(view, {.columns = 23, .rows = 1}),
               Each(kTextFaint));
-  EXPECT_FALSE(view.TakesKeys());
+  EXPECT_FALSE(view.HandleKey(kKeyDown));
+  EXPECT_EQ(GetAddressText(view), "0:0000");
 }
 
 TEST_F(MemoryViewTest, OffAfterAStopDropsItAndStartsAgain) {
@@ -248,13 +248,14 @@ TEST_F(MemoryViewTest, MovedWhileOffShowsItAtTheNextStop) {
   EXPECT_THAT(GetText(view, 1)[0], StartsWith("1:2000  "));
 }
 
-TEST_F(MemoryViewTest, TakesKeysAsSoonAsTheOzzyStops) {
-  // Before the view's next Update, as focus may move to it then.
+TEST_F(MemoryViewTest, KeysWorkOnlyWhileTheOzzyIsStopped) {
+  // From the stop, before the view's next Update, until it ends.
   MemoryView view(&target_);
   target_.SetStopped(&debugger_, processor_, 0);
-  EXPECT_TRUE(view.TakesKeys());
+  EXPECT_TRUE(view.HandleKey(kKeyDown));
   target_.EndStop();
-  EXPECT_FALSE(view.TakesKeys());
+  EXPECT_FALSE(view.HandleKey(kKeyDown));
+  EXPECT_EQ(GetAddressText(view), "0:0008");
 }
 
 TEST_F(MemoryViewTest, LaidOutAtANewSizeAfterTheStopEndedKeepsItsLines) {
@@ -500,7 +501,7 @@ TEST_F(MemoryViewTest, RunningOnKeepsTheStopFaint) {
   in_set.Changed();
 
   // Running on, the lines stay as they were, faint, though memory changes, and
-  // it takes no keys.
+  // its keys do nothing.
   ShowEndStop(view);
   EXPECT_TRUE(in_set.Changed());
   GetMem(1, 0x2000, 1)[0] = 0x1234;
@@ -509,7 +510,6 @@ TEST_F(MemoryViewTest, RunningOnKeepsTheStopFaint) {
   EXPECT_EQ(GetText(view, 3), stopped);
   EXPECT_THAT(GetAttributes(view, {.columns = 80, .rows = 3}),
               Each(kTextFaint));
-  EXPECT_FALSE(view.TakesKeys());
   EXPECT_FALSE(view.HandleKey(kKeyDown));
   EXPECT_EQ(GetAddressText(view), "1:2000");
 
@@ -518,7 +518,7 @@ TEST_F(MemoryViewTest, RunningOnKeepsTheStopFaint) {
   EXPECT_TRUE(in_set.Changed());
   EXPECT_THAT(GetText(view, 1)[0], StartsWith("1:2000  1234 "));
   EXPECT_THAT(GetAttributes(view, {.columns = 8, .rows = 1}), Each(0));
-  EXPECT_TRUE(view.TakesKeys());
+  EXPECT_TRUE(view.HandleKey(kKeyDown));
 }
 
 TEST_F(MemoryViewTest, RunningOnBeforeItWasDrawnKeepsTheStop) {

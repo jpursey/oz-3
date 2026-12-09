@@ -423,6 +423,78 @@ TEST(ViewSetTest, FocusedViewThatTakesNoKeysKeepsFocus) {
   EXPECT_THAT(a.GetKeys(), ElementsAre('x'));
 }
 
+TEST(ViewSetTest, ViewInATabbedAreaHasFocusWhetherOrNotItTakesKeys) {
+  ViewSet views;
+  TestView main("main");
+  TestView header("header", ViewArea::kHeader, ViewInput::kFocused,
+                  /*takes_keys=*/false);
+  TestView left("left", ViewArea::kLeft, ViewInput::kFocused,
+                /*takes_keys=*/false);
+  TestView right("right", ViewArea::kRight, ViewInput::kFocused,
+                 /*takes_keys=*/false);
+  TestView log("log", ViewArea::kBottom, ViewInput::kFocused,
+               /*takes_keys=*/false);
+  TestView memory("memory", ViewArea::kBottom, ViewInput::kFocused,
+                  /*takes_keys=*/false);
+  TestView footer("footer", ViewArea::kFooter, ViewInput::kFocused,
+                  /*takes_keys=*/false);
+  ViewRegistration main_reg = main.AddTo(views);
+  ViewRegistration header_reg = header.AddTo(views);
+  ViewRegistration left_reg = left.AddTo(views);
+  ViewRegistration right_reg = right.AddTo(views);
+  ViewRegistration log_reg =
+      views.Add(&log, {.area = ViewArea::kBottom, .tab = "Log"});
+  ViewRegistration memory_reg = views.Add(
+      &memory, {.area = ViewArea::kBottom, .tab = "Memory", .order = 1});
+  ViewRegistration footer_reg = footer.AddTo(views);
+  for (View* view : {&main, &header, &left, &right, &log, &memory, &footer}) {
+    views.SetShown(view, true);
+  }
+  views.SetToolViewsShown(true);
+
+  // FocusNext visits every drawn view of the left, right, and bottom, both
+  // ways, and passes over the header and footer, which take no keys.
+  views.SetFocus(&main);
+  views.FocusNext(/*backward=*/false);
+  EXPECT_EQ(views.GetFocus(), &left);
+  views.FocusNext(/*backward=*/false);
+  EXPECT_EQ(views.GetFocus(), &right);
+  views.FocusNext(/*backward=*/false);
+  EXPECT_EQ(views.GetFocus(), &log);
+  views.FocusNext(/*backward=*/false);
+  EXPECT_EQ(views.GetFocus(), &main);
+  views.FocusNext(/*backward=*/true);
+  EXPECT_EQ(views.GetFocus(), &log);
+  views.FocusNext(/*backward=*/true);
+  EXPECT_EQ(views.GetFocus(), &right);
+
+  // A focused view in a tabbed area is the key focus, and is given keys.
+  views.SetFocus(&left);
+  EXPECT_EQ(views.GetKeyFocus(), &left);
+  EXPECT_TRUE(views.HandleKey('x'));
+  EXPECT_TRUE(views.HandleKeyChange({.key = 'x', .held = true}));
+  EXPECT_THAT(left.GetKeys(), ElementsAre('x'));
+  EXPECT_THAT(left.GetKeyChanges(),
+              ElementsAre(KeyChange{.key = 'x', .held = true}));
+
+  // A main view that takes no keys is passed over.
+  main.SetTakesKeys(false);
+  views.SetFocus(&log);
+  views.FocusNext(/*backward=*/false);
+  EXPECT_EQ(views.GetFocus(), &left);
+
+  // Selecting another tab keeps focus in the area, and so does hiding the
+  // focused view, the focus going to the first drawn view of its area.
+  views.SetFocus(&log);
+  views.SelectTab(ViewArea::kBottom, "Memory");
+  EXPECT_EQ(views.GetFocus(), &memory);
+  EXPECT_EQ(views.GetKeyFocus(), &memory);
+  views.SelectTab(ViewArea::kBottom, "Log");
+  EXPECT_EQ(views.GetFocus(), &log);
+  views.SetShown(&log, false);
+  EXPECT_EQ(views.GetFocus(), &memory);
+}
+
 //==============================================================================
 // ViewSet: input
 //==============================================================================
@@ -881,13 +953,15 @@ TEST(ViewSetTest, AreaWithFocus) {
   EXPECT_EQ(views.GetFocus(), &log);
   EXPECT_EQ(views.GetFocusArea(), ViewArea::kBottom);
 
-  // Selecting another tab keeps focus in the area, on the tab's first view
-  // that takes keys.
+  // Selecting another tab keeps focus in the area, on the tab's first view,
+  // whether or not it takes keys.
   views.SelectTab(ViewArea::kBottom, "Memory");
   EXPECT_EQ(views.GetFocus(), &watch);
   watch.SetTakesKeys(false);
   views.SelectTab(ViewArea::kBottom, "Log");
   views.SelectTab(ViewArea::kBottom, "Memory");
+  EXPECT_EQ(views.GetFocus(), &watch);
+  views.SetShown(&watch, false);
   EXPECT_EQ(views.GetFocus(), &memory);
 
   // Hiding the area moves focus out of it.

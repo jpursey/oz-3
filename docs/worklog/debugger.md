@@ -215,7 +215,9 @@ an editor's are (VS Code's side bars and panel):
   and stays as it was set. It takes over from the `status` and `log`
   commands, which become `view status` and `view log`.
 - **Tabs:** Ctrl+Page Up and Ctrl+Page Down select the previous and next tab of
-  the area that has focus. F6 moves focus through the drawn views, as now.
+  the area that has focus. F6 moves focus through the drawn views: every view
+  of the left, right, and bottom, whatever it does with keys, so their tabs
+  can always be selected, and the others while they take keys.
 - **Sizes:** an area wants the size its selected tab's views prefer: the left
   and right the widest view's width, and the bottom the tallest view's
   height. Each shown area first gets what it wants, up to a quarter of the
@@ -379,14 +381,14 @@ leaves out.
   registers, flags, and banks, the registers four to a row where the view is
   wide enough and otherwise two, with `????` for each value of a core that
   isn't between instructions (partway through one, starting an interrupt, or
-  returning from one). It takes no focus.
+  returning from one). It takes focus, as every view of the right does.
 - The registers and memory views are live only at a stop. While the Ozzy runs,
-  each keeps what it showed at the last stop, drawn faint, and takes no keys,
-  so the layout doesn't jump and the last values stay readable. Before the
-  first stop, and once a restart or power off ends the Ozzy, the registers
-  show `????` for every value, faint, saying the core is `running` or `off`,
-  and the memory view says so in one line (`The Ozzy isn't stopped.`), faint,
-  and starts again from 0:0000 for the next Ozzy.
+  each keeps what it showed at the last stop, drawn faint, and its keys do
+  nothing, so the layout doesn't jump and the last values stay readable.
+  Before the first stop, and once a restart or power off ends the Ozzy, the
+  registers show `????` for every value, faint, saying the core is `running`
+  or `off`, and the memory view says so in one line (`The Ozzy isn't
+  stopped.`), faint, and starts again from 0:0000 for the next Ozzy.
 - **Memory** (bottom): 8 words a row, each row its address, the words in
   hexadecimal, and the words' bytes as characters, low byte first, as packed
   strings are, with a faint `.` for a byte that isn't printable ASCII. So a
