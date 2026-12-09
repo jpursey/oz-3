@@ -14,18 +14,22 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
+#include "gb/base/context.h"
 #include "gb/base/unicode.h"
 #include "gb/cli/cli.h"
 #include "gb/cli/cli_command_line.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/app/debugger_views.h"
 #include "oz3/ozzy/app/error_view.h"
 #include "oz3/ozzy/app/frontend.h"
 #include "oz3/ozzy/app/frontend_keys.h"
 #include "oz3/ozzy/app/log_view.h"
 #include "oz3/ozzy/app/machine_view.h"
+#include "oz3/ozzy/app/ozzy_host.h"
 #include "oz3/ozzy/app/prompt_view.h"
+#include "oz3/ozzy/app/registers_view.h"
 #include "oz3/ozzy/app/status_view.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
@@ -34,6 +38,7 @@
 #include "oz3/ozzy/term/console_layout.h"
 #include "oz3/ozzy/term/console_text.h"
 #include "oz3/ozzy/term/fake_console.h"
+#include "oz3/ozzy/ui/command_registry.h"
 #include "oz3/ozzy/ui/keys.h"
 #include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
@@ -262,9 +267,10 @@ class TerminalFrontendPanelTest : public TerminalFrontendTest {
 };
 
 TEST_F(TerminalFrontendPanelTest, PanelFramedAroundTheScreen) {
-  // The log's 11 rows are a quarter of the console's, below the machine view,
-  // whose frame it shares, and the machine view has the rows between it and
-  // the status, for the screen centered in its surround.
+  // The log's 13 rows are a third of the 41 it is offered, more than a quarter
+  // of the console's, as the machine view needs only the screen's 24. It is
+  // below the machine view, whose frame it shares, and the machine view has the
+  // rows between it and the status, for the screen centered in its surround.
   const int columns = kDefaultScreenSize.columns + 4;
   console_->SetSize({.columns = columns, .rows = 45});
   BootOzzy();
@@ -277,10 +283,10 @@ TEST_F(TerminalFrontendPanelTest, PanelFramedAroundTheScreen) {
       Utf8(U"\u2502") +
       Utf8(std::u32string(columns - 2, MachineView::kSurround)) +
       Utf8(U"\u2502");
-  EXPECT_EQ(GetPictureRow(3), surround_row);
-  EXPECT_THAT(GetPictureRow(4), HasSubstr(kBootVersion));
-  EXPECT_EQ(GetPictureRow(kDefaultScreenSize.rows + 4), surround_row);
-  EXPECT_THAT(GetPictureRow(31), StartsWith(Utf8(U"\u251C Log \u2500")));
+  EXPECT_EQ(GetPictureRow(2), surround_row);
+  EXPECT_THAT(GetPictureRow(3), HasSubstr(kBootVersion));
+  EXPECT_EQ(GetPictureRow(kDefaultScreenSize.rows + 3), surround_row);
+  EXPECT_THAT(GetPictureRow(29), StartsWith(Utf8(U"\u251C Log \u2500")));
   EXPECT_THAT(GetPictureRow(42), StartsWith(Utf8(U"\u2502The Ozzy has no")));
   EXPECT_THAT(GetPictureRow(43), StartsWith(Utf8(U"\u2514\u2500")));
   EXPECT_THAT(GetPictureRow(44),
@@ -355,6 +361,86 @@ TEST_F(TerminalFrontendPanelTest, MachineDrawnWholeAgainOnceThePanelCloses) {
   EXPECT_EQ(ComposePicture(), machine_only);
   EXPECT_EQ(text, DrawConsoleText(machine_only, &with_panel));
   EXPECT_THAT(text, HasSubstr(kBootVersion));
+}
+
+// Tests of the layout of the panel with the debugger's views, at a stop in an
+// Ozzy on a host, as the app shows them.
+class TerminalFrontendDebuggerTest : public TerminalFrontendPanelTest {
+ protected:
+  TerminalFrontendDebuggerTest() {
+    absl::StatusOr<std::unique_ptr<OzzyHost>> host =
+        OzzyHost::Create(OzzySettings(), &context_);
+    EXPECT_TRUE(host.ok()) << host.status();
+    if (host.ok()) {
+      host_ = *std::move(host);
+      debugger_views_ = std::make_unique<DebuggerViews>(
+          &set_, &commands_, host_->GetDebugger(), host_->GetSourceFiles());
+    }
+  }
+
+  // The machine view lives longer than the host's Ozzy.
+  ~TerminalFrontendDebuggerTest() override {
+    if (attached_) {
+      machine_.Detach();
+    }
+  }
+
+  // Powers on the host's Ozzy, runs it until it has booted, and stops it in
+  // the debugger's views, with the panel open.
+  void StopOzzy() {
+    ASSERT_NE(host_, nullptr);
+    ASSERT_TRUE(host_->PowerOn().ok());
+    host_->Run(kBootTime);
+    machine_.Attach(host_->GetOzzy());
+    attached_ = true;
+    debugger_views_->Show(host_->GetDebugger(),
+                          host_->GetOzzy()->GetProcessor(), 0);
+    OpenPanel();
+    set_.Update();
+  }
+
+  // Returns where the view named `name` is laid out in a console of `size`.
+  ConsoleViewPlace GetPlace(std::string_view name, ConsoleSize size) {
+    for (const ConsoleViewPlace& place : LayOutConsole(set_, size).places) {
+      if (place.view->GetName() == name) {
+        return place;
+      }
+    }
+    ADD_FAILURE() << "No place for " << name;
+    return {};
+  }
+
+  gb::Context context_;
+  std::unique_ptr<OzzyHost> host_;
+  CommandRegistry commands_;
+  std::unique_ptr<DebuggerViews> debugger_views_;
+  bool attached_ = false;
+};
+
+TEST_F(TerminalFrontendDebuggerTest, RoomTheScreenDoesntNeedGoesBesideIt) {
+  // The registers view gets the columns it prefers, more than a quarter, and
+  // the log the rows it prefers, a third of those offered, as the machine view
+  // needs only the screen's 80 by 24.
+  StopOzzy();
+  const ConsoleSize size = {.columns = 188, .rows = 48};
+  const ConsoleViewPlace registers = GetPlace("registers", size);
+  EXPECT_EQ(registers.size.columns, RegistersView::kPreferredColumns);
+  const ConsoleViewPlace machine = GetPlace(machine_.GetName(), size);
+  EXPECT_EQ(machine.size,
+            (TextSize{.columns = 188 - 3 - RegistersView::kPreferredColumns,
+                      .rows = 29}));
+  EXPECT_EQ(GetPlace(log_.GetName(), size).size.rows, 14);
+}
+
+TEST_F(TerminalFrontendDebuggerTest, NarrowConsoleKeepsTheQuarter) {
+  // With only the screen's columns left past the registers view's quarter and
+  // the frame's three lines (110 - 27 - 3 is 80), the view keeps its quarter.
+  StopOzzy();
+  const int columns = 110;
+  const ConsoleSize size = {.columns = columns, .rows = 48};
+  EXPECT_EQ(GetPlace("registers", size).size.columns, columns / 4);
+  EXPECT_EQ(GetPlace(machine_.GetName(), size).size.columns,
+            kDefaultScreenSize.columns);
 }
 
 TEST(TerminalFrontendTypeTest, CommandLineIsOzzytermsOwn) {

@@ -86,6 +86,12 @@ class MachineView final : public View {
   bool HandleKey(uint16_t key) override;
   bool HandleKeyChange(const KeyChange& change) override;
 
+  // With a screen, the screen's size in cells, within `max`, so the rest of
+  // the console goes to the views beside it. Without one, `max`. With no Ozzy
+  // attached, what it preferred for the last Ozzy attached, so the layout stays
+  // put through power off and on, or `max` before any.
+  TextSize GetPreferredTextSize(TextSize max) const override;
+
   // Returns the screen's pixels as gray levels (off 0, dim 128, and bright
   // 255) as of its last refresh, each twice as tall as it is wide, or null if
   // the screen draws none, or hasn't refreshed yet.
@@ -128,6 +134,10 @@ class MachineView final : public View {
   bool bell_ = false;
 
   bool paused_ = false;
+
+  // The size GetPreferredTextSize prefers, set at each Attach: the screen's,
+  // or 0 by 0 for `max`.
+  TextSize preferred_size_;
 
   // The keys the view holds down in the keyboard.
   std::bitset<Keyboard::kKeyStateKeys> held_keys_;
