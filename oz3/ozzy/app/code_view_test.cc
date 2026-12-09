@@ -16,6 +16,7 @@
 
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_replace.h"
 #include "gb/file/file_system.h"
@@ -301,6 +302,19 @@ TEST_F(CodeViewTest, UpdateChangesNothingUnlessSomethingDid) {
   EXPECT_TRUE(in_set_->Changed());
 }
 
+TEST_F(CodeViewTest, NoSourceHasItOnceItsFileReads) {
+  Start();
+  ShowRunning();
+  ASSERT_TRUE(file_system_.DeleteFile("mem:/main.oza"));
+  view_->ShowAddress(GetAddress("[MAIN]"));
+  EXPECT_THAT(GetText(), Contains("No source at \"TEST\"[MAIN] (0:1000), "
+                                  "main.oza:3."));
+
+  // A file added, as the host's own are, is source from the next Update.
+  source_files_.AddFile("mem:/main.oza", kMainSource);
+  EXPECT_THAT(GetText(), Contains("\"TEST\" main.oza"));
+}
+
 TEST_F(CodeViewTest, BreakpointsEnabledAndDisabled) {
   Start();
   RunTo("[MAIN]");
@@ -498,6 +512,25 @@ TEST_F(CodeViewTest, ModuleMovedWithTheSameMap) {
   EXPECT_THAT(GetText(), Contains("   3001     CALL FUNC"));
 }
 
+TEST_F(CodeViewTest, StopReadsTheLinesCodeOnlyWhenTheModulesChange) {
+  Start();
+  RunTo("[MAIN]");
+  GetText();
+
+  // A stop in the same file, as a step makes, keeps the lines' code.
+  ShowStopped();
+  EXPECT_THAT(GetText(), Contains("   1001     CALL FUNC"));
+
+  // A module moved between stops, before any Update reads it, is read at the
+  // stop.
+  DebugModule module = *debugger_.GetModule(1);
+  module.segments.front().address = 0x3000;
+  ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
+  target_.SetStopped(&debugger_, processor_, 0);
+  view_->ShowAddress({.bank = 0, .address = 0x3001});
+  EXPECT_THAT(GetText(), Contains(Marks(U' ', U' ') + "3001     CALL FUNC"));
+}
+
 TEST_F(CodeViewTest, DisassemblyAfterData) {
   // Data before MAIN decodes as instructions that pass over it.
   Start(/*with_map=*/true, /*with_source=*/false,
@@ -569,6 +602,28 @@ TEST_F(CodeViewTest, SourceReadAgainWhenTheModulesChange) {
   EXPECT_THAT(GetText(), Contains("        ; Loops on."));
 }
 
+TEST_F(CodeViewTest, DisassemblyGivesWayToSourceOnceItsFileReads) {
+  Start();
+  ASSERT_TRUE(file_system_.DeleteFile("mem:/main.oza"));
+  RunTo("[MAIN]");
+  EXPECT_THAT(GetText(), Contains("\"TEST\" disassembly"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/main.oza", kMainSource));
+  source_files_.ForgetFiles();
+  EXPECT_THAT(GetText(), Contains("\"TEST\" main.oza"));
+}
+
+TEST_F(CodeViewTest, FileReadAgainShorterKeepsTheSelectionInIt) {
+  Start();
+  RunTo("[MAIN]");
+  ASSERT_TRUE(view_->ShowFile(1, 1, 2));
+  GetText();
+  ASSERT_TRUE(file_system_.WriteFile("mem:/lib.oza", "FUNC:\n"));
+  source_files_.ForgetFiles();
+  EXPECT_THAT(GetText(), ElementsAre("\"TEST\" lib.oza", "        FUNC:", "",
+                                     "", "", "", ""));
+  EXPECT_EQ(GetAttributes()[1], kTextFaint | kTextInverse);
+}
+
 TEST_F(CodeViewTest, FileThatNoLongerReads) {
   Start();
   RunTo("[MAIN]");
@@ -581,10 +636,17 @@ TEST_F(CodeViewTest, FileThatNoLongerReads) {
                                      _, _, _));
 }
 
-TEST_F(CodeViewTest, NoKeysWithNothingShown) {
+TEST_F(CodeViewTest, KeysDoNothingWithNothingShown) {
+  // It takes keys whatever it shows, so focus finds it in the same place.
   Start();
-  EXPECT_FALSE(view_->TakesKeys());
-  EXPECT_FALSE(view_->HandleKey(kKeyDown));
+  EXPECT_TRUE(view_->TakesKeys());
+  constexpr uint16_t kKeys[] = {
+      kKeyUp,   kKeyDown,           kKeyPageDown,
+      kKeyHome, kKeyEnd | kKeyCtrl, kKeyRight | kKeyCtrl,
+      kKeyTab};
+  for (const uint16_t key : kKeys) {
+    EXPECT_FALSE(view_->HandleKey(key)) << key;
+  }
   EXPECT_EQ(view_->GetSelectedLocation().status().message(),
             "The code view shows no code.");
 }
@@ -653,9 +715,10 @@ TEST_F(CodeViewTest, ModulesFilesInTurn) {
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"lib.oza\":1]");
 
   // There is no file after the last, or before the first.
-  Type({kKeyRight | kKeyCtrl});
+  EXPECT_FALSE(view_->HandleKey(kKeyRight | kKeyCtrl));
   EXPECT_THAT(GetText(), Contains("\"TEST\" lib.oza"));
-  Type({kKeyLeft | kKeyCtrl, kKeyLeft | kKeyCtrl});
+  Type({kKeyLeft | kKeyCtrl});
+  EXPECT_FALSE(view_->HandleKey(kKeyLeft | kKeyCtrl));
   EXPECT_THAT(GetText(), Contains("\"TEST\" main.oza"));
 
   // From the disassembly, it is the file after the selected line's.
@@ -709,9 +772,11 @@ TEST_F(CodeViewTest, KeysWhileTheOzzyRuns) {
   RunTo("[MAIN]");
   ShowEndStop();
 
-  // Source moves and changes files, but has no next instruction to go to,
-  // and no disassembly to switch to.
-  Type({kKeyDown, kKeyHome, kKeyTab});
+  // Source moves and changes files, but has no next instruction to go to, and
+  // no disassembly to switch to, so those keys do nothing.
+  Type({kKeyDown});
+  EXPECT_FALSE(view_->HandleKey(kKeyHome));
+  EXPECT_FALSE(view_->HandleKey(kKeyTab));
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":4]");
   Type({kKeyRight | kKeyCtrl});
   EXPECT_THAT(GetText(), Contains("\"TEST\" lib.oza"));
@@ -721,7 +786,7 @@ TEST_F(CodeViewTest, KeysWhileTheOzzyRuns) {
   Type({kKeyHome, kKeyTab});
   ShowEndStop();
   GetText();
-  EXPECT_TRUE(view_->HandleKey(kKeyDown));
+  EXPECT_FALSE(view_->HandleKey(kKeyDown));
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[MAIN]");
   EXPECT_TRUE(view_->HandleKey(kKeyTab));
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":3]");
@@ -734,9 +799,10 @@ TEST_F(CodeViewTest, KeysBeforeAStopAndOff) {
   Type({kKeyDown});
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":4]");
 
-  // Off, it shows nothing, so it takes no keys and has no line.
+  // Off, it shows nothing, so keys do nothing and it has no line.
   ShowOff();
-  EXPECT_FALSE(view_->TakesKeys());
+  EXPECT_TRUE(view_->TakesKeys());
+  EXPECT_FALSE(view_->HandleKey(kKeyDown));
   EXPECT_EQ(view_->GetSelectedLocation().status().message(),
             "The code view shows no code.");
 }
@@ -753,6 +819,15 @@ TEST_F(CodeViewTest, RestartDropsWhereTheViewWasScrolled) {
   EXPECT_EQ(GetText(), stopped);
 }
 
+TEST_F(CodeViewTest, TabKeepsDisassemblyWithNoSourceWhileTheOzzyRuns) {
+  Start(/*with_map=*/false);
+  RunTo("\"TEST\"[0:1]");
+  const std::vector<std::string> stopped = GetText();
+  ShowEndStop();
+  EXPECT_FALSE(view_->HandleKey(kKeyTab));
+  EXPECT_EQ(GetText().front(), stopped.front());
+}
+
 TEST_F(CodeViewTest, KeysOnCodeWithNoSource) {
   Start(/*with_map=*/false);
   RunTo("\"TEST\"[0:1]");
@@ -764,8 +839,51 @@ TEST_F(CodeViewTest, KeysOnCodeWithNoSource) {
   // through.
   target_.SetStopped(&debugger_, processor_, 0);
   Type({kKeyDown});
-  EXPECT_EQ(GetSelectedText(), "0:1005");
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[0:5]");
   EXPECT_THAT(GetText(), Contains("\"TEST\" disassembly"));
+}
+
+TEST_F(CodeViewTest, SelectedDisassemblyInAModuleWhoseNameIsntPrintable) {
+  Start(/*with_map=*/false);
+  DebugModule module = *debugger_.GetModule(1);
+  module.name = "A\nB";
+  ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
+  RunTo("0:1001");
+
+  // Its name couldn't be read back, so the location is the address.
+  EXPECT_EQ(GetSelectedText(), "0:1001");
+}
+
+TEST_F(CodeViewTest, KeyThatDoesNothingLeavesCodeWithNoSource) {
+  Start(/*with_map=*/false);
+  RunTo("\"TEST\"[0:1]");
+  ShowEndStop();
+  view_->ShowAddress({.bank = 0, .address = 0x1003});
+  target_.SetStopped(&debugger_, processor_, 0);
+  EXPECT_FALSE(view_->HandleKey('x'));
+  EXPECT_FALSE(view_->HandleKey(kKeyRight | kKeyCtrl));
+  EXPECT_THAT(GetText(), Contains("No source at \"TEST\"[0:3] (0:1003)."));
+}
+
+TEST_F(CodeViewTest, LineShownOutOfViewIsCentredAfterAnother) {
+  std::string source = ".STACK 16\nMAIN:\n";
+  for (int i = 0; i < 30; ++i) {
+    absl::StrAppend(&source, "    NOP\n");
+  }
+  absl::StrAppend(&source, "STOP:\n    JP STOP\n    .INCLUDE \"lib.oza\"\n");
+  Start(/*with_map=*/true, /*with_source=*/true, source);
+  RunTo("[MAIN]");
+
+  // A page down keeps its top while lines are shown in view of it, and is left
+  // once one is shown out of view, so a line shown in view of it again is a
+  // third of the way down.
+  Type({kKeyPageDown});
+  ASSERT_TRUE(view_->ShowFile(1, 0, 30));
+  GetText();
+  ASSERT_TRUE(view_->ShowFile(1, 0, 8));
+  EXPECT_THAT(GetText(),
+              ElementsAre(_, "   1004     NOP", _, "   1006     NOP", _, _, _));
+  EXPECT_EQ(GetAttributes()[3], kTextInverse);
 }
 
 TEST_F(CodeViewTest, AnotherFileStartsAtItsTop) {
@@ -818,6 +936,34 @@ TEST_F(CodeViewTest, SelectedFileIsNamedByAsMuchOfItsPathAsTakes) {
   ShowRunning();
   ASSERT_TRUE(view_->ShowFile(2, 2, 0));
   EXPECT_EQ(GetSelectedText(), "\"TWO\"[\"b/util.oza\":1]");
+}
+
+TEST_F(CodeViewTest, SelectedFileIsNamedByItsWholePathIfItTakesIt) {
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/a"));
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/c"));
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/c/a"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/a/util.oza", "    NOP\n"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/c/a/util.oza", "    NOP\n"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/two.oza",
+                                     ".STACK 16\nMAIN:\n"
+                                     "    .INCLUDE \"a/util.oza\"\n"
+                                     "    .INCLUDE \"c/a/util.oza\"\n"));
+  std::unique_ptr<AsmProgram> program =
+      AssembleProgramFile(GetDefaultSyntax(), file_system_, "mem:/two.oza");
+  ASSERT_NE(program, nullptr);
+  Start();
+  ASSERT_TRUE(
+      debugger_
+          .AddModule(2,
+                     {.name = "TWO",
+                      .segments = {{.address = 0x8000, .size = 0x10}},
+                      .map = std::make_shared<ProgramMap>(program->GetMap())})
+          .ok());
+  ShowRunning();
+
+  // "a/util.oza" names both, so only the whole path, from its root, names it.
+  ASSERT_TRUE(view_->ShowFile(2, 1, 0));
+  EXPECT_EQ(GetSelectedText(), "\"TWO\"[\"mem:/a/util.oza\":1]");
 }
 
 }  // namespace
