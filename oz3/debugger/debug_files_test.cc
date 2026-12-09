@@ -5,6 +5,7 @@
 
 #include "oz3/debugger/debug_files.h"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -148,6 +149,22 @@ TEST_F(DebugFilesTest, ForgetFilesReadsThemAgain) {
   files.ForgetFiles();
   EXPECT_THAT(files.GetLines("mem:/main.oza"), ElementsAre("NEW"));
   EXPECT_THAT(files.GetLines("mem:/new.oza"), ElementsAre("NEW"));
+}
+
+TEST_F(DebugFilesTest, StampChangesWhenLinesMayBeInvalid) {
+  ASSERT_TRUE(file_system_.WriteFile("mem:/main.oza", "MAIN\n"));
+  SourceFiles files(&file_system_, {});
+  const int64_t first = files.GetStamp();
+
+  // Forgetting files with none read, and reading one, change nothing.
+  files.ForgetFiles();
+  files.GetLines("mem:/main.oza");
+  EXPECT_EQ(files.GetStamp(), first);
+  files.ForgetFiles();
+  const int64_t forgotten = files.GetStamp();
+  EXPECT_NE(forgotten, first);
+  files.AddFile("<main.oza>", "MAIN\n");
+  EXPECT_NE(files.GetStamp(), forgotten);
 }
 
 TEST_F(DebugFilesTest, AddedFileLines) {
