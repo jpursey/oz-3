@@ -409,15 +409,16 @@ class Debugger final : public TrapHandler {
   // Returns the segment that holds `address`, or null if none does.
   const SegmentEntry* FindSegment(DebugAddress address) const;
 
-  // Rebuilds segments_ from modules_.
+  // Rebuilds segments_ from modules_, after the modules changed.
   void UpdateSegments();
 
   // Returns the word at `address` in `bank`, or 0 outside its memory.
   uint16_t ReadWord(int bank, uint16_t address) const;
 
   // Resolves every breakpoint again, rebuilds core_breakpoints_, and updates
-  // the cores' traps.
-  void UpdateBreakpoints();
+  // the cores' traps. A breakpoint whose addresses change, or `changed`, as
+  // when one is added, removed, enabled, or disabled, changes the stamp.
+  void UpdateBreakpoints(bool changed = false);
 
   // Sets the trap on each core that a breakpoint, step, or break can stop, and
   // clears it on the others.

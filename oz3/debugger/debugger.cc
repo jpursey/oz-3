@@ -236,11 +236,8 @@ void Debugger::OnProcessorDestroyed() { ForgetProcessor(); }
 void Debugger::ForgetProcessor() {
   processor_ = nullptr;
   syntax_ = {};
-  if (!modules_.empty()) {
-    ++modules_stamp_;
-  }
   modules_.clear();
-  segments_.clear();
+  UpdateSegments();
   steps_ = {};
   break_cores_ = 0;
   stops_.clear();
@@ -310,7 +307,6 @@ absl::Status Debugger::AddModule(int id, DebugModule module) {
     }
   }
   modules_[id] = std::move(module);
-  ++modules_stamp_;
   UpdateSegments();
   UpdateBreakpoints();
   return absl::OkStatus();
@@ -318,7 +314,6 @@ absl::Status Debugger::AddModule(int id, DebugModule module) {
 
 void Debugger::RemoveModule(int id) {
   if (modules_.erase(id) > 0) {
-    ++modules_stamp_;
     UpdateSegments();
     UpdateBreakpoints();
   }
@@ -341,6 +336,11 @@ std::vector<int> Debugger::GetModuleIds() const {
 }
 
 void Debugger::UpdateSegments() {
+  // Every change to the modules comes here, but forgetting none.
+  if (segments_.empty() && modules_.empty()) {
+    return;
+  }
+  ++modules_stamp_;
   segments_.clear();
   for (const auto& [id, module] : modules_) {
     const int count = static_cast<int>(module.segments.size());
@@ -439,8 +439,7 @@ absl::StatusOr<int> Debugger::AddBreakpoint(DebugLocation location,
   const int id = next_breakpoint_id_++;
   breakpoints_[id] = {
       .id = id, .location = std::move(location), .cores = cores};
-  ++breakpoints_stamp_;
-  UpdateBreakpoints();
+  UpdateBreakpoints(/*changed=*/true);
   return id;
 }
 
@@ -448,8 +447,7 @@ bool Debugger::RemoveBreakpoint(int id) {
   if (breakpoints_.erase(id) == 0) {
     return false;
   }
-  ++breakpoints_stamp_;
-  UpdateBreakpoints();
+  UpdateBreakpoints(/*changed=*/true);
   return true;
 }
 
@@ -460,8 +458,7 @@ bool Debugger::EnableBreakpoint(int id, bool enabled) {
   }
   if (it->second.enabled != enabled) {
     it->second.enabled = enabled;
-    ++breakpoints_stamp_;
-    UpdateBreakpoints();
+    UpdateBreakpoints(/*changed=*/true);
   }
   return true;
 }
@@ -490,17 +487,16 @@ std::vector<int> Debugger::FindBreakpoints(DebugAddress address) const {
   return ids;
 }
 
-void Debugger::UpdateBreakpoints() {
+void Debugger::UpdateBreakpoints(bool changed) {
   for (std::vector<CoreBreakpoint>& list : core_breakpoints_) {
     list.clear();
   }
-  bool moved = false;
   for (auto& [id, breakpoint] : breakpoints_) {
     // Each breakpoint's location was valid when it was added, so it resolves.
     std::vector<DebugAddress> addresses = *Resolve(breakpoint.location);
     if (addresses != breakpoint.addresses) {
       breakpoint.addresses = std::move(addresses);
-      moved = true;
+      changed = true;
     }
     if (!breakpoint.enabled) {
       continue;
@@ -535,7 +531,7 @@ void Debugger::UpdateBreakpoints() {
                     }),
         list.end());
   }
-  if (moved) {
+  if (changed) {
     ++breakpoints_stamp_;
   }
   UpdateTraps();

@@ -11,7 +11,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "absl/strings/str_cat.h"
@@ -43,6 +42,13 @@ class OtherTrapHandler final : public TrapHandler {
   }
 };
 
+// Returns whether `stamp` differs from `*last`, and sets `*last` to it.
+bool Changed(int64_t* last, int64_t stamp) {
+  const bool changed = stamp != *last;
+  *last = stamp;
+  return changed;
+}
+
 class DebuggerTest : public DebuggerTestBase {
  protected:
   // Loads `program`, which must load, and returns it as a module named `name`,
@@ -60,17 +66,13 @@ class DebuggerTest : public DebuggerTestBase {
 
   // Returns whether the debugger's modules stamp changed since the last call.
   bool ModulesChanged() {
-    const int64_t last =
-        std::exchange(modules_stamp_, debugger_.GetModulesStamp());
-    return modules_stamp_ != last;
+    return Changed(&modules_stamp_, debugger_.GetModulesStamp());
   }
 
   // Returns whether the debugger's breakpoints stamp changed since the last
   // call.
   bool BreakpointsChanged() {
-    const int64_t last =
-        std::exchange(breakpoints_stamp_, debugger_.GetBreakpointsStamp());
-    return breakpoints_stamp_ != last;
+    return Changed(&breakpoints_stamp_, debugger_.GetBreakpointsStamp());
   }
 
   // Returns the addresses `location` resolves to, which must resolve.
