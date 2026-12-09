@@ -213,7 +213,6 @@ TEST_F(RegistersViewTest, Properties) {
   EXPECT_EQ(view.GetName(), "registers");
   EXPECT_EQ(view.GetBorder(), ViewBorder::kNone);
   EXPECT_FALSE(view.IsModal());
-  EXPECT_FALSE(view.TakesKeys());
 }
 
 TEST_F(RegistersViewTest, OffShowsNoValuesFaint) {

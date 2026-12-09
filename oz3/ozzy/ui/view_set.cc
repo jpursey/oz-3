@@ -58,6 +58,12 @@ void ValidatePlacement(const View& view, const ViewPlacement& placement) {
       << "View \"" << view.GetName() << "\" has a tab in an area without tabs";
 }
 
+// Returns whether `view`, placed in `area`, is given keys while it has focus:
+// it is in a tabbed area, or takes keys now.
+bool IsGivenKeys(const View& view, ViewArea area) {
+  return IsTabbedArea(area) || view.TakesKeys();
+}
+
 }  // namespace
 
 ViewSet::~ViewSet() {
@@ -212,7 +218,8 @@ bool ViewSet::IsDrawn(const Entry& entry) const {
 }
 
 bool ViewSet::IsFocusable(const Entry& entry) const {
-  return IsDrawn(entry) && !entry.view->IsModal() && entry.view->TakesKeys();
+  return IsDrawn(entry) && !entry.view->IsModal() &&
+         IsGivenKeys(*entry.view, entry.placement.area);
 }
 
 bool ViewSet::IsDrawn(const View* view) const {
@@ -309,8 +316,14 @@ std::optional<ViewArea> ViewSet::GetFocusArea() const {
   return entries_[FindIndex(focus_)].placement.area;
 }
 
-const View* ViewSet::GetKeyFocus() const {
-  return focus_ != nullptr && focus_->TakesKeys() ? focus_ : nullptr;
+const View* ViewSet::GetKeyFocus() const { return FindKeyFocus(); }
+
+View* ViewSet::FindKeyFocus() const {
+  const std::optional<ViewArea> area = GetFocusArea();
+  if (!area.has_value() || !IsGivenKeys(*focus_, *area)) {
+    return nullptr;
+  }
+  return focus_;
 }
 
 void ViewSet::FocusNext(bool backward) {
@@ -342,13 +355,13 @@ View* ViewSet::FindNextFocus(const View* from, bool backward) const {
 }
 
 bool ViewSet::HandleKey(uint16_t key) {
-  View* const view = focus_;
-  return view != nullptr && view->TakesKeys() && view->HandleKey(key);
+  View* const view = FindKeyFocus();
+  return view != nullptr && view->HandleKey(key);
 }
 
 bool ViewSet::HandleKeyChange(const KeyChange& change) {
-  View* const view = focus_;
-  return view != nullptr && view->TakesKeys() && view->HandleKeyChange(change);
+  View* const view = FindKeyFocus();
+  return view != nullptr && view->HandleKeyChange(change);
 }
 
 void ViewSet::Update() {
