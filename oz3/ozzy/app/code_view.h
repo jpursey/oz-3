@@ -117,15 +117,6 @@ class CodeView final : public View {
     bool operator==(const BreakpointMark&) const = default;
   };
 
-  // A module's id, where it is, and its map.
-  struct ModuleMap {
-    int id = 0;
-    std::vector<DebugSegment> segments;
-    std::shared_ptr<const ProgramMap> map;
-
-    bool operator==(const ModuleMap&) const = default;
-  };
-
   // A source line of a module: the module, the file, and the line.
   struct SourceLine {
     int module = 0;
@@ -264,10 +255,14 @@ class CodeView final : public View {
   bool faint_ = false;
 
   // What the view last read, to know when it changes: the current core's next
-  // instruction while the target is stopped, the breakpoints, and the modules.
+  // instruction while the target is stopped, and the stamps of the modules, the
+  // source files, and the breakpoints, which are read again only when one
+  // changes. Each starts as no stamp, so the first Update reads them.
   std::optional<DebugAddress> next_;
+  int64_t modules_stamp_ = -1;
+  int64_t files_stamp_ = -1;
+  int64_t breakpoints_stamp_ = -1;
   std::vector<BreakpointMark> breakpoints_;
-  std::vector<ModuleMap> modules_;
 };
 
 }  // namespace oz3

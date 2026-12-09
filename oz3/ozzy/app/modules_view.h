@@ -58,10 +58,10 @@ class ModulesView final : public View {
               SourceFiles* source_files, ShowFileCallback show_file,
               ShowAddressCallback show_address);
 
-  // Reads the modules, a change only if what the view shows differs.
+  // Reads the modules again only when they, the target's being off, or the
+  // source files changed.
   void Update() override;
 
-  // Takes keys while it lists a module.
   bool TakesKeys() const override;
   bool HandleKey(uint16_t key) override;
 
@@ -78,13 +78,14 @@ class ModulesView final : public View {
     int module = 0;
     int file = -1;
     std::string text;
-    bool faint = false;
-
-    bool operator==(const Line&) const = default;
   };
 
-  // Returns the ids of the modules the view lists, in memory order.
-  std::vector<int> GetModuleIds() const;
+  // Reads the lines from the modules, keeping the selection where it can.
+  void ReadLines();
+
+  // Returns whether `line` is a file that doesn't read, or has no lines, as
+  // the code view can't show it.
+  bool IsFaint(const Line& line) const;
 
   // Returns the first line to show in `rows` rows, which is the top line kept
   // while the selected line is in view, and otherwise puts the selected line
@@ -109,6 +110,12 @@ class ModulesView final : public View {
 
   // The names of the modules that are closed.
   absl::flat_hash_set<std::string> closed_;
+
+  // The stamps of what the lines were read from, -1 before they ever are, and
+  // whether the target was off.
+  int64_t modules_stamp_ = -1;
+  int64_t files_stamp_ = -1;
+  bool off_ = false;
 
   // The lines, as last read, and the top and selected lines.
   std::vector<Line> lines_;

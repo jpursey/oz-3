@@ -1633,9 +1633,33 @@ Depends on: CL4, CL8.
   files; an added file's lines returned for its path, ahead of a file of that
   path in the file system, and after `ForgetFiles`.
 
+### CL32 [x] program, debugger: Change stamps, and a map's file
+
+Depends on: CL20.
+
+- `Debugger::GetModulesStamp` and `GetBreakpointsStamp`, and
+  `SourceFiles::GetStamp`: each changes whenever what it stamps does (a module
+  added, replaced, or removed, detaching included; a breakpoint added,
+  removed, enabled or disabled, or resolved to other addresses; a file added,
+  or files that were read forgotten), and never on a call that changes
+  nothing. A view that reads them keeps the stamps it last read, and reads
+  them again only when one differs, so a frame in which nothing changed costs
+  it a few compares. Two stamps on the debugger, as a breakpoint change needs
+  only the code view's marks read again, not its modules and source.
+- `ProgramMap::GetFile(file)`: a source file's path, or empty if the map has
+  no such file, so callers need no range check of their own.
+
+**Verify**
+- Standard checks.
+- Unit tests: each stamp changes on each kind of change, and not on a call
+  that changes nothing (a module that fails to add or isn't there to remove,
+  a breakpoint enabled that is enabled or a module that resolves none, a
+  breakpoint that isn't there, forgetting no files read); `GetFile` in range
+  and out of it.
+
 ### CL27 [x] ozzy/app: The code view
 
-Depends on: CL20, CL24.
+Depends on: CL20, CL24, CL32.
 
 - `CodeView`, reading a `DebugTarget` for the Ozzy's state and the current core,
   and the host's `Debugger` (modules, maps, and breakpoints) and `SourceFiles`
@@ -1648,18 +1672,21 @@ Depends on: CL20, CL24.
   `ShowFile`), and selects it. Source whose module goes, or gets a new map, or
   whose file no longer reads, gives way to the next instruction, or to nothing.
   Off, it drops everything it shows at its own `Update`, as a restart powers the
-  Ozzy on again before the view set next updates it. Nothing constructs it
-  outside its tests until CL13.
+  Ozzy on again before the view set next updates it. It reads the modules, the
+  source files, and the breakpoints again only when their stamps change (CL32),
+  so a frame in which nothing did costs it a few compares. Source tabs stop
+  every 4 cells. Nothing constructs it outside its tests until CL13.
 
 **Verify**
 - Standard checks.
 - Unit tests, with `view_testing.h`: the text at a stop with source, without a
-  map, and without source files; breakpoints enabled and disabled; an
-  address and a file shown; source while the Ozzy runs and with no stop; a
-  module with a new map or removed; source read again when the modules
-  change; a file that no longer reads; and off, running before a stop,
-  stopped, running on, off after a stop (dropped), and a restart (off and
-  running with only the view's own Update between).
+  map, and without source files; breakpoints enabled and disabled; an address
+  and a file shown; source while the Ozzy runs and with no stop; a module with a
+  new map or removed; source read again when the modules change; a file that no
+  longer reads; an Update that changes nothing unless the modules, the files, or
+  the breakpoints did; tabs after text and after a two-byte character; and off,
+  running before a stop, stopped, running on, off after a stop (dropped), and a
+  restart (off and running with only the view's own Update between).
 
 ### CL28 [x] ozzy/app: The code view's disassembly
 
@@ -1829,10 +1856,14 @@ Depends on: CL17.
   open, its map's source files, those that don't read faint, whether or not
   the Ozzy is stopped; and `No modules are loaded.` with none, or while the
   Ozzy is off, as a restart sets the target off before the host drops the old
-  Ozzy's modules. It takes keys while there is a module:
-  Up and Down, Right and Left to open and close a module (kept closed by
-  name), and Enter, which calls back to show a file or a module's start.
-  Nothing constructs it outside its tests until CL15.
+  Ozzy's modules. Its `Update` reads the modules again only when the
+  debugger's modules stamp or the target's being off changes, and lays out
+  again when the `SourceFiles` stamp changes; whether a file reads is asked
+  only for the rows it lays out, and at Enter. It always takes keys: Up and
+  Down, Right and Left to open and close a module (kept closed by name), and
+  Enter, which calls back to show a file or a module's start, each doing
+  nothing with no modules. Nothing constructs it outside its tests until
+  CL15.
 
 **Verify**
 - Standard checks.
@@ -1840,7 +1871,8 @@ Depends on: CL17.
   and closed, a file that doesn't read, the selection moving and scrolling,
   the list following modules added, replaced, and removed, its one line with
   none, the old Ozzy's modules gone through a restart, and Enter on a file and
-  on a module.
+  on a module; no change from an `Update` when nothing moved, and files read
+  only as their rows are laid out.
 
 ### CL15 [x] ozzy/app, manual: The modules view in the debugger
 
