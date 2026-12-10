@@ -98,21 +98,23 @@ void RegistersView::Update() {
 }
 
 void RegistersView::FollowCurrentCore() {
-  // A stop on the core that was already current leaves the view on its own
-  // core, and `core N` moves it to core N even if that was already current.
-  const int moves = target_->GetCoreMoves();
-  if (moves != followed_moves_) {
+  // The view keeps a core of its own, which Left and Right change, so it
+  // takes the current core only when that is selected again: by a stop on
+  // another core, or by `core N`, even naming the core already current. A
+  // stop on the core that was already current leaves the view on its own.
+  const int select_count = target_->GetCoreSelectCount();
+  if (select_count != followed_select_count_) {
     core_ = target_->GetCore();
-    followed_moves_ = moves;
+    followed_select_count_ = select_count;
   }
 }
 
 bool RegistersView::TakesKeys() const { return true; }
 
 bool RegistersView::HandleKey(uint16_t key) {
-  // A core the current core moved to since the view's last Update is the one
-  // the keys start from. Only a stop has cores to show, checked now, as a stop
-  // may have ended since the view's last Update.
+  // A core selected as the current core since the view's last Update is the
+  // one the keys start from. Only a stop has cores to show, checked now, as a
+  // stop may have ended since the view's last Update.
   FollowCurrentCore();
   const bool stopped = target_->GetState() == DebugTarget::State::kStopped;
 

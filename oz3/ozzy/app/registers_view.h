@@ -78,8 +78,8 @@ class RegistersView final : public View {
   // Returns the lines, with the registers four to a row if `wide`.
   std::vector<std::string> GetLines(bool wide) const;
 
-  // Moves the view's core to the target's current core, if that moved since
-  // the view last looked.
+  // Sets the view's core to the target's current core, if that was selected
+  // since the view last looked.
   void FollowCurrentCore();
 
   // Sets what the view shows, a change only if it differs.
@@ -91,10 +91,10 @@ class RegistersView final : public View {
   const DebugTarget* const target_;
   Shown shown_;
 
-  // The core the view shows, and the target's core moves as the view last
-  // followed them.
+  // The core the view shows, and the target's core select count as the view
+  // last followed it.
   int core_ = 0;
-  int followed_moves_ = 0;
+  int followed_select_count_ = 0;
 
   // The first line shown, which the layout keeps within the lines.
   int scroll_ = 0;
