@@ -43,9 +43,6 @@ class CodeView final : public View {
   static constexpr char32_t kBreakpointMark = U'\u25CF';
   static constexpr char32_t kDisabledMark = U'\u25CB';
 
-  // The columns the view prefers, within the most it is given.
-  static constexpr int kPreferredColumns = 60;
-
   // Creates the view of `target`'s stops, and of the modules, maps, and
   // breakpoints of `debugger`, the host's, whose code is read only through
   // the target while it is stopped. Source lines are read from `source_files`,
@@ -85,9 +82,6 @@ class CodeView final : public View {
   // Moves through the code shown. A key with nothing to act on, as with nothing
   // shown, does nothing, and returns false.
   bool HandleKey(uint16_t key) override;
-
-  // kPreferredColumns wide, and as tall as it can be, within `max`.
-  TextSize GetPreferredTextSize(TextSize max) const override;
 
  protected:
   void LayOutText(TextContent& content) const override;
