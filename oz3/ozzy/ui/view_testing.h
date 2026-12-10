@@ -60,6 +60,16 @@ inline std::vector<uint8_t> GetRowAttributes(const TextContent& content,
   return attributes;
 }
 
+// Returns the view of `views` named `name`, or null if it has none.
+inline View* FindView(const ViewSet& views, std::string_view name) {
+  for (View* const view : views.GetViews()) {
+    if (view->GetName() == name) {
+      return view;
+    }
+  }
+  return nullptr;
+}
+
 // Keeps a view in a set of its own, so its changes are stamped.
 class ViewInSet {
  public:
