@@ -389,11 +389,11 @@ Each of the left, right, and bottom is as big as its views want, up to a quarter
 | modules | The left, in a Modules tab | Ctrl+U, Ctrl+Alt+U | While the debugger is open, the Ozzy's modules and their source files, to show in the code view (see [Debugging](#debugging)) |
 | code    | The right, in a Debug tab, above the registers | Ctrl+D, Ctrl+Alt+D | While the debugger is open, the code of the Ozzy's modules, as source or disassembly, with where the current core is at a stop and the breakpoints (see [Debugging](#debugging)) |
 | registers | The right, in a Debug tab | Ctrl+R, Ctrl+Alt+R | While the debugger is open, a core's registers, the current core's unless moved off it, read at a stop (see [Debugging](#debugging)) |
-| memory  | The bottom, in a Memory tab | Ctrl+M, Ctrl+Alt+M | While the debugger is open, memory from an address, read at a stop (see [Debugging](#debugging)) |
+| memory  | The bottom, in a Memory tab | Ctrl+E, Ctrl+Alt+E | While the debugger is open, memory from an address, read at a stop (see [Debugging](#debugging)) |
 | prompt  | The footer                | Ctrl+P | `> ` and the command being typed                                                                          |
 | error   | Over everything, framed   |      | A command's error, or why a power on failed, until Enter or Escape dismisses it, open panel or not        |
 
-A view's keys are the panel's hot keys of `focus` and `view`: the first (Ctrl with a letter) focuses the view, showing it as `focus` does, and the second (Ctrl+Alt with the letter) shows or hides it, as `view` does. The prompt has only the first, as Ctrl+Alt+P opens and closes the panel. AltGr is Ctrl+Alt, so where AltGr with one of the letters types a character, it types it, as with P and Q. A POSIX terminal sends Ctrl+M as Enter, so there the memory view's keys don't arrive (Ctrl+Alt+M arrives as Alt+Enter), and `focus memory` and `view memory` do what they would. Where a desktop takes one of the Ctrl+Alt keys for itself (as some take Ctrl+Alt+L to lock the screen, or Ctrl+Alt+D to show the desktop), `view` still works.
+A view's keys are the panel's hot keys of `focus` and `view`: the first (Ctrl with a letter) focuses the view, showing it as `focus` does, and the second (Ctrl+Alt with the letter) shows or hides it, as `view` does. The prompt has only the first, as Ctrl+Alt+P opens and closes the panel. AltGr is Ctrl+Alt, so where AltGr with one of the letters types a character (such as € with E), it types it rather than running the key, as with P and Q, though the prompt takes only ASCII. Where a desktop takes one of the Ctrl+Alt keys for itself (as some take Ctrl+Alt+L to lock the screen, or Ctrl+Alt+D to show the desktop), `view` still works.
 
 In a console the screen's size, the status, the prompt, and the Ozzy's frame take four of its rows and two of its columns, so the screen doesn't fit beside them, and the console says so until it is made larger or the panel closes.
 
@@ -482,7 +482,7 @@ While it is stopped, the Ozzy stays where it stopped, its view showing what it l
 | Command    | Hot key   | What                                                                                       |
 | ---------- | --------- | ------------------------------------------------------------------------------------------ |
 | `continue` | F5        | Runs the Ozzy from where it stopped                                                        |
-| `step`     | F11       | Runs the current core's next instruction                                                   |
+| `step`     | Ctrl+F11  | Runs the current core's next instruction                                                   |
 | `over`     | F10       | Steps the current core over calls and interrupts (see below)                               |
 | `out`      | Shift+F11 | Runs the current core until the function it is in returns (see below)                      |
 | `core <n>` |           | Makes core `n` the current core, shows it in the registers, and says where it is           |

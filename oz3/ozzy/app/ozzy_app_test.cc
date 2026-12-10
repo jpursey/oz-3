@@ -197,7 +197,7 @@ constexpr std::string_view kBreakThenShutDownWithTypedKey = R"---(
 // The break key, and the hot keys of break mode.
 constexpr uint16_t kBreakKey = CtrlKey('B') | kKeyAlt;
 constexpr uint16_t kContinueKey = kKeyF5;
-constexpr uint16_t kStepKey = kKeyF11;
+constexpr uint16_t kStepKey = kKeyF11 | kKeyCtrl;
 constexpr uint16_t kOverKey = kKeyF10;
 constexpr uint16_t kOutKey = kKeyF11 | kKeyShift;
 
@@ -208,8 +208,8 @@ constexpr uint16_t kCodeFocusKey = CtrlKey('D');
 constexpr uint16_t kCodeViewKey = CtrlKey('D') | kKeyAlt;
 constexpr uint16_t kRegistersFocusKey = CtrlKey('R');
 constexpr uint16_t kRegistersViewKey = CtrlKey('R') | kKeyAlt;
-constexpr uint16_t kMemoryFocusKey = CtrlKey('M');
-constexpr uint16_t kMemoryViewKey = CtrlKey('M') | kKeyAlt;
+constexpr uint16_t kMemoryFocusKey = CtrlKey('E');
+constexpr uint16_t kMemoryViewKey = CtrlKey('E') | kKeyAlt;
 
 // Tests of the app, run with a fake frontend and clock, and a file system in
 // memory whose files can be made to fail, which outlive each app a test runs.
@@ -1365,10 +1365,10 @@ TEST_F(OzzyAppTest, HelpShowsTheLog) {
                       HasSubstr("help [<command>]"), HasSubstr("(Ctrl+H, F1)"),
                       HasSubstr("(Ctrl+Alt+L: view log, Ctrl+Alt+U: view "
                                 "modules, Ctrl+Alt+D: view code, Ctrl+Alt+R: "
-                                "view registers, Ctrl+Alt+Enter: view memory)"),
+                                "view registers, Ctrl+Alt+E: view memory)"),
                       HasSubstr("(Ctrl+L: focus log, Ctrl+P: focus prompt, "
                                 "Ctrl+U: focus modules, Ctrl+D: focus code, "
-                                "Ctrl+R: focus registers, Ctrl+Enter: fo"),
+                                "Ctrl+R: focus registers, Ctrl+E: focus"),
                       HasSubstr("(Ctrl+Alt+Left: area left, Ctrl+Alt+Right: "
                                 "area right, Ctrl+Alt+Down: area bottom)"),
                       HasSubstr("(Ctrl+Alt+Up)"), HasSubstr("quit ")));
@@ -1632,7 +1632,7 @@ TEST_F(OzzyAppTest, BreakModeCommandsOnlyWhileStopped) {
   EXPECT_THAT(
       absl::StrJoin(GetLogLines(), ""),
       AllOf(HasSubstr("from where it stopped. (F5)"),
-            HasSubstr("next instruction. (F11)"),
+            HasSubstr("next instruction. (Ctrl+F11)"),
             HasSubstr("interrupts. (F10)"),
             HasSubstr("function returns. (Shift+F11)"), HasSubstr("core <n>")));
 }

@@ -24,17 +24,15 @@ namespace {
 // name in an area share the tab, in their order.
 constexpr char kDebugTab[] = "Debug";
 
-// The keys of the views (see ViewKeys). Ctrl+M is the typed key event of
-// Ctrl+Enter too, and a POSIX terminal sends it as Enter, so there the memory
-// view's keys don't arrive.
+// The keys of the views (see ViewKeys).
 constexpr uint16_t kModulesFocusKey = CtrlKey('U');
 constexpr uint16_t kModulesViewKey = CtrlKey('U') | kKeyAlt;
 constexpr uint16_t kCodeFocusKey = CtrlKey('D');
 constexpr uint16_t kCodeViewKey = CtrlKey('D') | kKeyAlt;
 constexpr uint16_t kRegistersFocusKey = CtrlKey('R');
 constexpr uint16_t kRegistersViewKey = CtrlKey('R') | kKeyAlt;
-constexpr uint16_t kMemoryFocusKey = CtrlKey('M');
-constexpr uint16_t kMemoryViewKey = CtrlKey('M') | kKeyAlt;
+constexpr uint16_t kMemoryFocusKey = CtrlKey('E');
+constexpr uint16_t kMemoryViewKey = CtrlKey('E') | kKeyAlt;
 constexpr ViewKeys kViewKeys[] = {
     {.view = "modules",
      .focus_key = kModulesFocusKey,

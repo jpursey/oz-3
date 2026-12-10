@@ -282,24 +282,25 @@ void CommandRegistry::ValidateHotKeys(
 
 void CommandRegistry::RemoveHotKeys(const CommandDef* def,
                                     const std::vector<uint16_t>& keys) {
-  auto it = std::find_if(commands_.begin(), commands_.end(),
-                         [def](const std::unique_ptr<Command>& command) {
-                           return command->def.get() == def;
-                         });
-  CHECK(it != commands_.end());
-  Command* const command = it->get();
+  Command* const command = FindRegistered(def)->get();
   std::erase_if(command->def->hot_keys, [&keys](const CommandHotKey& hot_key) {
     return absl::c_linear_search(keys, hot_key.key);
   });
   --command->hot_key_registrations;
 }
 
-void CommandRegistry::Unregister(const CommandDef* def) {
+std::vector<std::unique_ptr<CommandRegistry::Command>>::iterator
+CommandRegistry::FindRegistered(const CommandDef* def) {
   auto it = std::find_if(commands_.begin(), commands_.end(),
                          [def](const std::unique_ptr<Command>& command) {
                            return command->def.get() == def;
                          });
   CHECK(it != commands_.end());
+  return it;
+}
+
+void CommandRegistry::Unregister(const CommandDef* def) {
+  auto it = FindRegistered(def);
   CHECK(!(*it)->running) << "A command can't unregister itself while it runs";
   CHECK((*it)->hot_key_registrations == 0)
       << "Command \"" << def->name

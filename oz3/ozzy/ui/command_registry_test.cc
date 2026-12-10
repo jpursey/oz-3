@@ -331,16 +331,15 @@ TEST_F(CommandRegistryTest, AddedHotKeysRunUntilTheirRegistrationIsDestroyed) {
   EXPECT_EQ(registry_.RunHotKey(kKeyDown), std::nullopt);
   EXPECT_EQ(Said(registry_.RunHotKey(kKeyLeft)), "area area=[left]");
   EXPECT_EQ(registry_.GetHelp(), "area  Runs area. (Left: area left)");
+}
 
-  // The keys are free again, and a reset removes them as well.
-  CommandRegistration other = Register("other", "", {}, {{kKeyRight}});
-  HotKeyRegistration added = registry_.AddHotKeys("area", {{kKeyDown, "down"}});
-  EXPECT_EQ(Said(registry_.RunHotKey(kKeyRight)), "other");
-  EXPECT_EQ(Said(registry_.RunHotKey(kKeyDown)), "area area=[down]");
+TEST_F(CommandRegistryTest, RemovedHotKeysAreFreeAgain) {
+  CommandRegistration area = Register("area", "[$area=%ident]", {"area"});
+  HotKeyRegistration added = registry_.AddHotKeys("area", {{kKeyRight}});
   added.Reset();
-  EXPECT_EQ(registry_.RunHotKey(kKeyDown), std::nullopt);
-  other.Reset();
-  area.Reset();
+  EXPECT_EQ(registry_.RunHotKey(kKeyRight), std::nullopt);
+  CommandRegistration other = Register("other", "", {}, {{kKeyRight}});
+  EXPECT_EQ(Said(registry_.RunHotKey(kKeyRight)), "other");
 }
 
 TEST_F(CommandRegistryTest, DestroyedRegistrationRemovesCommand) {

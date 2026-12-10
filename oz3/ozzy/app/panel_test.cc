@@ -718,15 +718,6 @@ TEST_F(PanelTest, FocusOpensThePanelWhileTheMainViewTakesNoKeys) {
   EXPECT_THAT(main_view_.keys, IsEmpty());
 }
 
-TEST_F(PanelTest, FocusPromptFromAView) {
-  panel_.SetOpen(true);
-  Press({kLogFocusKey});
-  ASSERT_EQ(GetFocusName(), "log");
-  Press({kPromptFocusKey});
-  EXPECT_EQ(GetFocusName(), "prompt");
-  EXPECT_TRUE(IsDrawn("log"));
-}
-
 TEST_F(PanelTest, FocusNamesThePromptAndTheViewsInTabbedAreas) {
   ViewSet* const views = panel_.GetViews();
   FakeView right("right");

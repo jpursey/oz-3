@@ -112,9 +112,16 @@ TEST(WinConsoleTest, CtrlWithLetters) {
   // Windows types nothing for Ctrl+Alt with a letter.
   EXPECT_EQ(GetKeyEvent('C', 0, kCtrl | kAlt), 0x03 | kKeyCtrl | kKeyAlt);
 
-  // AltGr is Ctrl+Alt, and types characters on many layouts.
+  // AltGr is Ctrl+Alt, and types characters on many layouts. One outside
+  // ASCII is no key, so not Ctrl+Alt with the letter.
   EXPECT_EQ(GetKeyEvent('Q', '@', LEFT_CTRL_PRESSED | RIGHT_ALT_PRESSED),
             '@' | kKeyCtrl | kKeyAlt);
+  EXPECT_EQ(GetKeyEvent('E', U'\u20AC', LEFT_CTRL_PRESSED | RIGHT_ALT_PRESSED),
+            0);
+
+  // The views' keys, Ctrl and Ctrl+Alt with a letter.
+  EXPECT_EQ(GetKeyEvent('E', 0x05, kCtrl), CtrlKey('E'));
+  EXPECT_EQ(GetKeyEvent('E', 0, kCtrl | kAlt), CtrlKey('E') | kKeyAlt);
 }
 
 TEST(WinConsoleTest, EachModifier) {
@@ -125,6 +132,8 @@ TEST(WinConsoleTest, EachModifier) {
   EXPECT_EQ(GetKeyEvent('A', 'a', RIGHT_ALT_PRESSED), 'a' | kKeyAlt);
   EXPECT_EQ(GetKeyEvent(VK_F5, 0, SHIFT_PRESSED | kCtrl | kAlt),
             kKeyF5 | kKeyShift | kKeyCtrl | kKeyAlt);
+  EXPECT_EQ(GetKeyEvent(VK_F11, 0, kCtrl), kKeyF11 | kKeyCtrl);
+  EXPECT_EQ(GetKeyEvent(VK_F11, 0, RIGHT_CTRL_PRESSED), kKeyF11 | kKeyCtrl);
 
   // The other control key states aren't modifiers.
   EXPECT_EQ(GetKeyEvent('A', 'A', CAPSLOCK_ON | NUMLOCK_ON | SCROLLLOCK_ON),

@@ -175,13 +175,12 @@ TEST_F(DebuggerViewsTest, ViewsKeysAreTheFocusAndViewCommandsHotKeys) {
     DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
     EXPECT_THAT(*commands_.GetHelp("focus"),
                 HasSubstr("Hot keys: Ctrl+U: focus modules, Ctrl+D: focus "
-                          "code, Ctrl+R: focus registers, Ctrl+Enter: focus "
+                          "code, Ctrl+R: focus registers, Ctrl+E: focus "
                           "memory"));
     EXPECT_THAT(*commands_.GetHelp("view"),
                 HasSubstr("Hot keys: Ctrl+Alt+U: view modules, Ctrl+Alt+D: "
                           "view code, Ctrl+Alt+R: view registers, "
-                          "Ctrl+Alt+Enter: view memory"));
-    EXPECT_EQ(CtrlKey('M'), kKeyEnter | kKeyCtrl);
+                          "Ctrl+Alt+E: view memory"));
   }
   EXPECT_THAT(*commands_.GetHelp("focus"), Not(HasSubstr("Hot keys")));
   EXPECT_EQ(commands_.RunHotKey(CtrlKey('D')), std::nullopt);

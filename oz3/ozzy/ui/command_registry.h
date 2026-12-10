@@ -271,6 +271,9 @@ class CommandRegistry final {
   // returns null if no command has it.
   Command* FindHotKey(uint16_t hot_key,
                       const CommandHotKey** found = nullptr) const;
+  // Returns the registered command of `def`, which must be registered.
+  std::vector<std::unique_ptr<Command>>::iterator FindRegistered(
+      const CommandDef* def);
   void Unregister(const CommandDef* def);
   void RemoveHotKeys(const CommandDef* def, const std::vector<uint16_t>& keys);
 

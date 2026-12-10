@@ -175,9 +175,12 @@ class Panel final {
   // disabled view is only shown or hidden, for when it is enabled.
   std::string ToggleView(View* view);
 
-  // Returns whether `focus` can name `view`: the prompt, or a view in the
-  // left, right, or bottom.
-  bool CanBeFocused(const View* view) const;
+  // Returns the view named `name` that `focus` names if `focus` (the prompt,
+  // or one in the left, right, or bottom), or else that `view` names (see
+  // CanBeNamed). Returns null if there is none, adding the names of those
+  // there are to `names`.
+  View* FindNamedView(std::string_view name, bool focus,
+                      std::vector<std::string_view>* names) const;
 
   // Enables `view` if it can be (see ViewSet::TryEnable), opens the panel,
   // shows `view` (see ViewSet::Reveal), and gives it focus, as `focus` does.
