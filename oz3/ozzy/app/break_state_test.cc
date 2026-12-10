@@ -442,7 +442,8 @@ TEST_F(BreakStateTest, DebuggerViewsShowTheStopAndStayAsItRunsOn) {
 }
 
 TEST_F(BreakStateTest, FocusMovesThroughTheDebuggerAtAStop) {
-  // With the log hidden, the memory's is the bottom's only tab.
+  // With the log hidden, the memory's is the bottom's only tab. The stopped
+  // Ozzy takes no keys, so it is passed over.
   CreateStates();
   StopAtFirstBreak();
   ASSERT_EQ(GetFocus(), "code");
@@ -461,6 +462,26 @@ TEST_F(BreakStateTest, FocusMovesThroughTheDebuggerAtAStop) {
   }
   EXPECT_THAT(backward,
               ElementsAre("modules", "prompt", "memory", "registers", "code"));
+
+  // With the log shown, in the bottom's first tab, the log is before the
+  // memory, and each one's tab is selected as it takes focus, whichever was
+  // selected before.
+  views->SetShown(panel_.GetLog(), true);
+  views->SelectTab(ViewArea::kBottom, "Memory");
+  forward.clear();
+  for (int i = 0; i < 6; ++i) {
+    views->FocusNext(/*backward=*/false);
+    forward.emplace_back(GetFocus());
+  }
+  EXPECT_THAT(forward, ElementsAre("registers", "log", "memory", "prompt",
+                                   "modules", "code"));
+  views->FocusNext(/*backward=*/false);
+  views->FocusNext(/*backward=*/false);
+  ASSERT_EQ(GetFocus(), "log");
+  EXPECT_EQ(views->GetSelectedTab(ViewArea::kBottom), "Log");
+  views->FocusNext(/*backward=*/false);
+  EXPECT_EQ(views->GetSelectedTab(ViewArea::kBottom), "Memory");
+  EXPECT_NE(FindDrawnView("memory"), nullptr);
 }
 
 TEST_F(BreakStateTest, RegistersChangeCoreOnlyAtAStop) {
@@ -595,29 +616,26 @@ TEST_F(BreakStateTest, MemoryIsFaintAndItsKeysDoNothingWhileTheOzzyRuns) {
   EXPECT_THAT(GetRowAttributes(text, 0), Each(kTextFaint));
 
   // F6 reaches it, as it does every view in the bottom, and its keys do
-  // nothing. The Ozzy running on has focus, from the stop.
+  // nothing. The Ozzy running on has focus, from the stop, and the bottom,
+  // the memory's area, is next after it.
   panel_.HandleKeys({});
   EXPECT_EQ(views->GetFocusArea(), ViewArea::kMain);
-  panel_.HandleKeys({.typed = {kKeyF6}});
-  EXPECT_EQ(GetFocus(), "prompt");
-  panel_.HandleKeys({.typed = {kKeyF6}});
-  EXPECT_EQ(GetFocus(), "modules");
-  panel_.HandleKeys({.typed = {kKeyF6}});
-  EXPECT_EQ(GetFocus(), "code");
-  panel_.HandleKeys({.typed = {kKeyF6}});
-  EXPECT_EQ(GetFocus(), "registers");
   panel_.HandleKeys({.typed = {kKeyF6}});
   EXPECT_EQ(GetFocus(), "memory");
   panel_.HandleKeys({.typed = {kKeyDown}});
   views->Update();
   EXPECT_EQ(GetRowText(memory->GetText({.columns = 8, .rows = 1}), 0), row);
 
-  // So the bottom's tabs can be selected from it, with the log's shown too.
+  // With the log's tab shown too, Shift+F6 goes back to the log, selecting
+  // its tab, and F6 to the memory again.
   views->SetShown(panel_.GetLog(), true);
   ASSERT_EQ(GetFocus(), "memory");
-  panel_.HandleKeys({.typed = {kKeyPageUp | kKeyCtrl}});
-  EXPECT_EQ(views->GetSelectedTab(ViewArea::kBottom), "Log");
+  panel_.HandleKeys({.typed = {kKeyF6 | kKeyShift}});
   EXPECT_EQ(GetFocus(), "log");
+  EXPECT_EQ(views->GetSelectedTab(ViewArea::kBottom), "Log");
+  panel_.HandleKeys({.typed = {kKeyF6}});
+  EXPECT_EQ(GetFocus(), "memory");
+  EXPECT_EQ(views->GetSelectedTab(ViewArea::kBottom), "Memory");
 }
 
 TEST_F(BreakStateTest, MemorySaysThereIsNoStopAfterARestart) {

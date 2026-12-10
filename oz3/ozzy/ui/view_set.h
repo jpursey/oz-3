@@ -89,9 +89,9 @@ class ViewSet final {
   // Shows or hides `view`, which must be in the set: whether it is drawn while
   // the rules above allow it. A focused view that is no longer drawn loses
   // focus to the first drawn view in its area that may have focus (see
-  // FocusNext), or if there is none, to the next view as FocusNext finds it,
-  // or to none. So does one that a change to its placement, its area, or its
-  // area's tab no longer draws.
+  // FocusNext), or if there is none, to the next drawn one in FocusNext's
+  // order, or to none. So does one that a change to its placement, its area,
+  // or its area's tab no longer draws.
   void SetShown(View* view, bool shown);
   bool IsShown(const View* view) const;
 
@@ -143,10 +143,6 @@ class ViewSet final {
   // that has no shown view now, to be selected once it has one.
   void SelectTab(ViewArea area, std::string_view tab);
 
-  // Selects the tab after the selected one in `area`, or before it if
-  // `backward`, wrapping around, of those GetTabs returns.
-  void SelectNextTab(ViewArea area, bool backward);
-
   // Returns the tab of the left, right, or bottom `area` whose views are drawn
   // while it is shown: the selected tab, or if it has no shown view, the
   // first that does (see GetTabs). Empty if none does. It is valid until the
@@ -177,12 +173,16 @@ class ViewSet final {
   // TextCursorMode::kFocus), or null.
   const View* GetKeyFocus() const;
 
-  // Moves focus to the next drawn view that may have focus after the focused
-  // one, or before it if `backward`, wrapping around. A view that isn't modal
-  // may have focus in the left, right, or bottom whatever it does with keys,
-  // and elsewhere while it takes keys (see View::TakesKeys). With no focused
-  // view, it is the first such view (or the last, if `backward`). Focus is
-  // unchanged if there is no other such view, or a modal view has it.
+  // Moves focus to the next view that may have focus after the focused one,
+  // or before it if `backward`, wrapping around, selecting its tab. A view may
+  // have focus if it would be drawn were its tab selected, and it isn't modal:
+  // in the left, right, or bottom whatever it does with keys, and elsewhere
+  // while it takes keys (see View::TakesKeys). The order is fixed, whichever
+  // tabs are selected: the areas in the order their first views were added,
+  // and within an area, its tabs in order (see GetTabs), then its views in
+  // order (see ViewPlacement). With no focused view, it is the first such view
+  // (or the last, if `backward`). Focus is unchanged if there is no other such
+  // view, or a modal view has it.
   void FocusNext(bool backward);
 
   // Gives `key` to the focused view if it is given keys (see SetFocus).
@@ -239,13 +239,23 @@ class ViewSet final {
   // area's: it is shown and enabled.
   static bool IsAvailable(const Entry& entry);
 
-  // Returns whether focus may move to `entry`'s view: it is drawn, is given
-  // keys, and isn't modal.
-  bool IsFocusable(const Entry& entry) const;
+  // Returns whether `entry`'s view would be drawn if its tab were selected.
+  bool IsDrawnInAnyTab(const Entry& entry) const;
+
+  // Returns whether focus may move to `entry`'s view: it is drawn (or would be
+  // if its tab were selected, if `any_tab`), is given keys, and isn't modal.
+  bool IsFocusable(const Entry& entry, bool any_tab) const;
 
   // Returns the focused view if it is given keys, or null.
   View* FindKeyFocus() const;
-  View* FindNextFocus(const View* from, bool backward) const;
+
+  // Returns the indexes of entries_ in FocusNext's order.
+  std::vector<int> GetFocusOrder() const;
+
+  // Returns the next view after `from` in FocusNext's order, or before it if
+  // `backward`, that may have focus (see IsFocusable), or null if there is
+  // none. With `from` null, it is the first (or last).
+  View* FindNextFocus(const View* from, bool backward, bool any_tab) const;
 
   // Returns the index of `area` in tabbed_areas_, which it must be in.
   static int GetTabbedIndex(ViewArea area);

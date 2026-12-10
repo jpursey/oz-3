@@ -266,6 +266,20 @@ TEST(ViewSetTest, UpdateCallsEveryView) {
 // ViewSet: focus
 //==============================================================================
 
+// Moves focus in `views` `count` times, forward or `backward`, and returns the
+// name of the focused view after each move.
+std::vector<std::string_view> MoveFocus(ViewSet& views, int count,
+                                        bool backward) {
+  std::vector<std::string_view> names;
+  names.reserve(count);
+  for (int i = 0; i < count; ++i) {
+    views.FocusNext(backward);
+    const View* const focus = views.GetFocus();
+    names.push_back(focus != nullptr ? focus->GetName() : "");
+  }
+  return names;
+}
+
 TEST(ViewSetTest, FocusNextAmongShownViewsThatTakeKeys) {
   ViewSet views;
   TestView a("a");
@@ -452,8 +466,8 @@ TEST(ViewSetTest, ViewInATabbedAreaHasFocusWhetherOrNotItTakesKeys) {
   }
   views.SetToolViewsShown(true);
 
-  // FocusNext visits every drawn view of the left, right, and bottom, both
-  // ways, and passes over the header and footer, which take no keys.
+  // FocusNext visits every view of the left, right, and bottom, in every tab,
+  // both ways, and passes over the header and footer, which take no keys.
   views.SetFocus(&main);
   views.FocusNext(/*backward=*/false);
   EXPECT_EQ(views.GetFocus(), &left);
@@ -462,7 +476,11 @@ TEST(ViewSetTest, ViewInATabbedAreaHasFocusWhetherOrNotItTakesKeys) {
   views.FocusNext(/*backward=*/false);
   EXPECT_EQ(views.GetFocus(), &log);
   views.FocusNext(/*backward=*/false);
+  EXPECT_EQ(views.GetFocus(), &memory);
+  views.FocusNext(/*backward=*/false);
   EXPECT_EQ(views.GetFocus(), &main);
+  views.FocusNext(/*backward=*/true);
+  EXPECT_EQ(views.GetFocus(), &memory);
   views.FocusNext(/*backward=*/true);
   EXPECT_EQ(views.GetFocus(), &log);
   views.FocusNext(/*backward=*/true);
@@ -479,19 +497,246 @@ TEST(ViewSetTest, ViewInATabbedAreaHasFocusWhetherOrNotItTakesKeys) {
 
   // A main view that takes no keys is passed over.
   main.SetTakesKeys(false);
-  views.SetFocus(&log);
-  views.FocusNext(/*backward=*/false);
-  EXPECT_EQ(views.GetFocus(), &left);
+  views.SetFocus(&left);
+  views.FocusNext(/*backward=*/true);
+  EXPECT_EQ(views.GetFocus(), &memory);
 
   // Selecting another tab keeps focus in the area, and so does hiding the
   // focused view, the focus going to the first drawn view of its area.
-  views.SetFocus(&log);
+  views.SelectTab(ViewArea::kBottom, "Log");
+  EXPECT_EQ(views.GetFocus(), &log);
   views.SelectTab(ViewArea::kBottom, "Memory");
   EXPECT_EQ(views.GetFocus(), &memory);
   EXPECT_EQ(views.GetKeyFocus(), &memory);
   views.SelectTab(ViewArea::kBottom, "Log");
   EXPECT_EQ(views.GetFocus(), &log);
   views.SetShown(&log, false);
+  EXPECT_EQ(views.GetFocus(), &memory);
+}
+
+TEST(ViewSetTest, FocusNextVisitsEveryTabOfAnArea) {
+  // The left has tabs A, with two views, and B, after the main view.
+  ViewSet views;
+  TestView main("main");
+  TestView a_1("a 1");
+  TestView a_2("a 2");
+  TestView b("b");
+  ViewRegistration main_reg = main.AddTo(views);
+  ViewRegistration b_reg =
+      views.Add(&b, {.area = ViewArea::kLeft, .tab = "B", .order = 1});
+  ViewRegistration a_2_reg =
+      views.Add(&a_2, {.area = ViewArea::kLeft, .tab = "A", .order = 1});
+  ViewRegistration a_1_reg =
+      views.Add(&a_1, {.area = ViewArea::kLeft, .tab = "A", .order = 0});
+  for (View* view : {&main, &a_1, &a_2, &b}) {
+    views.SetShown(view, true);
+  }
+  views.SetToolViewsShown(true);
+  views.SetFocus(&main);
+
+  // Tabs in order, and each tab's views in theirs, both ways.
+  EXPECT_THAT(MoveFocus(views, 4, /*backward=*/false),
+              ElementsAre("a 1", "a 2", "b", "main"));
+  EXPECT_THAT(MoveFocus(views, 4, /*backward=*/true),
+              ElementsAre("b", "a 2", "a 1", "main"));
+}
+
+TEST(ViewSetTest, FocusNextVisitsTabsInTwoAreas) {
+  // The areas are in the order of their first views: the bottom, whose first
+  // view was added before the left's, and then the left.
+  ViewSet views;
+  TestView main("main");
+  TestView log("log");
+  TestView left_a("left a");
+  TestView left_b("left b");
+  TestView memory("memory");
+  ViewRegistration main_reg = main.AddTo(views);
+  ViewRegistration log_reg =
+      views.Add(&log, {.area = ViewArea::kBottom, .tab = "Log"});
+  ViewRegistration left_a_reg =
+      views.Add(&left_a, {.area = ViewArea::kLeft, .tab = "A"});
+  ViewRegistration left_b_reg =
+      views.Add(&left_b, {.area = ViewArea::kLeft, .tab = "B"});
+  ViewRegistration memory_reg =
+      views.Add(&memory, {.area = ViewArea::kBottom, .tab = "Memory"});
+  for (View* view : {&main, &log, &left_a, &left_b, &memory}) {
+    views.SetShown(view, true);
+  }
+  views.SetToolViewsShown(true);
+  views.SetFocus(&main);
+  EXPECT_THAT(MoveFocus(views, 5, /*backward=*/false),
+              ElementsAre("log", "memory", "left a", "left b", "main"));
+  EXPECT_THAT(MoveFocus(views, 5, /*backward=*/true),
+              ElementsAre("left b", "left a", "memory", "log", "main"));
+}
+
+TEST(ViewSetTest, FocusNextSelectsTheTabOfTheViewItFocuses) {
+  ViewSet views;
+  TestView main("main");
+  TestView log("log");
+  TestView memory("memory");
+  ViewRegistration main_reg = main.AddTo(views);
+  ViewRegistration log_reg =
+      views.Add(&log, {.area = ViewArea::kBottom, .tab = "Log"});
+  ViewRegistration memory_reg =
+      views.Add(&memory, {.area = ViewArea::kBottom, .tab = "Memory"});
+  for (View* view : {&main, &log, &memory}) {
+    views.SetShown(view, true);
+  }
+  views.SetToolViewsShown(true);
+  views.SetFocus(&log);
+  ASSERT_FALSE(views.IsDrawn(&memory));
+  log.TakeFocusChanges();
+
+  // The memory's tab is selected, so it is drawn, and the log isn't. The log
+  // loses focus to the memory alone.
+  int64_t stamp = views.GetStamp();
+  views.FocusNext(/*backward=*/false);
+  EXPECT_EQ(views.GetFocus(), &memory);
+  EXPECT_GT(views.GetStamp(), stamp);
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kBottom), "Memory");
+  EXPECT_THAT(views.GetDrawn(), ElementsAre(&main, &memory));
+  EXPECT_EQ(views.GetKeyFocus(), &memory);
+  EXPECT_THAT(log.TakeFocusChanges(), ElementsAre(false));
+  EXPECT_THAT(memory.TakeFocusChanges(), ElementsAre(true));
+
+  // The tab stays selected as focus moves on.
+  views.FocusNext(/*backward=*/false);
+  EXPECT_EQ(views.GetFocus(), &main);
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kBottom), "Memory");
+  EXPECT_THAT(views.GetDrawn(), ElementsAre(&main, &memory));
+}
+
+TEST(ViewSetTest, FocusOrderIsTheSameWhicheverTabsAreSelected) {
+  ViewSet views;
+  TestView main("main");
+  TestView left_a("left a");
+  TestView left_b("left b");
+  TestView log("log");
+  TestView memory("memory");
+  ViewRegistration main_reg = main.AddTo(views);
+  ViewRegistration left_a_reg =
+      views.Add(&left_a, {.area = ViewArea::kLeft, .tab = "A"});
+  ViewRegistration left_b_reg =
+      views.Add(&left_b, {.area = ViewArea::kLeft, .tab = "B"});
+  ViewRegistration log_reg =
+      views.Add(&log, {.area = ViewArea::kBottom, .tab = "Log"});
+  ViewRegistration memory_reg =
+      views.Add(&memory, {.area = ViewArea::kBottom, .tab = "Memory"});
+  for (View* view : {&main, &left_a, &left_b, &log, &memory}) {
+    views.SetShown(view, true);
+  }
+  views.SetToolViewsShown(true);
+  for (std::string_view left_tab : {"A", "B"}) {
+    for (std::string_view bottom_tab : {"Log", "Memory"}) {
+      views.SelectTab(ViewArea::kLeft, left_tab);
+      views.SelectTab(ViewArea::kBottom, bottom_tab);
+      views.SetFocus(&main);
+      EXPECT_THAT(MoveFocus(views, 5, /*backward=*/false),
+                  ElementsAre("left a", "left b", "log", "memory", "main"))
+          << left_tab << ", " << bottom_tab;
+      views.SelectTab(ViewArea::kLeft, left_tab);
+      views.SelectTab(ViewArea::kBottom, bottom_tab);
+      EXPECT_THAT(MoveFocus(views, 5, /*backward=*/true),
+                  ElementsAre("memory", "log", "left b", "left a", "main"))
+          << left_tab << ", " << bottom_tab;
+    }
+  }
+}
+
+TEST(ViewSetTest, FocusNextPassesOverViewsThatWouldNotBeDrawn) {
+  ViewSet views;
+  TestView main("main");
+  TestView hidden("hidden");
+  TestView disabled("disabled");
+  TestView log("log");
+  TestView right("right");
+  ViewRegistration main_reg = main.AddTo(views);
+  ViewRegistration hidden_reg =
+      views.Add(&hidden, {.area = ViewArea::kBottom, .tab = "Hidden"});
+  ViewRegistration disabled_reg =
+      views.Add(&disabled, {.area = ViewArea::kBottom, .tab = "Disabled"});
+  ViewRegistration log_reg =
+      views.Add(&log, {.area = ViewArea::kBottom, .tab = "Log"});
+  ViewRegistration right_reg =
+      views.Add(&right, {.area = ViewArea::kRight, .tab = "Right"});
+  for (View* view : {&main, &disabled, &log, &right}) {
+    views.SetShown(view, true);
+  }
+  views.SetEnabled(&disabled, false);
+  views.SetToolViewsShown(true);
+  views.SetFocus(&main);
+
+  // A hidden view and a disabled view are passed over, whatever their tabs.
+  EXPECT_THAT(MoveFocus(views, 3, /*backward=*/false),
+              ElementsAre("log", "right", "main"));
+
+  // So is a view in a hidden area.
+  views.SetAreaShown(ViewArea::kRight, false);
+  EXPECT_THAT(MoveFocus(views, 2, /*backward=*/false),
+              ElementsAre("log", "main"));
+
+  // And with the tool views hidden, so is every view but the main view.
+  views.SetToolViewsShown(false);
+  EXPECT_THAT(MoveFocus(views, 1, /*backward=*/false), ElementsAre("main"));
+}
+
+TEST(ViewSetTest, FocusNextVisitsTheMainViewWhileItTakesKeys) {
+  ViewSet views;
+  TestView main("main");
+  TestView log("log");
+  TestView memory("memory");
+  ViewRegistration main_reg = main.AddTo(views);
+  ViewRegistration log_reg =
+      views.Add(&log, {.area = ViewArea::kBottom, .tab = "Log"});
+  ViewRegistration memory_reg =
+      views.Add(&memory, {.area = ViewArea::kBottom, .tab = "Memory"});
+  for (View* view : {&main, &log, &memory}) {
+    views.SetShown(view, true);
+  }
+  views.SetToolViewsShown(true);
+  views.SetFocus(&log);
+  EXPECT_THAT(MoveFocus(views, 3, /*backward=*/false),
+              ElementsAre("memory", "main", "log"));
+
+  // Taking no keys, the main view is passed over, and visited again once it
+  // takes them.
+  main.SetTakesKeys(false);
+  EXPECT_THAT(MoveFocus(views, 2, /*backward=*/false),
+              ElementsAre("memory", "log"));
+  main.SetTakesKeys(true);
+  EXPECT_THAT(MoveFocus(views, 2, /*backward=*/true),
+              ElementsAre("main", "memory"));
+}
+
+TEST(ViewSetTest, ModalViewKeepsFocusFromViewsInOtherTabs) {
+  ViewSet views;
+  TestView log("log");
+  TestView memory("memory");
+  TestView modal("modal", ViewArea::kFloating, ViewInput::kModal);
+  ViewRegistration log_reg =
+      views.Add(&log, {.area = ViewArea::kBottom, .tab = "Log"});
+  ViewRegistration memory_reg =
+      views.Add(&memory, {.area = ViewArea::kBottom, .tab = "Memory"});
+  ViewRegistration modal_reg = modal.AddTo(views);
+  views.SetShown(&log, true);
+  views.SetShown(&memory, true);
+  views.SetToolViewsShown(true);
+  views.SetFocus(&log);
+  views.SetShown(&modal, true);
+  ASSERT_EQ(views.GetFocus(), &modal);
+
+  // Focus stays on the modal view, and no tab is selected.
+  views.FocusNext(/*backward=*/false);
+  EXPECT_EQ(views.GetFocus(), &modal);
+  views.FocusNext(/*backward=*/true);
+  EXPECT_EQ(views.GetFocus(), &modal);
+  EXPECT_EQ(views.GetSelectedTab(ViewArea::kBottom), "Log");
+
+  // Once it hides, focus is back on the log, and moves on to the memory.
+  views.SetShown(&modal, false);
+  EXPECT_EQ(views.GetFocus(), &log);
+  views.FocusNext(/*backward=*/false);
   EXPECT_EQ(views.GetFocus(), &memory);
 }
 
@@ -724,41 +969,6 @@ TEST(ViewSetTest, TabsOfTheSameOrderAsTheirLowestViewsWereAdded) {
   }
   EXPECT_THAT(views.GetTabs(ViewArea::kLeft), ElementsAre("B", "A"));
   EXPECT_EQ(views.GetSelectedTab(ViewArea::kLeft), "B");
-}
-
-TEST(ViewSetTest, TabsSelectedInTurn) {
-  ViewSet views;
-  TestView a("a");
-  TestView b("b");
-  TestView c("c");
-  ViewRegistration a_reg =
-      views.Add(&a, {.area = ViewArea::kLeft, .tab = "A", .order = 0});
-  ViewRegistration b_reg =
-      views.Add(&b, {.area = ViewArea::kLeft, .tab = "B", .order = 1});
-  ViewRegistration c_reg =
-      views.Add(&c, {.area = ViewArea::kLeft, .tab = "C", .order = 2});
-  for (View* view : {&a, &b, &c}) {
-    views.SetShown(view, true);
-  }
-  EXPECT_EQ(views.GetSelectedTab(ViewArea::kLeft), "A");
-  views.SelectNextTab(ViewArea::kLeft, /*backward=*/false);
-  EXPECT_EQ(views.GetSelectedTab(ViewArea::kLeft), "B");
-  views.SelectNextTab(ViewArea::kLeft, /*backward=*/false);
-  views.SelectNextTab(ViewArea::kLeft, /*backward=*/false);
-  EXPECT_EQ(views.GetSelectedTab(ViewArea::kLeft), "A");
-  views.SelectNextTab(ViewArea::kLeft, /*backward=*/true);
-  EXPECT_EQ(views.GetSelectedTab(ViewArea::kLeft), "C");
-
-  // A tab whose views are all hidden is passed over.
-  views.SetShown(&b, false);
-  views.SelectNextTab(ViewArea::kLeft, /*backward=*/true);
-  EXPECT_EQ(views.GetSelectedTab(ViewArea::kLeft), "A");
-  views.SelectNextTab(ViewArea::kLeft, /*backward=*/false);
-  EXPECT_EQ(views.GetSelectedTab(ViewArea::kLeft), "C");
-
-  // With no tabs, there is nothing to select.
-  views.SelectNextTab(ViewArea::kRight, /*backward=*/false);
-  EXPECT_EQ(views.GetSelectedTab(ViewArea::kRight), "");
 }
 
 TEST(ViewSetTest, AreasShownAndHiddenThroughThePanel) {

@@ -67,8 +67,8 @@ constexpr uint16_t kLeftAreaKey = kKeyLeft | kKeyCtrl | kKeyAlt;
 constexpr uint16_t kRightAreaKey = kKeyRight | kKeyCtrl | kKeyAlt;
 constexpr uint16_t kBottomAreaKey = kKeyDown | kKeyCtrl | kKeyAlt;
 constexpr uint16_t kLayoutKey = kKeyUp | kKeyCtrl | kKeyAlt;
-constexpr uint16_t kPreviousTabKey = kKeyPageUp | kKeyCtrl;
-constexpr uint16_t kNextTabKey = kKeyPageDown | kKeyCtrl;
+constexpr uint16_t kCtrlPageUp = kKeyPageUp | kKeyCtrl;
+constexpr uint16_t kCtrlPageDown = kKeyPageDown | kKeyCtrl;
 
 // The text of a view that wasn't shown (see OzzyAppTest::GetViewText).
 constexpr std::string_view kNotShown = "<not shown>";
@@ -1300,13 +1300,12 @@ TEST_F(OzzyAppTest, AreaWithFocus) {
   EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kMain);
 }
 
-TEST_F(OzzyAppTest, TabKeysTakenInAnAreaWithTabs) {
-  // With the log focused, the tab keys select tabs (the log's area has one,
-  // which they keep selected). With the machine focused, they reach it, as
-  // its area has no tabs.
+TEST_F(OzzyAppTest, CtrlPageUpAndPageDownGoToTheFocusedView) {
+  // They select no tab: the log, focused, is given them, and takes neither,
+  // and the machine, focused, takes Ctrl+PageDown, which it shuts down with.
   LoadAtFirstPowerOn(kShutDownWithTypedKey);
-  AddFrame({kPanelKey, kHelpKey, kKeyF6, kKeyF6, kNextTabKey, kPreviousTabKey});
-  AddFrame({kKeyF6 | kKeyShift, kNextTabKey});
+  AddFrame({kPanelKey, kHelpKey, kKeyF6, kKeyF6, kCtrlPageDown, kCtrlPageUp});
+  AddFrame({kKeyF6 | kKeyShift, kCtrlPageDown});
   AddFrame();
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_EQ(GetFrame(0).focus_area, ViewArea::kBottom);
@@ -1314,7 +1313,7 @@ TEST_F(OzzyAppTest, TabKeysTakenInAnAreaWithTabs) {
               ElementsAre("machine", "status", "log", "prompt"));
   EXPECT_THAT(GetLogLines(),
               Contains(absl::StrCat("The Ozzy shut down, exit code ",
-                                    kNextTabKey, ".")));
+                                    kCtrlPageDown, ".")));
 }
 
 TEST_F(OzzyAppTest, ShowingTheLogShowsItsArea) {
@@ -1726,25 +1725,32 @@ TEST_F(OzzyAppTest, FocusPassesOverTheMachineWhileStopped) {
   // Shows the log, with the panel closed, so the stop gives the code view
   // focus.
   AddFrame({kPanelKey, kLogKey, kPanelKey});
-  AddFrame({kKeyF6});
-  AddFrame({kKeyF6});
-  AddFrame({kKeyF6 | kKeyShift});
-  AddFrame({kKeyF6 | kKeyShift});
-  AddFrame({kKeyF6 | kKeyShift});
-  AddFrame({kKeyF6 | kKeyShift});
+  for (int i = 0; i < 6; ++i) {
+    AddFrame({kKeyF6});
+  }
+  for (int i = 0; i < 6; ++i) {
+    AddFrame({kKeyF6 | kKeyShift});
+  }
   EXPECT_EQ(RunAppForFrames({}), 0);
 
   // The modules, in the left, the code view and the registers, in the right,
-  // and the log, in the bottom, can always have focus, but the stopped machine
-  // takes no keys. From the code view, F6 goes to the registers and the log,
-  // and back, and on back to the modules and the prompt.
-  EXPECT_EQ(GetFrame(0).focus_area, ViewArea::kRight);
-  EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kRight);
-  EXPECT_EQ(GetFrame(2).focus_area, ViewArea::kBottom);
-  EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kRight);
-  EXPECT_EQ(GetFrame(4).focus_area, ViewArea::kRight);
-  EXPECT_EQ(GetFrame(5).focus_area, ViewArea::kLeft);
-  EXPECT_EQ(GetFrame(6).focus_area, ViewArea::kFooter);
+  // and the log and the memory, in the bottom's two tabs, can always have
+  // focus, but the stopped machine takes no keys. From the code view, F6 goes
+  // to the registers, the log, the memory, showing its tab, the prompt, the
+  // modules, and the code view again, and Shift+F6 back the same way.
+  const ViewArea forward[] = {
+      ViewArea::kRight,  ViewArea::kRight, ViewArea::kBottom, ViewArea::kBottom,
+      ViewArea::kFooter, ViewArea::kLeft,  ViewArea::kRight};
+  for (int i = 0; i < 7; ++i) {
+    EXPECT_EQ(GetFrame(i).focus_area, forward[i]) << "Frame " << i;
+    EXPECT_EQ(GetFrame(12 - i).focus_area, forward[i]) << "Frame " << 12 - i;
+  }
+  EXPECT_THAT(GetShownNames(2), Contains("log"));
+  EXPECT_THAT(GetShownNames(2), Not(Contains("memory")));
+  EXPECT_THAT(GetShownNames(3), Contains("memory"));
+  EXPECT_THAT(GetShownNames(3), Not(Contains("log")));
+  EXPECT_THAT(GetShownNames(10), Contains("log"));
+  EXPECT_THAT(GetShownNames(10), Not(Contains("memory")));
 }
 
 TEST_F(OzzyAppTest, RegistersKeysShowAnotherCoreUntilCoreChoosesOne) {
