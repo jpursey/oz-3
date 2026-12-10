@@ -82,6 +82,20 @@ std::vector<TextCell> MakeNotStoppedLine() {
   return line;
 }
 
+// The first memory page boundary after the address, wrapping around the end of
+// the bank.
+uint16_t GetNextPageBoundary(uint16_t address) {
+  return static_cast<uint16_t>((address / kMemoryBankPageSize + 1) *
+                               kMemoryBankPageSize);
+}
+
+// The last memory page boundary before the address, wrapping around the start
+// of the bank.
+uint16_t GetPreviousPageBoundary(uint16_t address) {
+  const uint16_t before = static_cast<uint16_t>(address - 1);
+  return before / kMemoryBankPageSize * kMemoryBankPageSize;
+}
+
 }  // namespace
 
 MemoryView::MemoryView(const DebugTarget* target)
@@ -179,6 +193,12 @@ bool MemoryView::HandleKey(uint16_t key) {
       break;
     case kKeyDown | kKeyCtrl:
       address.address += kMemoryBankPageSize;
+      break;
+    case kKeyPageUp | kKeyCtrl:
+      address.address = GetPreviousPageBoundary(address.address);
+      break;
+    case kKeyPageDown | kKeyCtrl:
+      address.address = GetNextPageBoundary(address.address);
       break;
     case kKeyLeft | kKeyCtrl:
       address.bank = std::max(address.bank - 1, 0);

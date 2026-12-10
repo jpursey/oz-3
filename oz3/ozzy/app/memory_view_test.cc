@@ -456,6 +456,70 @@ TEST_F(MemoryViewTest, KeysScroll) {
   EXPECT_EQ(GetAddressText(view), "1:1000");
 }
 
+TEST_F(MemoryViewTest, CtrlPageKeysGoToMemoryPageBoundaries) {
+  MemoryView view(&target_);
+  ShowStopped(view);
+  view.MoveTo({.bank = 1, .address = 0x0123});
+
+  // Inside a page, and then on a boundary.
+  EXPECT_TRUE(view.HandleKey(kKeyPageDown | kKeyCtrl));
+  EXPECT_EQ(GetAddressText(view), "1:1000");
+  EXPECT_TRUE(view.HandleKey(kKeyPageDown | kKeyCtrl));
+  EXPECT_EQ(GetAddressText(view), "1:2000");
+  view.MoveTo({.bank = 1, .address = 0x1123});
+  EXPECT_TRUE(view.HandleKey(kKeyPageUp | kKeyCtrl));
+  EXPECT_EQ(GetAddressText(view), "1:1000");
+  EXPECT_TRUE(view.HandleKey(kKeyPageUp | kKeyCtrl));
+  EXPECT_EQ(GetAddressText(view), "1:0000");
+
+  // The last word of a page is still before the next boundary.
+  view.MoveTo({.bank = 1, .address = 0x1FFF});
+  EXPECT_TRUE(view.HandleKey(kKeyPageDown | kKeyCtrl));
+  EXPECT_EQ(GetAddressText(view), "1:2000");
+  view.MoveTo({.bank = 1, .address = 0x1001});
+  EXPECT_TRUE(view.HandleKey(kKeyPageUp | kKeyCtrl));
+  EXPECT_EQ(GetAddressText(view), "1:1000");
+}
+
+TEST_F(MemoryViewTest, CtrlPageKeysWrapInTheBank) {
+  MemoryView view(&target_);
+  ShowStopped(view);
+  view.MoveTo({.bank = 2, .address = 0xF000});
+  EXPECT_TRUE(view.HandleKey(kKeyPageDown | kKeyCtrl));
+  EXPECT_EQ(GetAddressText(view), "2:0000");
+  EXPECT_TRUE(view.HandleKey(kKeyPageUp | kKeyCtrl));
+  EXPECT_EQ(GetAddressText(view), "2:F000");
+  view.MoveTo({.bank = 2, .address = 0xF123});
+  EXPECT_TRUE(view.HandleKey(kKeyPageDown | kKeyCtrl));
+  EXPECT_EQ(GetAddressText(view), "2:0000");
+  view.MoveTo({.bank = 2, .address = 0x0123});
+  EXPECT_TRUE(view.HandleKey(kKeyPageUp | kKeyCtrl));
+  EXPECT_EQ(GetAddressText(view), "2:0000");
+}
+
+TEST_F(MemoryViewTest, CtrlPageKeysDoNothingUnlessStopped) {
+  MemoryView view(&target_);
+  view.MoveTo({.bank = 1, .address = 0x1123});
+  EXPECT_FALSE(view.HandleKey(kKeyPageDown | kKeyCtrl));
+  EXPECT_FALSE(view.HandleKey(kKeyPageUp | kKeyCtrl));
+  ShowRunning(view);
+  EXPECT_FALSE(view.HandleKey(kKeyPageDown | kKeyCtrl));
+  EXPECT_FALSE(view.HandleKey(kKeyPageUp | kKeyCtrl));
+  EXPECT_EQ(GetAddressText(view), "1:1123");
+}
+
+TEST_F(MemoryViewTest, HomeGoesBackAfterCtrlPageKeys) {
+  MemoryView view(&target_);
+  ShowStopped(view);
+  view.MoveTo({.bank = 1, .address = 0x1123});
+  EXPECT_TRUE(view.HandleKey(kKeyPageDown | kKeyCtrl));
+  EXPECT_TRUE(view.HandleKey(kKeyPageDown | kKeyCtrl));
+  EXPECT_TRUE(view.HandleKey(kKeyPageUp | kKeyCtrl));
+  EXPECT_EQ(GetAddressText(view), "1:2000");
+  EXPECT_TRUE(view.HandleKey(kKeyHome));
+  EXPECT_EQ(GetAddressText(view), "1:1123");
+}
+
 TEST_F(MemoryViewTest, PageIsTheRowsOfWordsLaidOut) {
   // The labels take 4 of the 6 lines.
   MemoryView view(&target_);
