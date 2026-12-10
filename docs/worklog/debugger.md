@@ -215,7 +215,9 @@ an editor's are (VS Code's side bars and panel):
   and stays as it was set. It takes over from the `status` and `log`
   commands, which become `view status` and `view log`.
 - **Tabs:** Ctrl+Page Up and Ctrl+Page Down select the previous and next tab of
-  the area that has focus. F6 moves focus through the drawn views, as now.
+  the area that has focus. F6 moves focus through the drawn views: every view
+  of the left, right, and bottom, whatever it does with keys, so their tabs
+  can always be selected, and the others while they take keys.
 - **Sizes:** an area wants the size its selected tab's views prefer: the left
   and right the widest view's width, and the bottom the tallest view's
   height. Each shown area first gets what it wants, up to a quarter of the
@@ -379,20 +381,21 @@ leaves out.
   registers, flags, and banks, the registers four to a row where the view is
   wide enough and otherwise two, with `????` for each value of a core that
   isn't between instructions (partway through one, starting an interrupt, or
-  returning from one). It takes no focus.
+  returning from one). It takes focus, as every view of the right does.
 - The registers and memory views are live only at a stop. While the Ozzy runs,
-  each keeps what it showed at the last stop, drawn faint, and takes no keys,
-  so the layout doesn't jump and the last values stay readable. Before the
-  first stop, and once a restart or power off ends the Ozzy, the registers
-  show `????` for every value, faint, saying the core is `running` or `off`,
-  and the memory view says so in one line (`The Ozzy isn't stopped.`), faint,
-  and starts again from 0:0000 for the next Ozzy.
+  each keeps what it showed at the last stop, drawn faint, and its keys do
+  nothing, so the layout doesn't jump and the last values stay readable.
+  Before the first stop, and once a restart or power off ends the Ozzy, the
+  registers show `????` for every value, faint, saying the core is `running`
+  or `off`, and the memory view says so in one line (`The Ozzy isn't
+  stopped.`), faint, and starts again from 0:0000 for the next Ozzy.
 - **Memory** (bottom): 8 words a row, each row its address, the words in
   hexadecimal, and the words' bytes as characters, low byte first, as packed
   strings are, with a faint `.` for a byte that isn't printable ASCII. So a
   string of a character a word reads `H.e.l.l.o.`, and a packed one `Hello.`.
   A label in a module's map gets a faint line of its own, above the row it is
-  in. `mem <location>` moves it to a location, and selects its tab. It takes
+  in, and its word is underlined, both its digits and its characters.
+  `mem <location>` moves it to a location, and selects its tab. It takes
   focus: Up and Down scroll a row, Page Up and Page Down a page of the view,
   Ctrl+Up and Ctrl+Down a memory page (1000h words), Ctrl+Left and Ctrl+Right
   go to the same address in the previous and next bank, and Home goes back to
@@ -1781,18 +1784,18 @@ Depends on: CL28, CL35.
   to disassembly need one. Code with no source is disassembled at a stop to move
   through, stepping forward by the instructions' sizes alone
   (`Debugger::StepInstructions`, CL35), so a key disassembles only the page it
-  shows. The view always takes keys, so focus finds it in the same place
-  whatever the Ozzy is doing, and a key with nothing to act on (nothing shown,
-  disassembly or Home while the Ozzy runs, Tab with nothing to switch to) does
-  nothing.
+  shows. Focus finds it in the same place whatever the Ozzy is doing, as it is
+  in a tab (CL36), and a key with nothing to act on (nothing shown, disassembly
+  or Home while the Ozzy runs, Tab with nothing to switch to) does nothing.
 - `GetSelectedLocation`: the selected line as a location, for `bp toggle` and
   `bp switch` (CL17), as relative as the view can write it, with its module's
-  name: the source line (its file named by as much of its path as names it
-  alone), in disassembly the address relative to its module as
-  `GetRelativeLocation` (CL35) gives it, the nearest label and an offset or its
-  segment and offset, or the address, which it also is where no module holds it,
-  its module's name isn't printable, or a relative location is in other places
-  too. A source line with no code at or after it in its file is no location.
+  name: the source line (its file named by its name, or by its whole path where
+  another file of the module has that name), in disassembly the address relative
+  to its module as `GetRelativeLocation` (CL35) gives it, the nearest label and
+  an offset or its segment and offset, or the address, which it also is where no
+  module holds it, its module's name isn't printable, or a relative location is
+  in other places too. A source line with no code at or after it in its file is
+  no location.
 
 **Verify**
 - Standard checks.
@@ -1804,8 +1807,7 @@ Depends on: CL28, CL35.
   page's top, and another then shown in view of it, a third of the way down; the
   selected location at a source line, a label, a segment offset, and an address,
   in several places, and in a module whose name isn't printable, and of a file
-  named by part of its path, or by its whole path where no part of it names it
-  alone.
+  named by its whole path where another file has its name.
 
 ### CL13 [x] ozzy/app, manual: The code view in the debugger
 

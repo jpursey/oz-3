@@ -13,7 +13,9 @@
 #include "absl/time/time.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/app_state_testing.h"
+#include "oz3/ozzy/app/frontend_keys.h"
 #include "oz3/ozzy/app/off_state.h"
 #include "oz3/ozzy/app/on_state.h"
 #include "oz3/ozzy/app/run_state.h"
@@ -525,7 +527,7 @@ TEST_F(BreakStateTest, StopDrawsTheMemoryTakingNoFocus) {
   EXPECT_EQ(GetFocus(), "code");
 }
 
-TEST_F(BreakStateTest, MemoryIsFaintAndTakesNoKeysWhileTheOzzyRuns) {
+TEST_F(BreakStateTest, MemoryIsFaintAndItsKeysDoNothingWhileTheOzzyRuns) {
   CreateStates();
   StopAtFirstBreak();
   Run("mem 0:1000");
@@ -545,11 +547,26 @@ TEST_F(BreakStateTest, MemoryIsFaintAndTakesNoKeysWhileTheOzzyRuns) {
   EXPECT_EQ(GetRowText(text, 0), row);
   EXPECT_THAT(GetRowAttributes(text, 0), Each(kTextFaint));
 
-  // F6 passes over it.
-  for (int i = 0; i < 4; ++i) {
-    views->FocusNext(/*backward=*/false);
-    EXPECT_NE(views->GetFocus(), memory);
-  }
+  // F6 reaches it, as it does every view in the bottom, and its keys do
+  // nothing. The Ozzy running on has focus, from the stop.
+  panel_.HandleKeys({});
+  EXPECT_EQ(views->GetFocusArea(), ViewArea::kMain);
+  panel_.HandleKeys({.typed = {kKeyF6}});
+  EXPECT_EQ(GetFocus(), "prompt");
+  panel_.HandleKeys({.typed = {kKeyF6}});
+  EXPECT_EQ(GetFocus(), "registers");
+  panel_.HandleKeys({.typed = {kKeyF6}});
+  EXPECT_EQ(GetFocus(), "memory");
+  panel_.HandleKeys({.typed = {kKeyDown}});
+  views->Update();
+  EXPECT_EQ(GetRowText(memory->GetText({.columns = 8, .rows = 1}), 0), row);
+
+  // So the bottom's tabs can be selected from it, with the log's shown too.
+  views->SetShown(panel_.GetLog(), true);
+  ASSERT_EQ(GetFocus(), "memory");
+  panel_.HandleKeys({.typed = {kKeyPageUp | kKeyCtrl}});
+  EXPECT_EQ(views->GetSelectedTab(ViewArea::kBottom), "Log");
+  EXPECT_EQ(GetFocus(), "log");
 }
 
 TEST_F(BreakStateTest, MemorySaysThereIsNoStopAfterARestart) {
