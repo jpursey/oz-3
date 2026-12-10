@@ -82,18 +82,19 @@ std::vector<TextCell> MakeNotStoppedLine() {
   return line;
 }
 
-// The first memory page boundary after the address, wrapping around the end of
-// the bank.
+// Returns the first memory page boundary after `address`, wrapping around the
+// end of the bank.
 uint16_t GetNextPageBoundary(uint16_t address) {
   return static_cast<uint16_t>((address / kMemoryBankPageSize + 1) *
                                kMemoryBankPageSize);
 }
 
-// The last memory page boundary before the address, wrapping around the start
-// of the bank.
+// Returns the last memory page boundary before `address`, wrapping around the
+// start of the bank.
 uint16_t GetPreviousPageBoundary(uint16_t address) {
   const uint16_t before = static_cast<uint16_t>(address - 1);
-  return before / kMemoryBankPageSize * kMemoryBankPageSize;
+  return static_cast<uint16_t>(before / kMemoryBankPageSize *
+                               kMemoryBankPageSize);
 }
 
 }  // namespace
