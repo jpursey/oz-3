@@ -343,9 +343,9 @@ bool OzzyApp::Fail(std::string_view message) {
 //------------------------------------------------------------------------------
 
 std::string OzzyApp::GetStatusText() const {
-  std::string text =
-      absl::StrCat("Ozzy: ", host_->IsOn() ? "on" : "off", ", ",
-                   FormatClockRate(host_->GetClockHz()), status_part_.text);
+  std::string text = absl::StrCat("Ozzy: ", host_->IsOn() ? "on" : "off", ", ",
+                                  FormatClockRate(host_->GetClockHz()),
+                                  status_part_.GetText());
   for (int drive = 0; drive < host_->GetDriveCount(); ++drive) {
     const std::string_view image = host_->GetDiskImage(drive);
     absl::StrAppend(&text, "   ", Ozzy::kDriveNames[drive], " ",
@@ -355,9 +355,16 @@ std::string OzzyApp::GetStatusText() const {
 }
 
 void OzzyApp::ShowViews() {
-  // The status is only kept up to date while it is shown.
+  // The status is only kept up to date while it is shown, and built only when
+  // what it shows changed.
   ViewSet* const views = panel_.GetViews();
-  if (views->IsDrawn(panel_.GetStatus())) {
+  const int host_changes = host_->GetPowerAndDiskChangeCount();
+  const int part_changes = status_part_.GetChangeCount();
+  if ((host_changes != status_host_changes_ ||
+       part_changes != status_part_changes_) &&
+      views->IsDrawn(panel_.GetStatus())) {
+    status_host_changes_ = host_changes;
+    status_part_changes_ = part_changes;
     panel_.GetStatus()->SetText(GetStatusText());
   }
   views->Update();

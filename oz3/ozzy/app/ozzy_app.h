@@ -142,7 +142,9 @@ class OzzyApp final : public gb::Game {
   // Views
   //----------------------------------------------------------------------------
 
-  // Returns the status's text.
+  // Returns the status's text. ShowViews builds it again only when the host's
+  // power and disk change count or the status part's change count moves, so
+  // it shows nothing else that changes.
   std::string GetStatusText() const;
 
   // Updates the views, and shows them in the frontend, ringing its bell if
@@ -175,6 +177,11 @@ class OzzyApp final : public gb::Game {
   OzzyAppStats stats_;
   OzzySpeed speed_;
   OzzyStatusPart status_part_;
+
+  // The host's power and disk changes, and the status part's changes, as the
+  // status last showed them, -1 before it ever did.
+  int status_host_changes_ = -1;
+  int status_part_changes_ = -1;
 
   // Set by Start, once it has created them. The disk commands and the states
   // use the host, so they are reset before it.

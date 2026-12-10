@@ -88,6 +88,22 @@ TEST_F(DebugTargetTest, CountsEachSelectionOfTheCurrentCore) {
   EXPECT_EQ(target_.GetCoreSelectCount(), 4);
 }
 
+TEST_F(DebugTargetTest, CountsEachStop) {
+  EXPECT_EQ(target_.GetStopCount(), 0);
+  target_.SetStopped(&debugger_, processor_, 0);
+  EXPECT_EQ(target_.GetStopCount(), 1);
+
+  // Only a stop counts, and each does, even on the same core.
+  target_.SetCore(1);
+  target_.EndStop();
+  target_.SetOff();
+  target_.SetRunning();
+  EXPECT_EQ(target_.GetStopCount(), 1);
+  target_.SetStopped(&debugger_, processor_, 0);
+  target_.SetStopped(&debugger_, processor_, 0);
+  EXPECT_EQ(target_.GetStopCount(), 3);
+}
+
 TEST_F(DebugTargetTest, EndStopOnlyEndsAStop) {
   // A stop that ends as the Ozzy powers off leaves it off.
   target_.SetStopped(&debugger_, processor_, 1);

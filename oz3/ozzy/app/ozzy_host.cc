@@ -130,6 +130,7 @@ absl::Status OzzyHost::PowerOn() {
     return ozzy.status();
   }
   ozzy_ = *std::move(ozzy);
+  ++power_and_disk_changes_;
 
   // The source files may have changed since they were read.
   source_files_.ForgetFiles();
@@ -142,8 +143,12 @@ absl::Status OzzyHost::PowerOn() {
 }
 
 void OzzyHost::PowerOff() {
+  if (ozzy_ == nullptr) {
+    return;
+  }
   debugger_.Detach();
   ozzy_.reset();
+  ++power_and_disk_changes_;
 }
 
 OzzyHost::RunResult OzzyHost::Run(absl::Duration time) {
@@ -210,6 +215,7 @@ absl::Status OzzyHost::InsertDisk(int drive, std::string_view path) {
     running_drive->AttachImage(*std::move(image));
   }
   settings.image = std::move(image_path);
+  ++power_and_disk_changes_;
   return absl::OkStatus();
 }
 
@@ -226,6 +232,7 @@ absl::Status OzzyHost::EjectDisk(int drive) {
     running_drive->DetachImage();
   }
   settings.image.clear();
+  ++power_and_disk_changes_;
   return absl::OkStatus();
 }
 

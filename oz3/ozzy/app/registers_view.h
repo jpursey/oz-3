@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "oz3/core/cpu_core.h"
@@ -74,6 +75,14 @@ class RegistersView final : public View {
     bool faint = true;
   };
 
+  // Shows the view's core with nothing read, `where` it is, a change only if
+  // the view doesn't show that already.
+  void ShowUnread(std::string_view where);
+
+  // Shows the view's core at the target's stop, read only if the stop, the
+  // core, or the modules changed since the view last read it.
+  void ShowStop();
+
   // Returns what the view shows of its core at the target's stop.
   Shown ReadStop() const;
 
@@ -97,6 +106,10 @@ class RegistersView final : public View {
   // last followed it.
   int core_ = 0;
   int followed_select_count_ = 0;
+
+  // The stop count and the modules stamp the view last read its core at.
+  int read_stop_count_ = -1;
+  int64_t read_modules_stamp_ = -1;
 
   // The first line shown, which the layout keeps within the lines.
   int scroll_ = 0;

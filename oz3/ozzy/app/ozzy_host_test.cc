@@ -219,6 +219,32 @@ TEST_F(OzzyHostTest, PowerOffWhileOff) {
   EXPECT_FALSE(host->IsOn());
 }
 
+TEST_F(OzzyHostTest, CountsEachPowerAndDiskChange) {
+  std::unique_ptr<OzzyHost> host = CreateHostWithEmptyDrives();
+  ASSERT_NE(host, nullptr);
+  EXPECT_EQ(host->GetPowerAndDiskChangeCount(), 0);
+
+  // Each change counts, on or off.
+  ASSERT_TRUE(host->InsertDisk(0, kImagePath).ok());
+  EXPECT_EQ(host->GetPowerAndDiskChangeCount(), 1);
+  ASSERT_TRUE(host->PowerOn().ok());
+  EXPECT_EQ(host->GetPowerAndDiskChangeCount(), 2);
+  ASSERT_TRUE(host->EjectDisk(0).ok());
+  EXPECT_EQ(host->GetPowerAndDiskChangeCount(), 3);
+  host->PowerOff();
+  EXPECT_EQ(host->GetPowerAndDiskChangeCount(), 4);
+
+  // What changes nothing doesn't count.
+  host->PowerOff();
+  EXPECT_FALSE(host->EjectDisk(0).ok());
+  ASSERT_TRUE(host->InsertDisk(1, kOtherImagePath).ok());
+  EXPECT_FALSE(host->InsertDisk(1, kImagePath).ok());
+  ASSERT_TRUE(host->PowerOn().ok());
+  ASSERT_TRUE(host->PowerOn().ok());
+  host->Run(absl::Milliseconds(1));
+  EXPECT_EQ(host->GetPowerAndDiskChangeCount(), 6);
+}
+
 TEST_F(OzzyHostTest, FailedPowerOnStaysOff) {
   OzzySettings settings;
   settings.drives = {{.image = "mem:/missing.ozd"}};

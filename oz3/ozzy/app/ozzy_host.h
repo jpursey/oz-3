@@ -141,6 +141,10 @@ class OzzyHost final {
   // the drive's disk changes.
   std::string_view GetDiskImage(int drive) const;
 
+  // How many times the Ozzy has powered on or off, or a drive's disk has
+  // changed, which only grows.
+  int GetPowerAndDiskChangeCount() const { return power_and_disk_changes_; }
+
   // Returns the debugger, which is attached to the Ozzy while it is on. Its
   // modules are the host's, which the caller must not add or remove.
   Debugger* GetDebugger() { return &debugger_; }
@@ -275,6 +279,7 @@ class OzzyHost final {
       module_maps_;
 
   std::unique_ptr<Ozzy> ozzy_;
+  int power_and_disk_changes_ = 0;
 };
 
 }  // namespace oz3

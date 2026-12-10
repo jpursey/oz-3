@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <iterator>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -81,20 +82,41 @@ void RegistersView::Update() {
     case DebugTarget::State::kOff:
       // The next Ozzy is shown from the view's first line.
       SetScroll(0);
-      Show({.core = core_, .where = "off"});
+      ShowUnread("off");
       return;
     case DebugTarget::State::kRunning:
       if (!shown_.read) {
-        Show({.core = core_, .where = "running"});
+        ShowUnread("running");
       } else if (!shown_.faint) {
         shown_.faint = true;
         Changed();
       }
       return;
     case DebugTarget::State::kStopped:
-      Show(ReadStop());
+      ShowStop();
       return;
   }
+}
+
+void RegistersView::ShowUnread(std::string_view where) {
+  if (!shown_.read && shown_.core == core_ && shown_.where == where) {
+    return;
+  }
+  Show({.core = core_, .where = std::string(where)});
+}
+
+void RegistersView::ShowStop() {
+  // The core's state changes only between stops, and where it is also as the
+  // modules change.
+  const int stop_count = target_->GetStopCount();
+  const int64_t modules_stamp = target_->GetDebugger()->GetModulesStamp();
+  if (shown_.read && shown_.core == core_ && stop_count == read_stop_count_ &&
+      modules_stamp == read_modules_stamp_) {
+    return;
+  }
+  read_stop_count_ = stop_count;
+  read_modules_stamp_ = modules_stamp;
+  Show(ReadStop());
 }
 
 void RegistersView::FollowCurrentCore() {
@@ -158,8 +180,8 @@ bool RegistersView::HandleKey(uint16_t key) {
       return false;
   }
   SetScroll(std::clamp(scroll, 0, max_scroll));
-  if (stopped && core_ != shown_.core) {
-    Show(ReadStop());
+  if (stopped) {
+    ShowStop();
   }
   return true;
 }

@@ -119,7 +119,7 @@ TEST_F(BreakStateTest, StopEntersBreakState) {
   EXPECT_THAT(GetLog(), ElementsAre("Stopped: core 0 at a break",
                                     "Core 0 is at 0:100B."));
   EXPECT_FALSE(panel_.GetViews()->IsDrawn(panel_.GetLog()));
-  EXPECT_EQ(status_part_.text, ", stopped: core 0 at a break");
+  EXPECT_EQ(status_part_.GetText(), ", stopped: core 0 at a break");
   EXPECT_TRUE(panel_.IsOpen());
   EXPECT_FALSE(machine_view_.TakesKeys());
   for (const std::string_view name :
@@ -148,7 +148,7 @@ TEST_F(BreakStateTest, ContinueRunsAndLeavesThePanelTheStopOpened) {
   EXPECT_TRUE(panel_.IsOpen());
   EXPECT_EQ(GetFocus(), "machine");
   EXPECT_FALSE(HasCommand("continue"));
-  EXPECT_EQ(status_part_.text, "");
+  EXPECT_EQ(status_part_.GetText(), "");
 }
 
 TEST_F(BreakStateTest, ContinueKeepsAPanelThatWasOpen) {
@@ -509,7 +509,7 @@ TEST_F(BreakStateTest, BreakStopsEveryCore) {
   EXPECT_EQ(Run("break"), "");
   states_->Update(kFrameTime);
   ASSERT_TRUE(IsActive<BreakState>());
-  EXPECT_EQ(status_part_.text, ", stopped: core 0 at a break");
+  EXPECT_EQ(status_part_.GetText(), ", stopped: core 0 at a break");
   EXPECT_EQ(RunError("break"), "The Ozzy is stopped already.");
 }
 
@@ -531,7 +531,7 @@ TEST_F(BreakStateTest, RestartRunsTheNewOzzyAndKeepsThePanel) {
   EXPECT_TRUE(panel_.IsOpen());
   EXPECT_EQ(FindDrawnView("registers"), registers);
   EXPECT_FALSE(HasCommand("continue"));
-  EXPECT_EQ(status_part_.text, "");
+  EXPECT_EQ(status_part_.GetText(), "");
   EXPECT_GT(stats_.cycles, 0);
 }
 
@@ -559,7 +559,7 @@ TEST_F(BreakStateTest, OffLeavesBreakState) {
   EXPECT_TRUE(IsActive<OffState>());
   EXPECT_FALSE(HasCommand("continue"));
   EXPECT_FALSE(HasCommand("break"));
-  EXPECT_THAT(status_part_.text, IsEmpty());
+  EXPECT_THAT(status_part_.GetText(), IsEmpty());
 }
 
 //------------------------------------------------------------------------------

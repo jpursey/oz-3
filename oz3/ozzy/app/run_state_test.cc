@@ -78,10 +78,12 @@ TEST_F(RunStateTest, SpeedIsTheStatusPartOnceASecondHasRun) {
     states_->Update(kFrameTime);
   }
   EXPECT_EQ(speed_.percent, std::nullopt);
-  EXPECT_EQ(status_part_.text, "");
+  EXPECT_EQ(status_part_.GetText(), "");
+  EXPECT_EQ(status_part_.GetChangeCount(), 0);
   states_->Update(kFrameTime);
   EXPECT_THAT(speed_.percent, Optional(100));
-  EXPECT_EQ(status_part_.text, ", 100%");
+  EXPECT_EQ(status_part_.GetText(), ", 100%");
+  EXPECT_EQ(status_part_.GetChangeCount(), 1);
 
   // Each time the speed is measured, it is of the second since it last was,
   // which here runs half the time, as each update is twice kMaxRunTime.
@@ -89,9 +91,11 @@ TEST_F(RunStateTest, SpeedIsTheStatusPartOnceASecondHasRun) {
     states_->Update(RunState::kMaxRunTime * 2);
   }
   EXPECT_THAT(speed_.percent, Optional(100));
+  EXPECT_EQ(status_part_.GetChangeCount(), 1);
   states_->Update(RunState::kMaxRunTime * 2);
   EXPECT_THAT(speed_.percent, Optional(50));
-  EXPECT_EQ(status_part_.text, ", 50%");
+  EXPECT_EQ(status_part_.GetText(), ", 50%");
+  EXPECT_EQ(status_part_.GetChangeCount(), 2);
 }
 
 TEST_F(RunStateTest, ExitingClearsTheSpeedAndTheStatusPart) {
@@ -104,7 +108,7 @@ TEST_F(RunStateTest, ExitingClearsTheSpeedAndTheStatusPart) {
   EXPECT_EQ(Run("off"), "The Ozzy is off.");
   states_->Update(kFrameTime);
   EXPECT_EQ(speed_.percent, std::nullopt);
-  EXPECT_EQ(status_part_.text, "");
+  EXPECT_EQ(status_part_.GetText(), "");
 }
 
 TEST_F(RunStateTest, ShutDownLogsTheExitCodeAndChangesToOffState) {

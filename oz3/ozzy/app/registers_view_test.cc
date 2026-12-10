@@ -170,6 +170,21 @@ class RegistersViewTest : public ::testing::Test {
     view.Update();
   }
 
+  // Steps core 0 with no stop for the target, as only the processor stops.
+  void Step() {
+    debugger_.Step(0);
+    processor_->Execute(kMaxCycles);
+    ASSERT_FALSE(debugger_.GetStops().empty());
+  }
+
+  // Returns the row of IP that core 0's registers are written in, four to a
+  // row.
+  std::string GetIpRow() {
+    const CpuCore::Registers r = GetRegisters(0);
+    return absl::StrFormat("IP %04X  SP %04X  FP %04X  MB %04X", r[CpuCore::IP],
+                           r[CpuCore::SP], r[CpuCore::FP], r[CpuCore::MB]);
+  }
+
   // Returns the registers of `core`.
   CpuCore::Registers GetRegisters(int core) {
     CpuCore::Registers registers;
@@ -406,14 +421,60 @@ TEST_F(RegistersViewTest, ChangesOnlyWhenTheTextDiffers) {
   ShowStopped(view, 0);
   in_set.Changed();
 
-  // A step changes core 0's registers, which the next Update shows.
+  // A step changes core 0's registers, which its stop shows.
   debugger_.Step(0);
   processor_->Execute(kMaxCycles);
   ASSERT_FALSE(debugger_.GetStops().empty());
   EXPECT_FALSE(in_set.Changed());
-  view.Update();
+  ShowStopped(view, 0);
   EXPECT_TRUE(in_set.Changed());
   EXPECT_EQ(GetText(view)[1], "R0 0001  R1 0000  R2 0000  R3 0000");
+}
+
+TEST_F(RegistersViewTest, ReadsOnlyWhenTheStopTheCoreOrTheModulesChange) {
+  Start(2, kCountProgram);
+  RunToLabel("LOOP");
+  RegistersView view(&target_);
+  ViewInSet in_set(&view);
+  ShowStopped(view, 0);
+  const std::vector<std::string> stopped = GetText(view);
+  in_set.Changed();
+
+  // Registers that change within a stop aren't read again: the view shows
+  // what was read at the stop.
+  Step();
+  view.Update();
+  EXPECT_FALSE(in_set.Changed());
+  EXPECT_EQ(GetText(view), stopped);
+
+  // A core change by key reads it again.
+  ASSERT_TRUE(view.HandleKey(kKeyRight));
+  ASSERT_TRUE(view.HandleKey(kKeyLeft));
+  EXPECT_TRUE(in_set.Changed());
+  EXPECT_EQ(GetText(view)[3], GetIpRow());
+
+  // So does a core change by `core N`.
+  Step();
+  target_.SetCore(1);
+  view.Update();
+  target_.SetCore(0);
+  view.Update();
+  EXPECT_EQ(GetText(view)[3], GetIpRow());
+
+  // So does a module added.
+  Step();
+  view.Update();
+  EXPECT_NE(GetText(view)[3], GetIpRow());
+  ASSERT_TRUE(debugger_.AddModule(1, *debugger_.GetModule(1)).ok());
+  view.Update();
+  EXPECT_EQ(GetText(view)[3], GetIpRow());
+
+  // And a new stop.
+  Step();
+  view.Update();
+  EXPECT_NE(GetText(view)[3], GetIpRow());
+  ShowStopped(view, 0);
+  EXPECT_EQ(GetText(view)[3], GetIpRow());
 }
 
 TEST_F(RegistersViewTest, RunningKeepsTheStopFaintUntilOff) {
