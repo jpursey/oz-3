@@ -708,11 +708,6 @@ DebugAddress CodeView::StepAddress(DebugAddress address, int count) const {
                                                   count);
 }
 
-TextSize CodeView::GetPreferredTextSize(TextSize max) const {
-  return {.columns = std::min(max.columns, kPreferredColumns),
-          .rows = max.rows};
-}
-
 //------------------------------------------------------------------------------
 // Scrolling
 //------------------------------------------------------------------------------

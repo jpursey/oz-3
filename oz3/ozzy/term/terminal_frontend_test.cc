@@ -400,6 +400,17 @@ class TerminalFrontendDebuggerTest : public TerminalFrontendPanelTest {
     set_.Update();
   }
 
+  // Hides the debugger's view named `name`.
+  void HideView(std::string_view name) {
+    for (View* view : set_.GetViews()) {
+      if (view->GetName() == name) {
+        set_.SetShown(view, false);
+        return;
+      }
+    }
+    ADD_FAILURE() << "No view named " << name;
+  }
+
   // Returns where the view named `name` is laid out in a console of `size`.
   ConsoleViewPlace GetPlace(std::string_view name, ConsoleSize size) {
     for (const ConsoleViewPlace& place : LayOutConsole(set_, size).places) {
@@ -419,27 +430,41 @@ class TerminalFrontendDebuggerTest : public TerminalFrontendPanelTest {
 };
 
 TEST_F(TerminalFrontendDebuggerTest, RoomTheScreenDoesntNeedGoesBesideIt) {
-  // The registers view gets the columns it prefers, more than a quarter, and
-  // the log the rows it prefers, a third of those offered, as the machine view
-  // needs only the screen's 80 by 24, beside the modules view on the left.
+  // The code view gets every column the machine view doesn't need, which is
+  // only the screen's 80 by 24, beside the modules view on the left, and the
+  // registers view below it in their tab is as wide. The log gets the rows it
+  // prefers, a third of those offered.
   StopOzzy();
   const ConsoleSize size = {.columns = 188, .rows = 48};
-  const ConsoleViewPlace registers = GetPlace("registers", size);
-  EXPECT_EQ(registers.size.columns, RegistersView::kPreferredColumns);
+  const int right_columns =
+      188 - 4 - kDefaultScreenSize.columns - ModulesView::kPreferredColumns;
+  EXPECT_EQ(GetPlace("code", size).size.columns, right_columns);
+  EXPECT_EQ(GetPlace("registers", size).size.columns, right_columns);
   EXPECT_EQ(GetPlace("modules", size).size.columns,
             ModulesView::kPreferredColumns);
   const ConsoleViewPlace machine = GetPlace(machine_.GetName(), size);
   EXPECT_EQ(machine.size,
-            (TextSize{.columns = 188 - 4 - RegistersView::kPreferredColumns -
-                                 ModulesView::kPreferredColumns,
-                      .rows = 29}));
+            (TextSize{.columns = kDefaultScreenSize.columns, .rows = 29}));
   EXPECT_EQ(GetPlace(log_.GetName(), size).size.rows, 14);
 }
 
+TEST_F(TerminalFrontendDebuggerTest, RegistersAloneGetTheColumnsTheyPrefer) {
+  // With the code view hidden, the registers view gets the columns it prefers,
+  // more than a quarter, and the machine view the rest.
+  StopOzzy();
+  HideView("code");
+  const ConsoleSize size = {.columns = 188, .rows = 48};
+  EXPECT_EQ(GetPlace("registers", size).size.columns,
+            RegistersView::kPreferredColumns);
+  EXPECT_EQ(GetPlace(machine_.GetName(), size).size.columns,
+            188 - 4 - RegistersView::kPreferredColumns -
+                ModulesView::kPreferredColumns);
+}
+
 TEST_F(TerminalFrontendDebuggerTest, NarrowConsoleKeepsTheQuarter) {
-  // With only the screen's columns left past the registers view's quarter, the
-  // modules view, and the frame's four lines (144 - 36 - 24 - 4 is 80), the
-  // view keeps its quarter.
+  // With only the screen's columns left past the right's quarter, the modules
+  // view, and the frame's four lines (144 - 36 - 24 - 4 is 80), the code and
+  // registers views keep their quarter.
   StopOzzy();
   const int columns = 144;
   const ConsoleSize size = {.columns = columns, .rows = 48};

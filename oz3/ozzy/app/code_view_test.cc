@@ -255,14 +255,6 @@ TEST_F(CodeViewTest, NothingToShowBeforeAStop) {
   EXPECT_THAT(GetText(), ElementsAre(kNothing, "", "", "", "", "", ""));
 }
 
-TEST_F(CodeViewTest, PrefersItsColumnsAndEveryRow) {
-  Start();
-  EXPECT_EQ(view_->GetPreferredTextSize({.columns = 100, .rows = 40}),
-            (TextSize{.columns = CodeView::kPreferredColumns, .rows = 40}));
-  EXPECT_EQ(view_->GetPreferredTextSize({.columns = 20, .rows = 10}),
-            (TextSize{.columns = 20, .rows = 10}));
-}
-
 TEST_F(CodeViewTest, SourceAtAStop) {
   Start();
   RunTo("[MAIN]");
