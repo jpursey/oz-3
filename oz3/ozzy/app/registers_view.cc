@@ -120,9 +120,9 @@ void RegistersView::ShowStop() {
 }
 
 void RegistersView::FollowCurrentCore() {
-  // The view keeps a core of its own, which Left and Right change, so it
-  // takes the current core only when that is selected again: by a stop on
-  // another core, or by `core N`, even naming the core already current. A
+  // The view keeps a core of its own, which Ctrl+Left and Ctrl+Right change,
+  // so it takes the current core only when that is selected again: by a stop
+  // on another core, or by `core N`, even naming the core already current. A
   // stop on the core that was already current leaves the view on its own.
   const int select_count = target_->GetCoreSelectCount();
   if (select_count != followed_select_count_) {
@@ -146,13 +146,13 @@ bool RegistersView::HandleKey(uint16_t key) {
   const int page = std::max(size.rows - 1, 1);
   int scroll = std::min(scroll_, max_scroll);
   switch (key) {
-    case kKeyLeft:
+    case kKeyLeft | kKeyCtrl:
       if (!stopped) {
         return false;
       }
       core_ = std::max(core_ - 1, 0);
       break;
-    case kKeyRight:
+    case kKeyRight | kKeyCtrl:
       if (!stopped) {
         return false;
       }

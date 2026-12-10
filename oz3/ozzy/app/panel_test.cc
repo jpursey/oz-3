@@ -41,14 +41,14 @@ using ::testing::Not;
 // The keys of the panel.
 constexpr uint16_t kQuitKey = CtrlKey('Q') | kKeyAlt;
 constexpr uint16_t kPanelKey = CtrlKey('P') | kKeyAlt;
-constexpr uint16_t kLogKey = CtrlKey('L');
+constexpr uint16_t kLogFocusKey = CtrlKey('L');
+constexpr uint16_t kLogViewKey = CtrlKey('L') | kKeyAlt;
+constexpr uint16_t kPromptFocusKey = CtrlKey('P');
 constexpr uint16_t kHelpKey = CtrlKey('H');
 constexpr uint16_t kLeftAreaKey = kKeyLeft | kKeyCtrl | kKeyAlt;
 constexpr uint16_t kRightAreaKey = kKeyRight | kKeyCtrl | kKeyAlt;
 constexpr uint16_t kBottomAreaKey = kKeyDown | kKeyCtrl | kKeyAlt;
 constexpr uint16_t kLayoutKey = kKeyUp | kKeyCtrl | kKeyAlt;
-constexpr uint16_t kPreviousTabKey = kKeyPageUp | kKeyCtrl;
-constexpr uint16_t kNextTabKey = kKeyPageDown | kKeyCtrl;
 
 // A key no view or command of the panel takes.
 constexpr uint16_t kPlainKey = 'x';
@@ -324,14 +324,18 @@ TEST_F(PanelTest, KeyChangesAreDroppedWhenFocusMoves) {
 }
 
 TEST_F(PanelTest, HotKeysAreTheMainViewsWhileItHasTheKeys) {
-  Press({kLogKey, kKeyF6});
-  EXPECT_THAT(main_view_.keys, ElementsAre(kLogKey, kKeyF6));
-  EXPECT_FALSE(IsDrawn("log"));
+  Press({kLogViewKey, kKeyF6, kLogFocusKey, kPromptFocusKey});
+  EXPECT_THAT(main_view_.keys,
+              ElementsAre(kLogViewKey, kKeyF6, kLogFocusKey, kPromptFocusKey));
+  EXPECT_FALSE(panel_.IsOpen());
+  EXPECT_FALSE(panel_.GetViews()->IsShown(panel_.GetLog()));
+  EXPECT_EQ(GetFocusName(), "main");
+  main_view_.keys.clear();
 
   panel_.SetOpen(true);
-  Press({kLogKey});
+  Press({kLogViewKey});
   EXPECT_TRUE(IsDrawn("log"));
-  EXPECT_THAT(main_view_.keys, ElementsAre(kLogKey, kKeyF6));
+  EXPECT_THAT(main_view_.keys, IsEmpty());
 }
 
 TEST_F(PanelTest, AlwaysHotKeyRunsWhileTheMainViewHasTheKeys) {
@@ -371,14 +375,28 @@ TEST_F(PanelTest, AlwaysHotKeyOnAFocusKeyRunsItsCommand) {
   EXPECT_NE(GetFocusName(), "prompt");
 }
 
+TEST_F(PanelTest, HotKeyPressesDontReachTheFocusedMainViewWhileOpen) {
+  panel_.SetOpen(true);
+  panel_.GetViews()->SetFocus(&main_view_);
+  Press({kLogViewKey}, {{.key = 'L', .held = true}});
+  EXPECT_TRUE(IsDrawn("log"));
+  EXPECT_EQ(GetFocusName(), "main");
+  EXPECT_THAT(main_view_.keys, IsEmpty());
+  EXPECT_THAT(main_view_.changes, IsEmpty());
+
+  // Its releases still reach it.
+  Press({kLogViewKey}, {{.key = 'L', .held = false}});
+  EXPECT_THAT(main_view_.changes, ElementsAre(KeyChange{'L', false}));
+}
+
 TEST_F(PanelTest, HotKeysRunWhileTheMainViewTakesNoKeys) {
   CommandRegistration other = RegisterCommand("other", "Other.", {{kKeyF7}});
   main_view_.takes_keys = false;
 
-  Press({kKeyF7, kLogKey});
+  Press({kKeyF7});
   EXPECT_FALSE(panel_.IsOpen());
   EXPECT_THAT(GetLog(), ElementsAre("Other."));
-  panel_.SetOpen(true);
+  Press({kLogViewKey});
   EXPECT_TRUE(IsDrawn("log"));
   EXPECT_THAT(main_view_.keys, IsEmpty());
 }
@@ -391,7 +409,7 @@ TEST_F(PanelTest, AModalViewTakesKeysAheadOfHotKeys) {
   panel_.GetViews()->SetShown(&modal, true);
   ASSERT_EQ(GetFocusName(), "modal");
 
-  Press({kLogKey, kKeyF6});
+  Press({kLogViewKey, kKeyF6});
   EXPECT_FALSE(IsDrawn("log"));
   EXPECT_EQ(GetFocusName(), "modal");
 
@@ -404,7 +422,7 @@ TEST_F(PanelTest, AModalViewTakesKeysAheadOfHotKeys) {
 
 TEST_F(PanelTest, FocusKeysMoveFocusWhileOpen) {
   panel_.SetOpen(true);
-  Press({kLogKey});
+  Press({kLogViewKey});
   ASSERT_EQ(GetFocusName(), "prompt");
 
   // The views that take keys, in order, are the main view, the log, and the
@@ -418,30 +436,56 @@ TEST_F(PanelTest, FocusKeysMoveFocusWhileOpen) {
   EXPECT_THAT(main_view_.keys, IsEmpty());
 }
 
-TEST_F(PanelTest, TabKeysSelectTabsOfTheFocusedArea) {
-  FakeView first("first");
-  FakeView second("second");
+TEST_F(PanelTest, FocusKeysVisitTheViewsOfEveryTab) {
+  // A view in a tab beside the log's, as the debugger's memory view is.
+  KeyView memory("memory");
   ViewSet* const views = panel_.GetViews();
-  ViewRegistration first_registration =
-      views->Add(&first, {.area = ViewArea::kRight, .tab = "First"});
-  ViewRegistration second_registration =
-      views->Add(&second, {.area = ViewArea::kRight, .tab = "Second"});
-  views->SetShown(&first, true);
-  views->SetShown(&second, true);
-  views->SetAreaShown(ViewArea::kRight, true);
+  ViewRegistration registration =
+      views->Add(&memory, {.area = ViewArea::kBottom, .tab = "Memory"});
+  views->SetShown(&memory, true);
   panel_.SetOpen(true);
-  views->SetFocus(&first);
+  Press({kLogViewKey});
+  views->SelectTab(ViewArea::kBottom, "Log");
+  views->SetFocus(panel_.GetLog());
+  ASSERT_FALSE(IsDrawn("memory"));
 
-  Press({kNextTabKey});
-  EXPECT_EQ(views->GetSelectedTab(ViewArea::kRight), "Second");
-  Press({kPreviousTabKey});
-  EXPECT_EQ(views->GetSelectedTab(ViewArea::kRight), "First");
+  // F6 from the log reaches the memory view, showing its tab, which stays
+  // selected as focus moves on, and Shift+F6 goes back.
+  Press({kKeyF6});
+  EXPECT_EQ(GetFocusName(), "memory");
+  EXPECT_EQ(views->GetSelectedTab(ViewArea::kBottom), "Memory");
+  EXPECT_TRUE(IsDrawn("memory"));
+  EXPECT_FALSE(IsDrawn("log"));
+  Press({kKeyF6});
+  EXPECT_EQ(GetFocusName(), "prompt");
+  EXPECT_TRUE(IsDrawn("memory"));
+  Press({kKeyF6 | kKeyShift});
+  EXPECT_EQ(GetFocusName(), "memory");
+  Press({kKeyF6 | kKeyShift});
+  EXPECT_EQ(GetFocusName(), "log");
+  EXPECT_EQ(views->GetSelectedTab(ViewArea::kBottom), "Log");
+  EXPECT_TRUE(IsDrawn("log"));
+  EXPECT_FALSE(IsDrawn("memory"));
+  EXPECT_THAT(memory.keys, IsEmpty());
+}
 
-  // Where the focused area has no tabs, the keys go to the focused view.
-  views->SetFocus(&main_view_);
-  Press({kNextTabKey});
-  EXPECT_EQ(views->GetSelectedTab(ViewArea::kRight), "First");
-  EXPECT_THAT(main_view_.keys, ElementsAre(kNextTabKey));
+TEST_F(PanelTest, CtrlPageUpAndPageDownGoToTheFocusedView) {
+  KeyView memory("memory");
+  ViewSet* const views = panel_.GetViews();
+  ViewRegistration registration =
+      views->Add(&memory, {.area = ViewArea::kBottom, .tab = "Memory"});
+  views->SetShown(&memory, true);
+  panel_.SetOpen(true);
+  Press({kLogViewKey});
+  views->SelectTab(ViewArea::kBottom, "Memory");
+  views->SetFocus(&memory);
+
+  // The keys select no tab: the focused view is given them.
+  Press({kKeyPageUp | kKeyCtrl, kKeyPageDown | kKeyCtrl});
+  EXPECT_EQ(views->GetSelectedTab(ViewArea::kBottom), "Memory");
+  EXPECT_EQ(GetFocusName(), "memory");
+  EXPECT_THAT(memory.keys,
+              ElementsAre(kKeyPageUp | kKeyCtrl, kKeyPageDown | kKeyCtrl));
 }
 
 TEST_F(PanelTest, KeysGoToTheFocusedViewWhileOpen) {
@@ -511,7 +555,7 @@ TEST_F(PanelTest, ViewShowsAndHidesTheStatusAndLog) {
   EXPECT_TRUE(IsDrawn("log"));
   Enter("view log");
   EXPECT_FALSE(IsDrawn("log"));
-  Press({kLogKey});
+  Press({kLogViewKey});
   EXPECT_TRUE(IsDrawn("log"));
 
   Enter("view status");
@@ -553,7 +597,8 @@ TEST_F(PanelTest, ViewNamesTheViewsInTheHeaderAndTabbedAreas) {
                              "log, left, and right."),
                     Contains("\"prompt\" isn't a view. The views are "
                              "status, log, left, and right."),
-                    Contains("The views are status, log, left, and right.")));
+                    Contains("The views are status, log (Ctrl+L, Ctrl+Alt+L), "
+                             "left, and right.")));
 }
 
 TEST_F(PanelTest, ViewSetsADisabledViewForWhenItIsEnabled) {
@@ -662,6 +707,198 @@ TEST_F(PanelTest, HelpForAnUnknownCommandDoesNotShowTheLog) {
   EXPECT_FALSE(IsDrawn("log"));
   EXPECT_TRUE(IsDrawn("error"));
   EXPECT_THAT(GetLog(), Not(IsEmpty()));
+}
+
+TEST_F(PanelTest, FocusShowsAndFocusesTheLogWhereverItIs) {
+  ViewSet* const views = panel_.GetViews();
+  FakeView other("other");
+  ViewRegistration other_reg =
+      views->Add(&other, {.area = ViewArea::kBottom, .tab = "Other"});
+  views->SetShown(&other, true);
+  panel_.SetOpen(true);
+
+  // Hidden.
+  Press({kLogFocusKey});
+  EXPECT_TRUE(IsDrawn("log"));
+  EXPECT_EQ(GetFocusName(), "log");
+
+  // Shown, with the prompt focused.
+  Press({kPromptFocusKey});
+  EXPECT_EQ(GetFocusName(), "prompt");
+  Press({kLogFocusKey});
+  EXPECT_EQ(GetFocusName(), "log");
+
+  // Another tab selected.
+  views->SelectTab(ViewArea::kBottom, "Other");
+  EXPECT_EQ(GetFocusName(), "other");
+  Press({kLogFocusKey});
+  EXPECT_EQ(views->GetSelectedTab(ViewArea::kBottom), "Log");
+  EXPECT_EQ(GetFocusName(), "log");
+
+  // Its area hidden.
+  views->SetAreaShown(ViewArea::kBottom, false);
+  EXPECT_EQ(GetFocusName(), "prompt");
+  Enter("focus log");
+  EXPECT_TRUE(views->IsAreaShown(ViewArea::kBottom));
+  EXPECT_EQ(GetFocusName(), "log");
+  EXPECT_THAT(GetLog(), ElementsAre("> focus log"));
+}
+
+TEST_F(PanelTest, FocusOpensThePanelWhileTheMainViewTakesNoKeys) {
+  main_view_.takes_keys = false;
+  Press({kLogFocusKey});
+  EXPECT_TRUE(panel_.IsOpen());
+  EXPECT_EQ(GetFocusName(), "log");
+
+  panel_.SetOpen(false);
+  Press({kPromptFocusKey});
+  EXPECT_TRUE(panel_.IsOpen());
+  EXPECT_EQ(GetFocusName(), "prompt");
+  EXPECT_THAT(main_view_.keys, IsEmpty());
+}
+
+TEST_F(PanelTest, FocusNamesThePromptAndTheViewsInTabbedAreas) {
+  ViewSet* const views = panel_.GetViews();
+  FakeView right("right");
+  ViewRegistration right_reg = views->Add(&right, {.area = ViewArea::kRight});
+  panel_.SetOpen(true);
+  Enter("focus");
+  Enter("focus status");
+  Press({kKeyEscape});
+  Enter("focus main");
+  Press({kKeyEscape});
+  EXPECT_THAT(GetLog(),
+              AllOf(Contains("The views are log (Ctrl+L, Ctrl+Alt+L), prompt "
+                             "(Ctrl+P), and right."),
+                    Contains("\"status\" isn't a view. The views are log, "
+                             "prompt, and right."),
+                    Contains("\"main\" isn't a view. The views are log, "
+                             "prompt, and right.")));
+  Enter("focus right");
+  EXPECT_EQ(GetFocusName(), "right");
+}
+
+TEST_F(PanelTest, FocusEnablesADisabledViewByItsEnabler) {
+  ViewSet* const views = panel_.GetViews();
+  FakeView right("right");
+  FakeView left("left");
+  ViewRegistration right_reg =
+      views->Add(&right, {.area = ViewArea::kRight, .tab = "Right"}, {},
+                 [views, &right] { views->SetEnabled(&right, true); });
+  ViewRegistration left_reg = views->Add(&left, {.area = ViewArea::kLeft});
+  views->SetEnabled(&right, false);
+  views->SetEnabled(&left, false);
+  panel_.SetOpen(true);
+
+  // Without an enabler, it stays disabled.
+  Enter("focus left");
+  EXPECT_THAT(GetLog(), Contains("The left view isn't available now."));
+  EXPECT_FALSE(views->IsShown(&left));
+  Press({kKeyEscape});
+  EXPECT_EQ(GetFocusName(), "prompt");
+
+  Enter("focus right");
+  EXPECT_TRUE(IsDrawn("right"));
+  EXPECT_EQ(GetFocusName(), "right");
+}
+
+TEST_F(PanelTest, ViewKeyHidingTheFocusedViewFocusesThePrompt) {
+  // Another view in the log's tab, which the view set would focus.
+  ViewSet* const views = panel_.GetViews();
+  FakeView other("other");
+  ViewRegistration other_reg =
+      views->Add(&other, {.area = ViewArea::kBottom, .tab = "Log", .order = 1});
+  views->SetShown(&other, true);
+  panel_.SetOpen(true);
+  Press({kLogFocusKey});
+  ASSERT_EQ(GetFocusName(), "log");
+  Press({kLogViewKey});
+  EXPECT_FALSE(IsDrawn("log"));
+  EXPECT_TRUE(IsDrawn("other"));
+  EXPECT_EQ(GetFocusName(), "prompt");
+}
+
+TEST_F(PanelTest, ViewKeyLeavesFocusWhereItIsOtherwise) {
+  ViewSet* const views = panel_.GetViews();
+  FakeView right("right");
+  ViewRegistration right_reg = views->Add(&right, {.area = ViewArea::kRight});
+  views->SetShown(&right, true);
+  panel_.SetOpen(true);
+  views->SetFocus(&right);
+  Press({kLogViewKey});
+  EXPECT_TRUE(IsDrawn("log"));
+  EXPECT_EQ(GetFocusName(), "right");
+  Press({kLogViewKey});
+  EXPECT_FALSE(IsDrawn("log"));
+  EXPECT_EQ(GetFocusName(), "right");
+}
+
+TEST_F(PanelTest, ShowKeyWhileClosedOpensThePanelAndShowsTheView) {
+  main_view_.takes_keys = false;
+  ViewSet* const views = panel_.GetViews();
+  views->Reveal(panel_.GetLog());
+  views->SetAreaShown(ViewArea::kBottom, false);
+  Press({kLogViewKey});
+  EXPECT_TRUE(panel_.IsOpen());
+  EXPECT_TRUE(IsDrawn("log"));
+  EXPECT_EQ(GetFocusName(), "prompt");
+
+  // With the panel open, it hides the view.
+  Press({kLogViewKey});
+  EXPECT_TRUE(panel_.IsOpen());
+  EXPECT_FALSE(IsDrawn("log"));
+}
+
+TEST_F(PanelTest, AViewsKeysFocusAndShowIt) {
+  constexpr uint16_t kFocusKey = CtrlKey('G');
+  constexpr uint16_t kShowKey = CtrlKey('G') | kKeyAlt;
+  ViewSet* const views = panel_.GetViews();
+  FakeView right("right");
+  ViewRegistration right_reg =
+      views->Add(&right, {.area = ViewArea::kRight},
+                 {.focus_key = kFocusKey, .show_key = kShowKey});
+  panel_.SetOpen(true);
+  Press({kShowKey});
+  EXPECT_TRUE(IsDrawn("right"));
+  EXPECT_EQ(GetFocusName(), "prompt");
+  Press({kShowKey});
+  EXPECT_FALSE(IsDrawn("right"));
+  Press({kFocusKey});
+  EXPECT_TRUE(IsDrawn("right"));
+  EXPECT_EQ(GetFocusName(), "right");
+
+  // Removed, its keys are no keys.
+  right_reg.Reset();
+  Press({kPromptFocusKey, kFocusKey});
+  EXPECT_EQ(GetFocusName(), "prompt");
+}
+
+TEST_F(PanelTest, ACommandsHotKeyComesBeforeAViewsKey) {
+  ViewSet* const views = panel_.GetViews();
+  FakeView right("right");
+  ViewRegistration right_reg = views->Add(&right, {.area = ViewArea::kRight},
+                                          {.focus_key = CtrlKey('G')});
+  CommandRegistration other =
+      RegisterCommand("other", "Other.", {{CtrlKey('G')}});
+  panel_.SetOpen(true);
+  Press({CtrlKey('G')});
+  EXPECT_THAT(GetLog(), ElementsAre("Other."));
+  EXPECT_EQ(GetFocusName(), "prompt");
+}
+
+TEST_F(PanelTest, AltGrCharactersReachThePrompt) {
+  // A frontend gives a character AltGr types, which is Ctrl+Alt, as that
+  // character with both held, so none is a hot key.
+  panel_.SetOpen(true);
+  std::vector<uint16_t> typed;
+  for (const char c : std::string_view("@lumdrp{}")) {
+    typed.push_back(static_cast<uint16_t>(c | kKeyCtrl | kKeyAlt));
+  }
+  Press(std::move(typed));
+  EXPECT_EQ(GetFocusName(), "prompt");
+  EXPECT_FALSE(IsDrawn("log"));
+  Press({kKeyEnter});
+  EXPECT_THAT(GetLog(), Contains("> @lumdrp{}"));
 }
 
 TEST_F(PanelTest, QuitCommandQuits) {

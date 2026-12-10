@@ -29,6 +29,7 @@
 #include "oz3/ozzy/machine/ozzy_testing.h"
 #include "oz3/ozzy/ui/command_registry.h"
 #include "oz3/ozzy/ui/fake_view.h"
+#include "oz3/ozzy/ui/keys.h"
 #include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
 #include "oz3/ozzy/ui/view_set.h"
@@ -66,14 +67,7 @@ class DebuggerViewsTest : public ::testing::Test {
   }
 
   // Returns the view named `name`, or null if it isn't in the set.
-  View* FindView(std::string_view name) {
-    for (View* const view : views_.GetViews()) {
-      if (view->GetName() == name) {
-        return view;
-      }
-    }
-    return nullptr;
-  }
+  View* FindView(std::string_view name) { return oz3::FindView(views_, name); }
 
   // Returns the registers view, or null if it isn't in the set.
   View* GetRegisters() { return FindView("registers"); }
@@ -142,9 +136,11 @@ TEST_F(DebuggerViewsTest, ClosedAtFirst) {
     View* const registers = GetRegisters();
     ASSERT_NE(registers, nullptr);
     EXPECT_FALSE(debugger_views.IsOpen());
-    EXPECT_EQ(
-        views_.GetPlacement(registers),
-        (ViewPlacement{.area = ViewArea::kRight, .tab = "Debug", .order = 1}));
+    EXPECT_EQ(views_.GetPlacement(registers),
+              (ViewPlacement{.area = ViewArea::kRight,
+                             .tab = "Debug",
+                             .order = 1,
+                             .title = "Registers"}));
     EXPECT_TRUE(views_.IsShown(registers));
     EXPECT_FALSE(views_.IsEnabled(registers));
     EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_));
@@ -152,6 +148,26 @@ TEST_F(DebuggerViewsTest, ClosedAtFirst) {
   }
   EXPECT_EQ(GetRegisters(), nullptr);
   EXPECT_FALSE(commands_.GetHelp("debug").ok());
+}
+
+TEST_F(DebuggerViewsTest, ViewsHaveTheirKeys) {
+  DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
+  for (const auto& [view, letter] :
+       {std::pair{GetModules(), 'U'}, std::pair{GetCode(), 'D'},
+        std::pair{GetRegisters(), 'R'}, std::pair{GetMemory(), 'E'}}) {
+    SCOPED_TRACE(view->GetName());
+    EXPECT_EQ(views_.FindByFocusKey(CtrlKey(letter)), view);
+    EXPECT_EQ(views_.FindByShowKey(CtrlKey(letter) | kKeyAlt), view);
+  }
+}
+
+TEST_F(DebuggerViewsTest, EnablingAViewOpensTheGroup) {
+  DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
+  View* const memory = GetMemory();
+  EXPECT_TRUE(views_.TryEnable(memory));
+  EXPECT_TRUE(debugger_views.IsOpen());
+  EXPECT_THAT(views_.GetDrawn(),
+              ElementsAre(&focus_, GetModules(), GetCode(), GetRegisters()));
 }
 
 TEST_F(DebuggerViewsTest, DebugOpensAndCloses) {

@@ -180,12 +180,14 @@ std::vector<int> GetSplitLengths(absl::Span<const View* const> views,
   return lengths;
 }
 
-// Splits `frame`'s inside between `drawn`, side by side or stacked as the
-// frame says, adding a place for each that has room to `places`, and the
-// lines between them to the frame's splits. A view with no room has no line
-// either, which goes to the others.
-void SplitArea(absl::Span<const View* const> drawn, ConsoleFrame& frame,
-               std::vector<ConsoleViewPlace>& places) {
+// Splits `frame`'s inside between `drawn`, views of `views`, side by side or
+// stacked as the frame says, adding a place for each that has room to `places`,
+// and the lines between them to the frame's splits, each with the title of the
+// view below it. A view with no room has no line either, which goes to the
+// others. If the frame is focused, its focused part becomes the focused view's,
+// where the views split it and that view has a place.
+void SplitArea(const ViewSet& views, absl::Span<const View* const> drawn,
+               ConsoleFrame& frame, std::vector<ConsoleViewPlace>& places) {
   const bool side_by_side = frame.side_by_side;
   std::vector<const View*> split(drawn.begin(), drawn.end());
   std::vector<int> lengths;
@@ -203,11 +205,17 @@ void SplitArea(absl::Span<const View* const> drawn, ConsoleFrame& frame,
     split = std::move(placed);
   }
 
+  const int count = static_cast<int>(split.size());
   int at = side_by_side ? frame.position.column : frame.position.row;
-  for (int index = 0; index < static_cast<int>(split.size()); ++index) {
+  frame.splits.reserve(std::max(count - 1, 0));
+  for (int index = 0; index < count; ++index) {
     const int length = lengths[index];
     if (index > 0) {
-      frame.splits.push_back(at);
+      ConsoleSplit line = {.at = at};
+      if (!side_by_side) {
+        line.title = views.GetPlacement(split[index]).title;
+      }
+      frame.splits.push_back(line);
       ++at;
     }
     ConsoleViewPlace place = {
@@ -220,6 +228,9 @@ void SplitArea(absl::Span<const View* const> drawn, ConsoleFrame& frame,
       place.size.rows = length;
     }
     places.push_back(place);
+    if (frame.focused && count > 1 && split[index] == views.GetFocus()) {
+      frame.focus_part = index;
+    }
     at += length;
   }
 }
@@ -333,7 +344,7 @@ void LayOutFramed(const ViewSet& views, ConsoleSize size, FreeRows rows,
       frame.side_by_side = area.area == ViewArea::kBottom;
       frame.tabs = views.GetTabs(area.area);
       frame.selected_tab = views.GetSelectedTab(area.area);
-      SplitArea(*area.drawn, frame, layout.places);
+      SplitArea(views, *area.drawn, frame, layout.places);
     } else {
       for (const View* view : *area.drawn) {
         layout.places.push_back(

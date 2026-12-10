@@ -28,7 +28,7 @@ namespace {
 
 // The hot keys of the commands.
 constexpr uint16_t kContinueKey = kKeyF5;
-constexpr uint16_t kStepKey = kKeyF11;
+constexpr uint16_t kStepKey = kKeyF11 | kKeyCtrl;
 constexpr uint16_t kOverKey = kKeyF10;
 constexpr uint16_t kOutKey = kKeyF11 | kKeyShift;
 

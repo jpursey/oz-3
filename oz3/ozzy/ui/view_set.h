@@ -13,6 +13,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/functional/any_invocable.h"
 #include "oz3/ozzy/ui/keys.h"
 #include "oz3/ozzy/ui/view.h"
 
@@ -42,6 +43,18 @@ class ViewRegistration final {
 
   ViewSet* set_ = nullptr;
   View* view_ = nullptr;
+};
+
+//==============================================================================
+// ViewKeys
+//==============================================================================
+
+// A view's keys, typed key events (see keyboard.h), each 0 for none: one that
+// focuses it, and one that shows or hides it. The view set only holds them, for
+// whatever gives the set its keys to run (see ViewSet::FindByFocusKey).
+struct ViewKeys {
+  uint16_t focus_key = 0;
+  uint16_t show_key = 0;
 };
 
 //==============================================================================
@@ -80,8 +93,12 @@ class ViewSet final {
   // when the handle is destroyed, which must be before `view` is, and focus
   // moves as if it were hidden. `view` must not be in a set, and its name must
   // not be another's in this one. Only a view in the left, right, or bottom
-  // may have a tab.
-  ViewRegistration Add(View* view, ViewPlacement placement);
+  // may have a tab. Each of `keys` must not be another view's. `enabler`, if
+  // given, is what enables the view when TryEnable asks, such as opening the
+  // group it belongs to. It is kept until the view is removed, and must not
+  // add or remove views.
+  ViewRegistration Add(View* view, ViewPlacement placement, ViewKeys keys = {},
+                       absl::AnyInvocable<void()> enabler = nullptr);
 
   // Places `view`, which must be in the set, again, as Add does.
   void SetPlacement(View* view, ViewPlacement placement);
@@ -89,9 +106,9 @@ class ViewSet final {
   // Shows or hides `view`, which must be in the set: whether it is drawn while
   // the rules above allow it. A focused view that is no longer drawn loses
   // focus to the first drawn view in its area that may have focus (see
-  // FocusNext), or if there is none, to the next view as FocusNext finds it,
-  // or to none. So does one that a change to its placement, its area, or its
-  // area's tab no longer draws.
+  // FocusNext), or if there is none, to the next drawn one in FocusNext's
+  // order, or to none. So does one that a change to its placement, its area,
+  // or its area's tab no longer draws.
   void SetShown(View* view, bool shown);
   bool IsShown(const View* view) const;
 
@@ -107,6 +124,10 @@ class ViewSet final {
   void SetEnabled(View* view, bool enabled);
   bool IsEnabled(const View* view) const;
 
+  // Runs `view`'s enabler (see Add) if `view`, which must be in the set, is
+  // disabled and has one. Returns whether `view` is enabled.
+  bool TryEnable(View* view);
+
   // Shows or hides the tool views, as a group, keeping each view's own shown
   // state. They are hidden at first.
   void SetToolViewsShown(bool shown);
@@ -120,6 +141,14 @@ class ViewSet final {
 
   // Returns where `view`, which must be in the set, is placed.
   const ViewPlacement& GetPlacement(const View* view) const;
+
+  // Returns the keys of `view`, which must be in the set (see Add).
+  const ViewKeys& GetKeys(const View* view) const;
+
+  // Returns the view whose focus key, or show key, is `key`, or null if none
+  // is (or `key` is 0).
+  View* FindByFocusKey(uint16_t key) const;
+  View* FindByShowKey(uint16_t key) const;
 
   //----------------------------------------------------------------------------
   // Areas and tabs
@@ -142,10 +171,6 @@ class ViewSet final {
   // Selects `tab` in the left, right, or bottom `area`, which may be a tab
   // that has no shown view now, to be selected once it has one.
   void SelectTab(ViewArea area, std::string_view tab);
-
-  // Selects the tab after the selected one in `area`, or before it if
-  // `backward`, wrapping around, of those GetTabs returns.
-  void SelectNextTab(ViewArea area, bool backward);
 
   // Returns the tab of the left, right, or bottom `area` whose views are drawn
   // while it is shown: the selected tab, or if it has no shown view, the
@@ -177,12 +202,16 @@ class ViewSet final {
   // TextCursorMode::kFocus), or null.
   const View* GetKeyFocus() const;
 
-  // Moves focus to the next drawn view that may have focus after the focused
-  // one, or before it if `backward`, wrapping around. A view that isn't modal
-  // may have focus in the left, right, or bottom whatever it does with keys,
-  // and elsewhere while it takes keys (see View::TakesKeys). With no focused
-  // view, it is the first such view (or the last, if `backward`). Focus is
-  // unchanged if there is no other such view, or a modal view has it.
+  // Moves focus to the next view that may have focus after the focused one,
+  // or before it if `backward`, wrapping around, selecting its tab. A view may
+  // have focus if it would be drawn were its tab selected, and it isn't modal:
+  // in the left, right, or bottom whatever it does with keys, and elsewhere
+  // while it takes keys (see View::TakesKeys). The order is fixed, whichever
+  // tabs are selected: the areas in the order their first views were added,
+  // and within an area, its tabs in order (see GetTabs), then its views in
+  // order (see ViewPlacement). With no focused view, it is the first such view
+  // (or the last, if `backward`). Focus is unchanged if there is no other such
+  // view, or a modal view has it.
   void FocusNext(bool backward);
 
   // Gives `key` to the focused view if it is given keys (see SetFocus).
@@ -216,6 +245,8 @@ class ViewSet final {
     ViewPlacement placement;
     bool shown;
     bool enabled;
+    ViewKeys keys;
+    absl::AnyInvocable<void()> enabler;
   };
 
   // The state of a tabbed area (see GetTabbedIndex).
@@ -239,13 +270,31 @@ class ViewSet final {
   // area's: it is shown and enabled.
   static bool IsAvailable(const Entry& entry);
 
-  // Returns whether focus may move to `entry`'s view: it is drawn, is given
-  // keys, and isn't modal.
-  bool IsFocusable(const Entry& entry) const;
+  // Returns whether `entry`'s view would be drawn if its tab were selected.
+  bool IsDrawnInAnyTab(const Entry& entry) const;
+
+  // Returns whether `entry`'s view is in its area's selected tab, or needs
+  // none: it isn't in the left, right, or bottom, or it is modal.
+  bool IsInSelectedTab(const Entry& entry) const;
+
+  // Returns whether focus may move to `entry`'s view: it is drawn (or would be
+  // if its tab were selected, if `any_tab`), is given keys, and isn't modal.
+  bool IsFocusable(const Entry& entry, bool any_tab) const;
 
   // Returns the focused view if it is given keys, or null.
   View* FindKeyFocus() const;
-  View* FindNextFocus(const View* from, bool backward) const;
+
+  // Returns the indexes of entries_ in FocusNext's order.
+  std::vector<int> GetFocusOrder() const;
+
+  // Returns the next view after `from` in FocusNext's order, or before it if
+  // `backward`, that may have focus (see IsFocusable), or null if there is
+  // none. With `from` null, it is the first (or last).
+  View* FindNextFocus(const View* from, bool backward, bool any_tab) const;
+
+  // Sets the selected tab of `area` as SelectTab does, without moving focus.
+  // Returns whether it changed.
+  bool SetSelectedTab(ViewArea area, std::string_view tab);
 
   // Returns the index of `area` in tabbed_areas_, which it must be in.
   static int GetTabbedIndex(ViewArea area);
