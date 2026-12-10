@@ -246,7 +246,6 @@ TEST_F(BreakStateTest, CodeViewHasNoStopAfterARestartOrPowerOff) {
   panel_.GetViews()->Update();
   EXPECT_EQ(GetRowText(code->GetText({.columns = 23, .rows = 1}), 0),
             "The Ozzy isn't stopped.");
-  EXPECT_TRUE(code->TakesKeys());
   EXPECT_FALSE(code->HandleKey(kKeyDown));
 
   Run("break");
@@ -258,7 +257,6 @@ TEST_F(BreakStateTest, CodeViewHasNoStopAfterARestartOrPowerOff) {
   panel_.GetViews()->Update();
   EXPECT_EQ(GetRowText(code->GetText({.columns = 23, .rows = 1}), 0),
             "The Ozzy isn't stopped.");
-  EXPECT_TRUE(code->TakesKeys());
   EXPECT_FALSE(code->HandleKey(kKeyDown));
 }
 
@@ -553,6 +551,8 @@ TEST_F(BreakStateTest, MemoryIsFaintAndItsKeysDoNothingWhileTheOzzyRuns) {
   EXPECT_EQ(views->GetFocusArea(), ViewArea::kMain);
   panel_.HandleKeys({.typed = {kKeyF6}});
   EXPECT_EQ(GetFocus(), "prompt");
+  panel_.HandleKeys({.typed = {kKeyF6}});
+  EXPECT_EQ(GetFocus(), "code");
   panel_.HandleKeys({.typed = {kKeyF6}});
   EXPECT_EQ(GetFocus(), "registers");
   panel_.HandleKeys({.typed = {kKeyF6}});

@@ -1813,21 +1813,21 @@ Depends on: CL28, CL35.
 
 Depends on: CL14, CL29.
 
-- `DebuggerViews` owns CL27's code view, and adds it in the `Debug` tab,
-  above the registers. A stop (`DebuggerViews::Show`) shows it at the stopped
-  line, with its area and tab, even where `view` or `area` hid them, the only
-  view a stop shows, and returns it for the panel to focus. `SetCore` shows
-  the new current core's next instruction. As the view reads the host's
-  debugger and `SourceFiles`, `OzzyApp` creates `DebuggerViews` after the
-  host, and destroys it first.
+- `DebuggerViews` owns CL27's code view, and adds it in the `Debug` tab, above
+  the registers. A stop (`DebuggerViews::Show`) shows it at the stopped line,
+  with its area and tab, even where `view` or `area` hid them, the only view a
+  stop shows, and returns it for the panel to focus. `SetCore` shows the new
+  current core's next instruction. As the view reads the host's debugger and
+  `SourceFiles`, `OzzyApp` creates `DebuggerViews` after the host, and
+  destroys it first.
 - Focus at a stop is one rule in one place, `Panel::OpenForStop`, which
   `BreakState` calls as it enters, in place of CL9's opening the panel and
   `MoveFocusOffMainView`: it opens the panel if it is closed, and gives the
   code view focus where the Ozzy had the keys (the panel was closed, or the
-  main view had focus), or the prompt where the view isn't drawn or takes no
-  keys. Focus anywhere else stays, so a `step` typed at the prompt that stops
-  again leaves focus there. `MoveFocusOffMainView` goes, as this replaces its
-  one caller.
+  main view had focus), or the prompt where the view isn't drawn; it is in a
+  tab, so the view set gives it keys whatever it says of them (CL36). Focus
+  anywhere else stays, so a `step` typed at the prompt that stops again leaves
+  focus there. `MoveFocusOffMainView` goes, as this replaces its one caller.
 - The host's `SourceFiles` is always there, with the boot ROM's and the
   default loader's source added, and reads files only with a file system.
 - Manual: the code view, and focus at a stop, in the Debugging section.
@@ -1839,10 +1839,11 @@ Depends on: CL14, CL29.
   to the code view from the machine view and from a closed panel, and staying
   on the prompt and the log; nothing else shown or hidden at a stop; the view
   with no stop after a restart and a power off; the boot ROM's source at a
-  break with no map or source file on the host; `OpenForStop`; and the host's
-  boot ROM and loader source without a file system, kept through power on.
-- By hand: stepping through the boot ROM and the loader in `ozzyterm` (left for
-  the user).
+  break with no map or source file on the host; `OpenForStop`, also for a view
+  in a tab that takes no keys; and the host's boot ROM and loader source
+  without a file system, kept through power on.
+- By hand: stepping through the boot ROM and the loader in `ozzyterm` (left
+  for the user).
 
 ### CL25 [x] ozzy/app: The memory view
 
