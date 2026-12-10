@@ -400,15 +400,35 @@ class TerminalFrontendDebuggerTest : public TerminalFrontendPanelTest {
     set_.Update();
   }
 
-  // Hides the debugger's view named `name`.
-  void HideView(std::string_view name) {
+  // Returns the set's view named `name`, or null, failing the test, if there
+  // is none.
+  View* FindView(std::string_view name) {
     for (View* view : set_.GetViews()) {
       if (view->GetName() == name) {
-        set_.SetShown(view, false);
-        return;
+        return view;
       }
     }
     ADD_FAILURE() << "No view named " << name;
+    return nullptr;
+  }
+
+  // Hides the debugger's view named `name`.
+  void HideView(std::string_view name) {
+    View* const view = FindView(name);
+    if (view != nullptr) {
+      set_.SetShown(view, false);
+    }
+  }
+
+  // Returns the frame of the right area in a console of `size`.
+  ConsoleFrame GetRightFrame(ConsoleSize size) {
+    for (const ConsoleFrame& frame : LayOutConsole(set_, size).frames) {
+      if (frame.area == ViewArea::kRight) {
+        return frame;
+      }
+    }
+    ADD_FAILURE() << "The right area has no frame";
+    return {};
   }
 
   // Returns where the view named `name` is laid out in a console of `size`.
@@ -459,6 +479,36 @@ TEST_F(TerminalFrontendDebuggerTest, RegistersAloneGetTheColumnsTheyPrefer) {
   EXPECT_EQ(GetPlace(machine_.GetName(), size).size.columns,
             188 - 4 - RegistersView::kPreferredColumns -
                 ModulesView::kPreferredColumns);
+}
+
+TEST_F(TerminalFrontendDebuggerTest, RegistersHaveATitleAndTheirOwnFocus) {
+  // The registers view is titled in the line between it and the code view,
+  // and focus on either is on its part of the tab they share, not on both.
+  StopOzzy();
+  const ConsoleSize size = {.columns = 188, .rows = 48};
+  const ConsoleViewPlace code = GetPlace("code", size);
+  const ConsoleViewPlace registers = GetPlace("registers", size);
+  View* const code_view = FindView("code");
+  View* const registers_view = FindView("registers");
+  ASSERT_NE(code_view, nullptr);
+  ASSERT_NE(registers_view, nullptr);
+
+  set_.SetFocus(code_view);
+  ConsoleFrame frame = GetRightFrame(size);
+  EXPECT_THAT(frame.split_titles, ElementsAre("Registers"));
+  EXPECT_TRUE(frame.focused);
+  EXPECT_EQ(frame.focus_position, code.position);
+  EXPECT_EQ(frame.focus_size, code.size);
+
+  // F6 moves focus from the code view to the registers view.
+  set_.FocusNext(/*backward=*/false);
+  EXPECT_EQ(set_.GetKeyFocus(), registers_view);
+  frame = GetRightFrame(size);
+  EXPECT_TRUE(frame.focused);
+  EXPECT_EQ(frame.focus_position, registers.position);
+  EXPECT_EQ(frame.focus_size.columns, registers.size.columns);
+  EXPECT_EQ(frame.focus_position.row + frame.focus_size.rows,
+            frame.position.row + frame.size.rows);
 }
 
 TEST_F(TerminalFrontendDebuggerTest, NarrowConsoleKeepsTheQuarter) {

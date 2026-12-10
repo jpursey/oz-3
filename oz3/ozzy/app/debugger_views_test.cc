@@ -142,9 +142,11 @@ TEST_F(DebuggerViewsTest, ClosedAtFirst) {
     View* const registers = GetRegisters();
     ASSERT_NE(registers, nullptr);
     EXPECT_FALSE(debugger_views.IsOpen());
-    EXPECT_EQ(
-        views_.GetPlacement(registers),
-        (ViewPlacement{.area = ViewArea::kRight, .tab = "Debug", .order = 1}));
+    EXPECT_EQ(views_.GetPlacement(registers),
+              (ViewPlacement{.area = ViewArea::kRight,
+                             .tab = "Debug",
+                             .order = 1,
+                             .title = "Registers"}));
     EXPECT_TRUE(views_.IsShown(registers));
     EXPECT_FALSE(views_.IsEnabled(registers));
     EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_));

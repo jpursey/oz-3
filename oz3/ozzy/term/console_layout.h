@@ -37,16 +37,22 @@ struct ConsoleFrame {
   TextSize size;
 
   // The lines between the area's views: columns if they are side by side,
-  // or else rows.
+  // or else rows. Each has the title of the view after it (see
+  // ViewPlacement), valid until the set changes, which is written in a row's
+  // line.
   bool side_by_side = false;
   std::vector<int> splits;
+  std::vector<std::string_view> split_titles;
 
   // The area's tabs and the selected one, valid until the set changes.
   std::vector<std::string_view> tabs;
   std::string_view selected_tab;
 
-  // Whether the area has focus.
+  // Whether the area has focus, and if so, the part of its inside that does:
+  // the focused view's, between the lines either side of it, or all of it.
   bool focused = false;
+  TextPosition focus_position;
+  TextSize focus_size;
 };
 
 // A console's layout: its areas' frames, and its views' places in drawing

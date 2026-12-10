@@ -652,7 +652,8 @@ TEST_F(ComposeConsoleFramesTest, TabsCutAtTheCorner) {
 
 TEST_F(ComposeConsoleFramesTest, Splits) {
   // The lines between views stacked in the right, and side by side in the
-  // bottom, join a single frame, and stop short of a double one.
+  // bottom, join a single frame. The double box is around the focused view
+  // only, the line below it included.
   FakeView right_2("right 2");
   right_2.SetFill(U's');
   right_2.SetPreferredSize(TextSize{.columns = 3, .rows = 100});
@@ -664,16 +665,64 @@ TEST_F(ComposeConsoleFramesTest, Splits) {
   const ViewRegistration bottom_registration =
       AddShown(&bottom_2, {.area = ViewArea::kBottom, .tab = "B", .order = 1});
   set_.SetFocus(&right_);
-  const TextContent picture = Compose();
+  TextContent picture = Compose();
   EXPECT_THAT(GetArt(picture),
               ElementsAre("+ L +----# R #", "|lll|mmmmHrrrH", "|lll|mmmmHrrrH",
-                          "|lll|mmmmH---H", "|lll|mmmmHsssH", "+ B +--+-#===#",
+                          "|lll|mmmm#===#", "|lll|mmmm|sss|", "+ B +--+-+---+",
                           "|bbbbbb|ccccc|", "+------+-----+"));
-  EXPECT_EQ(GetCodePoint(picture, 9, 3), U'\u2551');
-  EXPECT_EQ(GetCodePoint(picture, 10, 3), U'\u2500');
-  EXPECT_EQ(GetCodePoint(picture, 9, 5), U'\u255A');
+  EXPECT_EQ(GetCodePoint(picture, 9, 3), U'\u255A');
+  EXPECT_EQ(GetCodePoint(picture, 13, 3), U'\u255D');
+  EXPECT_EQ(GetCodePoint(picture, 9, 4), U'\u2502');
   EXPECT_EQ(GetCodePoint(picture, 7, 5), U'\u252C');
   EXPECT_EQ(GetCodePoint(picture, 7, 7), U'\u2534');
+
+  // The view below it, with the line above it.
+  set_.SetFocus(&right_2);
+  picture = Compose();
+  EXPECT_THAT(GetArt(picture),
+              ElementsAre("+ L +----+ R +", "|lll|mmmm|rrr|", "|lll|mmmm|rrr|",
+                          "|lll|mmmm#===#", "|lll|mmmmHsssH", "+ B +--+-#===#",
+                          "|bbbbbb|ccccc|", "+------+-----+"));
+  EXPECT_EQ(GetCodePoint(picture, 9, 3), U'\u2554');
+  EXPECT_EQ(GetCodePoint(picture, 9, 2), U'\u2502');
+
+  // One of the views side by side, with the line beside it.
+  set_.SetFocus(&bottom_2);
+  picture = Compose();
+  EXPECT_THAT(GetArt(picture),
+              ElementsAre("+ L +----+ R +", "|lll|mmmm|rrr|", "|lll|mmmm|rrr|",
+                          "|lll|mmmm+---+", "|lll|mmmm|sss|", "+ B +--#=====#",
+                          "|bbbbbbHcccccH", "+------#=====#"));
+}
+
+TEST_F(ComposeConsoleFramesTest, SplitTitles) {
+  // A view stacked below another has its title in the line between them, cut
+  // at the frame's corner, plain, whichever has focus. A view beside another
+  // has no line across to show one.
+  FakeView right_2("right 2");
+  right_2.SetFill(U's');
+  FakeView bottom_2("bottom 2");
+  bottom_2.SetFill(U'c');
+  bottom_2.SetPreferredSize(TextSize{.columns = 100, .rows = 1});
+  const ViewRegistration right_registration = AddShown(
+      &right_2,
+      {.area = ViewArea::kRight, .tab = "R", .order = 1, .title = "Regs"});
+  const ViewRegistration bottom_registration = AddShown(
+      &bottom_2,
+      {.area = ViewArea::kBottom, .tab = "B", .order = 1, .title = "Two"});
+  TextContent picture = Compose();
+  EXPECT_THAT(GetArt(picture),
+              ElementsAre("+ L +----+ R +", "|lll|mmmm|rrr|", "|lll|mmmm|rrr|",
+                          "|lll|mmmm+ Re+", "|lll|mmmm|sss|", "+ B +--+-+---+",
+                          "|bbbbbb|ccccc|", "+------+-----+"));
+  EXPECT_EQ(picture.cells[3 * 14 + 11].attributes, 0);
+
+  set_.SetFocus(&right_2);
+  picture = Compose();
+  EXPECT_THAT(GetArt(picture),
+              ElementsAre("+ L +----+ R +", "|lll|mmmm|rrr|", "|lll|mmmm|rrr|",
+                          "|lll|mmmm# Re#", "|lll|mmmmHsssH", "+ B +--+-#===#",
+                          "|bbbbbb|ccccc|", "+------+-----+"));
 }
 
 }  // namespace
