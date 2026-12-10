@@ -66,14 +66,7 @@ class DebuggerViewsTest : public ::testing::Test {
   }
 
   // Returns the view named `name`, or null if it isn't in the set.
-  View* FindView(std::string_view name) {
-    for (View* const view : views_.GetViews()) {
-      if (view->GetName() == name) {
-        return view;
-      }
-    }
-    return nullptr;
-  }
+  View* FindView(std::string_view name) { return oz3::FindView(views_, name); }
 
   // Returns the registers view, or null if it isn't in the set.
   View* GetRegisters() { return FindView("registers"); }

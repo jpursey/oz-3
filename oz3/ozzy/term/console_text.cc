@@ -254,9 +254,8 @@ int WriteFrameName(std::string_view name, TextPosition at, int end,
 
 // Writes `frame`'s tabs' names in its top line, each with a space either side
 // and a line between, cut off at its right corner. With more than one tab, the
-// selected tab's name is inverse. Writes the title of each view stacked below
-// another in the line between them, the same way.
-void WriteFrameNames(const ConsoleFrame& frame, TextContent& picture) {
+// selected tab's name is inverse.
+void WriteTabs(const ConsoleFrame& frame, TextContent& picture) {
   const int end = frame.position.column + frame.size.columns;
   const bool titled = frame.tabs.size() == 1;
   int column = frame.position.column;
@@ -272,20 +271,21 @@ void WriteFrameNames(const ConsoleFrame& frame, TextContent& picture) {
         WriteFrameName(tab, {.column = column, .row = frame.position.row - 1},
                        end, attributes, picture);
     if (cells == 0) {
-      break;
+      return;
     }
     column += cells + 1;
   }
-  if (frame.side_by_side) {
-    return;
-  }
-  const int count = static_cast<int>(frame.splits.size());
-  for (int index = 0; index < count; ++index) {
-    if (!frame.split_titles[index].empty()) {
-      WriteFrameName(
-          frame.split_titles[index],
-          {.column = frame.position.column, .row = frame.splits[index]}, end, 0,
-          picture);
+}
+
+// Writes the titles of `frame`'s splits in their lines, as a tab's name is
+// written.
+void WriteSplitTitles(const ConsoleFrame& frame, TextContent& picture) {
+  const int end = frame.position.column + frame.size.columns;
+  for (const ConsoleSplit& split : frame.splits) {
+    if (!split.title.empty()) {
+      WriteFrameName(split.title,
+                     {.column = frame.position.column, .row = split.at}, end, 0,
+                     picture);
     }
   }
 }
@@ -305,6 +305,32 @@ void AddBox(ConsoleSize size, TextPosition position, TextSize inside,
           height, /*across=*/false, weight, lines);
 }
 
+// Adds the double box of `frame`'s focused part: the cells between the splits
+// either side of it, or the frame's own lines.
+void AddFocusBox(ConsoleSize size, const ConsoleFrame& frame,
+                 std::vector<CellLines>& lines) {
+  TextPosition position = frame.position;
+  TextSize inside = frame.size;
+  if (frame.focus_part >= 0) {
+    int begin = frame.side_by_side ? position.column : position.row;
+    int end = begin + (frame.side_by_side ? inside.columns : inside.rows);
+    if (frame.focus_part > 0) {
+      begin = frame.splits[frame.focus_part - 1].at + 1;
+    }
+    if (frame.focus_part < static_cast<int>(frame.splits.size())) {
+      end = frame.splits[frame.focus_part].at;
+    }
+    if (frame.side_by_side) {
+      position.column = begin;
+      inside.columns = end - begin;
+    } else {
+      position.row = begin;
+      inside.rows = end - begin;
+    }
+  }
+  AddBox(size, position, inside, 2, lines);
+}
+
 // Draws `frames` in `picture`, which is `size`: single lines joined where they
 // meet, and the focused part of the focused area a whole double box, including
 // the lines it shares (see GetBoxCharacter). The other lines between an area's
@@ -314,17 +340,17 @@ void DrawFrames(absl::Span<const ConsoleFrame> frames, ConsoleSize size,
   std::vector<CellLines> lines(size.columns * size.rows);
   for (const ConsoleFrame& frame : frames) {
     AddBox(size, frame.position, frame.size, 1, lines);
-    for (const int split : frame.splits) {
+    for (const ConsoleSplit& split : frame.splits) {
       if (frame.side_by_side) {
-        AddLine(size, {.column = split, .row = frame.position.row - 1},
+        AddLine(size, {.column = split.at, .row = frame.position.row - 1},
                 frame.size.rows + 1, /*across=*/false, 1, lines);
       } else {
-        AddLine(size, {.column = frame.position.column - 1, .row = split},
+        AddLine(size, {.column = frame.position.column - 1, .row = split.at},
                 frame.size.columns + 1, /*across=*/true, 1, lines);
       }
     }
     if (frame.focused) {
-      AddBox(size, frame.focus_position, frame.focus_size, 2, lines);
+      AddFocusBox(size, frame, lines);
     }
   }
   for (int row = 0; row < size.rows; ++row) {
@@ -337,7 +363,8 @@ void DrawFrames(absl::Span<const ConsoleFrame> frames, ConsoleSize size,
     }
   }
   for (const ConsoleFrame& frame : frames) {
-    WriteFrameNames(frame, picture);
+    WriteTabs(frame, picture);
+    WriteSplitTitles(frame, picture);
   }
 }
 

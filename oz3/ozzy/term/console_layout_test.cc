@@ -41,13 +41,15 @@ ConsoleViewPlace Place(const View& view, int column, int row, int columns,
 // `columns` by `rows`, with `splits` (side by side in the bottom), none with a
 // title, and one tab, `tab`, unless it is empty.
 ConsoleFrame Frame(ViewArea area, int column, int row, int columns, int rows,
-                   std::string_view tab = {}, std::vector<int> splits = {}) {
+                   std::string_view tab = {},
+                   const std::vector<int>& splits = {}) {
   ConsoleFrame frame = {.area = area,
                         .position = {.column = column, .row = row},
                         .size = {.columns = columns, .rows = rows},
-                        .side_by_side = area == ViewArea::kBottom,
-                        .splits = std::move(splits)};
-  frame.split_titles.resize(frame.splits.size());
+                        .side_by_side = area == ViewArea::kBottom};
+  for (const int split : splits) {
+    frame.splits.push_back({.at = split});
+  }
   if (!tab.empty()) {
     frame.tabs = {tab};
     frame.selected_tab = tab;
@@ -55,11 +57,11 @@ ConsoleFrame Frame(ViewArea area, int column, int row, int columns, int rows,
   return frame;
 }
 
-// Returns `frame`, with focus on all of its inside.
-ConsoleFrame Focused(ConsoleFrame frame) {
+// Returns `frame`, with focus, on all of its inside unless `part` says which
+// part.
+ConsoleFrame Focused(ConsoleFrame frame, int part = -1) {
   frame.focused = true;
-  frame.focus_position = frame.position;
-  frame.focus_size = frame.size;
+  frame.focus_part = part;
   return frame;
 }
 
@@ -508,35 +510,43 @@ TEST_F(ConsoleLayoutSplitTest, SplitsHaveTheTitlesOfTheViewsAfterThem) {
       {.area = ViewArea::kRight, .tab = "T", .order = 2, .title = "Three"});
   const ConsoleLayout layout =
       LayOutConsole(views_, {.columns = 40, .rows = 20});
-  EXPECT_THAT(layout.frames.back().splits, ElementsAre(7, 13));
-  EXPECT_THAT(layout.frames.back().split_titles, ElementsAre("", "Three"));
+  EXPECT_THAT(layout.frames.back().splits,
+              ElementsAre(ConsoleSplit{.at = 7},
+                          ConsoleSplit{.at = 13, .title = "Three"}));
+}
+
+TEST_F(ConsoleLayoutSplitTest, SplitsSideBySideHaveNoTitles) {
+  // A line down between views has no room for one.
+  Prefer(view_1_, 10, 3);
+  ShowIn(ViewArea::kBottom, 2);
+  views_.SetPlacement(
+      &view_2_,
+      {.area = ViewArea::kBottom, .tab = "T", .order = 1, .title = "Two"});
+  EXPECT_THAT(
+      LayOutConsole(views_, {.columns = 40, .rows = 20}).frames.back().splits,
+      ElementsAre(ConsoleSplit{.at = 11}));
 }
 
 TEST_F(ConsoleLayoutSplitTest, FocusIsOnTheFocusedViewsPart) {
-  // The first two prefer 3 rows each, and the third 4, which leaves 6 below
-  // it.
-  Prefer(view_1_, 10, 3);
-  Prefer(view_2_, 10, 3);
-  Prefer(view_3_, 10, 4);
   ShowIn(ViewArea::kRight, 3);
-  views_.SetFocus(&view_2_);
-  ConsoleFrame frame =
-      LayOutConsole(views_, {.columns = 40, .rows = 20}).frames.back();
-  EXPECT_THAT(frame.splits, ElementsAre(4, 8));
-  EXPECT_TRUE(frame.focused);
-  EXPECT_EQ(frame.focus_position, (TextPosition{.column = 29, .row = 5}));
-  EXPECT_EQ(frame.focus_size, (TextSize{.columns = 10, .rows = 3}));
-
-  // The last view's part runs to the frame, past the rows it leaves empty.
+  const ConsoleSize size = {.columns = 40, .rows = 20};
+  const ConsoleFrame frame =
+      Frame(ViewArea::kRight, 29, 1, 10, 18, "T", {7, 13});
+  views_.SetFocus(&view_1_);
+  EXPECT_EQ(LayOutConsole(views_, size).frames.back(), Focused(frame, 0));
   views_.SetFocus(&view_3_);
-  frame = LayOutConsole(views_, {.columns = 40, .rows = 20}).frames.back();
-  EXPECT_EQ(frame.focus_position, (TextPosition{.column = 29, .row = 9}));
-  EXPECT_EQ(frame.focus_size, (TextSize{.columns = 10, .rows = 10}));
+  EXPECT_EQ(LayOutConsole(views_, size).frames.back(), Focused(frame, 2));
 
   // Another area's focus leaves the frame with none.
   views_.SetFocus(&main_);
-  frame = LayOutConsole(views_, {.columns = 40, .rows = 20}).frames.back();
-  EXPECT_EQ(frame, Frame(ViewArea::kRight, 29, 1, 10, 18, "T", {4, 8}));
+  EXPECT_EQ(LayOutConsole(views_, size).frames.back(), frame);
+}
+
+TEST_F(ConsoleLayoutSplitTest, FocusOnAViewAloneIsOnTheWholeArea) {
+  ShowIn(ViewArea::kRight, 1);
+  views_.SetFocus(&view_1_);
+  EXPECT_EQ(LayOutConsole(views_, {.columns = 40, .rows = 20}).frames.back(),
+            Focused(Frame(ViewArea::kRight, 29, 1, 10, 18, "T")));
 }
 
 TEST_F(ConsoleLayoutSplitTest, FocusOnAViewWithNoRoomIsOnTheWholeArea) {
@@ -548,19 +558,6 @@ TEST_F(ConsoleLayoutSplitTest, FocusOnAViewWithNoRoomIsOnTheWholeArea) {
   views_.SetFocus(&view_3_);
   EXPECT_EQ(LayOutConsole(views_, {.columns = 40, .rows = 13}).frames.back(),
             Focused(Frame(ViewArea::kRight, 29, 1, 10, 11, "T", {6})));
-}
-
-TEST_F(ConsoleLayoutSplitTest, FocusSideBySideInTheBottom) {
-  Prefer(view_1_, 10, 3);
-  Prefer(view_2_, 100, 3);
-  Prefer(view_3_, 100, 3);
-  ShowIn(ViewArea::kBottom, 3);
-  views_.SetFocus(&view_2_);
-  const ConsoleFrame frame =
-      LayOutConsole(views_, {.columns = 40, .rows = 20}).frames.back();
-  EXPECT_THAT(frame.splits, ElementsAre(11, 25));
-  EXPECT_EQ(frame.focus_position, (TextPosition{.column = 12, .row = 16}));
-  EXPECT_EQ(frame.focus_size, (TextSize{.columns = 13, .rows = 3}));
 }
 
 //==============================================================================
