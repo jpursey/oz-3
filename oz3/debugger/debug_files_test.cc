@@ -134,6 +134,56 @@ TEST_F(DebugFilesTest, LinesFoundByNameInFolders) {
   EXPECT_THAT(files.GetLines("src/other.oza"), IsEmpty());
 }
 
+TEST_F(DebugFilesTest, LinesFoundAtRelativePathInFolders) {
+  ASSERT_TRUE(
+      file_system_.CreateFolder("mem:/a/lib", gb::FolderMode::kRecursive));
+  ASSERT_TRUE(
+      file_system_.CreateFolder("mem:/b/lib", gb::FolderMode::kRecursive));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/a/lib/io.oza", "A\n"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/b/lib/io.oza", "B\n"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/b/lib/text.oza", "B\n"));
+  SourceFiles files(&file_system_, {"mem:/missing", "mem:/a", "mem:/b"});
+
+  EXPECT_THAT(files.GetLines("lib/io.oza"), ElementsAre("A"));
+  EXPECT_THAT(files.GetLines("lib/text.oza"), ElementsAre("B"));
+  EXPECT_THAT(files.GetLines("other/io.oza"), IsEmpty());
+}
+
+TEST_F(DebugFilesTest, RelativePathInLaterFolderBeatsNameInEarlierFolder) {
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/a"));
+  ASSERT_TRUE(
+      file_system_.CreateFolder("mem:/b/lib", gb::FolderMode::kRecursive));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/a/io.oza", "A\n"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/b/lib/io.oza", "B\n"));
+  SourceFiles files(&file_system_, {"mem:/a", "mem:/b"});
+
+  EXPECT_THAT(files.GetLines("lib/io.oza"), ElementsAre("B"));
+}
+
+TEST_F(DebugFilesTest, AbsolutePathIsNotJoinedToFolders) {
+  ASSERT_TRUE(
+      file_system_.CreateFolder("mem:/a/src", gb::FolderMode::kRecursive));
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/b"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/a/src/io.oza", "A\n"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/b/io.oza", "B\n"));
+  SourceFiles files(&file_system_, {"mem:/a", "mem:/b"});
+
+  // Joined to "mem:/a", "/src/io.oza" would read "mem:/a/src/io.oza".
+  EXPECT_THAT(files.GetLines("/src/io.oza"), ElementsAre("B"));
+}
+
+TEST_F(DebugFilesTest, PathAsGivenBeatsFolders) {
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/b"));
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/lib"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/b/io.oza", "B\n"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/lib/io.oza", "MAIN\n"));
+  SourceFiles files(&file_system_, {"mem:/b"});
+
+  // The in-memory file system has no current folder, so only an absolute path
+  // reads as given here.
+  EXPECT_THAT(files.GetLines("mem:/lib/io.oza"), ElementsAre("MAIN"));
+}
+
 TEST_F(DebugFilesTest, ForgetFilesReadsThemAgain) {
   ASSERT_TRUE(file_system_.WriteFile("mem:/main.oza", "OLD\n"));
   SourceFiles files(&file_system_, {});
