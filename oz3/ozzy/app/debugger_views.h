@@ -12,8 +12,10 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "oz3/core/processor.h"
+#include "oz3/debugger/debug_files.h"
 #include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debugger.h"
+#include "oz3/ozzy/app/code_view.h"
 #include "oz3/ozzy/app/debug_target.h"
 #include "oz3/ozzy/app/memory_view.h"
 #include "oz3/ozzy/app/registers_view.h"
@@ -28,9 +30,11 @@ namespace oz3 {
 // DebugTarget, which only this changes, from the stops it is given.
 class DebuggerViews final {
  public:
-  // Adds the views to `views`, and `debug` to `commands`, both of which must
-  // outlive this.
-  DebuggerViews(ViewSet* views, CommandRegistry* commands);
+  // Adds the views to `views`, and `debug` to `commands`. The code view reads
+  // the modules and breakpoints of `debugger`, the host's, and the source
+  // lines of `source_files`, which may be null. Each must outlive this.
+  DebuggerViews(ViewSet* views, CommandRegistry* commands,
+                const Debugger* debugger, SourceFiles* source_files);
   DebuggerViews(const DebuggerViews&) = delete;
   DebuggerViews& operator=(const DebuggerViews&) = delete;
   ~DebuggerViews() = default;
@@ -44,10 +48,13 @@ class DebuggerViews final {
 
   // Opens the group, and sets the Ozzy stopped: `processor`, stopped in
   // `debugger`, with `core` the current core. Both must outlive the views, or
-  // the stop must end first (see EndStop and SetOff).
-  void Show(const Debugger* debugger, const Processor* processor, int core);
+  // the stop must end first (see EndStop and SetOff). Returns the code view,
+  // which it shows at the core's next instruction, for the stop to focus (see
+  // Panel::OpenForStop).
+  View* Show(const Debugger* debugger, const Processor* processor, int core);
 
-  // Makes `core` the current core, while the Ozzy is stopped.
+  // Makes `core` the current core, while the Ozzy is stopped, and shows its
+  // next instruction in the code view.
   void SetCore(int core);
 
   // Sets a stopped Ozzy running, as its stop ends. An Ozzy that is off stays
@@ -77,6 +84,7 @@ class DebuggerViews final {
 
   ViewSet* const views_;
   DebugTarget target_;
+  CodeView code_view_;
   RegistersView registers_view_{&target_};
   MemoryView memory_view_{&target_};
   bool open_ = false;

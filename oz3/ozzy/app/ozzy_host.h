@@ -18,6 +18,7 @@
 #include "absl/time/time.h"
 #include "gb/base/validated_context.h"
 #include "oz3/core/core_types.h"
+#include "oz3/debugger/debug_files.h"
 #include "oz3/debugger/debugger.h"
 #include "oz3/devices/debug_port/debug_port.h"
 #include "oz3/devices/disk_drive/disk_drive.h"
@@ -144,6 +145,12 @@ class OzzyHost final {
   // modules are the host's, which the caller must not add or remove.
   Debugger* GetDebugger() { return &debugger_; }
 
+  // Returns the source files of the debugger's modules' maps: the boot ROM's
+  // and the default loader's, and files read in the context's file system, if
+  // it has one. The lines it returns are valid until a module is given a new
+  // map or the Ozzy powers on, when every file is read again.
+  SourceFiles* GetSourceFiles() { return &source_files_; }
+
   //----------------------------------------------------------------------------
   // Operations
   //----------------------------------------------------------------------------
@@ -257,6 +264,7 @@ class OzzyHost final {
   std::optional<PowerRequest> power_request_;
 
   Debugger debugger_;
+  SourceFiles source_files_;
 
   // The boot ROM's module, with its own map, added at each power on.
   const DebugModule boot_rom_;

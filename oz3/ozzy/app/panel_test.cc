@@ -53,10 +53,11 @@ constexpr uint16_t kNextTabKey = kKeyPageDown | kKeyCtrl;
 // A key no view or command of the panel takes.
 constexpr uint16_t kPlainKey = 'x';
 
-// A main view that takes every key while `takes_keys`, and keeps them.
+// A view, the main view by default, that takes every key while `takes_keys`,
+// and keeps them.
 class KeyView final : public View {
  public:
-  KeyView() : View("main") {}
+  explicit KeyView(std::string_view name = "main") : View(name) {}
 
   bool takes_keys = true;
   std::vector<uint16_t> keys;
@@ -230,22 +231,53 @@ TEST_F(PanelTest, MainViewTakingNoKeysLosesFocusToThePrompt) {
   EXPECT_EQ(GetFocusName(), "main");
 }
 
-TEST_F(PanelTest, MoveFocusOffMainView) {
-  panel_.SetOpen(true);
-  panel_.GetViews()->SetFocus(&main_view_);
-  panel_.MoveFocusOffMainView();
-  EXPECT_EQ(GetFocusName(), "prompt");
+TEST_F(PanelTest, OpenForStopFocusesTheViewWhereTheOzzyHadTheKeys) {
+  FakeView code("code");
+  ViewSet* const views = panel_.GetViews();
+  ViewRegistration code_registration =
+      views->Add(&code, {.area = ViewArea::kRight});
+  views->SetShown(&code, true);
+  views->SetAreaShown(ViewArea::kRight, true);
+
+  // A closed panel opens, with the view focused.
+  panel_.OpenForStop(&code);
+  EXPECT_TRUE(panel_.IsOpen());
+  EXPECT_EQ(GetFocusName(), "code");
+
+  // In an open panel, the view takes focus from the main view.
+  views->SetFocus(&main_view_);
+  panel_.OpenForStop(&code);
+  EXPECT_TRUE(panel_.IsOpen());
+  EXPECT_EQ(GetFocusName(), "code");
 
   // Focus on another view stays.
-  panel_.GetViews()->Reveal(panel_.GetLog());
-  panel_.GetViews()->SetFocus(panel_.GetLog());
-  panel_.MoveFocusOffMainView();
+  views->Reveal(panel_.GetLog());
+  views->SetFocus(panel_.GetLog());
+  panel_.OpenForStop(&code);
   EXPECT_EQ(GetFocusName(), "log");
+  panel_.SetOpen(true);  // Focuses the prompt.
+  panel_.OpenForStop(&code);
+  EXPECT_EQ(GetFocusName(), "prompt");
 
-  // With the panel closed, the main view keeps focus.
-  panel_.SetOpen(false);
-  panel_.MoveFocusOffMainView();
-  EXPECT_EQ(GetFocusName(), "main");
+  // A view that isn't drawn leaves the prompt focused instead.
+  views->SetShown(&code, false);
+  views->SetFocus(&main_view_);
+  panel_.OpenForStop(&code);
+  EXPECT_EQ(GetFocusName(), "prompt");
+}
+
+TEST_F(PanelTest, OpenForStopFocusesAViewInATabThatTakesNoKeys) {
+  // A tool view in a tab is given keys whatever it says of them, so a stop
+  // gives it focus.
+  KeyView code("code");
+  code.takes_keys = false;
+  ViewSet* const views = panel_.GetViews();
+  ViewRegistration code_registration =
+      views->Add(&code, {.area = ViewArea::kRight, .tab = "Debug"});
+  views->SetShown(&code, true);
+  views->SetAreaShown(ViewArea::kRight, true);
+  panel_.OpenForStop(&code);
+  EXPECT_EQ(views->GetFocus(), &code);
 }
 
 TEST_F(PanelTest, OpeningAnOpenPanelFocusesThePrompt) {

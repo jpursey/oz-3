@@ -245,8 +245,21 @@ void Panel::SetOpen(bool open) {
   views_.SetFocus(open ? &prompt_view_ : main_view_);
 }
 
-void Panel::MoveFocusOffMainView() {
-  if (IsOpen() && views_.GetFocus() == main_view_) {
+void Panel::OpenForStop(View* view) {
+  const bool ozzy_had_keys = !IsOpen() || views_.GetFocus() == main_view_;
+
+  // Opening an open panel would move its focus.
+  if (!IsOpen()) {
+    SetOpen(true);
+  }
+  if (!ozzy_had_keys) {
+    return;
+  }
+
+  // The view is a tool view, in a tab, which the view set always gives keys.
+  if (views_.IsDrawn(view)) {
+    views_.SetFocus(view);
+  } else {
     views_.SetFocus(&prompt_view_);
   }
 }

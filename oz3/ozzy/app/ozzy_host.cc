@@ -53,6 +53,21 @@ std::shared_ptr<const ProgramMap> GetUnownedMap(const ProgramMap& map) {
   return std::shared_ptr<const ProgramMap>(std::shared_ptr<void>(), &map);
 }
 
+// Returns the folders source files are looked for in, from the debug maps
+// `maps`: each entry, or the folder of one that ends in .oz3m, as a map file.
+std::vector<std::string> GetSourceFolders(absl::Span<const std::string> maps) {
+  std::vector<std::string> folders;
+  folders.reserve(maps.size());
+  for (const std::string& path : maps) {
+    if (absl::EndsWithIgnoreCase(path, ".oz3m")) {
+      folders.emplace_back(gb::RemoveFilename(path));
+    } else {
+      folders.push_back(path);
+    }
+  }
+  return folders;
+}
+
 // Returns the boot ROM's module, with its own map: its code in page 0 of bank
 // 0, and its stack, from the end of the loader to kBootRomStackEnd.
 DebugModule GetBootRomModule() {
@@ -92,11 +107,15 @@ absl::StatusOr<std::unique_ptr<OzzyHost>> OzzyHost::Create(
 OzzyHost::OzzyHost(OzzySettings settings, gb::ValidatedContext context)
     : settings_(std::move(settings)),
       context_(std::move(context)),
+      source_files_(context_.GetPtr<gb::FileSystem>(),
+                    GetSourceFolders(settings_.debug.maps)),
       boot_rom_(GetBootRomModule()) {
   context_.SetNew<PowerRequestCallback>(
       [this](PowerRequest request) { OnPowerRequest(request); });
   context_.SetNew<DebugPortCallback>(
       [this](const DebugPortRecord& record) { OnDebugPortRecord(record); });
+  source_files_.AddFile(kBootRomFile, GetBootRomSource());
+  source_files_.AddFile(kDefaultLoaderFile, GetDefaultLoaderSource());
 }
 
 OzzyHost::~OzzyHost() { PowerOff(); }
@@ -111,6 +130,9 @@ absl::Status OzzyHost::PowerOn() {
     return ozzy.status();
   }
   ozzy_ = *std::move(ozzy);
+
+  // The source files may have changed since they were read.
+  source_files_.ForgetFiles();
   const DebugSyntax syntax = {.cores = kAllCores,
                               .syntax = &GetDefaultSyntax()};
   debugger_.Attach(ozzy_->GetProcessor(), {syntax});
@@ -259,6 +281,7 @@ absl::Status OzzyHost::SetModuleMap(std::string_view name,
     CHECK(status.ok()) << status;
   }
   module_maps_[absl::AsciiStrToUpper(name)] = std::move(map);
+  source_files_.ForgetFiles();
   return absl::OkStatus();
 }
 
@@ -292,6 +315,9 @@ void OzzyHost::AddDebugPortModule(const DebugPortModule& record) {
          .size = segment.size});
   }
   module.map = FindModuleMap(module, record.drive);
+  if (module.map != nullptr) {
+    source_files_.ForgetFiles();
+  }
 
   // The debug port checks each field's range, and FindModuleMap gives only a
   // map that fits, so what the debugger rejects is a module whose segments

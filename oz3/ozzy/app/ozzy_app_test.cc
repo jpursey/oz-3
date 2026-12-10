@@ -271,11 +271,17 @@ class OzzyAppTest : public ::testing::Test {
         {.typed = std::move(typed), .changes = std::move(changes)});
   }
 
-  // Adds a frame that types `line` and Enter.
-  void AddLine(std::string_view line) {
-    std::vector<uint16_t> typed(line.begin(), line.end());
+  // Adds a frame that types `typed`, then `line` and Enter.
+  void AddLine(std::string_view line, std::vector<uint16_t> typed = {}) {
+    typed.insert(typed.end(), line.begin(), line.end());
     typed.push_back(kKeyEnter);
     AddFrame(std::move(typed));
+  }
+
+  // Adds a frame that moves focus back to the prompt from the code view, which
+  // a stop gave it, then types `line` and Enter.
+  void AddLineFromCodeView(std::string_view line) {
+    AddLine(line, {kKeyF6 | kKeyShift});
   }
 
   // Runs the app with `args` for a frame for each frame of keys added, and
@@ -1154,12 +1160,13 @@ TEST_F(OzzyAppTest, ViewThatIsNone) {
   AddFrame({kKeyEscape});
   AddLine("view");
   EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_THAT(GetLogLines(),
-              ElementsAre("> view machine",
-                          "\"machine\" isn't a view. The views are status, "
-                          "log, registers, and memory.",
-                          "> view",
-                          "The views are status, log, registers, and memory."));
+  EXPECT_THAT(
+      GetLogLines(),
+      ElementsAre("> view machine",
+                  "\"machine\" isn't a view. The views are status, "
+                  "log, code, registers, and memory.",
+                  "> view",
+                  "The views are status, log, code, registers, and memory."));
 }
 
 TEST_F(OzzyAppTest, AreaShowsAndHidesAnArea) {
@@ -1394,8 +1401,8 @@ TEST_F(OzzyAppTest, StopOpensThePanelWithoutShowingTheLog) {
   EXPECT_EQ(GetViewText("status"),
             "Ozzy: on, 1 MHz, stopped: core 0 at a break");
   EXPECT_THAT(GetShownNames(), ElementsAre("machine", "status", "prompt",
-                                           "registers", "memory"));
-  EXPECT_EQ(GetFrame(-1).focus_area, ViewArea::kFooter);
+                                           "code", "registers", "memory"));
+  EXPECT_EQ(GetFrame(-1).focus_area, ViewArea::kRight);
 }
 
 TEST_F(OzzyAppTest, StepAndContinueByHotKey) {
@@ -1421,14 +1428,14 @@ TEST_F(OzzyAppTest, StepAndContinueByHotKey) {
 TEST_F(OzzyAppTest, StepKeepsThePanelFocusAndPrompt) {
   LoadAtFirstPowerOn(kStateTestBreakThenCall);
   AddFrame();
-  AddFrame({'a', 'b', kStepKey});
+  AddFrame({kKeyF6 | kKeyShift, 'a', 'b', kStepKey});
   EXPECT_EQ(RunAppForFrames({}), 0);
 
-  // The step leaves the panel the stop opened as it is, with its focus and the
-  // prompt's line.
+  // The step leaves the panel the stop opened as it is, with its focus (the
+  // prompt, where Shift+F6 moved it from the code view) and the prompt's line.
   EXPECT_EQ(GetViewText("status"), "Ozzy: on, 1 MHz, stopped: core 0 stepped");
   EXPECT_THAT(GetShownNames(), ElementsAre("machine", "status", "prompt",
-                                           "registers", "memory"));
+                                           "code", "registers", "memory"));
   EXPECT_EQ(GetFrame(-1).focus_area, ViewArea::kFooter);
   EXPECT_THAT(GetViewText("prompt"), HasSubstr("> ab"));
 }
@@ -1454,17 +1461,17 @@ TEST_F(OzzyAppTest, StepThatRunsOnGivesTheOzzyFocusUntilTheNextStop) {
   WriteConfig("cores: 2");
   LoadAtFirstPowerOn(kStateTestBreakThenCall);
   AddFrame();
-  AddLine("core 1");
+  AddLineFromCodeView("core 1");
   AddFrame({'a', 'b', kStepKey});  // Core 1 is idle, so the step runs on.
   AddFrame();
   AddFrame({kBreakKey});
   EXPECT_EQ(RunAppForFrames({kConfigPath}), 0);
 
   // The panel stays open, the machine view has focus while the Ozzy runs, and
-  // the next stop gives the prompt focus, with its line as it was.
+  // the next stop gives the code view focus, with the prompt's line as it was.
   EXPECT_THAT(GetShownNames(3), Contains("prompt"));
   EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kMain);
-  EXPECT_EQ(GetFrame(-1).focus_area, ViewArea::kFooter);
+  EXPECT_EQ(GetFrame(-1).focus_area, ViewArea::kRight);
   EXPECT_THAT(GetViewText("prompt"), HasSubstr("> ab"));
   EXPECT_THAT(GetViewText("status"), HasSubstr("stopped: core 0 at a break"));
 }
@@ -1527,7 +1534,7 @@ TEST_F(OzzyAppTest, BreakKeysPressesDontReachTheOzzy) {
 TEST_F(OzzyAppTest, RestartWhileStoppedRunsAndKeepsThePanel) {
   LoadAtFirstPowerOn(kStateTestBreakThenCall);
   AddFrame();
-  AddLine("restart");
+  AddLineFromCodeView("restart");
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(GetShownNames(), Contains("prompt"));
 
@@ -1599,20 +1606,25 @@ TEST_F(OzzyAppTest, DebuggerStaysOpenThroughStepsAndRuns) {
   AddFrame({kBreakKey});
   EXPECT_EQ(RunAppForFrames({}), 0);
 
-  // Running on, the registers keep the last stop.
+  // Running on, the registers keep the last stop. The prompt keeps focus
+  // through the steps and `continue`, and the break, which stops the Ozzy as
+  // the machine view has focus, gives it to the code view.
   EXPECT_THAT(GetViewText("registers", 1), StartsWith("Core 0: at 0:100D\n"));
   EXPECT_EQ(GetViewText("registers", 2), GetViewText("registers", 1));
   EXPECT_THAT(GetViewText("registers", 3), StartsWith("Core 0: at 0:1013\n"));
   for (int frame = 0; frame < 4; ++frame) {
-    EXPECT_EQ(GetFrame(frame).focus_area, ViewArea::kFooter) << frame;
     EXPECT_THAT(GetShownNames(frame), Not(Contains("log"))) << frame;
   }
+  for (int frame = 0; frame < 3; ++frame) {
+    EXPECT_EQ(GetFrame(frame).focus_area, ViewArea::kFooter) << frame;
+  }
+  EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kRight);
 }
 
 TEST_F(OzzyAppTest, StopOpensTheDebuggerItClosed) {
   LoadAtFirstPowerOn(kStateTestBreakThenCall);
   AddFrame();
-  AddLine("debug");
+  AddLineFromCodeView("debug");
   AddFrame({kStepKey});
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(GetShownNames(1), Not(Contains("registers")));
@@ -1624,7 +1636,7 @@ TEST_F(OzzyAppTest, RegistersFollowTheStepsAndTheCurrentCore) {
   LoadAtFirstPowerOn(kStateTestBreakThenCall);
   AddFrame();
   AddFrame({kStepKey});
-  AddLine("core 1");
+  AddLineFromCodeView("core 1");
   EXPECT_EQ(RunAppForFrames({kConfigPath}), 0);
   EXPECT_THAT(GetViewText("registers", 0), StartsWith("Core 0: at 0:100B\n"));
   EXPECT_THAT(GetViewText("registers", 1), StartsWith("Core 0: at 0:100D\n"));
@@ -1635,26 +1647,30 @@ TEST_F(OzzyAppTest, RegistersFollowTheStepsAndTheCurrentCore) {
 
 TEST_F(OzzyAppTest, FocusPassesOverTheMachineWhileStopped) {
   LoadAtFirstPowerOn(kStateTestBreakThenCall);
-  AddFrame({kPanelKey, kLogKey, kPanelKey});  // Shows the log, panel closed.
+
+  // Shows the log, with the panel closed, so the stop gives the code view
+  // focus.
+  AddFrame({kPanelKey, kLogKey, kPanelKey});
   AddFrame({kKeyF6});
   AddFrame({kKeyF6});
   AddFrame({kKeyF6 | kKeyShift});
   AddFrame({kKeyF6 | kKeyShift});
   EXPECT_EQ(RunAppForFrames({}), 0);
 
-  // The prompt takes keys, and the registers and the log, in the right and the
-  // bottom, can always have focus, but the stopped machine takes no keys.
-  EXPECT_EQ(GetFrame(0).focus_area, ViewArea::kFooter);
+  // The code view and the registers, in the right, and the log, in the bottom,
+  // can always have focus, but the stopped machine takes no keys. From the code
+  // view, F6 goes to the registers and the log, and back.
+  EXPECT_EQ(GetFrame(0).focus_area, ViewArea::kRight);
   EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kRight);
   EXPECT_EQ(GetFrame(2).focus_area, ViewArea::kBottom);
   EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kRight);
-  EXPECT_EQ(GetFrame(4).focus_area, ViewArea::kFooter);
+  EXPECT_EQ(GetFrame(4).focus_area, ViewArea::kRight);
 }
 
 TEST_F(OzzyAppTest, ViewHidesTheRegistersThroughLaterStops) {
   LoadAtFirstPowerOn(kStateTestBreakThenCall);
   AddFrame();
-  AddLine("view registers");
+  AddLineFromCodeView("view registers");
   AddFrame({kStepKey});
   AddLine("view registers");
   AddFrame({kStepKey});
@@ -1678,7 +1694,7 @@ TEST_F(OzzyAppTest, ViewHidesTheRegistersWhileRunning) {
 TEST_F(OzzyAppTest, ViewRevealsTheRegistersWithTheirArea) {
   LoadAtFirstPowerOn(kStateTestBreakThenCall);
   AddFrame();
-  AddLine("area right");
+  AddLineFromCodeView("area right");
   AddLine("view registers");
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_THAT(GetShownNames(1), Not(Contains("registers")));

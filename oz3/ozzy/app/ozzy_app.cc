@@ -232,6 +232,7 @@ void OzzyApp::CleanUp() {
   states_.reset();
   frontend_.reset();
   disk_commands_.reset();
+  debugger_views_.reset();
   host_.reset();
   WriteResults();
   LOG_IF(ERROR, !context_.Complete()) << "OzzyApp's contract was violated";
@@ -288,6 +289,9 @@ bool OzzyApp::Start(const gb::CliCommandLine& command_line) {
     return Fail(host.status().message());
   }
   host_ = *std::move(host);
+  debugger_views_ = std::make_unique<DebuggerViews>(
+      panel_.GetViews(), panel_.GetCommands(), host_->GetDebugger(),
+      host_->GetSourceFiles());
   disk_commands_ =
       std::make_unique<DiskCommands>(host_.get(), panel_.GetCommands());
 
@@ -314,7 +318,7 @@ void OzzyApp::StartStates() {
           .SetPtr<OzzyAppStats>(&stats_)
           .SetPtr<OzzySpeed>(&speed_)
           .SetPtr<OzzyStatusPart>(&status_part_)
-          .SetPtr<DebuggerViews>(&debugger_views_)
+          .SetPtr<DebuggerViews>(debugger_views_.get())
           .SetPtr<OzzyPowerOnCallback>(&power_on_callback_)
           .Build());
   states_->Register<OffState>();

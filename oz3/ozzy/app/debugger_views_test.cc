@@ -21,6 +21,7 @@
 #include "oz3/ozzy/machine/ozzy_settings.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
 #include "oz3/ozzy/ui/command_registry.h"
+#include "oz3/ozzy/ui/fake_view.h"
 #include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
 #include "oz3/ozzy/ui/view_set.h"
@@ -69,6 +70,9 @@ class DebuggerViewsTest : public ::testing::Test {
   // Returns the registers view, or null if it isn't in the set.
   View* GetRegisters() { return FindView("registers"); }
 
+  // Returns the code view, or null if it isn't in the set.
+  View* GetCode() { return FindView("code"); }
+
   // Returns the memory view, or null if it isn't in the set.
   View* GetMemory() { return FindView("memory"); }
 
@@ -105,7 +109,7 @@ class DebuggerViewsTest : public ::testing::Test {
 
 TEST_F(DebuggerViewsTest, ClosedAtFirst) {
   {
-    DebuggerViews debugger_views(&views_, &commands_);
+    DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
     View* const registers = GetRegisters();
     ASSERT_NE(registers, nullptr);
     EXPECT_FALSE(debugger_views.IsOpen());
@@ -122,11 +126,11 @@ TEST_F(DebuggerViewsTest, ClosedAtFirst) {
 }
 
 TEST_F(DebuggerViewsTest, DebugOpensAndCloses) {
-  DebuggerViews debugger_views(&views_, &commands_);
+  DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
   View* const registers = GetRegisters();
   EXPECT_TRUE(commands_.Run("debug").ok());
   EXPECT_TRUE(debugger_views.IsOpen());
-  EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_, registers));
+  EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_, GetCode(), registers));
   EXPECT_EQ(views_.GetFocus(), &focus_);
   EXPECT_EQ(GetFirstRow(), "Core 0: off");
 
@@ -136,18 +140,18 @@ TEST_F(DebuggerViewsTest, DebugOpensAndCloses) {
   EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_));
   views_.SetShown(registers, false);
   debugger_views.SetOpen(true);
-  EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_));
+  EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_, GetCode()));
   EXPECT_FALSE(views_.IsShown(registers));
 }
 
 TEST_F(DebuggerViewsTest, StopOpensAndStaysThroughRunningOnAndTheOzzyGoing) {
-  DebuggerViews debugger_views(&views_, &commands_);
+  DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
   View* const registers = GetRegisters();
   debugger_views.SetRunning();
   EXPECT_EQ(GetFirstRow(), "Core 0: running");
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
   EXPECT_TRUE(debugger_views.IsOpen());
-  EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_, registers));
+  EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_, GetCode(), registers));
   EXPECT_EQ(views_.GetFocus(), &focus_);
   EXPECT_EQ(GetFirstRow(), "Core 0: at 0:0000");
   EXPECT_FALSE(IsFirstRowFaint());
@@ -170,11 +174,27 @@ TEST_F(DebuggerViewsTest, StopOpensAndStaysThroughRunningOnAndTheOzzyGoing) {
   debugger_views.SetOpen(false);
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
   EXPECT_TRUE(debugger_views.IsOpen());
-  EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_, registers));
+  EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_, GetCode(), registers));
+}
+
+TEST_F(DebuggerViewsTest, StopShowsTheCodeViewAndSelectsItsTab) {
+  DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
+  View* const code = GetCode();
+  FakeView other("other");
+  ViewRegistration other_registration =
+      views_.Add(&other, {.area = ViewArea::kRight, .tab = "Other"});
+  views_.SetShown(&other, true);
+  views_.SelectTab(ViewArea::kRight, "Other");
+  views_.SetShown(code, false);
+  EXPECT_EQ(debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0), code);
+  EXPECT_TRUE(views_.IsShown(code));
+  EXPECT_EQ(views_.GetSelectedTab(ViewArea::kRight), "Debug");
+  EXPECT_TRUE(views_.IsDrawn(code));
+  EXPECT_EQ(views_.GetFocus(), &focus_);
 }
 
 TEST_F(DebuggerViewsTest, MemoryOnTheBottomShownAtFirst) {
-  DebuggerViews debugger_views(&views_, &commands_);
+  DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
   View* const memory = GetMemory();
   ASSERT_NE(memory, nullptr);
   EXPECT_EQ(views_.GetPlacement(memory),
@@ -185,7 +205,8 @@ TEST_F(DebuggerViewsTest, MemoryOnTheBottomShownAtFirst) {
   // Opened, it is in its own tab, which isn't selected, so it isn't drawn.
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
   EXPECT_TRUE(views_.IsEnabled(memory));
-  EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_, GetRegisters()));
+  EXPECT_THAT(views_.GetDrawn(),
+              ElementsAre(&focus_, GetCode(), GetRegisters()));
 
   // Hidden, it stays hidden through closing, opening, and stops.
   views_.SetShown(memory, false);
@@ -197,7 +218,7 @@ TEST_F(DebuggerViewsTest, MemoryOnTheBottomShownAtFirst) {
 }
 
 TEST_F(DebuggerViewsTest, ShowMemoryNeedsAStop) {
-  DebuggerViews debugger_views(&views_, &commands_);
+  DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
   View* const memory = GetMemory();
   EXPECT_EQ(debugger_views.ShowMemory({.bank = 0, .address = 0x1000}).message(),
             "The memory view needs a stop: the Ozzy isn't stopped.");
@@ -208,14 +229,15 @@ TEST_F(DebuggerViewsTest, ShowMemoryNeedsAStop) {
 }
 
 TEST_F(DebuggerViewsTest, ShowMemoryOpensAndShowsItsTab) {
-  DebuggerViews debugger_views(&views_, &commands_);
+  DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
   View* const memory = GetMemory();
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
   debugger_views.SetOpen(false);
   EXPECT_TRUE(debugger_views.ShowMemory({.bank = 0, .address = 0x1000}).ok());
   EXPECT_TRUE(debugger_views.IsOpen());
   EXPECT_EQ(views_.GetSelectedTab(ViewArea::kBottom), "Memory");
-  EXPECT_THAT(views_.GetDrawn(), ElementsAre(GetRegisters(), memory));
+  EXPECT_THAT(views_.GetDrawn(),
+              ElementsAre(GetCode(), GetRegisters(), memory));
   EXPECT_EQ(views_.GetFocus(), memory);
   views_.Update();
   EXPECT_EQ(GetRowText(memory->GetText({.columns = 8, .rows = 1}), 0),
@@ -230,13 +252,19 @@ TEST_F(DebuggerViewsTest, ShowMemoryOpensAndShowsItsTab) {
 TEST_F(DebuggerViewsTest, OffDropsTheStopBeforeTheNextUpdate) {
   // A restart powers the Ozzy off and on again before the views next update,
   // so going off updates them.
-  DebuggerViews debugger_views(&views_, &commands_);
+  DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
   EXPECT_EQ(GetFirstRow(), "Core 0: at 0:0000");
+  EXPECT_NE(GetRowText(GetCode()->GetText({.columns = 23, .rows = 1}), 0),
+            "The Ozzy isn't stopped.");
   debugger_views.EndStop();
   debugger_views.SetOff();
   debugger_views.SetRunning();
   EXPECT_EQ(GetFirstRow(), "Core 0: running");
+
+  // The code view keeps nothing of the old stop.
+  EXPECT_EQ(GetRowText(GetCode()->GetText({.columns = 23, .rows = 1}), 0),
+            "The Ozzy isn't stopped.");
 
   // The memory view too, though `mem` had moved it.
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);

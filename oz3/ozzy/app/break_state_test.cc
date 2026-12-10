@@ -33,6 +33,7 @@ using ::testing::Each;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::UnorderedElementsAreArray;
 
 // The time of an update, at about 60 frames a second.
 constexpr absl::Duration kFrameTime = absl::Microseconds(16667);
@@ -65,8 +66,8 @@ class BreakStateTest : public AppStateTest {
   }
 
   // Returns the view named `name`, or null if it isn't in the panel.
-  const View* FindView(std::string_view name) {
-    for (const View* const view : panel_.GetViews()->GetViews()) {
+  View* FindView(std::string_view name) {
+    for (View* const view : panel_.GetViews()->GetViews()) {
       if (view->GetName() == name) {
         return view;
       }
@@ -82,6 +83,17 @@ class BreakStateTest : public AppStateTest {
       }
     }
     return nullptr;
+  }
+
+  // Returns the names of the views that are shown.
+  std::vector<std::string> GetShownNames() {
+    std::vector<std::string> names;
+    for (const View* const view : panel_.GetViews()->GetViews()) {
+      if (panel_.GetViews()->IsShown(view)) {
+        names.emplace_back(view->GetName());
+      }
+    }
+    return names;
   }
 
   // Returns the name of the view that has focus.
@@ -172,7 +184,80 @@ TEST_F(BreakStateTest, StopTakesFocusFromTheMachineView) {
   panel_.SetOpen(true);
   panel_.GetViews()->SetFocus(&machine_view_);
   StopAtFirstBreak();
+  EXPECT_EQ(GetFocus(), "code");
+}
+
+TEST_F(BreakStateTest, StopThatOpensThePanelGivesTheCodeViewFocus) {
+  CreateStates();
+  StopAtFirstBreak();
+  EXPECT_TRUE(panel_.IsOpen());
+  EXPECT_EQ(GetFocus(), "code");
+  EXPECT_NE(FindDrawnView("code"), nullptr);
+}
+
+TEST_F(BreakStateTest, StopLeavesFocusOnThePrompt) {
+  CreateStates();
+  panel_.SetOpen(true);
+  ASSERT_EQ(GetFocus(), "prompt");
+  StopAtFirstBreak();
   EXPECT_EQ(GetFocus(), "prompt");
+  EXPECT_NE(FindDrawnView("code"), nullptr);
+}
+
+TEST_F(BreakStateTest, StopShowsTheCodeViewAndNothingElse) {
+  CreateStates();
+  panel_.SetOpen(true);
+  ViewSet* const views = panel_.GetViews();
+  View* const code = FindView("code");
+  views->SetShown(code, false);
+  std::vector<std::string> shown = GetShownNames();
+  shown.push_back("code");
+  StopAtFirstBreak();
+
+  // The code view a stop shows is drawn, and every other view is shown or
+  // hidden as it was.
+  EXPECT_EQ(FindDrawnView("code"), code);
+  EXPECT_THAT(GetShownNames(), UnorderedElementsAreArray(shown));
+  EXPECT_FALSE(views->IsDrawn(panel_.GetLog()));
+}
+
+TEST_F(BreakStateTest, CodeViewShowsTheBootRomsSource) {
+  // With no program loaded, the boot ROM waits for a disk, and the host has
+  // its source, though no file or map names it.
+  CreateStates();
+  Enter<OnState>();
+  states_->Update(kFrameTime);
+  Run("break");
+  states_->Update(kFrameTime);
+  ASSERT_TRUE(IsActive<BreakState>());
+  panel_.GetViews()->Update();
+  const TextContent& text =
+      FindView("code")->GetText({.columns = 26, .rows = 1});
+  EXPECT_EQ(GetRowText(text, 0), "\"<BOOTROM>\" <boot_rom.oza>");
+}
+
+TEST_F(BreakStateTest, CodeViewHasNoStopAfterARestartOrPowerOff) {
+  CreateStates();
+  StopAtFirstBreak();
+  View* const code = FindView("code");
+  Run("restart");
+  states_->Update(kFrameTime);
+  ASSERT_TRUE(IsActive<RunState>());
+  panel_.GetViews()->Update();
+  EXPECT_EQ(GetRowText(code->GetText({.columns = 23, .rows = 1}), 0),
+            "The Ozzy isn't stopped.");
+  EXPECT_FALSE(code->HandleKey(kKeyDown));
+
+  Run("break");
+  states_->Update(kFrameTime);
+  ASSERT_TRUE(IsActive<BreakState>());
+  Run("off");
+  states_->Update(kFrameTime);
+  ASSERT_TRUE(IsActive<OffState>());
+  panel_.GetViews()->Update();
+  EXPECT_EQ(GetRowText(code->GetText({.columns = 23, .rows = 1}), 0),
+            "The Ozzy isn't stopped.");
+  EXPECT_FALSE(code->HandleKey(kKeyDown));
 }
 
 TEST_F(BreakStateTest, StepsLeaveThePanelAsItIs) {
@@ -180,13 +265,13 @@ TEST_F(BreakStateTest, StepsLeaveThePanelAsItIs) {
   StopAtFirstBreak();
 
   // A step that stops again leaves the panel the stop opened, and its focus, as
-  // they are, at the prompt or another view.
+  // they are, at the code view the stop gave it or another view.
   Run("step");
   states_->Update(kFrameTime);
   panel_.HandleKeys({});
   ASSERT_TRUE(IsActive<BreakState>());
   EXPECT_TRUE(panel_.IsOpen());
-  EXPECT_EQ(GetFocus(), "prompt");
+  EXPECT_EQ(GetFocus(), "code");
   RevealLogWithFocus();
   Run("step");
   states_->Update(kFrameTime);
@@ -201,8 +286,8 @@ TEST_F(BreakStateTest, StepThatRunsOnKeepsThePanelOpen) {
   StopAtFirstBreak();
 
   // A step on idle core 1 runs on, with the panel open, and the machine view
-  // has focus by the next frame's keys. The next stop gives the prompt focus,
-  // and changes nothing else in the panel.
+  // has focus by the next frame's keys. The next stop gives the code view
+  // focus, and changes nothing else in the panel.
   Run("core 1");
   Run("step");
   states_->Update(kFrameTime);
@@ -214,7 +299,7 @@ TEST_F(BreakStateTest, StepThatRunsOnKeepsThePanelOpen) {
   states_->Update(kFrameTime);
   ASSERT_TRUE(IsActive<BreakState>());
   EXPECT_TRUE(panel_.IsOpen());
-  EXPECT_EQ(GetFocus(), "prompt");
+  EXPECT_EQ(GetFocus(), "code");
 }
 
 TEST_F(BreakStateTest, FocusMovedWhileRunningStaysAtTheNextStop) {
@@ -337,7 +422,7 @@ TEST_F(BreakStateTest, DebuggerViewsShowTheStopAndStayAsItRunsOn) {
   const View* const registers = FindDrawnView("registers");
   ASSERT_NE(registers, nullptr);
   ASSERT_NE(panel_.GetViews()->GetFocus(), nullptr);
-  EXPECT_EQ(panel_.GetViews()->GetFocus()->GetName(), "prompt");
+  EXPECT_EQ(panel_.GetViews()->GetFocus()->GetName(), "code");
   panel_.GetViews()->Update();
   EXPECT_EQ(GetRowText(registers->GetText({.columns = 17, .rows = 1}), 0),
             "Core 0: at 0:100B");
@@ -432,12 +517,12 @@ TEST_F(BreakStateTest, OffLeavesBreakState) {
 // The memory view
 //------------------------------------------------------------------------------
 
-TEST_F(BreakStateTest, StopDrawsTheMemoryWithTheDebuggerTakingNoFocus) {
+TEST_F(BreakStateTest, StopDrawsTheMemoryTakingNoFocus) {
   // With the log hidden, the memory's is the bottom's only tab.
   CreateStates();
   StopAtFirstBreak();
   EXPECT_NE(FindDrawnView("memory"), nullptr);
-  EXPECT_EQ(GetFocus(), "prompt");
+  EXPECT_EQ(GetFocus(), "code");
 }
 
 TEST_F(BreakStateTest, MemoryIsFaintAndItsKeysDoNothingWhileTheOzzyRuns) {
@@ -466,6 +551,8 @@ TEST_F(BreakStateTest, MemoryIsFaintAndItsKeysDoNothingWhileTheOzzyRuns) {
   EXPECT_EQ(views->GetFocusArea(), ViewArea::kMain);
   panel_.HandleKeys({.typed = {kKeyF6}});
   EXPECT_EQ(GetFocus(), "prompt");
+  panel_.HandleKeys({.typed = {kKeyF6}});
+  EXPECT_EQ(GetFocus(), "code");
   panel_.HandleKeys({.typed = {kKeyF6}});
   EXPECT_EQ(GetFocus(), "registers");
   panel_.HandleKeys({.typed = {kKeyF6}});

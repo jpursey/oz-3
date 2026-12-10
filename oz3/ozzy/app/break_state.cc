@@ -55,8 +55,7 @@ void BreakState::OnEnter() {
   status_part_->text = absl::StrCat(", stopped", why);
 
   // The log keeps where each core that stopped is, as the views show only the
-  // latest stop. It isn't shown: a stop shows only the panel and the
-  // debugger.
+  // latest stop. It isn't shown: a stop shows only the code view.
   const Processor* const processor = host_->GetOzzy()->GetProcessor();
   std::vector<std::string> lines = {absl::StrCat("Stopped", why)};
   for (const DebugStop& stop : stops) {
@@ -66,20 +65,13 @@ void BreakState::OnEnter() {
   }
   Context().GetPtr<LogView>()->AddLines(absl::StrJoin(lines, "\n"));
 
-  // The debugger's views show the stop, opening if they are closed, which
-  // moves no focus.
-  debugger_views_->Show(debugger_, processor, core_);
-
   // The Ozzy gets no keys while it is stopped.
   machine_view_->SetPaused(true);
 
-  // Opening an open panel would move its focus.
-  if (!panel_->IsOpen()) {
-    panel_->SetOpen(true);
-  }
-
-  // The paused machine view can't take keys, so the prompt has focus.
-  panel_->MoveFocusOffMainView();
+  // The debugger's views show the stop, opening if they are closed, and show
+  // the code view, which the panel gives focus where the Ozzy had the keys,
+  // opening if it is closed.
+  panel_->OpenForStop(debugger_views_->Show(debugger_, processor, core_));
 
   AddCommand({.name = "continue",
               .usage = "continue",
