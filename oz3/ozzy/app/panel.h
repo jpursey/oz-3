@@ -91,8 +91,8 @@ class Panel final {
   // while it is open or the main view takes no keys; while the main view has
   // the keys, only those marked `always` are (see CommandHotKey). Key changes
   // go to the focused view, unless the typed keys moved focus to another view,
-  // or, but for releases, ran a hot key the main view would have had. A line
-  // entered at the prompt is run, and added to the log.
+  // or, but for releases, ran a hot key while it had focus. A line entered at
+  // the prompt is run, and added to the log.
   void HandleKeys(const FrontendKeys& keys);
 
   // Returns whether the quit key or the quit command asked to quit, which
@@ -135,7 +135,7 @@ class Panel final {
   //----------------------------------------------------------------------------
 
   // Handles one typed key (see HandleKeys). Returns whether it ran a hot key
-  // that the main view would have had.
+  // while the main view had focus.
   bool HandleKey(uint16_t key);
 
   // Returns whether the main view has the keys: the panel is closed, and the

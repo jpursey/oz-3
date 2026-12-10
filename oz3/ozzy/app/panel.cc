@@ -207,9 +207,11 @@ bool Panel::HandleKey(uint16_t key) {
     views_.HandleKey(key);
     return false;
   }
-  const bool main_view_has_keys = MainViewHasKeys();
+  // A hot key run while the main view has focus, open panel or not, is one
+  // the main view would have had.
+  const bool main_view_focused = focus == main_view_;
   if (RunHotKey(key)) {
-    return main_view_has_keys;
+    return main_view_focused;
   }
   views_.HandleKey(key);
   if (std::optional<std::string> line = prompt_view_.TakeLine();

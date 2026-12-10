@@ -377,6 +377,20 @@ TEST_F(PanelTest, AlwaysHotKeyOnAFocusKeyRunsItsCommand) {
   EXPECT_NE(GetFocusName(), "prompt");
 }
 
+TEST_F(PanelTest, HotKeyPressesDontReachTheFocusedMainViewWhileOpen) {
+  panel_.SetOpen(true);
+  panel_.GetViews()->SetFocus(&main_view_);
+  Press({kLogViewKey}, {{.key = 'L', .held = true}});
+  EXPECT_TRUE(IsDrawn("log"));
+  EXPECT_EQ(GetFocusName(), "main");
+  EXPECT_THAT(main_view_.keys, IsEmpty());
+  EXPECT_THAT(main_view_.changes, IsEmpty());
+
+  // Its releases still reach it.
+  Press({kLogViewKey}, {{.key = 'L', .held = false}});
+  EXPECT_THAT(main_view_.changes, ElementsAre(KeyChange{'L', false}));
+}
+
 TEST_F(PanelTest, HotKeysRunWhileTheMainViewTakesNoKeys) {
   CommandRegistration other = RegisterCommand("other", "Other.", {{kKeyF7}});
   main_view_.takes_keys = false;
