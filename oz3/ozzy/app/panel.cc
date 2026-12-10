@@ -296,18 +296,19 @@ void Panel::OpenForStop(View* view) {
 //------------------------------------------------------------------------------
 
 void Panel::RegisterCommands() {
-  AddCommand({.name = "view",
-              .args = "[$view=%ident]",
-              .usage = "view [<name>]",
-              .summary = "Shows or hides a view, or lists the views.",
-              .description =
-                  "A view that isn't available now is shown or hidden once "
-                  "it is. Hiding the view that has focus focuses the prompt. "
-                  "Each view has a key that shows or hides it (Ctrl+Alt with "
-                  "a letter), which view with no name lists. While the log "
-                  "has focus, Up, Down, PageUp, PageDown, Home, and End "
-                  "scroll it.",
-              .run = std::bind_front(&Panel::RunView, this)});
+  AddCommand(
+      {.name = "view",
+       .args = "[$view=%ident]",
+       .usage = "view [<name>]",
+       .summary = "Shows or hides a view, or lists the views.",
+       .description =
+           "A view that isn't available now is shown or hidden once "
+           "it is. Hiding the view that has focus focuses the prompt. "
+           "Most views have a key that shows or hides them (Ctrl+Alt "
+           "with a letter), which view with no name lists. While the log "
+           "has focus, Up, Down, PageUp, PageDown, Home, and End "
+           "scroll it.",
+       .run = std::bind_front(&Panel::RunView, this)});
   AddCommand({.name = "focus",
               .args = "[$view=%ident]",
               .usage = "focus [<name>]",
@@ -417,7 +418,13 @@ std::string Panel::ToggleView(View* view) {
     return absl::StrFormat("The %s view will be %s when it is available.",
                            view->GetName(), will_be);
   }
-  if (views_.IsDrawn(view)) {
+  // While the panel is closed, none of its views is drawn, so one that is
+  // shown is hidden.
+  bool hide = views_.IsDrawn(view);
+  if (!IsOpen()) {
+    hide = views_.IsShown(view);
+  }
+  if (hide) {
     // The prompt is drawn while `view` is, as both are tool views. It takes
     // focus first, so focus moves once.
     if (views_.GetFocus() == view) {
@@ -445,7 +452,10 @@ absl::StatusOr<std::string> Panel::FocusView(View* view) {
         absl::StrFormat("The %s view isn't available now.", view->GetName()));
   }
 
-  SetOpen(true);
+  // Opening an open panel would move its focus.
+  if (!IsOpen()) {
+    SetOpen(true);
+  }
   views_.Reveal(view);
   views_.SetFocus(view);
   return std::string();

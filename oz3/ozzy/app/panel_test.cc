@@ -809,6 +809,19 @@ TEST_F(PanelTest, ViewKeyLeavesFocusWhereItIsOtherwise) {
   EXPECT_EQ(GetFocusName(), "right");
 }
 
+TEST_F(PanelTest, ShowKeyWhileClosedShowsAndHides) {
+  main_view_.takes_keys = false;
+  ViewSet* const views = panel_.GetViews();
+  Press({kLogViewKey});
+  EXPECT_FALSE(panel_.IsOpen());
+  EXPECT_TRUE(views->IsShown(panel_.GetLog()));
+  Press({kLogViewKey});
+  EXPECT_FALSE(views->IsShown(panel_.GetLog()));
+  Press({kLogViewKey});
+  panel_.SetOpen(true);
+  EXPECT_TRUE(IsDrawn("log"));
+}
+
 TEST_F(PanelTest, AViewsKeysFocusAndShowIt) {
   constexpr uint16_t kFocusKey = CtrlKey('G');
   constexpr uint16_t kShowKey = CtrlKey('G') | kKeyAlt;

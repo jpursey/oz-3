@@ -2068,9 +2068,9 @@ TEST_F(OzzyAppTest, ViewAndFocusHelpSayEachViewHasKeys) {
   EXPECT_EQ(RunAppForFrames({}), 0);
   // The log wraps its lines, so they are read joined.
   const std::string log = absl::StrJoin(GetLogLines(), "");
-  EXPECT_THAT(log, AllOf(HasSubstr("Each view has a key that shows or hides "
-                                   "it (Ctrl+Alt with a letter), which view "
-                                   "with no name lists."),
+  EXPECT_THAT(log, AllOf(HasSubstr("Most views have a key that shows or "
+                                   "hides them (Ctrl+Alt with a letter), "
+                                   "which view with no name lists."),
                          HasSubstr("Each view has a key that focuses it (Ctrl "
                                    "with a letter), which focus with no name "
                                    "lists.")));
