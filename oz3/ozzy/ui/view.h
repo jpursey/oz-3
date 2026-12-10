@@ -44,17 +44,22 @@ constexpr bool IsTabbedArea(ViewArea area) {
          area == ViewArea::kBottom;
 }
 
-// Where a view is in its set's layout: its area, the tab it is in, and its
-// order there, lowest first (the top, or the left), with views of the same
-// order in the order they were added. Only the left, right, and bottom have
-// tabs, so a view in another area has none (an empty tab). The tabs are in
-// the order of their lowest views, as views are.
+// Where a view is in its set's layout: its area, the tab it is in, its order
+// there, lowest first (the top, or the left), with views of the same order in
+// the order they were added, and its title. Only the left, right, and bottom
+// have tabs, so a view in another area has none (an empty tab), and no title.
+// The tabs are in the order of their lowest views, as views are.
+//
+// A frontend shows a view's title above it where its tab has a view above it,
+// as in the left and right. The tab's first view is under the tab's name, and
+// the bottom's views are side by side, so their titles aren't shown.
 struct ViewPlacement {
   bool operator==(const ViewPlacement&) const = default;
 
   ViewArea area = ViewArea::kMain;
   std::string tab;
   int order = 0;
+  std::string title;
 };
 
 // How the bottom area is laid out: across the whole width, below the left,

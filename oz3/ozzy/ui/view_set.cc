@@ -56,10 +56,13 @@ void ViewRegistration::Reset() {
 
 namespace {
 
-// Validates that only a view in a tabbed area has a tab.
+// Validates that only a view in a tabbed area has a tab or a title.
 void ValidatePlacement(const View& view, const ViewPlacement& placement) {
   CHECK(IsTabbedArea(placement.area) || placement.tab.empty())
       << "View \"" << view.GetName() << "\" has a tab in an area without tabs";
+  CHECK(IsTabbedArea(placement.area) || placement.title.empty())
+      << "View \"" << view.GetName()
+      << "\" has a title in an area without tabs";
 }
 
 // The number of areas, for an array indexed by ViewArea, whose last is
