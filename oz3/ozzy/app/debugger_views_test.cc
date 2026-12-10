@@ -67,14 +67,7 @@ class DebuggerViewsTest : public ::testing::Test {
   }
 
   // Returns the view named `name`, or null if it isn't in the set.
-  View* FindView(std::string_view name) {
-    for (View* const view : views_.GetViews()) {
-      if (view->GetName() == name) {
-        return view;
-      }
-    }
-    return nullptr;
-  }
+  View* FindView(std::string_view name) { return oz3::FindView(views_, name); }
 
   // Returns the registers view, or null if it isn't in the set.
   View* GetRegisters() { return FindView("registers"); }
@@ -143,9 +136,11 @@ TEST_F(DebuggerViewsTest, ClosedAtFirst) {
     View* const registers = GetRegisters();
     ASSERT_NE(registers, nullptr);
     EXPECT_FALSE(debugger_views.IsOpen());
-    EXPECT_EQ(
-        views_.GetPlacement(registers),
-        (ViewPlacement{.area = ViewArea::kRight, .tab = "Debug", .order = 1}));
+    EXPECT_EQ(views_.GetPlacement(registers),
+              (ViewPlacement{.area = ViewArea::kRight,
+                             .tab = "Debug",
+                             .order = 1,
+                             .title = "Registers"}));
     EXPECT_TRUE(views_.IsShown(registers));
     EXPECT_FALSE(views_.IsEnabled(registers));
     EXPECT_THAT(views_.GetDrawn(), ElementsAre(&focus_));

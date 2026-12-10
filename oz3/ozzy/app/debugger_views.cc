@@ -48,7 +48,10 @@ DebuggerViews::DebuggerViews(ViewSet* views, CommandRegistry* commands,
   AddView(&code_view_, {.area = ViewArea::kRight, .tab = kDebugTab, .order = 0},
           kCodeKeys);
   AddView(&registers_view_,
-          {.area = ViewArea::kRight, .tab = kDebugTab, .order = 1},
+          {.area = ViewArea::kRight,
+           .tab = kDebugTab,
+           .order = 1,
+           .title = "Registers"},
           kRegistersKeys);
   AddView(&memory_view_, {.area = ViewArea::kBottom, .tab = "Memory"},
           kMemoryKeys);
