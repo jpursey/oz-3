@@ -13,6 +13,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/functional/any_invocable.h"
 #include "oz3/ozzy/ui/keys.h"
 #include "oz3/ozzy/ui/view.h"
 
@@ -42,6 +43,18 @@ class ViewRegistration final {
 
   ViewSet* set_ = nullptr;
   View* view_ = nullptr;
+};
+
+//==============================================================================
+// ViewKeys
+//==============================================================================
+
+// A view's keys, typed key events (see keyboard.h), each 0 for none: one that
+// focuses it, and one that shows or hides it. The view set only holds them, for
+// whatever gives the set its keys to run (see ViewSet::FindByFocusKey).
+struct ViewKeys {
+  uint16_t focus_key = 0;
+  uint16_t show_key = 0;
 };
 
 //==============================================================================
@@ -80,8 +93,12 @@ class ViewSet final {
   // when the handle is destroyed, which must be before `view` is, and focus
   // moves as if it were hidden. `view` must not be in a set, and its name must
   // not be another's in this one. Only a view in the left, right, or bottom
-  // may have a tab.
-  ViewRegistration Add(View* view, ViewPlacement placement);
+  // may have a tab. Each of `keys` must not be another view's. `enabler`, if
+  // given, is what enables the view when TryEnable asks, such as opening the
+  // group it belongs to. It is kept until the view is removed, and must not
+  // add or remove views.
+  ViewRegistration Add(View* view, ViewPlacement placement, ViewKeys keys = {},
+                       absl::AnyInvocable<void()> enabler = nullptr);
 
   // Places `view`, which must be in the set, again, as Add does.
   void SetPlacement(View* view, ViewPlacement placement);
@@ -107,6 +124,10 @@ class ViewSet final {
   void SetEnabled(View* view, bool enabled);
   bool IsEnabled(const View* view) const;
 
+  // Runs `view`'s enabler (see Add) if `view`, which must be in the set, is
+  // disabled and has one. Returns whether `view` is enabled.
+  bool TryEnable(View* view);
+
   // Shows or hides the tool views, as a group, keeping each view's own shown
   // state. They are hidden at first.
   void SetToolViewsShown(bool shown);
@@ -120,6 +141,14 @@ class ViewSet final {
 
   // Returns where `view`, which must be in the set, is placed.
   const ViewPlacement& GetPlacement(const View* view) const;
+
+  // Returns the keys of `view`, which must be in the set (see Add).
+  const ViewKeys& GetKeys(const View* view) const;
+
+  // Returns the view whose focus key, or show key, is `key`, or null if none
+  // is (or `key` is 0).
+  View* FindByFocusKey(uint16_t key) const;
+  View* FindByShowKey(uint16_t key) const;
 
   //----------------------------------------------------------------------------
   // Areas and tabs
@@ -216,6 +245,8 @@ class ViewSet final {
     ViewPlacement placement;
     bool shown;
     bool enabled;
+    ViewKeys keys;
+    absl::AnyInvocable<void()> enabler;
   };
 
   // The state of a tabbed area (see GetTabbedIndex).

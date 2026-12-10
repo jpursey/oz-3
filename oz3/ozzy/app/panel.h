@@ -29,10 +29,10 @@ namespace oz3 {
 // the footer, and an error over them all until it is dismissed, and the
 // commands typed at the prompt or run by their hot keys.
 //
-// It has commands of its own, which show and hide views and areas, lay out the
-// bottom, list the commands, and quit. Others add their own views to its
-// ViewSet, register their own commands in its CommandRegistry, and write to
-// its log, each through a handle that removes what it added as it is
+// It has commands of its own, which show, hide, and focus views, show and hide
+// areas, lay out the bottom, list the commands, and quit. Others add their own
+// views to its ViewSet, register their own commands in its CommandRegistry, and
+// write to its log, each through a handle that removes what it added as it is
 // destroyed. While the panel is closed, only the main view is drawn.
 class Panel final {
  public:
@@ -69,13 +69,14 @@ class Panel final {
   //----------------------------------------------------------------------------
 
   // Gives `keys` to the first that takes each: the quit key, the panel key, a
-  // shown modal view, the panel's hot keys (its commands', and those that move
-  // focus and select tabs), then the focused view. Hot keys are the panel's
-  // while it is open or the main view takes no keys; while the main view has
-  // the keys, only those marked `always` are (see CommandHotKey). Key changes
-  // go to the focused view, unless the typed keys moved focus to another view,
-  // or, but for releases, ran a hot key the main view would have had. A line
-  // entered at the prompt is run, and added to the log.
+  // shown modal view, the panel's hot keys (its commands', those that move
+  // focus and select tabs, and its views' keys, which focus a view or show or
+  // hide it as `focus` and `view` do, see ViewKeys), then the focused view. Hot
+  // keys are the panel's while it is open or the main view takes no keys; while
+  // the main view has the keys, only those marked `always` are (see
+  // CommandHotKey). Key changes go to the focused view, unless the typed keys
+  // moved focus to another view, or, but for releases, ran a hot key while it
+  // had focus. A line entered at the prompt is run, and added to the log.
   void HandleKeys(const FrontendKeys& keys);
 
   // Returns whether the quit key or the quit command asked to quit, which
@@ -118,7 +119,7 @@ class Panel final {
   //----------------------------------------------------------------------------
 
   // Handles one typed key (see HandleKeys). Returns whether it ran a hot key
-  // that the main view would have had.
+  // while the main view had focus.
   bool HandleKey(uint16_t key);
 
   // Returns whether the main view has the keys: the panel is closed, and the
@@ -147,15 +148,39 @@ class Panel final {
 
   // The handlers of the commands, which return what each says.
   absl::StatusOr<std::string> RunView(const CommandArgs& args);
+  absl::StatusOr<std::string> RunFocus(const CommandArgs& args);
   absl::StatusOr<std::string> RunArea(const CommandArgs& args);
   absl::StatusOr<std::string> RunLayout(const CommandArgs& args);
   absl::StatusOr<std::string> RunHelp(const CommandArgs& args);
   absl::StatusOr<std::string> RunQuit(const CommandArgs& args);
 
-  // Hides `view` if it is drawn, or else shows it (see ViewSet::Reveal), and
-  // returns what `view` says. A disabled view is only shown or hidden, for
+  // Hides `view` if it is drawn, giving focus to the prompt if `view` had it,
+  // or else shows it (see ViewSet::Reveal), opening the panel if it is closed,
+  // and returns what `view` says. A disabled view is only shown or hidden, for
   // when it is enabled.
   std::string ToggleView(View* view);
+
+  // The commands that name views, and so which views each names.
+  enum class ViewCommand {
+    kView,   // A view in the header, left, right, or bottom.
+    kFocus,  // The prompt, or a view in the left, right, or bottom.
+  };
+
+  // Returns whether `command` names `view`.
+  bool IsNamedBy(const View* view, ViewCommand command) const;
+
+  // Returns the view named `name` that `command` names, or null if none.
+  View* FindNamedView(std::string_view name, ViewCommand command) const;
+
+  // Returns what `command` says when given `name`, which names no view of
+  // its: the views it names, each with its keys, if `name` is empty, or else
+  // an error that lists them.
+  absl::StatusOr<std::string> ListViews(std::string_view name,
+                                        ViewCommand command) const;
+
+  // Enables `view` if it can be (see ViewSet::TryEnable), opens the panel,
+  // shows `view` (see ViewSet::Reveal), and gives it focus, as `focus` does.
+  absl::StatusOr<std::string> FocusView(View* view);
 
   View* const main_view_;
 

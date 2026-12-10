@@ -494,9 +494,10 @@ TEST_F(BreakStateTest, RegistersChangeCoreOnlyAtAStop) {
   views->SetFocus(registers);
   ASSERT_EQ(GetFocus(), "registers");
 
-  // Right shows core 1 there, leaving core 0 the current core, so a step runs
-  // core 0, and the stop after it keeps the view on core 1, and its focus.
-  EXPECT_TRUE(views->HandleKey(kKeyRight));
+  // Ctrl+Right shows core 1 there, leaving core 0 the current core, so a step
+  // runs core 0, and the stop after it keeps the view on core 1, and its
+  // focus.
+  EXPECT_TRUE(views->HandleKey(kKeyRight | kKeyCtrl));
   EXPECT_EQ(GetRowText(registers->GetText({.columns = 12, .rows = 1}), 0),
             "Core 1: idle");
   Run("step");
@@ -514,7 +515,7 @@ TEST_F(BreakStateTest, RegistersChangeCoreOnlyAtAStop) {
   states_->Update(kFrameTime);
   ASSERT_TRUE(IsActive<RunState>());
   EXPECT_EQ(GetFocus(), "registers");
-  EXPECT_FALSE(views->HandleKey(kKeyLeft));
+  EXPECT_FALSE(views->HandleKey(kKeyLeft | kKeyCtrl));
   views->FocusNext(/*backward=*/true);
   EXPECT_EQ(GetFocus(), "code");
   views->FocusNext(/*backward=*/false);

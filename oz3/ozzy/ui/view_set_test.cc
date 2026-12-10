@@ -1108,6 +1108,87 @@ TEST(ViewSetTest, RevealingADisabledViewOnlyShowsIt) {
   EXPECT_THAT(views.GetDrawn(), ElementsAre(&log));
 }
 
+TEST(ViewSetTest, TryEnableRunsADisabledViewsEnabler) {
+  ViewSet views;
+  TestView log("log");
+  TestView side("side");
+  ViewRegistration log_reg = views.Add(&log, {.area = ViewArea::kRight});
+  int enables = 0;
+  ViewRegistration side_reg = views.Add(&side, {.area = ViewArea::kRight}, {},
+                                        [&views, &side, &enables] {
+                                          ++enables;
+                                          views.SetEnabled(&side, true);
+                                        });
+  views.SetToolViewsShown(true);
+  views.SetShown(&side, true);
+  views.SetShown(&log, true);
+  views.SetEnabled(&side, false);
+  views.SetEnabled(&log, false);
+
+  // Without an enabler, it stays disabled.
+  EXPECT_FALSE(views.TryEnable(&log));
+
+  EXPECT_TRUE(views.TryEnable(&side));
+  EXPECT_EQ(enables, 1);
+  EXPECT_THAT(views.GetDrawn(), ElementsAre(&side));
+
+  // An enabled view's enabler doesn't run.
+  EXPECT_TRUE(views.TryEnable(&side));
+  EXPECT_EQ(enables, 1);
+}
+
+TEST(ViewSetTest, ViewsFoundByTheirKeys) {
+  ViewSet views;
+  TestView log("log");
+  TestView side("side");
+  TestView none("none");
+  ViewRegistration log_reg =
+      views.Add(&log, {.area = ViewArea::kBottom},
+                {.focus_key = CtrlKey('L'), .show_key = kKeyF2});
+  ViewRegistration side_reg =
+      views.Add(&side, {.area = ViewArea::kRight}, {.focus_key = CtrlKey('S')});
+  ViewRegistration none_reg = views.Add(&none, {.area = ViewArea::kLeft});
+  EXPECT_EQ(views.FindByFocusKey(CtrlKey('L')), &log);
+  EXPECT_EQ(views.FindByShowKey(kKeyF2), &log);
+  EXPECT_EQ(views.FindByFocusKey(CtrlKey('S')), &side);
+  EXPECT_EQ(views.FindByShowKey(CtrlKey('S')), nullptr);
+  EXPECT_EQ(views.FindByFocusKey(kKeyF2), nullptr);
+  EXPECT_EQ(views.FindByFocusKey(0), nullptr);
+  EXPECT_EQ(views.FindByShowKey(0), nullptr);
+  EXPECT_EQ(views.GetKeys(&side).focus_key, CtrlKey('S'));
+  EXPECT_EQ(views.GetKeys(&none).focus_key, 0);
+
+  // A removed view's keys are free again.
+  log_reg.Reset();
+  EXPECT_EQ(views.FindByFocusKey(CtrlKey('L')), nullptr);
+  ViewRegistration again =
+      views.Add(&log, {.area = ViewArea::kBottom}, {.focus_key = CtrlKey('L')});
+  EXPECT_EQ(views.FindByFocusKey(CtrlKey('L')), &log);
+}
+
+TEST(ViewSetDeathTest, ViewsKeysAreTheirOwn) {
+  EXPECT_DEATH_IF_SUPPORTED(
+      {
+        ViewSet views;
+        TestView log("log");
+        TestView side("side");
+        ViewRegistration log_reg = views.Add(&log, {.area = ViewArea::kBottom},
+                                             {.show_key = CtrlKey('L')});
+        ViewRegistration side_reg = views.Add(&side, {.area = ViewArea::kRight},
+                                              {.focus_key = CtrlKey('L')});
+      },
+      "Key Ctrl\\+L of view \"side\" is view \"log\"'s");
+  EXPECT_DEATH_IF_SUPPORTED(
+      {
+        ViewSet views;
+        TestView log("log");
+        ViewRegistration log_reg =
+            views.Add(&log, {.area = ViewArea::kBottom},
+                      {.focus_key = kKeyF2, .show_key = kKeyF2});
+      },
+      "View \"log\" has one key for both");
+}
+
 TEST(ViewSetTest, ViewsAndTheirPlacements) {
   ViewSet views;
   TestView main("main");
