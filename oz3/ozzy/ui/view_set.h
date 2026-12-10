@@ -242,6 +242,10 @@ class ViewSet final {
   // Returns whether `entry`'s view would be drawn if its tab were selected.
   bool IsDrawnInAnyTab(const Entry& entry) const;
 
+  // Returns whether `entry`'s view is in its area's selected tab, or needs
+  // none: it isn't in the left, right, or bottom, or it is modal.
+  bool IsInSelectedTab(const Entry& entry) const;
+
   // Returns whether focus may move to `entry`'s view: it is drawn (or would be
   // if its tab were selected, if `any_tab`), is given keys, and isn't modal.
   bool IsFocusable(const Entry& entry, bool any_tab) const;
@@ -256,6 +260,10 @@ class ViewSet final {
   // `backward`, that may have focus (see IsFocusable), or null if there is
   // none. With `from` null, it is the first (or last).
   View* FindNextFocus(const View* from, bool backward, bool any_tab) const;
+
+  // Sets the selected tab of `area` as SelectTab does, without moving focus.
+  // Returns whether it changed.
+  bool SetSelectedTab(ViewArea area, std::string_view tab);
 
   // Returns the index of `area` in tabbed_areas_, which it must be in.
   static int GetTabbedIndex(ViewArea area);

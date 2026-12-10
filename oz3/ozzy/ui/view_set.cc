@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -222,24 +223,19 @@ bool ViewSet::IsDrawnInAnyTab(const Entry& entry) const {
   return !IsTabbedArea(area) || tabbed_areas_[GetTabbedIndex(area)].shown;
 }
 
-bool ViewSet::IsDrawn(const Entry& entry) const {
-  if (!IsDrawnInAnyTab(entry)) {
-    return false;
-  }
+bool ViewSet::IsInSelectedTab(const Entry& entry) const {
   const ViewArea area = entry.placement.area;
   return !IsTabbedArea(area) || entry.view->IsModal() ||
          entry.placement.tab == GetSelectedTab(area);
 }
 
+bool ViewSet::IsDrawn(const Entry& entry) const {
+  return IsDrawnInAnyTab(entry) && IsInSelectedTab(entry);
+}
+
 bool ViewSet::IsFocusable(const Entry& entry, bool any_tab) const {
-  if (any_tab) {
-    if (!IsDrawnInAnyTab(entry)) {
-      return false;
-    }
-  } else if (!IsDrawn(entry)) {
-    return false;
-  }
-  return !entry.view->IsModal() &&
+  return IsDrawnInAnyTab(entry) && (any_tab || IsInSelectedTab(entry)) &&
+         !entry.view->IsModal() &&
          IsGivenKeys(*entry.view, entry.placement.area);
 }
 
@@ -360,14 +356,12 @@ void ViewSet::FocusNext(bool backward) {
     return;
   }
 
-  // Its tab is selected first, so it is drawn once it has focus. It is set
-  // here, not with SelectTab, which would first move focus within the area
-  // from a focused view in the tab it leaves.
+  // Its tab is selected first, so it is drawn once it has focus, without
+  // SelectTab, which would first move focus within the area from a focused
+  // view in the tab it leaves.
   const ViewPlacement& placement = entries_[FindIndex(next)].placement;
-  if (IsTabbedArea(placement.area) &&
-      GetSelectedTab(placement.area) != placement.tab) {
-    tabbed_areas_[GetTabbedIndex(placement.area)].selected_tab = placement.tab;
-    NextStamp();
+  if (IsTabbedArea(placement.area)) {
+    SetSelectedTab(placement.area, placement.tab);
   }
   ChangeFocus(next);
 }
@@ -385,19 +379,20 @@ std::vector<int> ViewSet::GetFocusOrder() const {
   }
   std::array<std::vector<std::string_view>, 3> area_tabs;
   for (ViewArea area : {ViewArea::kLeft, ViewArea::kRight, ViewArea::kBottom}) {
-    area_tabs[GetTabbedIndex(area)] = GetTabs(area);
+    if (area_ranks[static_cast<int>(area)] < count) {
+      area_tabs[GetTabbedIndex(area)] = GetTabs(area);
+    }
   }
 
   struct Key {
     int area_rank;
     int tab_rank;
     int order;
-    int index;
   };
   std::vector<Key> keys;
   keys.reserve(count);
-  for (int index = 0; index < count; ++index) {
-    const ViewPlacement& placement = entries_[index].placement;
+  for (const Entry& entry : entries_) {
+    const ViewPlacement& placement = entry.placement;
     int tab_rank = 0;
     if (IsTabbedArea(placement.area)) {
       const std::vector<std::string_view>& tabs =
@@ -407,18 +402,16 @@ std::vector<int> ViewSet::GetFocusOrder() const {
     }
     keys.push_back({.area_rank = area_ranks[static_cast<int>(placement.area)],
                     .tab_rank = tab_rank,
-                    .order = placement.order,
-                    .index = index});
+                    .order = placement.order});
   }
-  absl::c_sort(keys, [](const Key& a, const Key& b) {
-    return std::tie(a.area_rank, a.tab_rank, a.order, a.index) <
-           std::tie(b.area_rank, b.tab_rank, b.order, b.index);
+
+  // Views of the same rank and order stay in the order they were added.
+  std::vector<int> order(count);
+  std::iota(order.begin(), order.end(), 0);
+  absl::c_stable_sort(order, [&keys](int a, int b) {
+    return std::tie(keys[a].area_rank, keys[a].tab_rank, keys[a].order) <
+           std::tie(keys[b].area_rank, keys[b].tab_rank, keys[b].order);
   });
-  std::vector<int> order;
-  order.reserve(count);
-  for (const Key& key : keys) {
-    order.push_back(key.index);
-  }
   return order;
 }
 
@@ -536,13 +529,19 @@ std::vector<std::string_view> ViewSet::GetTabs(ViewArea area) const {
 }
 
 void ViewSet::SelectTab(ViewArea area, std::string_view tab) {
+  if (SetSelectedTab(area, tab)) {
+    UpdateFocus();
+  }
+}
+
+bool ViewSet::SetSelectedTab(ViewArea area, std::string_view tab) {
   TabbedArea& tabbed = tabbed_areas_[GetTabbedIndex(area)];
   if (tabbed.selected_tab == tab) {
-    return;
+    return false;
   }
   tabbed.selected_tab = std::string(tab);
   NextStamp();
-  UpdateFocus();
+  return true;
 }
 
 std::string_view ViewSet::GetSelectedTab(ViewArea area) const {
