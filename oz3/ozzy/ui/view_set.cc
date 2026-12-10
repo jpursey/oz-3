@@ -62,7 +62,8 @@ void ValidatePlacement(const View& view, const ViewPlacement& placement) {
       << "View \"" << view.GetName() << "\" has a tab in an area without tabs";
 }
 
-// The number of areas, for an array indexed by ViewArea.
+// The number of areas, for an array indexed by ViewArea, whose last is
+// kFloating.
 constexpr int kAreaCount = static_cast<int>(ViewArea::kFloating) + 1;
 
 // Returns whether `view`, placed in `area`, is given keys while it has focus:
@@ -377,7 +378,9 @@ std::vector<int> ViewSet::GetFocusOrder() const {
     int& rank = area_ranks[static_cast<int>(entries_[index].placement.area)];
     rank = std::min(rank, index);
   }
-  std::array<std::vector<std::string_view>, 3> area_tabs;
+  std::array<std::vector<std::string_view>,
+             std::tuple_size_v<decltype(tabbed_areas_)>>
+      area_tabs;
   for (ViewArea area : {ViewArea::kLeft, ViewArea::kRight, ViewArea::kBottom}) {
     if (area_ranks[static_cast<int>(area)] < count) {
       area_tabs[GetTabbedIndex(area)] = GetTabs(area);
