@@ -53,10 +53,11 @@ constexpr uint16_t kNextTabKey = kKeyPageDown | kKeyCtrl;
 // A key no view or command of the panel takes.
 constexpr uint16_t kPlainKey = 'x';
 
-// A main view that takes every key while `takes_keys`, and keeps them.
+// A view, the main view by default, that takes every key while `takes_keys`,
+// and keeps them.
 class KeyView final : public View {
  public:
-  KeyView() : View("main") {}
+  explicit KeyView(std::string_view name = "main") : View(name) {}
 
   bool takes_keys = true;
   std::vector<uint16_t> keys;
@@ -263,6 +264,20 @@ TEST_F(PanelTest, OpenForStopFocusesTheViewWhereTheOzzyHadTheKeys) {
   views->SetFocus(&main_view_);
   panel_.OpenForStop(&code);
   EXPECT_EQ(GetFocusName(), "prompt");
+}
+
+TEST_F(PanelTest, OpenForStopFocusesAViewInATabThatTakesNoKeys) {
+  // A tool view in a tab is given keys whatever it says of them, so a stop
+  // gives it focus.
+  KeyView code("code");
+  code.takes_keys = false;
+  ViewSet* const views = panel_.GetViews();
+  ViewRegistration code_registration =
+      views->Add(&code, {.area = ViewArea::kRight, .tab = "Debug"});
+  views->SetShown(&code, true);
+  views->SetAreaShown(ViewArea::kRight, true);
+  panel_.OpenForStop(&code);
+  EXPECT_EQ(views->GetFocus(), &code);
 }
 
 TEST_F(PanelTest, OpeningAnOpenPanelFocusesThePrompt) {

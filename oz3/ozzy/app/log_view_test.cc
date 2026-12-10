@@ -34,7 +34,6 @@ TEST(LogViewTest, Properties) {
   EXPECT_EQ(log.GetName(), "log");
   EXPECT_EQ(log.GetBorder(), ViewBorder::kNone);
   EXPECT_FALSE(log.IsModal());
-  EXPECT_TRUE(log.TakesKeys());
 }
 
 TEST(LogViewTest, PreferredSizeIsAThirdAtLeastThreeRows) {

@@ -69,22 +69,21 @@ class CodeView final : public View {
 
   // Returns the selected line as a location, as relative as the view can write
   // it, with its module's name: the source line where it shows source (its file
-  // named by as much of its path as names it alone), and in disassembly, the
-  // address relative to its module as GetRelativeLocation gives it: the nearest
-  // label and an offset, or its segment and offset. It is the address where no
-  // module holds it, or that location is in other places too. Returns the error
-  // for the user if the view shows nothing, or no code is at or after the
-  // selected source line in its file.
+  // named by its name, or by its whole path where another file of the module
+  // has that name), and in disassembly, the address relative to its module as
+  // GetRelativeLocation gives it: the nearest label and an offset, or its
+  // segment and offset. It is the address where no module holds it, or that
+  // location is in other places too. Returns the error for the user if the view
+  // shows nothing, or no code is at or after the selected source line in its
+  // file.
   absl::StatusOr<DebugLocation> GetSelectedLocation() const;
 
   // Reads the target, the modules, and the breakpoints, a change only if what
   // the view shows differs.
   void Update() override;
 
-  // Always takes keys, so focus finds it in the same place whatever the Ozzy is
-  // doing. A key with nothing to act on, as with nothing shown, does nothing,
-  // and HandleKey returns false.
-  bool TakesKeys() const override { return true; }
+  // Moves through the code shown. A key with nothing to act on, as with nothing
+  // shown, does nothing, and returns false.
   bool HandleKey(uint16_t key) override;
 
   // kPreferredColumns wide, and as tall as it can be, within `max`.

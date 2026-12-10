@@ -106,11 +106,14 @@ class View {
   virtual void Update();
 
   // Returns whether the view takes keys now, which may change. A view that
-  // doesn't is given none, and focus moves past it. False by default.
+  // doesn't is given none, and focus moves past it. False by default. It is
+  // only asked of a view outside the left, right, and bottom: a view in one of
+  // those can always have focus, so its area's tabs can be selected.
   virtual bool TakesKeys() const;
 
   // Input, while the view has focus. Each returns whether the view took the
-  // key. By default, neither takes any.
+  // key, which is false for a key it has nothing to act on. By default,
+  // neither takes any.
   virtual bool HandleKey(uint16_t key);
   virtual bool HandleKeyChange(const KeyChange& change);
 
