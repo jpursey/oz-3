@@ -6,6 +6,7 @@
 #ifndef OZ3_OZZY_APP_REGISTERS_VIEW_H_
 #define OZ3_OZZY_APP_REGISTERS_VIEW_H_
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -17,9 +18,10 @@
 
 namespace oz3 {
 
-// The registers of its DebugTarget's current core ("registers"): where the
-// core is (see FormatCoreState), its registers in hexadecimal, its status
-// flags, and its banks, faint while the Ozzy isn't stopped. It takes no keys.
+// The registers of a core ("registers"), its DebugTarget's current core unless
+// moved off it: where the core is (see FormatCoreState), its registers in
+// hexadecimal, its status flags, and its banks, faint while the Ozzy isn't
+// stopped.
 //
 // ```
 // Core 0: at 0:100B
@@ -44,6 +46,8 @@ class RegistersView final : public View {
 
   // Reads the target, a change only if what the view shows differs.
   void Update() override;
+
+  bool HandleKey(uint16_t key) override;
 
   // kPreferredColumns by the lines laid out for `max`, within `max`.
   TextSize GetPreferredTextSize(TextSize max) const override;
@@ -70,17 +74,32 @@ class RegistersView final : public View {
     bool faint = true;
   };
 
-  // Returns what the view shows of the target's stop.
+  // Returns what the view shows of its core at the target's stop.
   Shown ReadStop() const;
 
   // Returns the lines, with the registers four to a row if `wide`.
   std::vector<std::string> GetLines(bool wide) const;
 
+  // Sets the view's core to the target's current core, if that was selected
+  // since the view last looked.
+  void FollowCurrentCore();
+
   // Sets what the view shows, a change only if it differs.
   void Show(Shown shown);
 
+  // Scrolls the view to `scroll`, a change only if it differs.
+  void SetScroll(int scroll);
+
   const DebugTarget* const target_;
   Shown shown_;
+
+  // The core the view shows, and the target's core select count as the view
+  // last followed it.
+  int core_ = 0;
+  int followed_select_count_ = 0;
+
+  // The first line shown, which the layout keeps within the lines.
+  int scroll_ = 0;
 };
 
 }  // namespace oz3
