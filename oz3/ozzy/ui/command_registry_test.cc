@@ -333,6 +333,23 @@ TEST_F(CommandRegistryTest, AddedHotKeysRunUntilTheirRegistrationIsDestroyed) {
   EXPECT_EQ(registry_.GetHelp(), "area  Runs area. (Left: area left)");
 }
 
+TEST_F(CommandRegistryTest, AddedHotKeysAreTheirCommandsWhileItIsRegistered) {
+  // Added before the command is registered, they are no keys.
+  HotKeyRegistration added =
+      registry_.AddHotKeys("area", {{kKeyRight, "right"}});
+  EXPECT_EQ(registry_.RunHotKey(kKeyRight), std::nullopt);
+  {
+    CommandRegistration area = Register("area", "[$area=%ident]", {"area"});
+    EXPECT_EQ(Said(registry_.RunHotKey(kKeyRight)), "area area=[right]");
+    EXPECT_EQ(registry_.GetHelp(), "area  Runs area. (Right: area right)");
+  }
+  EXPECT_EQ(registry_.RunHotKey(kKeyRight), std::nullopt);
+
+  // A command of that name registered again has them again.
+  CommandRegistration area = Register("area", "[$area=%ident]", {"area"});
+  EXPECT_EQ(Said(registry_.RunHotKey(kKeyRight)), "area area=[right]");
+}
+
 TEST_F(CommandRegistryTest, RemovedHotKeysAreFreeAgain) {
   CommandRegistration area = Register("area", "[$area=%ident]", {"area"});
   HotKeyRegistration added = registry_.AddHotKeys("area", {{kKeyRight}});
@@ -472,12 +489,6 @@ TEST(CommandRegistryDeathTest, AddedHotKeysAreValidated) {
   EXPECT_DEATH_IF_SUPPORTED(
       {
         CommandRegistry registry;
-        HotKeyRegistration keys = registry.AddHotKeys("none", {{kKeyF2}});
-      },
-      "Command \"none\" isn't registered");
-  EXPECT_DEATH_IF_SUPPORTED(
-      {
-        CommandRegistry registry;
         CommandRegistration other =
             RegisterHandler(registry, "other", CtrlKey('O'), [] {});
         CommandRegistration self =
@@ -495,19 +506,16 @@ TEST(CommandRegistryDeathTest, AddedHotKeysAreValidated) {
             registry.AddHotKeys("self", {{kKeyF2}, {kKeyF2, "again"}});
       },
       "is listed more than once");
-}
 
-TEST(CommandRegistryDeathTest, CommandCantBeUnregisteredWithAddedHotKeys) {
+  // Nor may a command take a key added to another, registered or not.
   EXPECT_DEATH_IF_SUPPORTED(
       {
         CommandRegistry registry;
-        HotKeyRegistration keys;
+        HotKeyRegistration keys = registry.AddHotKeys("other", {{kKeyF2}});
         CommandRegistration self =
-            RegisterHandler(registry, "self", CtrlKey('S'), [] {});
-        keys = registry.AddHotKeys("self", {{kKeyF2}});
-        self.Reset();
+            RegisterHandler(registry, "self", kKeyF2, [] {});
       },
-      "is unregistered while it has hot keys added to it");
+      "is command \"other\"'s");
 }
 
 TEST_F(CommandRegistryTest, HelpForEveryCommand) {

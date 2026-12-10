@@ -903,20 +903,21 @@ TEST(ViewSetTest, TryEnableRunsADisabledViewsEnabler) {
   TestView log("log");
   TestView side("side");
   ViewRegistration log_reg = views.Add(&log, {.area = ViewArea::kRight});
-  ViewRegistration side_reg = views.Add(&side, {.area = ViewArea::kRight});
+  int enables = 0;
+  ViewRegistration side_reg =
+      views.Add(&side, {.area = ViewArea::kRight}, [&views, &side, &enables] {
+        ++enables;
+        views.SetEnabled(&side, true);
+      });
   views.SetToolViewsShown(true);
   views.SetShown(&side, true);
+  views.SetShown(&log, true);
   views.SetEnabled(&side, false);
+  views.SetEnabled(&log, false);
 
   // Without an enabler, it stays disabled.
-  EXPECT_FALSE(views.TryEnable(&side));
-  EXPECT_TRUE(views.TryEnable(&log));
+  EXPECT_FALSE(views.TryEnable(&log));
 
-  int enables = 0;
-  views.SetEnabler(&side, [&views, &side, &enables] {
-    ++enables;
-    views.SetEnabled(&side, true);
-  });
   EXPECT_TRUE(views.TryEnable(&side));
   EXPECT_EQ(enables, 1);
   EXPECT_THAT(views.GetDrawn(), ElementsAre(&side));

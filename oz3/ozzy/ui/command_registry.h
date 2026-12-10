@@ -11,7 +11,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "absl/functional/any_invocable.h"
@@ -159,10 +158,8 @@ class CommandRegistration final {
 // HotKeyRegistration
 //==============================================================================
 
-// Keeps hot keys added to a registered command (see
-// CommandRegistry::AddHotKeys) until it is destroyed (or reset). The command
-// must stay registered while it has them: unregistering it first fails a
-// CHECK.
+// Keeps hot keys added to a command (see CommandRegistry::AddHotKeys) until it
+// is destroyed (or reset).
 class HotKeyRegistration final {
  public:
   // Creates a handle with no hot keys.
@@ -180,13 +177,11 @@ class HotKeyRegistration final {
  private:
   friend class CommandRegistry;
 
-  HotKeyRegistration(CommandRegistry* registry, const CommandDef* def,
-                     std::vector<uint16_t> keys)
-      : registry_(registry), def_(def), keys_(std::move(keys)) {}
+  HotKeyRegistration(CommandRegistry* registry, int id)
+      : registry_(registry), id_(id) {}
 
   CommandRegistry* registry_ = nullptr;
-  const CommandDef* def_ = nullptr;
-  std::vector<uint16_t> keys_;
+  int id_ = 0;  // The registry's id of the added keys, or 0 for none.
 };
 
 //==============================================================================
@@ -214,15 +209,17 @@ class CommandRegistry final {
   //----------------------------------------------------------------------------
 
   // Registers `def`, which is unregistered when the returned handle is
-  // destroyed. Its name, and each of its hot keys, must not be another
-  // registered command's, and it must have a handler. Its arguments' grammar
+  // destroyed. Its name must not be another registered command's, nor any of
+  // its hot keys another's or an added one (see AddHotKeys), and it must have
+  // a handler. Its arguments' grammar
   // must be valid, which is checked (by CHECK) when a command is next run.
   [[nodiscard]] CommandRegistration Register(std::unique_ptr<CommandDef> def);
 
-  // Adds `hot_keys` to the registered command named `name`, after its own,
-  // until the returned handle is destroyed, which must be before the command
-  // is unregistered. Each must not be a registered command's hot key already,
-  // and its arguments must parse, as CommandDef's hot keys.
+  // Adds `hot_keys` to the command named `name`, after its own, until the
+  // returned handle is destroyed. They are its hot keys while a command of
+  // that name is registered, before or after this, and no key otherwise. Each
+  // must not be a registered command's hot key or another added one, and its
+  // arguments must parse, as CommandDef's hot keys.
   [[nodiscard]] HotKeyRegistration AddHotKeys(
       std::string_view name, std::vector<CommandHotKey> hot_keys);
 
@@ -258,29 +255,39 @@ class CommandRegistry final {
   friend class CommandRegistration;
   friend class HotKeyRegistration;
 
-  // A registered command, whether its handler is running, and how many
-  // HotKeyRegistrations hold hot keys added to it.
+  // A registered command, and whether its handler is running.
   struct Command {
     std::unique_ptr<CommandDef> def;
     bool running = false;
-    int hot_key_registrations = 0;
+  };
+
+  // Hot keys added to the command named `command`, while their registration
+  // `id` lives.
+  struct AddedHotKeys {
+    int id;
+    std::string command;
+    std::vector<CommandHotKey> keys;
   };
 
   Command* FindCommand(std::string_view name) const;
-  // Returns the command with `hot_key`, and sets `found` to the hot key, or
-  // returns null if no command has it.
+  // Returns the registered command with `hot_key`, its own or added, and sets
+  // `found` to the hot key, or returns null if no registered command has it.
   Command* FindHotKey(uint16_t hot_key,
                       const CommandHotKey** found = nullptr) const;
-  // Returns the registered command of `def`, which must be registered.
-  std::vector<std::unique_ptr<Command>>::iterator FindRegistered(
-      const CommandDef* def);
+  // Returns the name of the command `hot_key` is a hot key of, its own or
+  // added, whether or not that command is registered, or empty if none.
+  std::string_view FindHotKeyCommand(uint16_t hot_key) const;
   void Unregister(const CommandDef* def);
-  void RemoveHotKeys(const CommandDef* def, const std::vector<uint16_t>& keys);
+  void RemoveHotKeys(int id);
 
   // Validates (by CHECK) that each of `hot_keys`, of the command named `name`,
-  // is listed once, and isn't a registered command's.
+  // is listed once, and isn't another's (see FindHotKeyCommand).
   void ValidateHotKeys(std::string_view name,
                        const std::vector<CommandHotKey>& hot_keys) const;
+
+  // Returns the names of `def`'s hot keys, its own then those added, for
+  // help.
+  std::string GetHotKeyNames(const CommandDef& def) const;
   std::shared_ptr<const gb::ParserProgram> GetProgram();
 
   // Runs `command`'s handler with `args`, noting that it runs.
@@ -290,6 +297,11 @@ class CommandRegistry final {
   // Each command is kept in its own allocation, so one that runs stays where
   // it is while its handler registers or unregisters others.
   std::vector<std::unique_ptr<Command>> commands_;
+
+  // The hot keys added to commands, in the order added, and the id of the
+  // next added.
+  std::vector<AddedHotKeys> added_hot_keys_;
+  int next_added_id_ = 1;
 
   // Built from the commands when a command is next run after they change.
   std::shared_ptr<const gb::ParserProgram> program_;

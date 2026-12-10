@@ -12,7 +12,7 @@
 #include <utility>
 
 #include "oz3/devices/keyboard/keyboard.h"
-#include "oz3/ozzy/app/panel.h"
+#include "oz3/ozzy/app/view_keys.h"
 #include "oz3/ozzy/ui/keys.h"
 
 namespace oz3 {
@@ -74,11 +74,11 @@ DebuggerViews::DebuggerViews(ViewSet* views, CommandRegistry* commands,
 }
 
 void DebuggerViews::AddView(View* view, ViewPlacement placement) {
-  view_registrations_.push_back(views_->Add(view, std::move(placement)));
+  view_registrations_.push_back(
+      views_->Add(view, std::move(placement),
+                  std::bind_front(&DebuggerViews::SetOpen, this, true)));
   views_->SetEnabled(view, false);
   views_->SetShown(view, true);
-  views_->SetEnabler(view,
-                     std::bind_front(&DebuggerViews::SetOpen, this, true));
   added_views_.push_back(view);
 }
 

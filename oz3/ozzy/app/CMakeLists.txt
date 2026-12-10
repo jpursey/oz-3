@@ -29,6 +29,7 @@ set(oz3_ozzy_app_SOURCE
   run_state.cc run_state.h
   status_view.cc status_view.h
   teletype_view.cc teletype_view.h
+  view_keys.cc view_keys.h
 )
 set(oz3_ozzy_app_DEPS
   absl::algorithm_container
@@ -92,6 +93,7 @@ set(oz3_ozzy_app_TEST_SOURCE
   run_state_test.cc
   status_view_test.cc
   teletype_view_test.cc
+  view_keys_test.cc
 )
 set(oz3_ozzy_app_TEST_DEPS
   absl::algorithm_container

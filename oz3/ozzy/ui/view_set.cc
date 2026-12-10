@@ -71,7 +71,8 @@ ViewSet::~ViewSet() {
   CHECK(entries_.empty()) << "ViewSet destroyed with views still registered";
 }
 
-ViewRegistration ViewSet::Add(View* view, ViewPlacement placement) {
+ViewRegistration ViewSet::Add(View* view, ViewPlacement placement,
+                              absl::AnyInvocable<void()> enabler) {
   CHECK(!updating_) << "Views can't be added during ViewSet::Update";
   CHECK(view != nullptr);
   ValidatePlacement(*view, placement);
@@ -84,7 +85,8 @@ ViewRegistration ViewSet::Add(View* view, ViewPlacement placement) {
   entries_.push_back({.view = view,
                       .placement = std::move(placement),
                       .shown = false,
-                      .enabled = true});
+                      .enabled = true,
+                      .enabler = std::move(enabler)});
   view->set_ = this;
   view->stamp_ = NextStamp();
   return ViewRegistration(this, view);
@@ -168,12 +170,6 @@ void ViewSet::SetEnabled(View* view, bool enabled) {
 bool ViewSet::IsEnabled(const View* view) const {
   const int index = FindIndex(view);
   return index >= 0 && entries_[index].enabled;
-}
-
-void ViewSet::SetEnabler(View* view, absl::AnyInvocable<void()> enabler) {
-  const int index = FindIndex(view);
-  CHECK(index >= 0) << "View is not in this ViewSet";
-  entries_[index].enabler = std::move(enabler);
 }
 
 bool ViewSet::TryEnable(View* view) {

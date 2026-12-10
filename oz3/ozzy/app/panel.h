@@ -12,33 +12,17 @@
 #include <vector>
 
 #include "absl/status/statusor.h"
-#include "absl/types/span.h"
 #include "oz3/ozzy/app/error_view.h"
 #include "oz3/ozzy/app/frontend_keys.h"
 #include "oz3/ozzy/app/log_view.h"
 #include "oz3/ozzy/app/prompt_view.h"
 #include "oz3/ozzy/app/status_view.h"
+#include "oz3/ozzy/app/view_keys.h"
 #include "oz3/ozzy/ui/command_registry.h"
 #include "oz3/ozzy/ui/view.h"
 #include "oz3/ozzy/ui/view_set.h"
 
 namespace oz3 {
-
-// The keys of a view the panel's commands name: one that focuses it, showing
-// it if it is hidden (`focus`), and one that shows or hides it (`view`), each 0
-// for none.
-struct ViewKeys {
-  std::string_view view;  // The view's name.
-  uint16_t focus_key = 0;
-  uint16_t view_key = 0;
-};
-
-// Adds the keys of `views` as hot keys of the panel's `focus` and `view`
-// commands in `commands`, kept while the returned registrations are. Each
-// key, as a hot key, is the panel's while it is open or the Ozzy takes no keys
-// (see Panel::HandleKeys).
-[[nodiscard]] std::vector<HotKeyRegistration> AddViewKeys(
-    CommandRegistry* commands, absl::Span<const ViewKeys> views);
 
 // The host's controls around an app's main view, which the panel key (see
 // IsPanelKey) opens and closes: the views in the areas of its layout (see

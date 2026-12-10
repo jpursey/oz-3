@@ -32,8 +32,8 @@ namespace oz3 {
 class DebuggerViews final {
  public:
   // Adds the views to `views`, and `debug` and the views' keys (see ViewKeys)
-  // to `commands`, which must have the panel's `focus` and `view`. Focusing a
-  // view while the group is closed opens it (see ViewSet::SetEnabler). The
+  // to `commands`. Focusing a view while the group is closed opens it (see
+  // ViewSet::Add). The
   // modules and code views read the modules and breakpoints of `debugger`, the
   // host's, and the source lines of `source_files`, which may be null. Each
   // must outlive this.
@@ -96,7 +96,8 @@ class DebuggerViews final {
   absl::StatusOr<DebugLocation> GetSelectedCode() const;
 
  private:
-  // Adds `view` to the view set at `placement`, shown and disabled.
+  // Adds `view` to the view set at `placement`, shown and disabled, enabled
+  // by opening the group.
   void AddView(View* view, ViewPlacement placement);
 
   // The handler of `debug`.

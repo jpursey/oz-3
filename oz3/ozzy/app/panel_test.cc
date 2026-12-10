@@ -21,6 +21,7 @@
 #include "gtest/gtest.h"
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/frontend_keys.h"
+#include "oz3/ozzy/app/view_keys.h"
 #include "oz3/ozzy/ui/command_registry.h"
 #include "oz3/ozzy/ui/fake_view.h"
 #include "oz3/ozzy/ui/keys.h"
@@ -755,20 +756,22 @@ TEST_F(PanelTest, FocusNamesThePromptAndTheViewsInTabbedAreas) {
 TEST_F(PanelTest, FocusEnablesADisabledViewByItsEnabler) {
   ViewSet* const views = panel_.GetViews();
   FakeView right("right");
+  FakeView left("left");
   ViewRegistration right_reg =
-      views->Add(&right, {.area = ViewArea::kRight, .tab = "Right"});
+      views->Add(&right, {.area = ViewArea::kRight, .tab = "Right"},
+                 [views, &right] { views->SetEnabled(&right, true); });
+  ViewRegistration left_reg = views->Add(&left, {.area = ViewArea::kLeft});
   views->SetEnabled(&right, false);
+  views->SetEnabled(&left, false);
   panel_.SetOpen(true);
 
   // Without an enabler, it stays disabled.
-  Enter("focus right");
-  EXPECT_THAT(GetLog(), Contains("The right view isn't available now."));
-  EXPECT_FALSE(views->IsShown(&right));
+  Enter("focus left");
+  EXPECT_THAT(GetLog(), Contains("The left view isn't available now."));
+  EXPECT_FALSE(views->IsShown(&left));
   Press({kKeyEscape});
   EXPECT_EQ(GetFocusName(), "prompt");
 
-  views->SetEnabler(&right,
-                    [views, &right] { views->SetEnabled(&right, true); });
   Enter("focus right");
   EXPECT_TRUE(IsDrawn("right"));
   EXPECT_EQ(GetFocusName(), "right");

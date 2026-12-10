@@ -98,29 +98,6 @@ absl::StatusOr<std::string> ListViews(
 
 }  // namespace
 
-std::vector<HotKeyRegistration> AddViewKeys(CommandRegistry* commands,
-                                            absl::Span<const ViewKeys> views) {
-  std::vector<CommandHotKey> focus_keys;
-  std::vector<CommandHotKey> view_keys;
-  focus_keys.reserve(views.size());
-  view_keys.reserve(views.size());
-  for (const ViewKeys& view : views) {
-    if (view.focus_key != 0) {
-      focus_keys.push_back(
-          {.key = view.focus_key, .args = std::string(view.view)});
-    }
-    if (view.view_key != 0) {
-      view_keys.push_back(
-          {.key = view.view_key, .args = std::string(view.view)});
-    }
-  }
-  std::vector<HotKeyRegistration> registrations;
-  registrations.reserve(2);
-  registrations.push_back(commands->AddHotKeys("focus", std::move(focus_keys)));
-  registrations.push_back(commands->AddHotKeys("view", std::move(view_keys)));
-  return registrations;
-}
-
 Panel::Panel(View* main_view) : main_view_(main_view) {
   view_registrations_.push_back(
       views_.Add(main_view_, {.area = ViewArea::kMain}));
@@ -313,7 +290,7 @@ void Panel::OpenForStop(View* view) {
 //------------------------------------------------------------------------------
 
 void Panel::RegisterCommands() {
-  AddCommand({.name = "view",
+  AddCommand({.name = std::string(kViewCommand),
               .args = "[$view=%ident]",
               .usage = "view [<name>]",
               .summary = "Shows or hides a view, or lists the views.",
@@ -323,7 +300,7 @@ void Panel::RegisterCommands() {
                   "While the log has focus, Up, Down, PageUp, PageDown, "
                   "Home, and End scroll it.",
               .run = std::bind_front(&Panel::RunView, this)});
-  AddCommand({.name = "focus",
+  AddCommand({.name = std::string(kFocusCommand),
               .args = "[$view=%ident]",
               .usage = "focus [<name>]",
               .summary = "Focuses a view, showing it, or lists the views.",

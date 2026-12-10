@@ -109,14 +109,17 @@ std::string UnknownCommandMessage(std::string_view name) {
       "Unknown command \"%s\". Type help to list the commands.", name);
 }
 
-std::string GetHotKeyNames(const CommandDef& def) {
-  return absl::StrJoin(def.hot_keys, ", ",
-                       [&def](std::string* out, const CommandHotKey& key) {
-                         absl::StrAppend(out, GetKeyName(key.key));
-                         if (!key.args.empty()) {
-                           absl::StrAppend(out, ": ", def.name, " ", key.args);
-                         }
-                       });
+// Appends the name of `key`, a hot key of the command named `name`, to `out`,
+// after a comma if `out` isn't empty.
+void AppendHotKeyName(std::string_view name, const CommandHotKey& key,
+                      std::string* out) {
+  if (!out->empty()) {
+    absl::StrAppend(out, ", ");
+  }
+  absl::StrAppend(out, GetKeyName(key.key));
+  if (!key.args.empty()) {
+    absl::StrAppend(out, ": ", name, " ", key.args);
+  }
 }
 
 }  // namespace
@@ -195,15 +198,13 @@ void CommandRegistration::Reset() {
 
 HotKeyRegistration::HotKeyRegistration(HotKeyRegistration&& other)
     : registry_(std::exchange(other.registry_, nullptr)),
-      def_(std::exchange(other.def_, nullptr)),
-      keys_(std::exchange(other.keys_, {})) {}
+      id_(std::exchange(other.id_, 0)) {}
 
 HotKeyRegistration& HotKeyRegistration::operator=(HotKeyRegistration&& other) {
   if (this != &other) {
     Reset();
     registry_ = std::exchange(other.registry_, nullptr);
-    def_ = std::exchange(other.def_, nullptr);
-    keys_ = std::exchange(other.keys_, {});
+    id_ = std::exchange(other.id_, 0);
   }
   return *this;
 }
@@ -211,13 +212,12 @@ HotKeyRegistration& HotKeyRegistration::operator=(HotKeyRegistration&& other) {
 HotKeyRegistration::~HotKeyRegistration() { Reset(); }
 
 void HotKeyRegistration::Reset() {
-  if (def_ == nullptr) {
+  if (id_ == 0) {
     return;
   }
-  registry_->RemoveHotKeys(def_, keys_);
+  registry_->RemoveHotKeys(id_);
   registry_ = nullptr;
-  def_ = nullptr;
-  keys_.clear();
+  id_ = 0;
 }
 
 //==============================================================================
@@ -228,6 +228,9 @@ CommandRegistry::~CommandRegistry() {
   CHECK(commands_.empty())
       << "Command \"" << commands_.front()->def->name
       << "\" is still registered as its registry is destroyed";
+  CHECK(added_hot_keys_.empty())
+      << "Hot keys added to command \"" << added_hot_keys_.front().command
+      << "\" are still registered as their registry is destroyed";
 }
 
 CommandRegistration CommandRegistry::Register(std::unique_ptr<CommandDef> def) {
@@ -248,19 +251,11 @@ CommandRegistration CommandRegistry::Register(std::unique_ptr<CommandDef> def) {
 
 HotKeyRegistration CommandRegistry::AddHotKeys(
     std::string_view name, std::vector<CommandHotKey> hot_keys) {
-  Command* const command = FindCommand(name);
-  CHECK(command != nullptr) << "Command \"" << name << "\" isn't registered";
   ValidateHotKeys(name, hot_keys);
-  std::vector<uint16_t> keys;
-  keys.reserve(hot_keys.size());
-  std::vector<CommandHotKey>& command_keys = command->def->hot_keys;
-  command_keys.reserve(command_keys.size() + hot_keys.size());
-  for (CommandHotKey& hot_key : hot_keys) {
-    keys.push_back(hot_key.key);
-    command_keys.push_back(std::move(hot_key));
-  }
-  ++command->hot_key_registrations;
-  return HotKeyRegistration(this, command->def.get(), std::move(keys));
+  const int id = next_added_id_++;
+  added_hot_keys_.push_back(
+      {.id = id, .command = std::string(name), .keys = std::move(hot_keys)});
+  return HotKeyRegistration(this, id);
 }
 
 void CommandRegistry::ValidateHotKeys(
@@ -273,38 +268,24 @@ void CommandRegistry::ValidateHotKeys(
                            }) == 1)
         << "Hot key " << GetKeyName(key) << " of command \"" << name
         << "\" is listed more than once";
-    const Command* other = FindHotKey(key);
-    CHECK(other == nullptr)
-        << "Hot key " << GetKeyName(key) << " of command \"" << name
-        << "\" is command \"" << other->def->name << "\"'s";
+    const std::string_view other = FindHotKeyCommand(key);
+    CHECK(other.empty()) << "Hot key " << GetKeyName(key) << " of command \""
+                         << name << "\" is command \"" << other << "\"'s";
   }
 }
 
-void CommandRegistry::RemoveHotKeys(const CommandDef* def,
-                                    const std::vector<uint16_t>& keys) {
-  Command* const command = FindRegistered(def)->get();
-  std::erase_if(command->def->hot_keys, [&keys](const CommandHotKey& hot_key) {
-    return absl::c_linear_search(keys, hot_key.key);
-  });
-  --command->hot_key_registrations;
+void CommandRegistry::RemoveHotKeys(int id) {
+  std::erase_if(added_hot_keys_,
+                [id](const AddedHotKeys& added) { return added.id == id; });
 }
 
-std::vector<std::unique_ptr<CommandRegistry::Command>>::iterator
-CommandRegistry::FindRegistered(const CommandDef* def) {
+void CommandRegistry::Unregister(const CommandDef* def) {
   auto it = std::find_if(commands_.begin(), commands_.end(),
                          [def](const std::unique_ptr<Command>& command) {
                            return command->def.get() == def;
                          });
   CHECK(it != commands_.end());
-  return it;
-}
-
-void CommandRegistry::Unregister(const CommandDef* def) {
-  auto it = FindRegistered(def);
   CHECK(!(*it)->running) << "A command can't unregister itself while it runs";
-  CHECK((*it)->hot_key_registrations == 0)
-      << "Command \"" << def->name
-      << "\" is unregistered while it has hot keys added to it";
   commands_.erase(it);
   program_.reset();
 }
@@ -332,7 +313,55 @@ CommandRegistry::Command* CommandRegistry::FindHotKey(
       return command.get();
     }
   }
+  for (const AddedHotKeys& added : added_hot_keys_) {
+    for (const CommandHotKey& key : added.keys) {
+      if (key.key != hot_key) {
+        continue;
+      }
+
+      // Hot keys are unique, so no other command has it.
+      Command* const command = FindCommand(added.command);
+      if (command != nullptr && found != nullptr) {
+        *found = &key;
+      }
+      return command;
+    }
+  }
   return nullptr;
+}
+
+std::string_view CommandRegistry::FindHotKeyCommand(uint16_t hot_key) const {
+  for (const auto& command : commands_) {
+    for (const CommandHotKey& key : command->def->hot_keys) {
+      if (key.key == hot_key) {
+        return command->def->name;
+      }
+    }
+  }
+  for (const AddedHotKeys& added : added_hot_keys_) {
+    for (const CommandHotKey& key : added.keys) {
+      if (key.key == hot_key) {
+        return added.command;
+      }
+    }
+  }
+  return {};
+}
+
+std::string CommandRegistry::GetHotKeyNames(const CommandDef& def) const {
+  std::string names;
+  for (const CommandHotKey& key : def.hot_keys) {
+    AppendHotKeyName(def.name, key, &names);
+  }
+  for (const AddedHotKeys& added : added_hot_keys_) {
+    if (added.command != def.name) {
+      continue;
+    }
+    for (const CommandHotKey& key : added.keys) {
+      AppendHotKeyName(def.name, key, &names);
+    }
+  }
+  return names;
 }
 
 std::shared_ptr<const gb::ParserProgram> CommandRegistry::GetProgram() {
@@ -422,8 +451,9 @@ std::string CommandRegistry::GetHelp() const {
     const CommandDef& def = *command->def;
     std::string line =
         absl::StrFormat("%-*s  %s", usage_width, def.usage, def.summary);
-    if (!def.hot_keys.empty()) {
-      absl::StrAppend(&line, " (", GetHotKeyNames(def), ")");
+    const std::string hot_keys = GetHotKeyNames(def);
+    if (!hot_keys.empty()) {
+      absl::StrAppend(&line, " (", hot_keys, ")");
     }
     lines.push_back(std::move(line));
   }
@@ -441,8 +471,9 @@ absl::StatusOr<std::string> CommandRegistry::GetHelp(
   if (!def->description.empty()) {
     absl::StrAppend(&help, "\n", def->description);
   }
-  if (!def->hot_keys.empty()) {
-    absl::StrAppend(&help, "\nHot keys: ", GetHotKeyNames(*def));
+  const std::string hot_keys = GetHotKeyNames(*def);
+  if (!hot_keys.empty()) {
+    absl::StrAppend(&help, "\nHot keys: ", hot_keys);
   }
   return help;
 }

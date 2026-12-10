@@ -81,8 +81,11 @@ class ViewSet final {
   // when the handle is destroyed, which must be before `view` is, and focus
   // moves as if it were hidden. `view` must not be in a set, and its name must
   // not be another's in this one. Only a view in the left, right, or bottom
-  // may have a tab.
-  ViewRegistration Add(View* view, ViewPlacement placement);
+  // may have a tab. `enabler`, if given, is what enables the view when
+  // TryEnable asks, such as opening the group it belongs to. It is kept until
+  // the view is removed, and must not add or remove views.
+  ViewRegistration Add(View* view, ViewPlacement placement,
+                       absl::AnyInvocable<void()> enabler = nullptr);
 
   // Places `view`, which must be in the set, again, as Add does.
   void SetPlacement(View* view, ViewPlacement placement);
@@ -108,13 +111,8 @@ class ViewSet final {
   void SetEnabled(View* view, bool enabled);
   bool IsEnabled(const View* view) const;
 
-  // Sets what enables `view`, which must be in the set, when TryEnable asks,
-  // such as opening the group of views it belongs to. It is kept while `view`
-  // is in the set, and must not add or remove views.
-  void SetEnabler(View* view, absl::AnyInvocable<void()> enabler);
-
-  // Runs `view`'s enabler if `view`, which must be in the set, is disabled and
-  // has one. Returns whether `view` is enabled.
+  // Runs `view`'s enabler (see Add) if `view`, which must be in the set, is
+  // disabled and has one. Returns whether `view` is enabled.
   bool TryEnable(View* view);
 
   // Shows or hides the tool views, as a group, keeping each view's own shown

@@ -372,15 +372,6 @@ class TerminalFrontendDebuggerTest : public TerminalFrontendPanelTest {
     absl::StatusOr<std::unique_ptr<OzzyHost>> host =
         OzzyHost::Create(OzzySettings(), &context_);
     EXPECT_TRUE(host.ok()) << host.status();
-    for (const std::string_view name : {"focus", "view"}) {
-      panel_command_registrations_.push_back(
-          commands_.Register(std::make_unique<CommandDef>(CommandDef{
-              .name = std::string(name),
-              .args = "[$view=%ident]",
-              .run = [](const CommandArgs&) -> absl::StatusOr<std::string> {
-                return std::string();
-              }})));
-    }
     if (host.ok()) {
       host_ = *std::move(host);
       debugger_views_ = std::make_unique<DebuggerViews>(
@@ -434,10 +425,6 @@ class TerminalFrontendDebuggerTest : public TerminalFrontendPanelTest {
   gb::Context context_;
   std::unique_ptr<OzzyHost> host_;
   CommandRegistry commands_;
-
-  // The panel's commands the debugger's views add their keys to, which do
-  // nothing here.
-  std::vector<CommandRegistration> panel_command_registrations_;
   std::unique_ptr<DebuggerViews> debugger_views_;
   bool attached_ = false;
 };

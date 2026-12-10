@@ -6,6 +6,7 @@
 #include "oz3/ozzy/app/debugger_views.h"
 
 #include <cstdint>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <string>
@@ -30,6 +31,7 @@
 #include "oz3/ozzy/machine/ozzy_testing.h"
 #include "oz3/ozzy/ui/command_registry.h"
 #include "oz3/ozzy/ui/fake_view.h"
+#include "oz3/ozzy/ui/keys.h"
 #include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
 #include "oz3/ozzy/ui/view_set.h"
@@ -42,7 +44,6 @@ namespace {
 using ::testing::Each;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
-using ::testing::Not;
 
 // A view the set's focus is on.
 class FocusView final : public View {
@@ -61,15 +62,6 @@ class DebuggerViewsTest : public ::testing::Test {
     ozzy_ = CreateTestOzzy(settings);
     debugger_.Attach(ozzy_->GetProcessor(),
                      {{.cores = kAllCores, .syntax = &GetDefaultSyntax()}});
-    for (const std::string_view name : {"focus", "view"}) {
-      panel_command_registrations_.push_back(
-          commands_.Register(std::make_unique<CommandDef>(CommandDef{
-              .name = std::string(name),
-              .args = "[$view=%ident]",
-              .run = [](const CommandArgs&) -> absl::StatusOr<std::string> {
-                return std::string();
-              }})));
-    }
     focus_registration_ =
         views_.Add(&focus_, {.area = ViewArea::kBottom, .tab = "Log"});
     views_.SetToolViewsShown(true);
@@ -146,10 +138,6 @@ class DebuggerViewsTest : public ::testing::Test {
   FocusView focus_;
   ViewRegistration focus_registration_;
   CommandRegistry commands_;
-
-  // The panel's commands the views add their keys to (see AddViewKeys), which
-  // do nothing here.
-  std::vector<CommandRegistration> panel_command_registrations_;
 };
 
 TEST_F(DebuggerViewsTest, ClosedAtFirst) {
@@ -173,6 +161,29 @@ TEST_F(DebuggerViewsTest, ClosedAtFirst) {
 TEST_F(DebuggerViewsTest, ViewsKeysAreTheFocusAndViewCommandsHotKeys) {
   {
     DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
+
+    // They are no keys until the commands are registered.
+    EXPECT_EQ(commands_.RunHotKey(CtrlKey('D')), std::nullopt);
+    std::vector<std::string> ran;
+    std::vector<CommandRegistration> registrations;
+    for (const std::string_view name : {"focus", "view"}) {
+      registrations.push_back(commands_.Register(std::make_unique<CommandDef>(
+          CommandDef{.name = std::string(name),
+                     .args = "[$view=%ident]",
+                     .run = [&ran, name](const CommandArgs& args)
+                         -> absl::StatusOr<std::string> {
+                       ran.push_back(
+                           absl::StrCat(name, " ", args.GetString("view")));
+                       return std::string();
+                     }})));
+    }
+    for (const uint16_t key : std::initializer_list<uint16_t>{
+             CtrlKey('U'), CtrlKey('D') | kKeyAlt, CtrlKey('R'),
+             CtrlKey('E') | kKeyAlt}) {
+      EXPECT_TRUE(commands_.RunHotKey(key).has_value());
+    }
+    EXPECT_THAT(ran, ElementsAre("focus modules", "view code",
+                                 "focus registers", "view memory"));
     EXPECT_THAT(*commands_.GetHelp("focus"),
                 HasSubstr("Hot keys: Ctrl+U: focus modules, Ctrl+D: focus "
                           "code, Ctrl+R: focus registers, Ctrl+E: focus "
@@ -182,7 +193,6 @@ TEST_F(DebuggerViewsTest, ViewsKeysAreTheFocusAndViewCommandsHotKeys) {
                           "view code, Ctrl+Alt+R: view registers, "
                           "Ctrl+Alt+E: view memory"));
   }
-  EXPECT_THAT(*commands_.GetHelp("focus"), Not(HasSubstr("Hot keys")));
   EXPECT_EQ(commands_.RunHotKey(CtrlKey('D')), std::nullopt);
 }
 
