@@ -1751,15 +1751,15 @@ TEST_F(OzzyAppTest, RegistersKeysShowAnotherCoreUntilCoreChoosesOne) {
   WriteConfig("cores: 2");
   LoadAtFirstPowerOn(kStateTestBreakThenCall);
   AddFrame();
-  AddFrame({kKeyF6, kKeyRight});
+  AddFrame({kKeyF6, kKeyRight | kKeyCtrl});
   AddFrame({kStepKey});
-  AddFrame({kKeyLeft});
-  AddFrame({kKeyRight, kKeyF6, kKeyF6});
+  AddFrame({kKeyLeft | kKeyCtrl});
+  AddFrame({kKeyRight | kKeyCtrl, kKeyF6, kKeyF6});
   AddLine("core 0");
   EXPECT_EQ(RunAppForFrames({kConfigPath}), 0);
 
-  // F6 from the code view gives the registers focus, and Right shows core 1
-  // there, which a step on core 0 keeps.
+  // F6 from the code view gives the registers focus, and Ctrl+Right shows
+  // core 1 there, which a step on core 0 keeps.
   EXPECT_THAT(GetViewText("registers", 0), StartsWith("Core 0: at 0:100B\n"));
   EXPECT_THAT(GetViewText("registers", 1), StartsWith("Core 1: idle\n"));
   EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kRight);
