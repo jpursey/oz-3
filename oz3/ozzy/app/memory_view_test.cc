@@ -629,12 +629,12 @@ TEST_F(MemoryViewTest, LHidesAndShowsTheLabels) {
     EXPECT_THAT(hidden[row], Not(HasSubstr(":  ")));
   }
 
-  // Shown again, it is as it was, with either form of the letter.
-  EXPECT_TRUE(view.HandleKey('l' | kKeyShift));
+  // Shown again, it is as it was, with either case of the letter.
+  EXPECT_TRUE(view.HandleKey('L'));
   view.Update();
   EXPECT_EQ(GetText(view, 7), shown);
   EXPECT_TRUE(view.HandleKey('l'));
-  EXPECT_TRUE(view.HandleKey('L' | kKeyShift));
+  EXPECT_TRUE(view.HandleKey('L'));
   view.Update();
   EXPECT_EQ(GetText(view, 7), shown);
 }
@@ -643,6 +643,8 @@ TEST_F(MemoryViewTest, LTakesNoOtherModifier) {
   MemoryView view(&target_);
   ShowStopped(view);
   view.MoveTo(start_);
+  EXPECT_FALSE(view.HandleKey('L' | kKeyShift));
+  EXPECT_FALSE(view.HandleKey('l' | kKeyShift));
   EXPECT_FALSE(view.HandleKey('L' | kKeyCtrl));
   EXPECT_FALSE(view.HandleKey('L' | kKeyCtrl | kKeyAlt));
   EXPECT_FALSE(view.HandleKey('L' | kKeyAlt));

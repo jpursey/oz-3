@@ -82,12 +82,9 @@ std::vector<TextCell> MakeNotStoppedLine() {
   return line;
 }
 
-// Returns whether `key` is the letter L, which toggles the labels, typed with
-// or without Shift (as Caps Lock types it), and with no other modifier.
-bool IsLabelsKey(uint16_t key) {
-  const int letter = key & ~kKeyShift;
-  return letter == 'L' || letter == 'l';
-}
+// Returns whether `key` is the letter L, which toggles the labels, in either
+// case (as Caps Lock types it), with no modifier, Shift included.
+bool IsLabelsKey(uint16_t key) { return key == 'L' || key == 'l'; }
 
 }  // namespace
 
