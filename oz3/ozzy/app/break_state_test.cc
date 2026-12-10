@@ -542,6 +542,8 @@ TEST_F(BreakStateTest, MemoryIsFaintAndItsKeysDoNothingWhileTheOzzyRuns) {
   panel_.HandleKeys({.typed = {kKeyF6}});
   EXPECT_EQ(GetFocus(), "prompt");
   panel_.HandleKeys({.typed = {kKeyF6}});
+  EXPECT_EQ(GetFocus(), "modules");
+  panel_.HandleKeys({.typed = {kKeyF6}});
   EXPECT_EQ(GetFocus(), "code");
   panel_.HandleKeys({.typed = {kKeyF6}});
   EXPECT_EQ(GetFocus(), "registers");
