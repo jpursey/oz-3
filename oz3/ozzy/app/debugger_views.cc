@@ -12,6 +12,15 @@
 
 namespace oz3 {
 
+namespace {
+
+// The tab the code view and the registers share in the right area, so both are
+// drawn at a stop, the code view above the registers, as views with one tab
+// name in an area share the tab, in their order.
+constexpr char kDebugTab[] = "Debug";
+
+}  // namespace
+
 DebuggerViews::DebuggerViews(ViewSet* views, CommandRegistry* commands,
                              const Debugger* debugger,
                              SourceFiles* source_files)
@@ -21,9 +30,10 @@ DebuggerViews::DebuggerViews(ViewSet* views, CommandRegistry* commands,
                     std::bind_front(&DebuggerViews::ShowFile, this),
                     std::bind_front(&DebuggerViews::ShowModuleStart, this)) {
   AddView(&modules_view_, {.area = ViewArea::kLeft, .tab = "Modules"});
-  AddView(&code_view_, {.area = ViewArea::kRight, .tab = "Debug", .order = 0});
+  AddView(&code_view_,
+          {.area = ViewArea::kRight, .tab = kDebugTab, .order = 0});
   AddView(&registers_view_,
-          {.area = ViewArea::kRight, .tab = "Debug", .order = 1});
+          {.area = ViewArea::kRight, .tab = kDebugTab, .order = 1});
   AddView(&memory_view_, {.area = ViewArea::kBottom, .tab = "Memory"});
   debug_registration_ =
       commands->Register(std::make_unique<CommandDef>(CommandDef{

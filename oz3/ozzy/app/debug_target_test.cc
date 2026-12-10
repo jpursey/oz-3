@@ -64,28 +64,28 @@ TEST_F(DebugTargetTest, OffRunningAndStopped) {
   EXPECT_EQ(target_.GetCore(), 0);
 }
 
-TEST_F(DebugTargetTest, CountsTheCurrentCoresMoves) {
-  // A stop moves the current core only to another core.
+TEST_F(DebugTargetTest, CountsEachSelectionOfTheCurrentCore) {
+  // A stop selects the current core only if it is another core.
   target_.SetStopped(&debugger_, processor_, 0);
-  EXPECT_EQ(target_.GetCoreMoves(), 0);
+  EXPECT_EQ(target_.GetCoreSelectCount(), 0);
   target_.SetStopped(&debugger_, processor_, 1);
-  EXPECT_EQ(target_.GetCoreMoves(), 1);
+  EXPECT_EQ(target_.GetCoreSelectCount(), 1);
   target_.EndStop();
   target_.SetStopped(&debugger_, processor_, 1);
-  EXPECT_EQ(target_.GetCoreMoves(), 1);
+  EXPECT_EQ(target_.GetCoreSelectCount(), 1);
 
-  // SetCore moves it each time, even to the core that is current already.
+  // SetCore selects it each time, even naming the current core.
   target_.SetCore(1);
-  EXPECT_EQ(target_.GetCoreMoves(), 2);
+  EXPECT_EQ(target_.GetCoreSelectCount(), 2);
   target_.SetCore(0);
-  EXPECT_EQ(target_.GetCoreMoves(), 3);
+  EXPECT_EQ(target_.GetCoreSelectCount(), 3);
 
-  // Off moves it too, so the count only grows.
+  // Off selects core 0, so the count only grows.
   target_.SetOff();
-  EXPECT_EQ(target_.GetCoreMoves(), 4);
+  EXPECT_EQ(target_.GetCoreSelectCount(), 4);
   target_.SetRunning();
   target_.SetStopped(&debugger_, processor_, 0);
-  EXPECT_EQ(target_.GetCoreMoves(), 4);
+  EXPECT_EQ(target_.GetCoreSelectCount(), 4);
 }
 
 TEST_F(DebugTargetTest, CountsEachStop) {
