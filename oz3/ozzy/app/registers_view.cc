@@ -54,7 +54,7 @@ std::string FormatFlags(uint16_t st) {
 }
 
 // Returns how many lines the view writes, with the registers four to a row if
-// `wide`: where the core is, the registers' rows, ST and its flags, and MB as
+// `wide`: where the core is, the registers' rows, ST and the flags, and the
 // banks.
 int GetLineCount(bool wide) {
   const int per_row = wide ? 4 : 2;
@@ -108,8 +108,6 @@ void RegistersView::FollowCurrentCore() {
     followed_select_count_ = select_count;
   }
 }
-
-bool RegistersView::TakesKeys() const { return true; }
 
 bool RegistersView::HandleKey(uint16_t key) {
   // A core selected as the current core since the view's last Update is the
@@ -232,13 +230,9 @@ void RegistersView::SetScroll(int scroll) {
 }
 
 TextSize RegistersView::GetPreferredTextSize(TextSize max) const {
-  const std::vector<std::string> lines = GetLines(max.columns >= kWideColumns);
-  int columns = 0;
-  for (const std::string& line : lines) {
-    columns = std::max(columns, GetTextCellCount(line));
-  }
-  return {.columns = std::min(max.columns, columns),
-          .rows = std::min(max.rows, static_cast<int>(lines.size()))};
+  return {
+      .columns = std::min(max.columns, kPreferredColumns),
+      .rows = std::min(max.rows, GetLineCount(max.columns >= kWideColumns))};
 }
 
 void RegistersView::LayOutText(TextContent& content) const {

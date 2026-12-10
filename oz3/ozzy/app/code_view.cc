@@ -17,7 +17,6 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
-#include "absl/strings/strip.h"
 #include "gb/base/unicode.h"
 #include "gb/file/path.h"
 #include "oz3/core/cpu_core.h"
@@ -91,17 +90,6 @@ const DebugInstruction* FindInstruction(
     }
   }
   return nullptr;
-}
-
-// Returns the name of the file at `path` one folder wider than `name`, the end
-// of `path` after a separator: with the folder before it, or the whole path
-// where only a protocol or a root is before it.
-std::string_view WidenFileName(std::string_view path, std::string_view name) {
-  const std::string_view before = path.substr(0, path.size() - name.size() - 1);
-  if (gb::RemoveRoot(gb::RemoveProtocol(before)).empty()) {
-    return path;
-  }
-  return absl::StripPrefix(path.substr(gb::RemoveFilename(before).size()), "/");
 }
 
 }  // namespace
@@ -235,7 +223,7 @@ void CodeView::ClearSource() {
   module_name_.clear();
   map_ = nullptr;
   file_ = -1;
-  line_code_.clear();
+  line_code_ = {};
   line_code_stamp_ = -1;
 }
 
@@ -280,22 +268,22 @@ absl::StatusOr<DebugLocation> CodeView::GetSelectedLocation() const {
         "There is no code at or after the code view's selected line.");
   }
 
-  // The file is named by its name, or with as many of its folders as it takes
-  // to name only it.
+  // The file is named by its name, or by its whole path where another file of
+  // the module has that name.
   const std::string_view path = map_->GetFile(file_);
-  std::string_view name = gb::RemoveFolder(path);
-  while (true) {
-    const DebugLine line = {.module = module_name_,
-                            .file = std::string(name),
-                            .line = selected_line_ + 1};
-    if (ResolvesTo(line, *address)) {
-      return line;
-    }
-    if (name.size() == path.size()) {
-      return *address;
-    }
-    name = WidenFileName(path, name);
+  const DebugLine by_name = {.module = module_name_,
+                             .file = std::string(gb::RemoveFolder(path)),
+                             .line = selected_line_ + 1};
+  if (ResolvesTo(by_name, *address)) {
+    return by_name;
   }
+  const DebugLine by_path = {.module = module_name_,
+                             .file = std::string(path),
+                             .line = selected_line_ + 1};
+  if (ResolvesTo(by_path, *address)) {
+    return by_path;
+  }
+  return *address;
 }
 
 bool CodeView::ResolvesTo(const DebugLocation& location,
@@ -322,13 +310,6 @@ absl::Span<const std::string> CodeView::GetLines() const {
     return {};
   }
   return source_files_->GetLines(map_->GetFile(file_));
-}
-
-absl::Span<const DebugCode> CodeView::GetLineCode(int line) const {
-  if (line < 0 || line >= static_cast<int>(line_code_.size())) {
-    return {};
-  }
-  return line_code_[line];
 }
 
 //------------------------------------------------------------------------------
@@ -708,9 +689,9 @@ bool CodeView::SwitchMode() {
 }
 
 std::optional<DebugAddress> CodeView::FindLineAddress() const {
-  const int count = static_cast<int>(line_code_.size());
+  const int count = line_code_.GetLineCount();
   for (int line = selected_line_; line < count; ++line) {
-    for (const DebugCode& code : line_code_[line]) {
+    for (const DebugCode& code : line_code_.GetLine(line)) {
       if (code.starts) {
         return code.address;
       }
@@ -834,7 +815,7 @@ void CodeView::LayOutSource(TextContent& content) const {
   const int count = std::min(rows, static_cast<int>(lines.size()) - top);
   for (int row = 0; row < count; ++row) {
     const int line = top + row;
-    const absl::Span<const DebugCode> code = GetLineCode(line);
+    const absl::Span<const DebugCode> code = line_code_.GetLine(line);
     std::string text = GetMarks(code);
     if (const DebugCode* const starts = FindStart(code); starts != nullptr) {
       absl::StrAppendFormat(&text, "%04X ", starts->address.address);

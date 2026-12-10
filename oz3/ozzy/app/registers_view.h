@@ -37,17 +37,19 @@ class RegistersView final : public View {
   // The fewest columns in which the registers are four to a row.
   static constexpr int kWideColumns = 34;
 
+  // The columns the view prefers, which the code view, beside it in the Debug
+  // tab, will prefer too. A longer line is cut at the view's edge.
+  static constexpr int kPreferredColumns = 60;
+
   // Creates the view of `target`, which must outlive this.
   explicit RegistersView(const DebugTarget* target);
 
   // Reads the target, a change only if what the view shows differs.
   void Update() override;
 
-  bool TakesKeys() const override;
   bool HandleKey(uint16_t key) override;
 
-  // As wide as the widest line and as tall as the lines, laid out for `max`,
-  // within it.
+  // kPreferredColumns by the lines laid out for `max`, within `max`.
   TextSize GetPreferredTextSize(TextSize max) const override;
 
  protected:

@@ -83,8 +83,8 @@ absl::Status ValidateLocation(const DebugSegmentOffset& offset) {
   return ValidateOffset(offset.offset);
 }
 
-// Returns the form of the instruction `code_word` starts, as `syntax` reads
-// it, or null for a word that is no instruction, or with no syntax.
+// Returns the form of the instruction `code_word` starts, as `syntax` reads it,
+// or null for a word that is no instruction, or with no syntax.
 const InstructionForm* FindForm(const InstructionSetSyntax* syntax,
                                 uint16_t code_word) {
   if (syntax == nullptr) {
@@ -93,8 +93,8 @@ const InstructionForm* FindForm(const InstructionSetSyntax* syntax,
   return syntax->FindForm(code_word);
 }
 
-// Returns the size of the instruction of `form` in words, where a word that
-// is no instruction (a null form) is one.
+// Returns the size of the instruction of `form` in words, where a word that is
+// no instruction (a null form) is one.
 int GetInstructionSize(const InstructionForm* form) {
   if (form == nullptr) {
     return 1;
@@ -121,8 +121,9 @@ std::optional<DebugAddress> GetSegmentAddress(const DebugModule& module,
 // `segment`, if the segment has it.
 void AddSegmentAddress(const DebugModule& module, int segment, int offset,
                        std::vector<DebugAddress>& addresses) {
-  if (const std::optional<DebugAddress> address =
-          GetSegmentAddress(module, segment, offset)) {
+  const std::optional<DebugAddress> address =
+      GetSegmentAddress(module, segment, offset);
+  if (address.has_value()) {
     addresses.push_back(*address);
   }
 }
@@ -200,6 +201,17 @@ void ResolveInModule(const DebugLocation& location, const DebugModule& module,
       location);
 }
 
+// Returns the address of the code `statement` wrote in `module`, if it is code
+// of source file `file`: on a line of it, in a segment the module has.
+std::optional<DebugAddress> GetFileCodeAddress(
+    const DebugModule& module, const ProgramMap::Statement& statement,
+    int file) {
+  if (statement.location.file != file || statement.location.line < 0) {
+    return std::nullopt;
+  }
+  return GetSegmentAddress(module, statement.segment, statement.offset);
+}
+
 // Returns `count` segments as text: "1 segment" or "2 segments".
 std::string CountSegments(int64_t count) {
   if (count == 1) {
@@ -227,6 +239,21 @@ absl::Status ValidateModuleMap(const ProgramMap& map,
     }
   }
   return absl::OkStatus();
+}
+
+int DebugFileCode::GetLineCount() const {
+  if (line_starts_.empty()) {
+    return 0;
+  }
+  return static_cast<int>(line_starts_.size()) - 1;
+}
+
+absl::Span<const DebugCode> DebugFileCode::GetLine(int line) const {
+  if (line < 0 || line >= GetLineCount()) {
+    return {};
+  }
+  return absl::MakeConstSpan(code_).subspan(
+      line_starts_[line], line_starts_[line + 1] - line_starts_[line]);
 }
 
 DebugModule MakeDebugModule(std::string_view name, const Program& program,
@@ -481,33 +508,61 @@ std::optional<DebugAddress> Debugger::FindStatementStart(
                       static_cast<uint16_t>(entry->begin + statement->offset)};
 }
 
-std::vector<std::vector<DebugCode>> Debugger::GetLineRanges(int module,
-                                                            int file) const {
-  std::vector<std::vector<DebugCode>> lines;
+DebugFileCode Debugger::GetLineRanges(int module, int file) const {
+  DebugFileCode file_code;
   auto it = modules_.find(module);
   if (it == modules_.end() || it->second.map == nullptr || file < 0 ||
       file >= static_cast<int>(it->second.map->GetFiles().size())) {
-    return lines;
+    return file_code;
   }
-  for (const ProgramMap::Statement& statement :
-       it->second.map->GetStatements()) {
-    const int line = statement.location.line;
-    if (statement.location.file != file || line < 0) {
-      continue;
+  const DebugModule& debug_module = it->second;
+  const absl::Span<const ProgramMap::Statement> statements =
+      debug_module.map->GetStatements();
+
+  // The statements are in memory order, not line order, so the lines are sized
+  // from the last line with code, each line's code is counted, and then placed,
+  // line by line, with no sorting and each vector sized once.
+  int last_line = -1;
+  int count = 0;
+  for (const ProgramMap::Statement& statement : statements) {
+    if (GetFileCodeAddress(debug_module, statement, file).has_value()) {
+      last_line = std::max(last_line, statement.location.line);
+      ++count;
     }
+  }
+  if (last_line < 0) {
+    return file_code;
+  }
+  std::vector<int>& starts = file_code.line_starts_;
+  starts.resize(last_line + 2);
+  for (const ProgramMap::Statement& statement : statements) {
+    if (GetFileCodeAddress(debug_module, statement, file).has_value()) {
+      ++starts[statement.location.line + 1];
+    }
+  }
+  for (int line = 1; line <= last_line + 1; ++line) {
+    starts[line] += starts[line - 1];
+  }
+
+  // Each line's start moves on as its code is placed, ending at the next line's
+  // start, so the starts are shifted back after.
+  file_code.code_.resize(count);
+  for (const ProgramMap::Statement& statement : statements) {
     const std::optional<DebugAddress> address =
-        GetSegmentAddress(it->second, statement.segment, statement.offset);
+        GetFileCodeAddress(debug_module, statement, file);
     if (!address.has_value()) {
       continue;
     }
-    if (line >= static_cast<int>(lines.size())) {
-      lines.resize(line + 1);
-    }
-    lines[line].push_back({.address = *address,
-                           .size = statement.size,
-                           .starts = !statement.continues});
+    file_code.code_[starts[statement.location.line]++] = {
+        .address = *address,
+        .size = statement.size,
+        .starts = !statement.continues};
   }
-  return lines;
+  for (int line = last_line + 1; line > 0; --line) {
+    starts[line] = starts[line - 1];
+  }
+  starts[0] = 0;
+  return file_code;
 }
 
 absl::StatusOr<std::vector<DebugAddress>> Debugger::Resolve(
@@ -519,8 +574,8 @@ absl::StatusOr<std::vector<DebugAddress>> Debugger::Resolve(
       !status.ok()) {
     return status;
   }
-  if (const DebugAddress* address = std::get_if<DebugAddress>(&location)) {
-    return std::vector<DebugAddress>{*address};
+  if (std::holds_alternative<DebugAddress>(location)) {
+    return std::vector<DebugAddress>{std::get<DebugAddress>(location)};
   }
   std::vector<DebugAddress> addresses;
   for (const auto& [id, module] : modules_) {

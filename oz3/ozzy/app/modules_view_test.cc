@@ -193,8 +193,7 @@ TEST_F(ModulesViewTest, NoModules) {
   EXPECT_THAT(GetText(),
               ElementsAre(ModulesView::kNoModulesText, "", "", "", "", ""));
 
-  // It takes keys, which do nothing.
-  EXPECT_TRUE(view_.TakesKeys());
+  // Keys do nothing.
   for (const uint16_t key :
        {kKeyUp, kKeyDown, kKeyLeft, kKeyRight, kKeyEnter}) {
     EXPECT_FALSE(view_.HandleKey(key)) << key;
@@ -253,7 +252,6 @@ TEST_F(ModulesViewTest, ModulesWithAndWithoutMaps) {
   Start();
   AddData();
   AddCopy();
-  EXPECT_TRUE(view_.TakesKeys());
 
   // In memory order, each module's files under it, and the selected line
   // inverse.

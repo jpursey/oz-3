@@ -1700,30 +1700,29 @@ TEST_F(OzzyAppTest, ModulesViewShowsCodeAndFocusesIt) {
 
 TEST_F(OzzyAppTest, FocusPassesOverTheMachineWhileStopped) {
   LoadAtFirstPowerOn(kStateTestBreakThenCall);
+
   // Shows the log, with the panel closed, so the stop gives the code view
   // focus.
   AddFrame({kPanelKey, kLogKey, kPanelKey});
   AddFrame({kKeyF6});
   AddFrame({kKeyF6});
-  AddFrame({kKeyF6});
-  AddFrame({kKeyF6 | kKeyShift});
   AddFrame({kKeyF6 | kKeyShift});
   AddFrame({kKeyF6 | kKeyShift});
   AddFrame({kKeyF6 | kKeyShift});
   AddFrame({kKeyF6 | kKeyShift});
   EXPECT_EQ(RunAppForFrames({}), 0);
 
-  // The prompt, the modules, the code view, the registers, and the log take
-  // keys, and the machine doesn't.
+  // The modules, in the left, the code view and the registers, in the right,
+  // and the log, in the bottom, can always have focus, but the stopped machine
+  // takes no keys. From the code view, F6 goes to the registers and the log,
+  // and back, and on back to the modules and the prompt.
   EXPECT_EQ(GetFrame(0).focus_area, ViewArea::kRight);
   EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kRight);
   EXPECT_EQ(GetFrame(2).focus_area, ViewArea::kBottom);
-  EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kFooter);
-  EXPECT_EQ(GetFrame(4).focus_area, ViewArea::kBottom);
-  EXPECT_EQ(GetFrame(5).focus_area, ViewArea::kRight);
-  EXPECT_EQ(GetFrame(6).focus_area, ViewArea::kRight);
-  EXPECT_EQ(GetFrame(7).focus_area, ViewArea::kLeft);
-  EXPECT_EQ(GetFrame(8).focus_area, ViewArea::kFooter);
+  EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kRight);
+  EXPECT_EQ(GetFrame(4).focus_area, ViewArea::kRight);
+  EXPECT_EQ(GetFrame(5).focus_area, ViewArea::kLeft);
+  EXPECT_EQ(GetFrame(6).focus_area, ViewArea::kFooter);
 }
 
 TEST_F(OzzyAppTest, RegistersKeysShowAnotherCoreUntilCoreChoosesOne) {

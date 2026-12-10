@@ -292,14 +292,15 @@ void OzzyHost::OnPowerRequest(PowerRequest request) {
 }
 
 void OzzyHost::OnDebugPortRecord(const DebugPortRecord& record) {
-  if (const auto* loaded = std::get_if<DebugPortModule>(&record)) {
-    AddDebugPortModule(*loaded);
-  } else if (const auto* unloaded = std::get_if<DebugPortUnloaded>(&record)) {
-    debugger_.RemoveModule(unloaded->id);
-  } else if (const auto* request = std::get_if<DebugPortBreak>(&record)) {
+  if (std::holds_alternative<DebugPortModule>(record)) {
+    AddDebugPortModule(std::get<DebugPortModule>(record));
+  } else if (std::holds_alternative<DebugPortUnloaded>(record)) {
+    debugger_.RemoveModule(std::get<DebugPortUnloaded>(record).id);
+  } else if (std::holds_alternative<DebugPortBreak>(record)) {
     // The debug port allows any core up to kMaxCores.
-    if (request->core < ozzy_->GetProcessor()->GetNumCores()) {
-      debugger_.Break(request->core);
+    const int core = std::get<DebugPortBreak>(record).core;
+    if (core < ozzy_->GetProcessor()->GetNumCores()) {
+      debugger_.Break(core);
     }
   }
 }
