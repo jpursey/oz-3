@@ -5,10 +5,14 @@
 
 #include "oz3/ozzy/app/debugger_views.h"
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
 #include <utility>
+
+#include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/ui/keys.h"
 
 namespace oz3 {
 
@@ -18,6 +22,16 @@ namespace {
 // drawn at a stop, the code view above the registers, as views with one tab
 // name in an area share the tab, in their order.
 constexpr char kDebugTab[] = "Debug";
+
+// The keys of the views (see ViewKeys).
+constexpr ViewKeys kModulesKeys = {.focus_key = CtrlKey('U'),
+                                   .show_key = CtrlKey('U') | kKeyAlt};
+constexpr ViewKeys kCodeKeys = {.focus_key = CtrlKey('D'),
+                                .show_key = CtrlKey('D') | kKeyAlt};
+constexpr ViewKeys kRegistersKeys = {.focus_key = CtrlKey('R'),
+                                     .show_key = CtrlKey('R') | kKeyAlt};
+constexpr ViewKeys kMemoryKeys = {.focus_key = CtrlKey('E'),
+                                  .show_key = CtrlKey('E') | kKeyAlt};
 
 }  // namespace
 
@@ -29,14 +43,18 @@ DebuggerViews::DebuggerViews(ViewSet* views, CommandRegistry* commands,
       modules_view_(&target_, debugger, source_files,
                     std::bind_front(&DebuggerViews::ShowFile, this),
                     std::bind_front(&DebuggerViews::ShowModuleStart, this)) {
-  AddView(&modules_view_, {.area = ViewArea::kLeft, .tab = "Modules"});
-  AddView(&code_view_,
-          {.area = ViewArea::kRight, .tab = kDebugTab, .order = 0});
-  AddView(&registers_view_, {.area = ViewArea::kRight,
-                             .tab = kDebugTab,
-                             .order = 1,
-                             .title = "Registers"});
-  AddView(&memory_view_, {.area = ViewArea::kBottom, .tab = "Memory"});
+  AddView(&modules_view_, {.area = ViewArea::kLeft, .tab = "Modules"},
+          kModulesKeys);
+  AddView(&code_view_, {.area = ViewArea::kRight, .tab = kDebugTab, .order = 0},
+          kCodeKeys);
+  AddView(&registers_view_,
+          {.area = ViewArea::kRight,
+           .tab = kDebugTab,
+           .order = 1,
+           .title = "Registers"},
+          kRegistersKeys);
+  AddView(&memory_view_, {.area = ViewArea::kBottom, .tab = "Memory"},
+          kMemoryKeys);
   debug_registration_ =
       commands->Register(std::make_unique<CommandDef>(CommandDef{
           .name = "debug",
@@ -47,8 +65,11 @@ DebuggerViews::DebuggerViews(ViewSet* views, CommandRegistry* commands,
           .run = std::bind_front(&DebuggerViews::RunDebug, this)}));
 }
 
-void DebuggerViews::AddView(View* view, ViewPlacement placement) {
-  view_registrations_.push_back(views_->Add(view, std::move(placement)));
+void DebuggerViews::AddView(View* view, ViewPlacement placement,
+                            ViewKeys keys) {
+  view_registrations_.push_back(
+      views_->Add(view, std::move(placement), keys,
+                  std::bind_front(&DebuggerViews::SetOpen, this, true)));
   views_->SetEnabled(view, false);
   views_->SetShown(view, true);
   added_views_.push_back(view);

@@ -92,6 +92,9 @@ TEST(TerminalKeysTest, ModifiersOfSequences) {
               ElementsAre(kKeyDelete | kKeyCtrl, kKeyF1 | kKeyShift,
                           kKeyF5 | kKeyShift | kKeyCtrl));
 
+  EXPECT_THAT(ReadAllKeys("\x1B[23;5~\x1B[23~"),
+              ElementsAre(kKeyF11 | kKeyCtrl, kKeyF11));
+
   // A modifier parameter of 0 is none, as 1 is.
   EXPECT_THAT(ReadAllKeys("\x1B[1;0A"), ElementsAre(kKeyUp));
 
@@ -110,6 +113,11 @@ TEST(TerminalKeysTest, CtrlAltArrows) {
   // A terminal that sends Alt as Escape before the key.
   EXPECT_THAT(ReadAllKeys("\x1B\x1B[1;5D"),
               ElementsAre(kKeyLeft | kKeyCtrl | kKeyAlt));
+}
+
+TEST(TerminalKeysTest, CtrlAndCtrlAltWithALetter) {
+  EXPECT_THAT(ReadAllKeys("\x05\x1B\x05"),
+              ElementsAre(CtrlKey('E'), CtrlKey('E') | kKeyAlt));
 }
 
 TEST(TerminalKeysTest, EscapeBeforeAKeyIsAlt) {

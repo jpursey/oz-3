@@ -29,6 +29,7 @@
 #include "oz3/ozzy/machine/ozzy_testing.h"
 #include "oz3/ozzy/ui/command_registry.h"
 #include "oz3/ozzy/ui/fake_view.h"
+#include "oz3/ozzy/ui/keys.h"
 #include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
 #include "oz3/ozzy/ui/view_set.h"
@@ -147,6 +148,26 @@ TEST_F(DebuggerViewsTest, ClosedAtFirst) {
   }
   EXPECT_EQ(GetRegisters(), nullptr);
   EXPECT_FALSE(commands_.GetHelp("debug").ok());
+}
+
+TEST_F(DebuggerViewsTest, ViewsHaveTheirKeys) {
+  DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
+  for (const auto& [view, letter] :
+       {std::pair{GetModules(), 'U'}, std::pair{GetCode(), 'D'},
+        std::pair{GetRegisters(), 'R'}, std::pair{GetMemory(), 'E'}}) {
+    SCOPED_TRACE(view->GetName());
+    EXPECT_EQ(views_.FindByFocusKey(CtrlKey(letter)), view);
+    EXPECT_EQ(views_.FindByShowKey(CtrlKey(letter) | kKeyAlt), view);
+  }
+}
+
+TEST_F(DebuggerViewsTest, EnablingAViewOpensTheGroup) {
+  DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
+  View* const memory = GetMemory();
+  EXPECT_TRUE(views_.TryEnable(memory));
+  EXPECT_TRUE(debugger_views.IsOpen());
+  EXPECT_THAT(views_.GetDrawn(),
+              ElementsAre(&focus_, GetModules(), GetCode(), GetRegisters()));
 }
 
 TEST_F(DebuggerViewsTest, DebugOpensAndCloses) {
