@@ -96,9 +96,8 @@ class MemoryView final : public View {
   // Whether the view was ever laid out, even at no rows.
   mutable bool laid_out_ = false;
 
-  // The target's stop count, the modules stamp (only while labels are shown),
-  // the address, and whether labels were shown, as the lines were last read at
-  // a stop.
+  // The target's stop count, the modules stamp, the address, and whether
+  // labels were shown, as the lines were last read at a stop.
   int read_stop_count_ = -1;
   int64_t read_modules_stamp_ = -1;
   DebugAddress read_address_;

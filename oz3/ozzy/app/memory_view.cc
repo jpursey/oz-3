@@ -137,11 +137,7 @@ void MemoryView::Update() {
       // Memory changes only between stops, and the labels also as the modules
       // change.
       const int stop_count = target_->GetStopCount();
-      // Hidden labels are never looked up, so modules changing doesn't matter.
-      int64_t modules_stamp = read_modules_stamp_;
-      if (show_labels_) {
-        modules_stamp = target_->GetDebugger()->GetModulesStamp();
-      }
+      const int64_t modules_stamp = target_->GetDebugger()->GetModulesStamp();
       if (stop_count == read_stop_count_ &&
           modules_stamp == read_modules_stamp_ && address_ == read_address_ &&
           show_labels_ == read_show_labels_ &&

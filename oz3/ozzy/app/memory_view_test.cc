@@ -714,8 +714,7 @@ TEST_F(MemoryViewTest, PagesByTheRowsShownWithLabelsHidden) {
   EXPECT_EQ(view.GetAddress().address, start_.address + 48);
 }
 
-TEST_F(MemoryViewTest, HiddenLabelsReadNothingForModulesAndOneLReads) {
-  const DebugModule module = *debugger_.GetModule(1);
+TEST_F(MemoryViewTest, OneLIsOneChange) {
   MemoryView view(&target_);
   ViewInSet in_set(&view);
   view.MoveTo(start_);
@@ -725,14 +724,6 @@ TEST_F(MemoryViewTest, HiddenLabelsReadNothingForModulesAndOneLReads) {
   view.Update();
   GetText(view, 6);
   in_set.Changed();
-
-  // Modules changing while hidden changes nothing.
-  debugger_.RemoveModule(1);
-  view.Update();
-  EXPECT_FALSE(in_set.Changed());
-  ASSERT_TRUE(debugger_.AddModule(1, module).ok());
-  view.Update();
-  EXPECT_FALSE(in_set.Changed());
   const std::vector<std::string> hidden = GetText(view, 6);
 
   // One L is a change, once.
