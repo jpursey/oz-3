@@ -69,6 +69,20 @@ std::string JoinNames(absl::Span<const std::string> names) {
                       ", and ", names.back());
 }
 
+// Appends `keys`, those that aren't 0, to `text`, in parentheses, if any are.
+void AppendKeys(const ViewKeys& keys, std::string* text) {
+  std::string_view separator = " (";
+  for (const uint16_t key : {keys.focus_key, keys.show_key}) {
+    if (key != 0) {
+      absl::StrAppend(text, separator, GetKeyName(key));
+      separator = ", ";
+    }
+  }
+  if (separator != " (") {
+    absl::StrAppend(text, ")");
+  }
+}
+
 // The error a command returns for the user.
 absl::Status CommandError(std::string_view message) {
   return absl::FailedPreconditionError(message);
@@ -383,15 +397,8 @@ absl::StatusOr<std::string> Panel::ListViews(std::string_view name,
       continue;
     }
     std::string entry(view->GetName());
-    const ViewKeys& keys = views_.GetKeys(view);
-    if (name.empty() && (keys.focus_key != 0 || keys.show_key != 0)) {
-      std::vector<std::string> key_names;
-      for (const uint16_t key : {keys.focus_key, keys.show_key}) {
-        if (key != 0) {
-          key_names.push_back(GetKeyName(key));
-        }
-      }
-      absl::StrAppend(&entry, " (", absl::StrJoin(key_names, ", "), ")");
+    if (name.empty()) {
+      AppendKeys(views_.GetKeys(view), &entry);
     }
     names.push_back(std::move(entry));
   }
