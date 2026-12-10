@@ -1861,6 +1861,7 @@ TEST_F(OzzyAppTest, StatsAcrossARestart) {
   EXPECT_THAT(state().calls,
               ElementsAre("PowerOn", "PowerOn", "Update", "Update"));
   EXPECT_FALSE(wrote_with_frontend_);
+
   // Each frame's time is its 1/60 s, and the fake clock's own advance at each
   // read, so the rate is a little under 60.
   EXPECT_THAT(
