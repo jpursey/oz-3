@@ -37,10 +37,12 @@ class DebugTarget final {
   // The current core, which steps run and the code view shows.
   int GetCore() const { return core_; }
 
-  // How many times the current core has moved, which only grows: at each stop
-  // on another core, each SetCore, even of the current core, and each SetOff.
-  // A view showing a core of its own follows it when it moves.
-  int GetCoreMoves() const { return core_moves_; }
+  // How many times the current core has been selected, which only grows: by
+  // each stop on a core other than the current one, each SetCore, even naming
+  // the current core, and each SetOff. A stop on the core that is already
+  // current doesn't count. A view showing a core of its own shows the current
+  // core again each time it is selected.
+  int GetCoreSelectCount() const { return core_select_count_; }
 
   // How many times the Ozzy has stopped, which only grows: at each SetStopped.
   // Its memory and registers change only between stops, so a view that read
@@ -52,7 +54,7 @@ class DebugTarget final {
     state_ = State::kOff;
     debugger_ = nullptr;
     processor_ = nullptr;
-    MoveCore(0, /*always=*/true);
+    SelectCore(0, /*even_if_current=*/true);
   }
 
   // Sets the Ozzy running, as it powers on.
@@ -72,7 +74,7 @@ class DebugTarget final {
     ++stop_count_;
     debugger_ = debugger;
     processor_ = processor;
-    MoveCore(core, /*always=*/false);
+    SelectCore(core, /*even_if_current=*/false);
   }
 
   // Sets a stopped Ozzy running, as its stop ends. An Ozzy that is off stays
@@ -85,17 +87,18 @@ class DebugTarget final {
 
   // Chooses `core` as the current core, as `core N` does, which must be one of
   // a stopped processor's cores.
-  void SetCore(int core) { MoveCore(core, /*always=*/true); }
+  void SetCore(int core) { SelectCore(core, /*even_if_current=*/true); }
 
  private:
   // Makes `core` the current core, which must be one of a stopped processor's
-  // cores, counting a move if it differs, or `always`.
-  void MoveCore(int core, bool always) {
+  // cores, counting it as selected if it isn't the current core already, or
+  // `even_if_current`.
+  void SelectCore(int core, bool even_if_current) {
     CHECK(processor_ == nullptr ||
           (core >= 0 && core < processor_->GetNumCores()))
         << "Core " << core << " isn't one of the processor's";
-    if (always || core != core_) {
-      ++core_moves_;
+    if (even_if_current || core != core_) {
+      ++core_select_count_;
     }
     core_ = core;
   }
@@ -104,7 +107,7 @@ class DebugTarget final {
   const Debugger* debugger_ = nullptr;
   const Processor* processor_ = nullptr;
   int core_ = 0;
-  int core_moves_ = 0;
+  int core_select_count_ = 0;
   int stop_count_ = 0;
 };
 

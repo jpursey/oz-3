@@ -6,6 +6,7 @@
 #include "oz3/ozzy/app/memory_view.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -28,9 +29,27 @@ namespace oz3 {
 
 namespace {
 
-// The columns of a row: its address, the words, and their characters.
-constexpr int kRowColumns =
-    6 + 2 + MemoryView::kRowWords * 5 - 1 + 2 + MemoryView::kRowWords * 2;
+// The columns of a row: its address, then the words, each 4 digits after a
+// space, then two spaces, and the words' characters, 2 each.
+constexpr int kAddressColumns = 6;
+constexpr int kWordColumns = 5;
+constexpr int kWordsColumn = kAddressColumns + 2;
+constexpr int kCharactersColumn =
+    kWordsColumn + MemoryView::kRowWords * kWordColumns + 1;
+constexpr int kRowColumns = kCharactersColumn + MemoryView::kRowWords * 2;
+
+// Underlines `count` cells of `line` from `column`.
+void UnderlineCells(std::vector<TextCell>& line, int column, int count) {
+  for (int i = column; i < column + count; ++i) {
+    line[i].attributes |= kTextUnderline;
+  }
+}
+
+// Underlines the word `word` of `line`, a row: its digits and its characters.
+void UnderlineWord(std::vector<TextCell>& line, int word) {
+  UnderlineCells(line, kWordsColumn + word * kWordColumns, 4);
+  UnderlineCells(line, kCharactersColumn + word * 2, 2);
+}
 
 // Appends `text`, which is ASCII, to `line`, a cell each character, with
 // `attributes` on each.
@@ -133,12 +152,8 @@ void MemoryView::SetLines(Lines lines) {
   }
 }
 
-bool MemoryView::TakesKeys() const {
-  return target_->GetState() == DebugTarget::State::kStopped;
-}
-
 bool MemoryView::HandleKey(uint16_t key) {
-  if (!TakesKeys()) {
+  if (target_->GetState() != DebugTarget::State::kStopped) {
     return false;
   }
 
@@ -207,13 +222,15 @@ void MemoryView::LayOutText(TextContent& content) const {
                 content.cells.begin() + row * content.size.columns);
   }
   if (state_ != DebugTarget::State::kStopped) {
-    for (int row = 0; row < content.size.rows; ++row) {
-      SetTextAttributes(content, row, kTextFaint);
+    // Faint, keeping the attributes the lines have, such as a labeled word's
+    // underline.
+    for (TextCell& cell : content.cells) {
+      cell.attributes |= kTextFaint;
     }
   }
 }
 
-void MemoryView::AppendLabels(DebugAddress address,
+bool MemoryView::AppendLabels(DebugAddress address,
                               std::vector<Line>& lines) const {
   // A label at a segment's end, past its last word, is at no word, so it gets
   // no line.
@@ -221,7 +238,7 @@ void MemoryView::AppendLabels(DebugAddress address,
   const std::optional<DebugAddressInfo> info = debugger->FindAddress(address);
   if (!info.has_value() || info->label == nullptr ||
       info->label->offset != info->offset) {
-    return;
+    return false;
   }
 
   // The info's label is the first by name at its offset, and the map's labels
@@ -236,6 +253,7 @@ void MemoryView::AppendLabels(DebugAddress address,
                absl::StrCat(FormatLocation(address), "  ", label->name, ":"),
                kTextFaint);
   }
+  return true;
 }
 
 MemoryView::Lines MemoryView::ReadLines(int count) const {
@@ -246,8 +264,9 @@ MemoryView::Lines MemoryView::ReadLines(int count) const {
   DebugAddress row_address = address_;
   while (static_cast<int>(lines.lines.size()) < count) {
     // The labels of the row's words, each a line above it.
+    std::array<bool, kRowWords> labeled = {};
     for (int word = 0; word < kRowWords; ++word) {
-      AppendLabels(
+      labeled[word] = AppendLabels(
           {.bank = row_address.bank,
            .address = static_cast<uint16_t>(row_address.address + word)},
           lines.lines);
@@ -257,7 +276,8 @@ MemoryView::Lines MemoryView::ReadLines(int count) const {
       break;
     }
 
-    // The row: its address, its words, and their characters.
+    // The row: its address, its words, and their characters, with each word
+    // that has a label underlined.
     Line& line = lines.lines.emplace_back();
     AppendText(line, absl::StrCat(FormatLocation(row_address), " "));
     Line characters;
@@ -277,7 +297,13 @@ MemoryView::Lines MemoryView::ReadLines(int count) const {
       AppendByte(characters, static_cast<uint8_t>(mem[0] >> 8));
     }
     AppendText(line, "  ");
+    DCHECK_EQ(static_cast<int>(line.size()), kCharactersColumn);
     line.insert(line.end(), characters.begin(), characters.end());
+    for (int word = 0; word < kRowWords; ++word) {
+      if (labeled[word]) {
+        UnderlineWord(line, word);
+      }
+    }
     ++lines.rows;
     row_address.address += kRowWords;
   }

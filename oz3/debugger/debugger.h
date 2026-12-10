@@ -92,6 +92,28 @@ struct DebugCode {
   bool operator==(const DebugCode&) const = default;
 };
 
+// The code each line of a source file wrote (Debugger::GetLineRanges), indexed
+// by line from 0. Default constructed, it has no lines.
+class DebugFileCode {
+ public:
+  DebugFileCode() = default;
+
+  // Returns the number of lines, up to the last that wrote code.
+  int GetLineCount() const;
+
+  // Returns the code line `line` wrote, in the map's order, or none for a line
+  // out of range. The span is valid as long as this is.
+  absl::Span<const DebugCode> GetLine(int line) const;
+
+ private:
+  friend class Debugger;
+
+  // Every line's code, line by line, and each line's first index into it, with
+  // one more for the end, or none with no lines.
+  std::vector<DebugCode> code_;
+  std::vector<int> line_starts_;
+};
+
 // The syntax of the instruction set of the cores in `cores`, for disassembly.
 struct DebugSyntax {
   uint8_t cores = kAllCores;
@@ -264,10 +286,9 @@ class Debugger final : public TrapHandler {
   std::optional<DebugAddress> FindStatementStart(DebugAddress address) const;
 
   // Returns the code each line of source file `file` of module `module`'s map
-  // wrote, in the map's order, indexed by line from 0, up to the last line that
-  // wrote any. Returns none if there is no such module, or its map has no
-  // such file.
-  std::vector<std::vector<DebugCode>> GetLineRanges(int module, int file) const;
+  // wrote, up to the last line that wrote any. Returns no lines if there is no
+  // such module, or its map has no such file.
+  DebugFileCode GetLineRanges(int module, int file) const;
 
   // Returns every address `location` is in the current modules, in memory
   // order: none, if it is in none of them.

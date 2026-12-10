@@ -38,17 +38,19 @@ class RegistersView final : public View {
   // The fewest columns in which the registers are four to a row.
   static constexpr int kWideColumns = 34;
 
+  // The columns the view prefers, which the code view, beside it in the Debug
+  // tab, will prefer too. A longer line is cut at the view's edge.
+  static constexpr int kPreferredColumns = 60;
+
   // Creates the view of `target`, which must outlive this.
   explicit RegistersView(const DebugTarget* target);
 
   // Reads the target, a change only if what the view shows differs.
   void Update() override;
 
-  bool TakesKeys() const override;
   bool HandleKey(uint16_t key) override;
 
-  // As wide as the widest line and as tall as the lines, laid out for `max`,
-  // within it.
+  // kPreferredColumns by the lines laid out for `max`, within `max`.
   TextSize GetPreferredTextSize(TextSize max) const override;
 
  protected:
@@ -87,8 +89,8 @@ class RegistersView final : public View {
   // Returns the lines, with the registers four to a row if `wide`.
   std::vector<std::string> GetLines(bool wide) const;
 
-  // Moves the view's core to the target's current core, if that moved since
-  // the view last looked.
+  // Sets the view's core to the target's current core, if that was selected
+  // since the view last looked.
   void FollowCurrentCore();
 
   // Sets what the view shows, a change only if it differs.
@@ -100,10 +102,10 @@ class RegistersView final : public View {
   const DebugTarget* const target_;
   Shown shown_;
 
-  // The core the view shows, and the target's core moves as the view last
-  // followed them.
+  // The core the view shows, and the target's core select count as the view
+  // last followed it.
   int core_ = 0;
-  int followed_moves_ = 0;
+  int followed_select_count_ = 0;
 
   // The stop count and the modules stamp the view last read its core at.
   int read_stop_count_ = -1;

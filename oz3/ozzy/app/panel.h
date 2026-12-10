@@ -98,10 +98,10 @@ class Panel final {
   void SetOpen(bool open);
   bool IsOpen() const { return views_.AreToolViewsShown(); }
 
-  // Opens the panel if it is closed, as a stop does, and gives `view` focus,
-  // or the prompt if `view` isn't drawn or takes no keys, where the Ozzy had
-  // the keys: the panel was closed or the main view had focus. Focus anywhere
-  // else stays.
+  // Opens the panel if it is closed, as a stop does, and gives `view`, a tool
+  // view in a tab, focus, or the prompt if `view` isn't drawn, where the Ozzy
+  // had the keys: the panel was closed or the main view had focus. Focus
+  // anywhere else stays.
   void OpenForStop(View* view);
 
   // Asks for the main view to have focus once it takes keys, as when the app
