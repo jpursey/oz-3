@@ -33,6 +33,7 @@
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
+#include "oz3/ozzy/ui/view.h"
 #include "oz3/ozzy/ui/view_testing.h"
 
 namespace oz3 {
@@ -163,6 +164,16 @@ class AppStateTest : public ::testing::Test {
     absl::StatusOr<std::string> result = panel_.GetCommands()->Run(line);
     EXPECT_FALSE(result.ok()) << line;
     return std::string(result.status().message());
+  }
+
+  // Returns the view named `name`, or null if it isn't in the panel.
+  View* FindView(std::string_view name) {
+    for (View* const view : panel_.GetViews()->GetViews()) {
+      if (view->GetName() == name) {
+        return view;
+      }
+    }
+    return nullptr;
   }
 
   // Returns whether `name` is a command now.

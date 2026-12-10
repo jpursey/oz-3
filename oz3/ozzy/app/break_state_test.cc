@@ -65,16 +65,6 @@ class BreakStateTest : public AppStateTest {
     ASSERT_TRUE(IsActive<BreakState>());
   }
 
-  // Returns the view named `name`, or null if it isn't in the panel.
-  View* FindView(std::string_view name) {
-    for (View* const view : panel_.GetViews()->GetViews()) {
-      if (view->GetName() == name) {
-        return view;
-      }
-    }
-    return nullptr;
-  }
-
   // Returns the drawn view named `name`, or null if none is drawn.
   const View* FindDrawnView(std::string_view name) {
     for (const View* const view : panel_.GetViews()->GetDrawn()) {

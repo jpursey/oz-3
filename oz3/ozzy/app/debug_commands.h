@@ -25,8 +25,8 @@ namespace oz3 {
 //==============================================================================
 
 // The commands of a host's debugger, `bp` for its breakpoints, `module` for
-// its modules, and `mem` for the memory view, registered while this lives. Its
-// owner keeps it while the host's Ozzy is on.
+// its modules, `mem` for the memory view, and `code` for the code view,
+// registered while this lives. Its owner keeps it while the host's Ozzy is on.
 class DebugCommands final {
  public:
   // Registers the commands in `commands`. The host's Ozzy must be on, and
@@ -46,6 +46,16 @@ class DebugCommands final {
   // Returns the location the command's `where` argument writes, or the error
   // for the user.
   absl::StatusOr<DebugLocation> GetLocation(const CommandArgs& args) const;
+
+  // Returns the location the command's `where` argument writes, or without
+  // one, the code view's selected line, or the error for the user.
+  absl::StatusOr<DebugLocation> GetLocationOrSelected(
+      const CommandArgs& args) const;
+
+  // Returns the one address the command's `where` argument is at, or the error
+  // for the user if it isn't a valid location, or is in several places or in
+  // no module.
+  absl::StatusOr<DebugAddress> GetLoadedAddress(const CommandArgs& args) const;
 
   // Validates that `location` is at one address at most, and returns it, or
   // none if it is in no module. Returns the error for the user if it isn't
@@ -94,6 +104,7 @@ class DebugCommands final {
   absl::StatusOr<std::string> RunModuleList();
   absl::StatusOr<std::string> RunModuleMap(const CommandArgs& args);
   absl::StatusOr<std::string> RunMem(const CommandArgs& args);
+  absl::StatusOr<std::string> RunCode(const CommandArgs& args);
 
   OzzyHost* const host_;
   DebuggerViews* const debugger_views_;

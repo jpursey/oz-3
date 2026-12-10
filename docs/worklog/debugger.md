@@ -1845,6 +1845,33 @@ Depends on: CL14, CL29.
 - By hand: stepping through the boot ROM and the loader in `ozzyterm` (left
   for the user).
 
+### CL17 [x] ozzy/app, manual: The code command and breakpoint keys
+
+Depends on: CL13.
+
+- `code <location>`, one of `DebugCommands` beside `bp`, `module`, and `mem`,
+  so it is there whenever the Ozzy is on: it shows the one address the
+  location is at in the code view (`DebuggerViews::ShowCode`), opening the
+  debugger and showing the view and its tab, as `mem` does, whether or not
+  the Ozzy is stopped. A source line is shown at the code it writes, as the
+  debugger resolves it, so one that writes nothing shows the next that does.
+- `bp toggle` (F9) and `bp switch` (Ctrl+F9) take their location as
+  optional: without one, they act at the code view's selected line
+  (`DebuggerViews::GetSelectedCode`, which is `CodeView::GetSelectedLocation`
+  while the debugger is open). The hot keys are `bp`'s, so they are there
+  whenever it is.
+- Manual: `code`, and the keys, beside `bp`, `module`, and `mem`.
+
+**Verify**
+- Standard checks.
+- Unit tests: `code` only while the Ozzy is on; at a label while the Ozzy runs,
+  selecting its tab; at a source line that writes nothing; at an address with no
+  source, kept as the Ozzy runs and gone at a restart; its errors; F9 and
+  Ctrl+F9 at a source line and at a label in disassembly, and `bp toggle` at an
+  address; and the keys with the debugger closed or the view showing no code.
+- By hand: setting breakpoints from the code view in `ozzyterm` (left for the
+  user).
+
 ### CL25 [x] ozzy/app: The memory view
 
 Depends on: CL24.

@@ -75,6 +75,17 @@ class DebuggerViews final {
   // views show a stop (see ValidateMemoryStop).
   absl::Status ShowMemory(DebugAddress address);
 
+  // Shows the code at `address` in the code view, selecting it, opening the
+  // group and showing the view and its tab, whether or not the views show a
+  // stop.
+  void ShowCode(DebugAddress address);
+
+  // Returns the code view's selected line as a location (see
+  // CodeView::GetSelectedLocation), for the breakpoint commands given none.
+  // Returns an error for the user if the group is closed, or the view has no
+  // location to give.
+  absl::StatusOr<DebugLocation> GetSelectedCode() const;
+
  private:
   // Adds `view` to the view set at `placement`, shown and disabled.
   void AddView(View* view, ViewPlacement placement);

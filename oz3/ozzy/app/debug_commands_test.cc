@@ -5,7 +5,9 @@
 
 #include "oz3/ozzy/app/debug_commands.h"
 
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -17,6 +19,7 @@
 #include "gtest/gtest.h"
 #include "oz3/asm/program_assembler.h"
 #include "oz3/debugger/debugger.h"
+#include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/app_state_testing.h"
 #include "oz3/ozzy/app/break_state.h"
 #include "oz3/ozzy/app/off_state.h"
@@ -126,6 +129,13 @@ class DebugCommandsTest : public AppStateTest {
     ASSERT_TRUE(IsActive<OnState>());
   }
 
+  // Gives the debugger's views the processor, as a stop does, and opens the
+  // panel.
+  void ShowStop() {
+    debugger_views_->Show(debugger(), host_->GetOzzy()->GetProcessor(), 0);
+    panel_.SetOpen(true);
+  }
+
   Debugger* debugger() { return host_->GetDebugger(); }
 
   std::unique_ptr<AsmProgram> program_;
@@ -138,7 +148,7 @@ class DebugCommandsTest : public AppStateTest {
 TEST_F(DebugCommandsTest, HelpListsWhatEachDoes) {
   absl::StatusOr<std::string> help = panel_.GetCommands()->GetHelp("bp");
   ASSERT_TRUE(help.ok()) << help.status();
-  EXPECT_THAT(*help, HasSubstr("\nbp toggle <location>: "));
+  EXPECT_THAT(*help, HasSubstr("\nbp toggle [<location>]: "));
   help = panel_.GetCommands()->GetHelp("module");
   ASSERT_TRUE(help.ok()) << help.status();
   EXPECT_THAT(*help, HasSubstr("\nmodule map \"<name>\" \"<map>\": "));
@@ -410,23 +420,15 @@ TEST_F(DebugCommandsTest, ModuleMapErrors) {
 // stopped once ShowStop is called.
 class MemCommandTest : public DebugCommandsTest {
  protected:
-  // Gives the debugger's views the processor, as a stop does, and opens the
-  // panel.
-  void ShowStop() {
-    debugger_views_->Show(debugger(), host_->GetOzzy()->GetProcessor(), 0);
-    panel_.SetOpen(true);
-  }
-
   // Returns the memory view's first row, at 8 columns, if it is drawn, or
   // "<not drawn>".
   std::string GetMemoryRow() {
-    for (const View* const view : panel_.GetViews()->GetDrawn()) {
-      if (view->GetName() == "memory") {
-        panel_.GetViews()->Update();
-        return GetRowText(view->GetText({.columns = 8, .rows = 1}), 0);
-      }
+    View* const memory = FindView("memory");
+    if (!panel_.GetViews()->IsDrawn(memory)) {
+      return "<not drawn>";
     }
-    return "<not drawn>";
+    panel_.GetViews()->Update();
+    return GetRowText(memory->GetText({.columns = 8, .rows = 1}), 0);
   }
 };
 
@@ -468,6 +470,122 @@ TEST_F(MemCommandTest, Errors) {
   const std::string several = RunError("mem [LOOP]");
   EXPECT_THAT(several, StartsWith("[LOOP] is in several places: "));
   EXPECT_EQ(several, RunError("bp toggle [LOOP]"));
+}
+
+//==============================================================================
+// code, and the breakpoint keys
+//==============================================================================
+
+// Tests of `code`, and of `bp toggle` and `bp switch` at the code view's
+// selected line, with the source of the modules' map in the host's source
+// files.
+class CodeCommandTest : public DebugCommandsTest {
+ protected:
+  void SetUp() override {
+    ASSERT_NO_FATAL_FAILURE(DebugCommandsTest::SetUp());
+    host_->GetSourceFiles()->AddFile("program", kModuleSource);
+    panel_.SetOpen(true);
+  }
+
+  // Returns row `row` of the code view's text, at 24 columns, if it is drawn,
+  // or "<not drawn>".
+  std::string GetCodeRow(int row) {
+    View* const code = FindView("code");
+    if (!panel_.GetViews()->IsDrawn(code)) {
+      return "<not drawn>";
+    }
+    panel_.GetViews()->Update();
+    return GetRowText(code->GetText({.columns = 24, .rows = 8}), row);
+  }
+
+  // Runs the hot key `key` as the panel does, expecting it to run a command
+  // that succeeds, and returns what it says.
+  std::string RunHotKey(uint16_t key) {
+    std::optional<absl::StatusOr<std::string>> result =
+        panel_.GetCommands()->RunHotKey(key);
+    if (!result.has_value()) {
+      ADD_FAILURE() << "No command has the hot key";
+      return std::string();
+    }
+    EXPECT_TRUE(result->ok()) << result->status();
+    return result->ok() ? **std::move(result) : std::string();
+  }
+};
+
+TEST_F(CodeCommandTest, ThereWhileTheOzzyIsOn) {
+  EXPECT_TRUE(HasCommand("code"));
+  Run("off");
+  states_->Update(absl::ZeroDuration());
+  EXPECT_FALSE(HasCommand("code"));
+}
+
+TEST_F(CodeCommandTest, ShowsSourceWhileTheOzzyRuns) {
+  ASSERT_TRUE(IsActive<RunState>());
+  EXPECT_EQ(Run("code \"a\"[LOOP]"), "");
+  EXPECT_EQ(panel_.GetViews()->GetSelectedTab(ViewArea::kRight), "Debug");
+  EXPECT_EQ(GetCodeRow(0), "\"A\" program             ");
+  EXPECT_EQ(GetCodeRow(6), "   1001         JP LOOP ");
+  EXPECT_FALSE(panel_.GetViews()->IsShown(panel_.GetLog()));
+}
+
+TEST_F(CodeCommandTest, ShowsASourceLineAtItsCode) {
+  // Line 5 is LOOP's, which writes nothing, so the view selects the next
+  // line's JP, which is where the location is.
+  EXPECT_EQ(Run("code \"B\"[\"program\":5]"), "");
+  EXPECT_EQ(GetCodeRow(0), "\"B\" program             ");
+  EXPECT_EQ(Run("bp toggle"),
+            "Breakpoint 1: \"B\"[\"program\":6], set at 1:2001.");
+}
+
+TEST_F(CodeCommandTest, ShowsThatAnAddressHasNoSource) {
+  EXPECT_EQ(Run("code 1:3000"), "");
+  EXPECT_EQ(GetCodeRow(0), "No source at 1:3000.    ");
+  EXPECT_EQ(Run("bp toggle"), "Breakpoint 1: 1:3000, set at 1:3000.");
+}
+
+TEST_F(CodeCommandTest, NoSourceLineGoesWithTheOzzy) {
+  // A restart powers the Ozzy off and on at once.
+  Run("code 1:3000");
+  Run("restart");
+  states_->Update(absl::ZeroDuration());
+  EXPECT_EQ(GetCodeRow(0), "The Ozzy isn't stopped. ");
+  EXPECT_EQ(RunError("bp toggle"), "The code view shows no code.");
+}
+
+TEST_F(CodeCommandTest, Errors) {
+  EXPECT_EQ(RunError("code [NOWHERE]"), "No module has [NOWHERE].");
+  EXPECT_THAT(RunError("code ["), HasSubstr("[ isn't a location: "));
+  EXPECT_EQ(RunError("code [LOOP]"), RunError("bp toggle [LOOP]"));
+  EXPECT_EQ(GetCodeRow(0), "<not drawn>");
+}
+
+TEST_F(CodeCommandTest, KeysToggleAndSwitchAtTheSelectedSourceLine) {
+  Run("code \"A\"[MAIN]");
+  EXPECT_EQ(RunHotKey(kKeyF9),
+            "Breakpoint 1: \"A\"[\"program\":4], set at 1:1000.");
+  EXPECT_EQ(RunHotKey(kKeyF9 | kKeyCtrl), "Disabled breakpoint 1.");
+  EXPECT_EQ(Run("bp switch"), "Enabled breakpoint 1.");
+  EXPECT_EQ(RunHotKey(kKeyF9), "Cleared breakpoint 1.");
+
+  // With a location, they act there, not at the selected line.
+  EXPECT_EQ(Run("bp toggle \"B\"[MAIN]"),
+            "Breakpoint 2: \"B\"[MAIN], set at 1:2000.");
+}
+
+TEST_F(CodeCommandTest, KeysAtALabelInDisassembly) {
+  ShowStop();
+  Run("code \"A\"[LOOP]");
+  View* const code = FindView("code");
+  ASSERT_TRUE(code->HandleKey(kKeyTab));
+  EXPECT_EQ(RunHotKey(kKeyF9), "Breakpoint 1: \"A\"[LOOP], set at 1:1001.");
+}
+
+TEST_F(CodeCommandTest, KeysNeedTheDebuggerOpenAndALine) {
+  EXPECT_EQ(RunError("bp toggle"), "The debugger is closed: debug opens it.");
+  EXPECT_EQ(RunError("bp switch"), "The debugger is closed: debug opens it.");
+  Run("debug");
+  EXPECT_EQ(RunError("bp toggle"), "The code view shows no code.");
+  EXPECT_THAT(debugger()->GetBreakpoints(), IsEmpty());
 }
 
 }  // namespace
