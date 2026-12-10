@@ -1931,11 +1931,11 @@ Depends on: CL17.
   Ozzy's modules. Its `Update` reads the modules again only when the
   debugger's modules stamp or the target's being off changes, and lays out
   again when the `SourceFiles` stamp changes; whether a file reads is asked
-  only for the rows it lays out, and at Enter. It always takes keys: Up and
-  Down, Right and Left to open and close a module (kept closed by name), and
-  Enter, which calls back to show a file or a module's start, each doing
-  nothing with no modules. Nothing constructs it outside its tests until
-  CL15.
+  only for the rows it lays out, and at Enter. Its keys, which the view set
+  gives a view in a tab whatever it shows: Up and Down, Right and Left to
+  open and close a module (kept closed by name), and Enter, which calls back
+  to show a file or a module's start, each doing nothing with no modules.
+  Nothing constructs it outside its tests until CL15.
 
 **Verify**
 - Standard checks.
