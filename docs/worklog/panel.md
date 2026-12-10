@@ -210,11 +210,16 @@ A small view framework, which knows nothing of the Ozzy: `view.h`,
   stays as `log` left it). `GetDrawn` gives a frontend the drawn views bottom
   up.
 - **Focus** is the one notion of where keys go: a drawn view, or none.
-  `GetKeyFocus()` is the focused view if it takes keys now, which is where keys
-  go and whose focus cursor a frontend shows. `TakesKeys` can change (the
-  machine view takes keys only while an Ozzy with a keyboard is attached), so a
-  focused view that takes none keeps focus and gets keys once it does. A view
-  that stops being drawn loses focus to the next, as `FocusNext` finds it.
+  A view in the left, right, or bottom can always have focus, and is given
+  keys while it has it, whatever it does with them, so its area's tabs can
+  always be selected. A view elsewhere says whether it takes keys now
+  (`TakesKeys`), which can change (the machine view takes keys only while an
+  Ozzy with a keyboard is attached), so a focused view that takes none keeps
+  focus and gets keys once it does, and `FocusNext` passes over it.
+  `GetKeyFocus()` is the focused view if it is given keys, which is where keys
+  go and whose focus cursor a frontend shows. A view that stops being drawn
+  loses focus to the first in its area that can have it, or else to the next,
+  as `FocusNext` finds it.
   Views are told when they gain or lose it (`OnFocusChange`, a protected
   virtual that does nothing by default).
 - **Modal views are a stack.** Showing a modal view gives it focus, remembering

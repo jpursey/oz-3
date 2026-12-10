@@ -141,8 +141,6 @@ bool ModulesView::IsFaint(const Line& line) const {
   return path.empty() || source_files_->GetLines(path).empty();
 }
 
-bool ModulesView::TakesKeys() const { return true; }
-
 bool ModulesView::HandleKey(uint16_t key) {
   // Keys act on the modules as they are now, which a command may have changed
   // since the last Update.

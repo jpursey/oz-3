@@ -34,8 +34,8 @@ namespace oz3 {
 namespace {
 
 // The hot keys of `bp toggle` and `bp switch` at the code view's selected line.
-constexpr uint16_t kToggleKey = kKeyF9;
-constexpr uint16_t kSwitchKey = kKeyF9 | kKeyCtrl;
+constexpr uint16_t kBpToggleKey = kKeyF9;
+constexpr uint16_t kBpSwitchKey = kKeyF9 | kKeyCtrl;
 
 //==============================================================================
 // Grammar
@@ -176,8 +176,8 @@ DebugCommands::DebugCommands(OzzyHost* host, DebuggerViews* debugger_views,
                      "disabled.\n"
                      "bp list: Lists the breakpoints, and whether each is "
                      "set, pending, or disabled.",
-                 .hot_keys = {{.key = kToggleKey, .args = "toggle"},
-                              {.key = kSwitchKey, .args = "switch"}},
+                 .hot_keys = {{.key = kBpToggleKey, .args = "toggle"},
+                              {.key = kBpSwitchKey, .args = "switch"}},
                  .run = std::bind_front(&DebugCommands::RunBp, this)})));
   registrations_.push_back(commands->Register(std::make_unique<CommandDef>(
       CommandDef{.name = "module",

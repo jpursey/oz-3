@@ -62,7 +62,6 @@ class ModulesView final : public View {
   // source files changed.
   void Update() override;
 
-  bool TakesKeys() const override;
   bool HandleKey(uint16_t key) override;
 
   // kPreferredColumns wide, and as tall as it can be, within `max`.

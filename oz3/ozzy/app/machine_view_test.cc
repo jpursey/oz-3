@@ -407,6 +407,74 @@ TEST(MachineViewDeathTest, DetachWithNoneAttached) {
 }
 
 //==============================================================================
+// Preferred size
+//==============================================================================
+
+// A console larger than any screen.
+constexpr TextSize kLargeMax = {.columns = 200, .rows = 60};
+
+TEST(MachineViewTest, PrefersTheScreensSize) {
+  // The size is the screen's before its first refresh, so the layout doesn't
+  // move when it comes.
+  std::unique_ptr<Ozzy> ozzy = CreateTestOzzy();
+  ASSERT_NE(ozzy, nullptr);
+  MachineView view;
+  view.Attach(ozzy.get());
+  const ScreenSettings screen;
+  EXPECT_EQ(view.GetPreferredTextSize(kLargeMax),
+            (TextSize{.columns = screen.columns, .rows = screen.rows}));
+  EXPECT_EQ(view.GetPreferredTextSize({.columns = 60, .rows = 30}),
+            (TextSize{.columns = 60, .rows = screen.rows}));
+  EXPECT_EQ(view.GetPreferredTextSize({.columns = 100, .rows = 10}),
+            (TextSize{.columns = screen.columns, .rows = 10}));
+  view.Detach();
+
+  std::unique_ptr<Ozzy> small_ozzy = CreateTestOzzy(GetScreenSettings());
+  ASSERT_NE(small_ozzy, nullptr);
+  view.Attach(small_ozzy.get());
+  EXPECT_EQ(view.GetPreferredTextSize(kLargeMax), kScreenSize);
+  EXPECT_EQ(view.GetPreferredTextSize({.columns = 3, .rows = 1}),
+            (TextSize{.columns = 3, .rows = 1}));
+}
+
+TEST(MachineViewTest, PrefersAllWithoutAScreen) {
+  MachineView view;
+  EXPECT_EQ(view.GetPreferredTextSize(kLargeMax), kLargeMax);
+
+  std::unique_ptr<Ozzy> teletype_ozzy =
+      CreateTestOzzy(GetTeletypeSettings(9600));
+  ASSERT_NE(teletype_ozzy, nullptr);
+  view.Attach(teletype_ozzy.get());
+  EXPECT_EQ(view.GetPreferredTextSize(kLargeMax), kLargeMax);
+  view.Detach();
+
+  OzzySettings settings;
+  settings.screen.reset();
+  std::unique_ptr<Ozzy> bare_ozzy = CreateTestOzzy(settings);
+  ASSERT_NE(bare_ozzy, nullptr);
+  view.Attach(bare_ozzy.get());
+  EXPECT_EQ(view.GetPreferredTextSize(kLargeMax), kLargeMax);
+}
+
+TEST(MachineViewTest, PreferredSizeKeptWhileDetached) {
+  // Off keeps the last Ozzy's size, so the layout stays through a restart, and
+  // the next Ozzy attached sets its own.
+  std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(GetScreenSettings());
+  ASSERT_NE(ozzy, nullptr);
+  MachineView view;
+  view.Attach(ozzy.get());
+  view.Detach();
+  EXPECT_EQ(view.GetPreferredTextSize(kLargeMax), kScreenSize);
+
+  std::unique_ptr<Ozzy> teletype_ozzy =
+      CreateTestOzzy(GetTeletypeSettings(9600));
+  ASSERT_NE(teletype_ozzy, nullptr);
+  view.Attach(teletype_ozzy.get());
+  view.Detach();
+  EXPECT_EQ(view.GetPreferredTextSize(kLargeMax), kLargeMax);
+}
+
+//==============================================================================
 // Changes
 //==============================================================================
 
