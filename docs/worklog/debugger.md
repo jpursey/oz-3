@@ -1918,6 +1918,34 @@ Depends on: CL12, CL25.
   closed and open; and `mem` only while the Ozzy is on.
 - By hand: the memory view in `ozzyterm`'s layouts (left for the user).
 
+### CL30 [x] ozzy/app: The modules view
+
+Depends on: CL17.
+
+- `ModulesView`, reading the host's `Debugger` and `SourceFiles`, and its
+  `DebugTarget` only for whether the Ozzy is off, as it needs nothing of a
+  stop: the modules in memory order, each with its name and id, and, while
+  open, its map's source files, those that don't read faint, whether or not
+  the Ozzy is stopped; and `No modules are loaded.` with none, or while the
+  Ozzy is off, as a restart sets the target off before the host drops the old
+  Ozzy's modules. Its `Update` reads the modules again only when the
+  debugger's modules stamp or the target's being off changes, and lays out
+  again when the `SourceFiles` stamp changes; whether a file reads is asked
+  only for the rows it lays out, and at Enter. Its keys, which the view set
+  gives a view in a tab whatever it shows: Up and Down, Right and Left to
+  open and close a module (kept closed by name), and Enter, which calls back
+  to show a file or a module's start, each doing nothing with no modules.
+  Nothing constructs it outside its tests until CL15.
+
+**Verify**
+- Standard checks.
+- Unit tests, with `view_testing.h`: modules with and without maps, opened
+  and closed, a file that doesn't read, the selection moving and scrolling,
+  the list following modules added, replaced, and removed, its one line with
+  none, the old Ozzy's modules gone through a restart, and Enter on a file and
+  on a module; no change from an `Update` when nothing moved, and files read
+  only as their rows are laid out.
+
 ### CL15 [ ] ozzy/app, manual: The modules view
 
 Depends on: CL13.
