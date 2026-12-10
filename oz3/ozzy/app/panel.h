@@ -17,7 +17,6 @@
 #include "oz3/ozzy/app/log_view.h"
 #include "oz3/ozzy/app/prompt_view.h"
 #include "oz3/ozzy/app/status_view.h"
-#include "oz3/ozzy/app/view_keys.h"
 #include "oz3/ozzy/ui/command_registry.h"
 #include "oz3/ozzy/ui/view.h"
 #include "oz3/ozzy/ui/view_set.h"
@@ -70,13 +69,14 @@ class Panel final {
   //----------------------------------------------------------------------------
 
   // Gives `keys` to the first that takes each: the quit key, the panel key, a
-  // shown modal view, the panel's hot keys (its commands', and those that move
-  // focus and select tabs), then the focused view. Hot keys are the panel's
-  // while it is open or the main view takes no keys; while the main view has
-  // the keys, only those marked `always` are (see CommandHotKey). Key changes
-  // go to the focused view, unless the typed keys moved focus to another view,
-  // or, but for releases, ran a hot key while it had focus. A line entered at
-  // the prompt is run, and added to the log.
+  // shown modal view, the panel's hot keys (its commands', those that move
+  // focus and select tabs, and its views' keys, which focus a view or show or
+  // hide it as `focus` and `view` do, see ViewKeys), then the focused view. Hot
+  // keys are the panel's while it is open or the main view takes no keys; while
+  // the main view has the keys, only those marked `always` are (see
+  // CommandHotKey). Key changes go to the focused view, unless the typed keys
+  // moved focus to another view, or, but for releases, ran a hot key while it
+  // had focus. A line entered at the prompt is run, and added to the log.
   void HandleKeys(const FrontendKeys& keys);
 
   // Returns whether the quit key or the quit command asked to quit, which
@@ -159,12 +159,23 @@ class Panel final {
   // disabled view is only shown or hidden, for when it is enabled.
   std::string ToggleView(View* view);
 
-  // Returns the view named `name` that `focus` names if `focus` (the prompt,
-  // or one in the left, right, or bottom), or else that `view` names (see
-  // CanBeNamed). Returns null if there is none, adding the names of those
-  // there are to `names`.
-  View* FindNamedView(std::string_view name, bool focus,
-                      std::vector<std::string_view>* names) const;
+  // The commands that name views, and so which views each names.
+  enum class ViewCommand {
+    kView,   // A view in the header, left, right, or bottom.
+    kFocus,  // The prompt, or a view in the left, right, or bottom.
+  };
+
+  // Returns whether `command` names `view`.
+  bool IsNamedBy(const View* view, ViewCommand command) const;
+
+  // Returns the view named `name` that `command` names, or null if none.
+  View* FindNamedView(std::string_view name, ViewCommand command) const;
+
+  // Returns what `command` says when given `name`, which names no view of
+  // its: the views it names, each with its keys, if `name` is empty, or else
+  // an error that lists them.
+  absl::StatusOr<std::string> ListViews(std::string_view name,
+                                        ViewCommand command) const;
 
   // Enables `view` if it can be (see ViewSet::TryEnable), opens the panel,
   // shows `view` (see ViewSet::Reveal), and gives it focus, as `focus` does.
@@ -184,9 +195,6 @@ class Panel final {
   // The panel's commands, registered while the panel lives.
   CommandRegistry commands_;
   std::vector<CommandRegistration> command_registrations_;
-
-  // The keys of the panel's own views, removed before its commands are.
-  std::vector<HotKeyRegistration> view_key_registrations_;
 
   // Set by the quit key and the quit command, which end the app once the
   // frame's keys are handled.

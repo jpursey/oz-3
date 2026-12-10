@@ -21,7 +21,6 @@
 #include "gtest/gtest.h"
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/frontend_keys.h"
-#include "oz3/ozzy/app/view_keys.h"
 #include "oz3/ozzy/ui/command_registry.h"
 #include "oz3/ozzy/ui/fake_view.h"
 #include "oz3/ozzy/ui/keys.h"
@@ -574,7 +573,8 @@ TEST_F(PanelTest, ViewNamesTheViewsInTheHeaderAndTabbedAreas) {
                              "log, left, and right."),
                     Contains("\"prompt\" isn't a view. The views are "
                              "status, log, left, and right."),
-                    Contains("The views are status, log, left, and right.")));
+                    Contains("The views are status, log (Ctrl+L, Ctrl+Alt+L), "
+                             "left, and right.")));
 }
 
 TEST_F(PanelTest, ViewSetsADisabledViewForWhenItIsEnabled) {
@@ -744,7 +744,8 @@ TEST_F(PanelTest, FocusNamesThePromptAndTheViewsInTabbedAreas) {
   Enter("focus main");
   Press({kKeyEscape});
   EXPECT_THAT(GetLog(),
-              AllOf(Contains("The views are log, prompt, and right."),
+              AllOf(Contains("The views are log (Ctrl+L, Ctrl+Alt+L), prompt "
+                             "(Ctrl+P), and right."),
                     Contains("\"status\" isn't a view. The views are log, "
                              "prompt, and right."),
                     Contains("\"main\" isn't a view. The views are log, "
@@ -758,7 +759,7 @@ TEST_F(PanelTest, FocusEnablesADisabledViewByItsEnabler) {
   FakeView right("right");
   FakeView left("left");
   ViewRegistration right_reg =
-      views->Add(&right, {.area = ViewArea::kRight, .tab = "Right"},
+      views->Add(&right, {.area = ViewArea::kRight, .tab = "Right"}, {},
                  [views, &right] { views->SetEnabled(&right, true); });
   ViewRegistration left_reg = views->Add(&left, {.area = ViewArea::kLeft});
   views->SetEnabled(&right, false);
@@ -808,38 +809,41 @@ TEST_F(PanelTest, ViewKeyLeavesFocusWhereItIsOtherwise) {
   EXPECT_EQ(GetFocusName(), "right");
 }
 
-TEST_F(PanelTest, AddViewKeysUntilTheRegistrationsAreDestroyed) {
+TEST_F(PanelTest, AViewsKeysFocusAndShowIt) {
   constexpr uint16_t kFocusKey = CtrlKey('G');
-  constexpr uint16_t kViewKey = CtrlKey('G') | kKeyAlt;
-  constexpr ViewKeys kKeys[] = {
-      {.view = "right", .focus_key = kFocusKey, .view_key = kViewKey}};
+  constexpr uint16_t kShowKey = CtrlKey('G') | kKeyAlt;
   ViewSet* const views = panel_.GetViews();
   FakeView right("right");
-  ViewRegistration right_reg = views->Add(&right, {.area = ViewArea::kRight});
+  ViewRegistration right_reg =
+      views->Add(&right, {.area = ViewArea::kRight},
+                 {.focus_key = kFocusKey, .show_key = kShowKey});
   panel_.SetOpen(true);
-  {
-    std::vector<HotKeyRegistration> keys =
-        AddViewKeys(panel_.GetCommands(), kKeys);
-    Press({kViewKey});
-    EXPECT_TRUE(IsDrawn("right"));
-    EXPECT_EQ(GetFocusName(), "prompt");
-    Press({kViewKey});
-    EXPECT_FALSE(IsDrawn("right"));
-    Press({kFocusKey});
-    EXPECT_TRUE(IsDrawn("right"));
-    EXPECT_EQ(GetFocusName(), "right");
-    EXPECT_THAT(*panel_.GetCommands()->GetHelp("focus"),
-                HasSubstr("Hot keys: Ctrl+L: focus log, Ctrl+P: focus "
-                          "prompt, Ctrl+G: focus right"));
-    EXPECT_THAT(*panel_.GetCommands()->GetHelp("view"),
-                HasSubstr("Hot keys: Ctrl+Alt+L: view log, Ctrl+Alt+G: view "
-                          "right"));
-  }
-  Press({kPromptFocusKey, kViewKey});
+  Press({kShowKey});
   EXPECT_TRUE(IsDrawn("right"));
   EXPECT_EQ(GetFocusName(), "prompt");
-  EXPECT_THAT(*panel_.GetCommands()->GetHelp("focus"),
-              Not(HasSubstr("Ctrl+G")));
+  Press({kShowKey});
+  EXPECT_FALSE(IsDrawn("right"));
+  Press({kFocusKey});
+  EXPECT_TRUE(IsDrawn("right"));
+  EXPECT_EQ(GetFocusName(), "right");
+
+  // Removed, its keys are no keys.
+  right_reg.Reset();
+  Press({kPromptFocusKey, kFocusKey});
+  EXPECT_EQ(GetFocusName(), "prompt");
+}
+
+TEST_F(PanelTest, ACommandsHotKeyComesBeforeAViewsKey) {
+  ViewSet* const views = panel_.GetViews();
+  FakeView right("right");
+  ViewRegistration right_reg = views->Add(&right, {.area = ViewArea::kRight},
+                                          {.focus_key = CtrlKey('G')});
+  CommandRegistration other =
+      RegisterCommand("other", "Other.", {{CtrlKey('G')}});
+  panel_.SetOpen(true);
+  Press({CtrlKey('G')});
+  EXPECT_THAT(GetLog(), ElementsAre("Other."));
+  EXPECT_EQ(GetFocusName(), "prompt");
 }
 
 TEST_F(PanelTest, AltGrCharactersReachThePrompt) {

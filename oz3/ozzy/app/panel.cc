@@ -39,12 +39,8 @@ constexpr uint16_t kNextTabKey = kKeyPageDown | kKeyCtrl;
 
 // The keys of the panel's own views (see ViewKeys).
 constexpr uint16_t kLogFocusKey = CtrlKey('L');
-constexpr uint16_t kLogViewKey = CtrlKey('L') | kKeyAlt;
+constexpr uint16_t kLogShowKey = CtrlKey('L') | kKeyAlt;
 constexpr uint16_t kPromptFocusKey = CtrlKey('P');
-constexpr ViewKeys kPanelViewKeys[] = {
-    {.view = "log", .focus_key = kLogFocusKey, .view_key = kLogViewKey},
-    {.view = "prompt", .focus_key = kPromptFocusKey},
-};
 
 // The hot keys of the commands.
 constexpr uint16_t kHelpKey = CtrlKey('H');
@@ -64,15 +60,8 @@ constexpr AreaName kAreaNames[] = {
     {"bottom", ViewArea::kBottom},
 };
 
-// Returns whether `view` can name a view in `area`: the header's, the left's,
-// the right's, and the bottom's, and not the main view, the prompt in the
-// footer, or a floating view, such as the error.
-bool CanBeNamed(ViewArea area) {
-  return area == ViewArea::kHeader || IsTabbedArea(area);
-}
-
 // Returns `names` as a list for the user ("a, b, and c", or "a and b").
-std::string JoinNames(absl::Span<const std::string_view> names) {
+std::string JoinNames(absl::Span<const std::string> names) {
   if (names.size() < 3) {
     return absl::StrJoin(names, " and ");
   }
@@ -85,17 +74,6 @@ absl::Status CommandError(std::string_view message) {
   return absl::FailedPreconditionError(message);
 }
 
-// Returns what `view` or `focus` says when `name` named none of `names`, the
-// views it can name: the views if `name` is empty, or else its error.
-absl::StatusOr<std::string> ListViews(
-    std::string_view name, absl::Span<const std::string_view> names) {
-  if (name.empty()) {
-    return absl::StrCat("The views are ", JoinNames(names), ".");
-  }
-  return CommandError(absl::StrFormat("\"%s\" isn't a view. The views are %s.",
-                                      name, JoinNames(names)));
-}
-
 }  // namespace
 
 Panel::Panel(View* main_view) : main_view_(main_view) {
@@ -104,9 +82,11 @@ Panel::Panel(View* main_view) : main_view_(main_view) {
   view_registrations_.push_back(
       views_.Add(&status_view_, {.area = ViewArea::kHeader}));
   view_registrations_.push_back(
-      views_.Add(&log_view_, {.area = ViewArea::kBottom, .tab = "Log"}));
-  view_registrations_.push_back(
-      views_.Add(&prompt_view_, {.area = ViewArea::kFooter}));
+      views_.Add(&log_view_, {.area = ViewArea::kBottom, .tab = "Log"},
+                 {.focus_key = kLogFocusKey, .show_key = kLogShowKey}));
+  view_registrations_.push_back(views_.Add(&prompt_view_,
+                                           {.area = ViewArea::kFooter},
+                                           {.focus_key = kPromptFocusKey}));
   view_registrations_.push_back(
       views_.Add(&error_view_, {.area = ViewArea::kFloating}));
 
@@ -225,11 +205,23 @@ bool Panel::RunHotKey(uint16_t key) {
     }
   }
   std::optional<absl::StatusOr<std::string>> result = commands_.RunHotKey(key);
-  if (!result.has_value()) {
-    return false;
+  if (result.has_value()) {
+    ShowResult(*std::move(result));
+    return true;
   }
-  ShowResult(*std::move(result));
-  return true;
+
+  // A view's keys, after the commands' hot keys, run as `focus` and `view`.
+  View* view = views_.FindByFocusKey(key);
+  if (view != nullptr) {
+    ShowResult(FocusView(view));
+    return true;
+  }
+  view = views_.FindByShowKey(key);
+  if (view != nullptr) {
+    ShowResult(ToggleView(view));
+    return true;
+  }
+  return false;
 }
 
 void Panel::RunLine(std::string_view line) {
@@ -290,17 +282,19 @@ void Panel::OpenForStop(View* view) {
 //------------------------------------------------------------------------------
 
 void Panel::RegisterCommands() {
-  AddCommand({.name = std::string(kViewCommand),
+  AddCommand({.name = "view",
               .args = "[$view=%ident]",
               .usage = "view [<name>]",
               .summary = "Shows or hides a view, or lists the views.",
               .description =
                   "A view that isn't available now is shown or hidden once "
                   "it is. Hiding the view that has focus focuses the prompt. "
-                  "While the log has focus, Up, Down, PageUp, PageDown, "
-                  "Home, and End scroll it.",
+                  "Each view has a key that shows or hides it (Ctrl+Alt with "
+                  "a letter), which view with no name lists. While the log "
+                  "has focus, Up, Down, PageUp, PageDown, Home, and End "
+                  "scroll it.",
               .run = std::bind_front(&Panel::RunView, this)});
-  AddCommand({.name = std::string(kFocusCommand),
+  AddCommand({.name = "focus",
               .args = "[$view=%ident]",
               .usage = "focus [<name>]",
               .summary = "Focuses a view, showing it, or lists the views.",
@@ -308,7 +302,8 @@ void Panel::RegisterCommands() {
                   "It opens the panel, and shows the view's area and selects "
                   "its tab too. A view that isn't available now is made "
                   "available where it can be, as the debugger's are by "
-                  "opening the debugger.",
+                  "opening the debugger. Each view has a key that focuses it "
+                  "(Ctrl with a letter), which focus with no name lists.",
               .run = std::bind_front(&Panel::RunFocus, this)});
   AddCommand({.name = "area",
               .args = "$area=%ident",
@@ -346,7 +341,6 @@ void Panel::RegisterCommands() {
               .usage = "quit",
               .summary = "Powers the Ozzy off, and quits.",
               .run = std::bind_front(&Panel::RunQuit, this)});
-  view_key_registrations_ = AddViewKeys(&commands_, kPanelViewKeys);
 }
 
 void Panel::AddCommand(CommandDef def) {
@@ -356,30 +350,56 @@ void Panel::AddCommand(CommandDef def) {
 
 absl::StatusOr<std::string> Panel::RunView(const CommandArgs& args) {
   const std::string_view name = args.GetString("view");
-  std::vector<std::string_view> names;
-  View* const view = FindNamedView(name, /*focus=*/false, &names);
-  if (view != nullptr) {
-    return ToggleView(view);
+  View* const view = FindNamedView(name, ViewCommand::kView);
+  if (view == nullptr) {
+    return ListViews(name, ViewCommand::kView);
   }
-  return ListViews(name, names);
+  return ToggleView(view);
 }
 
-View* Panel::FindNamedView(std::string_view name, bool focus,
-                           std::vector<std::string_view>* names) const {
+bool Panel::IsNamedBy(const View* view, ViewCommand command) const {
+  const ViewArea area = views_.GetPlacement(view).area;
+  if (command == ViewCommand::kFocus) {
+    return view == &prompt_view_ || IsTabbedArea(area);
+  }
+  return area == ViewArea::kHeader || IsTabbedArea(area);
+}
+
+View* Panel::FindNamedView(std::string_view name, ViewCommand command) const {
   for (View* const view : views_.GetViews()) {
-    const ViewArea area = views_.GetPlacement(view).area;
-    if (focus && view != &prompt_view_ && !IsTabbedArea(area)) {
-      continue;
-    }
-    if (!focus && !CanBeNamed(area)) {
-      continue;
-    }
-    if (view->GetName() == name) {
+    if (view->GetName() == name && IsNamedBy(view, command)) {
       return view;
     }
-    names->push_back(view->GetName());
   }
   return nullptr;
+}
+
+absl::StatusOr<std::string> Panel::ListViews(std::string_view name,
+                                             ViewCommand command) const {
+  // With no name, each view is listed with its keys.
+  std::vector<std::string> names;
+  for (const View* const view : views_.GetViews()) {
+    if (!IsNamedBy(view, command)) {
+      continue;
+    }
+    std::string entry(view->GetName());
+    const ViewKeys& keys = views_.GetKeys(view);
+    if (name.empty() && (keys.focus_key != 0 || keys.show_key != 0)) {
+      std::vector<std::string> key_names;
+      for (const uint16_t key : {keys.focus_key, keys.show_key}) {
+        if (key != 0) {
+          key_names.push_back(GetKeyName(key));
+        }
+      }
+      absl::StrAppend(&entry, " (", absl::StrJoin(key_names, ", "), ")");
+    }
+    names.push_back(std::move(entry));
+  }
+  if (name.empty()) {
+    return absl::StrCat("The views are ", JoinNames(names), ".");
+  }
+  return CommandError(absl::StrFormat("\"%s\" isn't a view. The views are %s.",
+                                      name, JoinNames(names)));
 }
 
 std::string Panel::ToggleView(View* view) {
@@ -405,12 +425,11 @@ std::string Panel::ToggleView(View* view) {
 
 absl::StatusOr<std::string> Panel::RunFocus(const CommandArgs& args) {
   const std::string_view name = args.GetString("view");
-  std::vector<std::string_view> names;
-  View* const view = FindNamedView(name, /*focus=*/true, &names);
-  if (view != nullptr) {
-    return FocusView(view);
+  View* const view = FindNamedView(name, ViewCommand::kFocus);
+  if (view == nullptr) {
+    return ListViews(name, ViewCommand::kFocus);
   }
-  return ListViews(name, names);
+  return FocusView(view);
 }
 
 absl::StatusOr<std::string> Panel::FocusView(View* view) {

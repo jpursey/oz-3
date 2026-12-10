@@ -72,20 +72,30 @@ ViewSet::~ViewSet() {
 }
 
 ViewRegistration ViewSet::Add(View* view, ViewPlacement placement,
+                              ViewKeys keys,
                               absl::AnyInvocable<void()> enabler) {
   CHECK(!updating_) << "Views can't be added during ViewSet::Update";
   CHECK(view != nullptr);
   ValidatePlacement(*view, placement);
   CHECK(view->set_ == nullptr)
       << "View \"" << view->GetName() << "\" is already in a ViewSet";
+  CHECK(keys.focus_key == 0 || keys.focus_key != keys.show_key)
+      << "View \"" << view->GetName() << "\" has one key for both";
   for (const Entry& entry : entries_) {
     CHECK(entry.view->GetName() != view->GetName())
         << "ViewSet already has a view named \"" << view->GetName() << "\"";
+    for (const uint16_t key : {keys.focus_key, keys.show_key}) {
+      CHECK(key == 0 ||
+            (key != entry.keys.focus_key && key != entry.keys.show_key))
+          << "Key " << GetKeyName(key) << " of view \"" << view->GetName()
+          << "\" is view \"" << entry.view->GetName() << "\"'s";
+    }
   }
   entries_.push_back({.view = view,
                       .placement = std::move(placement),
                       .shown = false,
                       .enabled = true,
+                      .keys = keys,
                       .enabler = std::move(enabler)});
   view->set_ = this;
   view->stamp_ = NextStamp();
@@ -195,6 +205,36 @@ const ViewPlacement& ViewSet::GetPlacement(const View* view) const {
   const int index = FindIndex(view);
   CHECK(index >= 0) << "View is not in this ViewSet";
   return entries_[index].placement;
+}
+
+const ViewKeys& ViewSet::GetKeys(const View* view) const {
+  const int index = FindIndex(view);
+  CHECK(index >= 0) << "View is not in this ViewSet";
+  return entries_[index].keys;
+}
+
+View* ViewSet::FindByFocusKey(uint16_t key) const {
+  if (key == 0) {
+    return nullptr;
+  }
+  for (const Entry& entry : entries_) {
+    if (entry.keys.focus_key == key) {
+      return entry.view;
+    }
+  }
+  return nullptr;
+}
+
+View* ViewSet::FindByShowKey(uint16_t key) const {
+  if (key == 0) {
+    return nullptr;
+  }
+  for (const Entry& entry : entries_) {
+    if (entry.keys.show_key == key) {
+      return entry.view;
+    }
+  }
+  return nullptr;
 }
 
 bool ViewSet::IsShown(const View* view) const {

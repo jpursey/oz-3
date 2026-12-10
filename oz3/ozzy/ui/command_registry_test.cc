@@ -308,57 +308,6 @@ TEST_F(CommandRegistryTest, AlwaysHotKeys) {
   EXPECT_FALSE(registry_.IsAlwaysHotKey(kKeyF5));
 }
 
-TEST_F(CommandRegistryTest, AddedHotKeysRunUntilTheirRegistrationIsDestroyed) {
-  CommandRegistration area =
-      Register("area", "[$area=%ident]", {"area"}, {{kKeyLeft, "left"}});
-  {
-    HotKeyRegistration added = registry_.AddHotKeys(
-        "area", {{kKeyRight, "right"}, {.key = kKeyDown, .always = true}});
-    EXPECT_EQ(Said(registry_.RunHotKey(kKeyLeft)), "area area=[left]");
-    EXPECT_EQ(Said(registry_.RunHotKey(kKeyRight)), "area area=[right]");
-    EXPECT_EQ(Said(registry_.RunHotKey(kKeyDown)), "area area=[]");
-    EXPECT_TRUE(registry_.IsAlwaysHotKey(kKeyDown));
-    EXPECT_EQ(registry_.GetHelp(),
-              "area  Runs area. (Left: area left, Right: area right, Down)");
-
-    // A moved registration keeps them.
-    HotKeyRegistration moved = std::move(added);
-    EXPECT_EQ(Said(registry_.RunHotKey(kKeyRight)), "area area=[right]");
-    added.Reset();
-    EXPECT_EQ(Said(registry_.RunHotKey(kKeyRight)), "area area=[right]");
-  }
-  EXPECT_EQ(registry_.RunHotKey(kKeyRight), std::nullopt);
-  EXPECT_EQ(registry_.RunHotKey(kKeyDown), std::nullopt);
-  EXPECT_EQ(Said(registry_.RunHotKey(kKeyLeft)), "area area=[left]");
-  EXPECT_EQ(registry_.GetHelp(), "area  Runs area. (Left: area left)");
-}
-
-TEST_F(CommandRegistryTest, AddedHotKeysAreTheirCommandsWhileItIsRegistered) {
-  // Added before the command is registered, they are no keys.
-  HotKeyRegistration added =
-      registry_.AddHotKeys("area", {{kKeyRight, "right"}});
-  EXPECT_EQ(registry_.RunHotKey(kKeyRight), std::nullopt);
-  {
-    CommandRegistration area = Register("area", "[$area=%ident]", {"area"});
-    EXPECT_EQ(Said(registry_.RunHotKey(kKeyRight)), "area area=[right]");
-    EXPECT_EQ(registry_.GetHelp(), "area  Runs area. (Right: area right)");
-  }
-  EXPECT_EQ(registry_.RunHotKey(kKeyRight), std::nullopt);
-
-  // A command of that name registered again has them again.
-  CommandRegistration area = Register("area", "[$area=%ident]", {"area"});
-  EXPECT_EQ(Said(registry_.RunHotKey(kKeyRight)), "area area=[right]");
-}
-
-TEST_F(CommandRegistryTest, RemovedHotKeysAreFreeAgain) {
-  CommandRegistration area = Register("area", "[$area=%ident]", {"area"});
-  HotKeyRegistration added = registry_.AddHotKeys("area", {{kKeyRight}});
-  added.Reset();
-  EXPECT_EQ(registry_.RunHotKey(kKeyRight), std::nullopt);
-  CommandRegistration other = Register("other", "", {}, {{kKeyRight}});
-  EXPECT_EQ(Said(registry_.RunHotKey(kKeyRight)), "other");
-}
-
 TEST_F(CommandRegistryTest, DestroyedRegistrationRemovesCommand) {
   CommandRegistration on = Register("on", "");
   CommandRegistration log = Register("log", "", {}, {{CtrlKey('L')}});
@@ -483,39 +432,6 @@ TEST(CommandRegistryDeathTest, CommandCantUnregisterItselfWhileItRuns) {
         (void)registry.Run("self");
       },
       "A command can't unregister itself while it runs");
-}
-
-TEST(CommandRegistryDeathTest, AddedHotKeysAreValidated) {
-  EXPECT_DEATH_IF_SUPPORTED(
-      {
-        CommandRegistry registry;
-        CommandRegistration other =
-            RegisterHandler(registry, "other", CtrlKey('O'), [] {});
-        CommandRegistration self =
-            RegisterHandler(registry, "self", CtrlKey('S'), [] {});
-        HotKeyRegistration keys =
-            registry.AddHotKeys("self", {{kKeyF2}, {CtrlKey('O')}});
-      },
-      "is command \"other\"'s");
-  EXPECT_DEATH_IF_SUPPORTED(
-      {
-        CommandRegistry registry;
-        CommandRegistration self =
-            RegisterHandler(registry, "self", CtrlKey('S'), [] {});
-        HotKeyRegistration keys =
-            registry.AddHotKeys("self", {{kKeyF2}, {kKeyF2, "again"}});
-      },
-      "is listed more than once");
-
-  // Nor may a command take a key added to another, registered or not.
-  EXPECT_DEATH_IF_SUPPORTED(
-      {
-        CommandRegistry registry;
-        HotKeyRegistration keys = registry.AddHotKeys("other", {{kKeyF2}});
-        CommandRegistration self =
-            RegisterHandler(registry, "self", kKeyF2, [] {});
-      },
-      "is command \"other\"'s");
 }
 
 TEST_F(CommandRegistryTest, HelpForEveryCommand) {

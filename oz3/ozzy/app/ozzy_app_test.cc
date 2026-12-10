@@ -1200,7 +1200,9 @@ TEST_F(OzzyAppTest, ViewThatIsNone) {
             "\"machine\" isn't a view. The views are status, log, modules, "
             "code, registers, and memory."
             "> view"
-            "The views are status, log, modules, code, registers, and memory.");
+            "The views are status, log (Ctrl+L, Ctrl+Alt+L), modules (Ctrl+U, "
+            "Ctrl+Alt+U), code (Ctrl+D, Ctrl+Alt+D), registers (Ctrl+R, "
+            "Ctrl+Alt+R), and memory (Ctrl+E, Ctrl+Alt+E).");
 }
 
 TEST_F(OzzyAppTest, AreaShowsAndHidesAnArea) {
@@ -1363,12 +1365,6 @@ TEST_F(OzzyAppTest, HelpShowsTheLog) {
     EXPECT_THAT(log,
                 AllOf(HasSubstr("off "), HasSubstr("insert <drive>"),
                       HasSubstr("help [<command>]"), HasSubstr("(Ctrl+H, F1)"),
-                      HasSubstr("(Ctrl+Alt+L: view log, Ctrl+Alt+U: view "
-                                "modules, Ctrl+Alt+D: view code, Ctrl+Alt+R: "
-                                "view registers, Ctrl+Alt+E: view memory)"),
-                      HasSubstr("(Ctrl+L: focus log, Ctrl+P: focus prompt, "
-                                "Ctrl+U: focus modules, Ctrl+D: focus code, "
-                                "Ctrl+R: focus registers, Ctrl+E: focus"),
                       HasSubstr("(Ctrl+Alt+Left: area left, Ctrl+Alt+Right: "
                                 "area right, Ctrl+Alt+Down: area bottom)"),
                       HasSubstr("(Ctrl+Alt+Up)"), HasSubstr("quit ")));
@@ -2028,6 +2024,56 @@ TEST_F(OzzyAppTest, ViewKeyHidingTheFocusedViewFocusesThePrompt) {
   EXPECT_EQ(GetFrame(2).focus, "prompt");
   EXPECT_THAT(GetShownNames(3), Not(Contains("memory")));
   EXPECT_EQ(GetFrame(3).focus, "registers");
+}
+
+TEST_F(OzzyAppTest, ViewKeysAreNoCommandsHotKeys) {
+  // Each view's keys run, as no command's hot key takes them, while the Ozzy
+  // is stopped (the break mode commands) and while it is off.
+  LoadAtFirstPowerOn(kStateTestBreakThenCall);
+  const std::vector<uint16_t> show_keys = {kLogViewKey, kModulesViewKey,
+                                           kCodeViewKey, kRegistersViewKey,
+                                           kMemoryViewKey};
+  const std::vector<uint16_t> focus_keys = {
+      kLogFocusKey,  kPromptFocusKey,    kModulesFocusKey,
+      kCodeFocusKey, kRegistersFocusKey, kMemoryFocusKey};
+  AddFrame();
+  AddFrame(show_keys);
+  AddFrame(focus_keys);
+  AddLineFromCodeView("off");
+  AddFrame({kPromptFocusKey});
+  AddFrame(show_keys);
+  AddFrame(focus_keys);
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  for (const int frame : {1, 5}) {
+    SCOPED_TRACE(frame);
+
+    // The log is shown, the next three hidden, and the memory view, which
+    // shares the bottom with the log, has its tab selected again.
+    EXPECT_THAT(GetShownNames(frame),
+                ElementsAre("machine", "status", "prompt", "memory"));
+
+    // Each was shown and focused in turn, ending at the memory view.
+    EXPECT_EQ(GetFrame(frame + 1).focus, "memory");
+    EXPECT_THAT(GetShownNames(frame + 1),
+                ElementsAre("machine", "status", "prompt", "modules", "code",
+                            "registers", "memory"));
+  }
+  EXPECT_THAT(GetLogLines(), Not(Contains(HasSubstr("isn't"))));
+}
+
+TEST_F(OzzyAppTest, ViewAndFocusHelpSayEachViewHasKeys) {
+  AddFrame({kPanelKey});
+  AddLine("help view");
+  AddLine("help focus");
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  // The log wraps its lines, so they are read joined.
+  const std::string log = absl::StrJoin(GetLogLines(), "");
+  EXPECT_THAT(log, AllOf(HasSubstr("Each view has a key that shows or hides "
+                                   "it (Ctrl+Alt with a letter), which view "
+                                   "with no name lists."),
+                         HasSubstr("Each view has a key that focuses it (Ctrl "
+                                   "with a letter), which focus with no name "
+                                   "lists.")));
 }
 
 }  // namespace

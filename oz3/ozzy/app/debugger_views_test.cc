@@ -6,9 +6,7 @@
 #include "oz3/ozzy/app/debugger_views.h"
 
 #include <cstdint>
-#include <initializer_list>
 #include <memory>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -43,7 +41,6 @@ namespace {
 
 using ::testing::Each;
 using ::testing::ElementsAre;
-using ::testing::HasSubstr;
 
 // A view the set's focus is on.
 class FocusView final : public View {
@@ -158,42 +155,15 @@ TEST_F(DebuggerViewsTest, ClosedAtFirst) {
   EXPECT_FALSE(commands_.GetHelp("debug").ok());
 }
 
-TEST_F(DebuggerViewsTest, ViewsKeysAreTheFocusAndViewCommandsHotKeys) {
-  {
-    DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
-
-    // They are no keys until the commands are registered.
-    EXPECT_EQ(commands_.RunHotKey(CtrlKey('D')), std::nullopt);
-    std::vector<std::string> ran;
-    std::vector<CommandRegistration> registrations;
-    for (const std::string_view name : {"focus", "view"}) {
-      registrations.push_back(commands_.Register(std::make_unique<CommandDef>(
-          CommandDef{.name = std::string(name),
-                     .args = "[$view=%ident]",
-                     .run = [&ran, name](const CommandArgs& args)
-                         -> absl::StatusOr<std::string> {
-                       ran.push_back(
-                           absl::StrCat(name, " ", args.GetString("view")));
-                       return std::string();
-                     }})));
-    }
-    for (const uint16_t key : std::initializer_list<uint16_t>{
-             CtrlKey('U'), CtrlKey('D') | kKeyAlt, CtrlKey('R'),
-             CtrlKey('E') | kKeyAlt}) {
-      EXPECT_TRUE(commands_.RunHotKey(key).has_value());
-    }
-    EXPECT_THAT(ran, ElementsAre("focus modules", "view code",
-                                 "focus registers", "view memory"));
-    EXPECT_THAT(*commands_.GetHelp("focus"),
-                HasSubstr("Hot keys: Ctrl+U: focus modules, Ctrl+D: focus "
-                          "code, Ctrl+R: focus registers, Ctrl+E: focus "
-                          "memory"));
-    EXPECT_THAT(*commands_.GetHelp("view"),
-                HasSubstr("Hot keys: Ctrl+Alt+U: view modules, Ctrl+Alt+D: "
-                          "view code, Ctrl+Alt+R: view registers, "
-                          "Ctrl+Alt+E: view memory"));
+TEST_F(DebuggerViewsTest, ViewsHaveTheirKeys) {
+  DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
+  for (const auto& [view, letter] :
+       {std::pair{GetModules(), 'U'}, std::pair{GetCode(), 'D'},
+        std::pair{GetRegisters(), 'R'}, std::pair{GetMemory(), 'E'}}) {
+    SCOPED_TRACE(view->GetName());
+    EXPECT_EQ(views_.FindByFocusKey(CtrlKey(letter)), view);
+    EXPECT_EQ(views_.FindByShowKey(CtrlKey(letter) | kKeyAlt), view);
   }
-  EXPECT_EQ(commands_.RunHotKey(CtrlKey('D')), std::nullopt);
 }
 
 TEST_F(DebuggerViewsTest, EnablingAViewOpensTheGroup) {
