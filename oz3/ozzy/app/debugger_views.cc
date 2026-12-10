@@ -24,7 +24,12 @@ constexpr char kDebugTab[] = "Debug";
 DebuggerViews::DebuggerViews(ViewSet* views, CommandRegistry* commands,
                              const Debugger* debugger,
                              SourceFiles* source_files)
-    : views_(views), code_view_(&target_, debugger, source_files) {
+    : views_(views),
+      code_view_(&target_, debugger, source_files),
+      modules_view_(&target_, debugger, source_files,
+                    std::bind_front(&DebuggerViews::ShowFile, this),
+                    std::bind_front(&DebuggerViews::ShowModuleStart, this)) {
+  AddView(&modules_view_, {.area = ViewArea::kLeft, .tab = "Modules"});
   AddView(&code_view_,
           {.area = ViewArea::kRight, .tab = kDebugTab, .order = 0});
   AddView(&registers_view_,
@@ -104,6 +109,31 @@ void DebuggerViews::ShowCode(DebugAddress address) {
   code_view_.ShowAddress(address);
   SetOpen(true);
   views_->Reveal(&code_view_);
+}
+
+void DebuggerViews::ShowFile(int module, int file) {
+  // It opens nothing, as Enter in the modules view, which takes keys only
+  // while the group is open, calls it. A file the module doesn't have, or that
+  // doesn't read, shows nothing.
+  if (open_ && code_view_.ShowFile(module, file, 0)) {
+    views_->Reveal(&code_view_);
+    FocusCodeView();
+  }
+}
+
+void DebuggerViews::ShowModuleStart(DebugAddress address) {
+  // As ShowFile, it opens nothing, as only the open modules view calls it.
+  if (!open_) {
+    return;
+  }
+  ShowCode(address);
+  FocusCodeView();
+}
+
+void DebuggerViews::FocusCodeView() {
+  if (views_->IsDrawn(&code_view_)) {
+    views_->SetFocus(&code_view_);
+  }
 }
 
 absl::StatusOr<DebugLocation> DebuggerViews::GetSelectedCode() const {

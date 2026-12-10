@@ -18,6 +18,7 @@
 #include "oz3/ozzy/app/code_view.h"
 #include "oz3/ozzy/app/debug_target.h"
 #include "oz3/ozzy/app/memory_view.h"
+#include "oz3/ozzy/app/modules_view.h"
 #include "oz3/ozzy/app/registers_view.h"
 #include "oz3/ozzy/ui/command_registry.h"
 #include "oz3/ozzy/ui/view.h"
@@ -30,9 +31,9 @@ namespace oz3 {
 // DebugTarget, which only this changes, from the stops it is given.
 class DebuggerViews final {
  public:
-  // Adds the views to `views`, and `debug` to `commands`. The code view reads
-  // the modules and breakpoints of `debugger`, the host's, and the source
-  // lines of `source_files`, which may be null. Each must outlive this.
+  // Adds the views to `views`, and `debug` to `commands`. The modules and code
+  // views read the modules and breakpoints of `debugger`, the host's, and the
+  // source lines of `source_files`, which may be null. Each must outlive this.
   DebuggerViews(ViewSet* views, CommandRegistry* commands,
                 const Debugger* debugger, SourceFiles* source_files);
   DebuggerViews(const DebuggerViews&) = delete;
@@ -80,6 +81,11 @@ class DebuggerViews final {
   // stop.
   void ShowCode(DebugAddress address);
 
+  // Shows the start of file `file` of module `module`'s map in the code view,
+  // with the view and its tab, and gives it focus, as Enter in the modules
+  // view does, while the group is open.
+  void ShowFile(int module, int file);
+
   // Returns the code view's selected line as a location (see
   // CodeView::GetSelectedLocation), for the breakpoint commands given none.
   // Returns an error for the user if the group is closed, or the view has no
@@ -93,9 +99,17 @@ class DebuggerViews final {
   // The handler of `debug`.
   absl::StatusOr<std::string> RunDebug(const CommandArgs& args);
 
+  // Shows a module's start at `address` as ShowCode does, and gives the code
+  // view focus, as Enter in the modules view does, while the group is open.
+  void ShowModuleStart(DebugAddress address);
+
+  // Gives the code view focus, if it is drawn.
+  void FocusCodeView();
+
   ViewSet* const views_;
   DebugTarget target_;
   CodeView code_view_;
+  ModulesView modules_view_;
   RegistersView registers_view_{&target_};
   MemoryView memory_view_{&target_};
   bool open_ = false;

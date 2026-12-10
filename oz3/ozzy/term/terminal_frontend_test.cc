@@ -27,6 +27,7 @@
 #include "oz3/ozzy/app/frontend_keys.h"
 #include "oz3/ozzy/app/log_view.h"
 #include "oz3/ozzy/app/machine_view.h"
+#include "oz3/ozzy/app/modules_view.h"
 #include "oz3/ozzy/app/ozzy_host.h"
 #include "oz3/ozzy/app/prompt_view.h"
 #include "oz3/ozzy/app/registers_view.h"
@@ -420,23 +421,27 @@ class TerminalFrontendDebuggerTest : public TerminalFrontendPanelTest {
 TEST_F(TerminalFrontendDebuggerTest, RoomTheScreenDoesntNeedGoesBesideIt) {
   // The registers view gets the columns it prefers, more than a quarter, and
   // the log the rows it prefers, a third of those offered, as the machine view
-  // needs only the screen's 80 by 24.
+  // needs only the screen's 80 by 24, beside the modules view on the left.
   StopOzzy();
   const ConsoleSize size = {.columns = 188, .rows = 48};
   const ConsoleViewPlace registers = GetPlace("registers", size);
   EXPECT_EQ(registers.size.columns, RegistersView::kPreferredColumns);
+  EXPECT_EQ(GetPlace("modules", size).size.columns,
+            ModulesView::kPreferredColumns);
   const ConsoleViewPlace machine = GetPlace(machine_.GetName(), size);
   EXPECT_EQ(machine.size,
-            (TextSize{.columns = 188 - 3 - RegistersView::kPreferredColumns,
+            (TextSize{.columns = 188 - 4 - RegistersView::kPreferredColumns -
+                                 ModulesView::kPreferredColumns,
                       .rows = 29}));
   EXPECT_EQ(GetPlace(log_.GetName(), size).size.rows, 14);
 }
 
 TEST_F(TerminalFrontendDebuggerTest, NarrowConsoleKeepsTheQuarter) {
-  // With only the screen's columns left past the registers view's quarter and
-  // the frame's three lines (110 - 27 - 3 is 80), the view keeps its quarter.
+  // With only the screen's columns left past the registers view's quarter, the
+  // modules view, and the frame's four lines (144 - 36 - 24 - 4 is 80), the
+  // view keeps its quarter.
   StopOzzy();
-  const int columns = 110;
+  const int columns = 144;
   const ConsoleSize size = {.columns = columns, .rows = 48};
   EXPECT_EQ(GetPlace("registers", size).size.columns, columns / 4);
   EXPECT_EQ(GetPlace(machine_.GetName(), size).size.columns,
