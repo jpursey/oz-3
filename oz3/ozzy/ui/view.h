@@ -50,8 +50,9 @@ constexpr bool IsTabbedArea(ViewArea area) {
 // have tabs, so a view in another area has none (an empty tab), and no title.
 // The tabs are in the order of their lowest views, as views are.
 //
-// A frontend shows a view's title above it where its tab has a view above it.
-// The tab's first view is under the tab's name, so its title isn't shown.
+// A frontend shows a view's title above it where its tab has a view above it,
+// as in the left and right. The tab's first view is under the tab's name, and
+// the bottom's views are side by side, so their titles aren't shown.
 struct ViewPlacement {
   bool operator==(const ViewPlacement&) const = default;
 
