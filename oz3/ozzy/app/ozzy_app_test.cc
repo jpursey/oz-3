@@ -1647,6 +1647,7 @@ TEST_F(OzzyAppTest, RegistersFollowTheStepsAndTheCurrentCore) {
 
 TEST_F(OzzyAppTest, FocusPassesOverTheMachineWhileStopped) {
   LoadAtFirstPowerOn(kStateTestBreakThenCall);
+
   // Shows the log, with the panel closed, so the stop gives the code view
   // focus.
   AddFrame({kPanelKey, kLogKey, kPanelKey});

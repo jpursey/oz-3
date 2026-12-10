@@ -255,6 +255,7 @@ void Panel::OpenForStop(View* view) {
   if (!ozzy_had_keys) {
     return;
   }
+
   // The view is a tool view, in a tab, which the view set always gives keys.
   if (views_.IsDrawn(view)) {
     views_.SetFocus(view);
