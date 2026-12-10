@@ -33,6 +33,7 @@ using ::testing::Each;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::StartsWith;
 using ::testing::UnorderedElementsAreArray;
 
 // The time of an update, at about 60 frames a second.
@@ -637,6 +638,29 @@ TEST_F(BreakStateTest, MemoryIsFaintAndItsKeysDoNothingWhileTheOzzyRuns) {
   panel_.HandleKeys({.typed = {kKeyF6}});
   EXPECT_EQ(GetFocus(), "memory");
   EXPECT_EQ(views->GetSelectedTab(ViewArea::kBottom), "Memory");
+}
+
+TEST_F(BreakStateTest, CtrlPageKeysMoveTheMemoryToPageBoundaries) {
+  CreateStates();
+  StopAtFirstBreak();
+  Run("mem 0:1123");
+  ViewSet* const views = panel_.GetViews();
+  const View* const memory = FindDrawnView("memory");
+  ASSERT_NE(memory, nullptr);
+  panel_.HandleKeys({.typed = {kKeyF6}});
+  panel_.HandleKeys({.typed = {kKeyF6}});
+  ASSERT_EQ(GetFocus(), "memory");
+
+  // The panel gives the keys to the view, which shows the address.
+  panel_.HandleKeys({.typed = {kKeyPageDown | kKeyCtrl}});
+  views->Update();
+  EXPECT_THAT(GetRowText(memory->GetText({.columns = 6, .rows = 1}), 0),
+              StartsWith("0:2000"));
+  panel_.HandleKeys({.typed = {kKeyPageUp | kKeyCtrl}});
+  views->Update();
+  EXPECT_THAT(GetRowText(memory->GetText({.columns = 6, .rows = 1}), 0),
+              StartsWith("0:1000"));
+  EXPECT_EQ(GetFocus(), "memory");
 }
 
 TEST_F(BreakStateTest, MemorySaysThereIsNoStopAfterARestart) {
