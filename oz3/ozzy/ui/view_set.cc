@@ -5,10 +5,14 @@
 
 #include "oz3/ozzy/ui/view_set.h"
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -61,6 +65,10 @@ void ValidatePlacement(const View& view, const ViewPlacement& placement) {
       << "View \"" << view.GetName()
       << "\" has a title in an area without tabs";
 }
+
+// The number of areas, for an array indexed by ViewArea, whose last is
+// kFloating.
+constexpr int kAreaCount = static_cast<int>(ViewArea::kFloating) + 1;
 
 // Returns whether `view`, placed in `area`, is given keys while it has focus:
 // it is in a tabbed area, or takes keys now.
@@ -258,7 +266,7 @@ bool ViewSet::IsAvailable(const Entry& entry) {
   return entry.shown && entry.enabled;
 }
 
-bool ViewSet::IsDrawn(const Entry& entry) const {
+bool ViewSet::IsDrawnInAnyTab(const Entry& entry) const {
   if (!IsAvailable(entry)) {
     return false;
   }
@@ -269,12 +277,22 @@ bool ViewSet::IsDrawn(const Entry& entry) const {
     return false;
   }
   const ViewArea area = entry.placement.area;
-  return !IsTabbedArea(area) || (tabbed_areas_[GetTabbedIndex(area)].shown &&
-                                 entry.placement.tab == GetSelectedTab(area));
+  return !IsTabbedArea(area) || tabbed_areas_[GetTabbedIndex(area)].shown;
 }
 
-bool ViewSet::IsFocusable(const Entry& entry) const {
-  return IsDrawn(entry) && !entry.view->IsModal() &&
+bool ViewSet::IsInSelectedTab(const Entry& entry) const {
+  const ViewArea area = entry.placement.area;
+  return !IsTabbedArea(area) || entry.view->IsModal() ||
+         entry.placement.tab == GetSelectedTab(area);
+}
+
+bool ViewSet::IsDrawn(const Entry& entry) const {
+  return IsDrawnInAnyTab(entry) && IsInSelectedTab(entry);
+}
+
+bool ViewSet::IsFocusable(const Entry& entry, bool any_tab) const {
+  return IsDrawnInAnyTab(entry) && (any_tab || IsInSelectedTab(entry)) &&
+         !entry.view->IsModal() &&
          IsGivenKeys(*entry.view, entry.placement.area);
 }
 
@@ -317,7 +335,10 @@ void ViewSet::UpdateFocus() {
   // A view no longer drawn gives focus to another in its area, if it can.
   if (focus != nullptr && !IsDrawn(focus)) {
     View* next = FindFocusIn(entries_[FindIndex(focus)].placement.area);
-    focus = next != nullptr ? next : FindNextFocus(focus, /*backward=*/false);
+    if (next == nullptr) {
+      next = FindNextFocus(focus, /*backward=*/false, /*any_tab=*/false);
+    }
+    focus = next;
   }
   ChangeFocus(focus);
 }
@@ -326,7 +347,8 @@ View* ViewSet::FindFocusIn(ViewArea area) const {
   View* found = nullptr;
   int found_order = 0;
   for (const Entry& entry : entries_) {
-    if (entry.placement.area != area || !IsFocusable(entry)) {
+    if (entry.placement.area != area ||
+        !IsFocusable(entry, /*any_tab=*/false)) {
       continue;
     }
     if (found == nullptr || entry.placement.order < found_order) {
@@ -386,24 +408,87 @@ void ViewSet::FocusNext(bool backward) {
   if (focus_ != nullptr && focus_->IsModal()) {
     return;
   }
-  View* next = FindNextFocus(focus_, backward);
-  if (next != nullptr) {
-    ChangeFocus(next);
+  View* const next = FindNextFocus(focus_, backward, /*any_tab=*/true);
+  if (next == nullptr) {
+    return;
   }
+
+  // Its tab is selected first, so it is drawn once it has focus, without
+  // SelectTab, which would first move focus within the area from a focused
+  // view in the tab it leaves.
+  const ViewPlacement& placement = entries_[FindIndex(next)].placement;
+  if (IsTabbedArea(placement.area)) {
+    SetSelectedTab(placement.area, placement.tab);
+  }
+  ChangeFocus(next);
 }
 
-View* ViewSet::FindNextFocus(const View* from, bool backward) const {
+std::vector<int> ViewSet::GetFocusOrder() const {
+  const int count = static_cast<int>(entries_.size());
+
+  // Each area is ranked by its first view, and each tab by its order among
+  // its area's tabs, or after them if it has no shown, enabled view.
+  std::array<int, kAreaCount> area_ranks;
+  area_ranks.fill(count);
+  for (int index = 0; index < count; ++index) {
+    int& rank = area_ranks[static_cast<int>(entries_[index].placement.area)];
+    rank = std::min(rank, index);
+  }
+  std::array<std::vector<std::string_view>,
+             std::tuple_size_v<decltype(tabbed_areas_)>>
+      area_tabs;
+  for (ViewArea area : {ViewArea::kLeft, ViewArea::kRight, ViewArea::kBottom}) {
+    if (area_ranks[static_cast<int>(area)] < count) {
+      area_tabs[GetTabbedIndex(area)] = GetTabs(area);
+    }
+  }
+
+  struct Key {
+    int area_rank;
+    int tab_rank;
+    int order;
+  };
+  std::vector<Key> keys;
+  keys.reserve(count);
+  for (const Entry& entry : entries_) {
+    const ViewPlacement& placement = entry.placement;
+    int tab_rank = 0;
+    if (IsTabbedArea(placement.area)) {
+      const std::vector<std::string_view>& tabs =
+          area_tabs[GetTabbedIndex(placement.area)];
+      tab_rank =
+          static_cast<int>(absl::c_find(tabs, placement.tab) - tabs.begin());
+    }
+    keys.push_back({.area_rank = area_ranks[static_cast<int>(placement.area)],
+                    .tab_rank = tab_rank,
+                    .order = placement.order});
+  }
+
+  // Views of the same rank and order stay in the order they were added.
+  std::vector<int> order(count);
+  std::iota(order.begin(), order.end(), 0);
+  absl::c_stable_sort(order, [&keys](int a, int b) {
+    return std::tie(keys[a].area_rank, keys[a].tab_rank, keys[a].order) <
+           std::tie(keys[b].area_rank, keys[b].tab_rank, keys[b].order);
+  });
+  return order;
+}
+
+View* ViewSet::FindNextFocus(const View* from, bool backward,
+                             bool any_tab) const {
   // Start just outside the views, so the first one looked at is the first (or
   // last, backward), when `from` isn't in the set.
-  const int count = static_cast<int>(entries_.size());
-  int index = FindIndex(from);
-  if (index < 0) {
-    index = (backward ? count : -1);
+  const std::vector<int> order = GetFocusOrder();
+  const int count = static_cast<int>(order.size());
+  int position =
+      static_cast<int>(absl::c_find(order, FindIndex(from)) - order.begin());
+  if (position == count) {
+    position = (backward ? count : -1);
   }
   for (int i = 1; i <= count; ++i) {
-    const int next = index + (backward ? -i : i);
-    const Entry& entry = entries_[(next + count) % count];
-    if (entry.view != from && IsFocusable(entry)) {
+    const int next = position + (backward ? -i : i);
+    const Entry& entry = entries_[order[(next + count) % count]];
+    if (entry.view != from && IsFocusable(entry, any_tab)) {
       return entry.view;
     }
   }
@@ -503,24 +588,19 @@ std::vector<std::string_view> ViewSet::GetTabs(ViewArea area) const {
 }
 
 void ViewSet::SelectTab(ViewArea area, std::string_view tab) {
+  if (SetSelectedTab(area, tab)) {
+    UpdateFocus();
+  }
+}
+
+bool ViewSet::SetSelectedTab(ViewArea area, std::string_view tab) {
   TabbedArea& tabbed = tabbed_areas_[GetTabbedIndex(area)];
   if (tabbed.selected_tab == tab) {
-    return;
+    return false;
   }
   tabbed.selected_tab = std::string(tab);
   NextStamp();
-  UpdateFocus();
-}
-
-void ViewSet::SelectNextTab(ViewArea area, bool backward) {
-  const std::vector<std::string_view> tabs = GetTabs(area);
-  if (tabs.empty()) {
-    return;
-  }
-  const int count = static_cast<int>(tabs.size());
-  const int index =
-      static_cast<int>(absl::c_find(tabs, GetSelectedTab(area)) - tabs.begin());
-  SelectTab(area, tabs[(index + (backward ? count - 1 : 1)) % count]);
+  return true;
 }
 
 std::string_view ViewSet::GetSelectedTab(ViewArea area) const {

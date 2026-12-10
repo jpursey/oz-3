@@ -49,8 +49,6 @@ constexpr uint16_t kLeftAreaKey = kKeyLeft | kKeyCtrl | kKeyAlt;
 constexpr uint16_t kRightAreaKey = kKeyRight | kKeyCtrl | kKeyAlt;
 constexpr uint16_t kBottomAreaKey = kKeyDown | kKeyCtrl | kKeyAlt;
 constexpr uint16_t kLayoutKey = kKeyUp | kKeyCtrl | kKeyAlt;
-constexpr uint16_t kPreviousTabKey = kKeyPageUp | kKeyCtrl;
-constexpr uint16_t kNextTabKey = kKeyPageDown | kKeyCtrl;
 
 // A key no view or command of the panel takes.
 constexpr uint16_t kPlainKey = 'x';
@@ -438,30 +436,56 @@ TEST_F(PanelTest, FocusKeysMoveFocusWhileOpen) {
   EXPECT_THAT(main_view_.keys, IsEmpty());
 }
 
-TEST_F(PanelTest, TabKeysSelectTabsOfTheFocusedArea) {
-  FakeView first("first");
-  FakeView second("second");
+TEST_F(PanelTest, FocusKeysVisitTheViewsOfEveryTab) {
+  // A view in a tab beside the log's, as the debugger's memory view is.
+  KeyView memory("memory");
   ViewSet* const views = panel_.GetViews();
-  ViewRegistration first_registration =
-      views->Add(&first, {.area = ViewArea::kRight, .tab = "First"});
-  ViewRegistration second_registration =
-      views->Add(&second, {.area = ViewArea::kRight, .tab = "Second"});
-  views->SetShown(&first, true);
-  views->SetShown(&second, true);
-  views->SetAreaShown(ViewArea::kRight, true);
+  ViewRegistration registration =
+      views->Add(&memory, {.area = ViewArea::kBottom, .tab = "Memory"});
+  views->SetShown(&memory, true);
   panel_.SetOpen(true);
-  views->SetFocus(&first);
+  Press({kLogViewKey});
+  views->SelectTab(ViewArea::kBottom, "Log");
+  views->SetFocus(panel_.GetLog());
+  ASSERT_FALSE(IsDrawn("memory"));
 
-  Press({kNextTabKey});
-  EXPECT_EQ(views->GetSelectedTab(ViewArea::kRight), "Second");
-  Press({kPreviousTabKey});
-  EXPECT_EQ(views->GetSelectedTab(ViewArea::kRight), "First");
+  // F6 from the log reaches the memory view, showing its tab, which stays
+  // selected as focus moves on, and Shift+F6 goes back.
+  Press({kKeyF6});
+  EXPECT_EQ(GetFocusName(), "memory");
+  EXPECT_EQ(views->GetSelectedTab(ViewArea::kBottom), "Memory");
+  EXPECT_TRUE(IsDrawn("memory"));
+  EXPECT_FALSE(IsDrawn("log"));
+  Press({kKeyF6});
+  EXPECT_EQ(GetFocusName(), "prompt");
+  EXPECT_TRUE(IsDrawn("memory"));
+  Press({kKeyF6 | kKeyShift});
+  EXPECT_EQ(GetFocusName(), "memory");
+  Press({kKeyF6 | kKeyShift});
+  EXPECT_EQ(GetFocusName(), "log");
+  EXPECT_EQ(views->GetSelectedTab(ViewArea::kBottom), "Log");
+  EXPECT_TRUE(IsDrawn("log"));
+  EXPECT_FALSE(IsDrawn("memory"));
+  EXPECT_THAT(memory.keys, IsEmpty());
+}
 
-  // Where the focused area has no tabs, the keys go to the focused view.
-  views->SetFocus(&main_view_);
-  Press({kNextTabKey});
-  EXPECT_EQ(views->GetSelectedTab(ViewArea::kRight), "First");
-  EXPECT_THAT(main_view_.keys, ElementsAre(kNextTabKey));
+TEST_F(PanelTest, CtrlPageUpAndPageDownGoToTheFocusedView) {
+  KeyView memory("memory");
+  ViewSet* const views = panel_.GetViews();
+  ViewRegistration registration =
+      views->Add(&memory, {.area = ViewArea::kBottom, .tab = "Memory"});
+  views->SetShown(&memory, true);
+  panel_.SetOpen(true);
+  Press({kLogViewKey});
+  views->SelectTab(ViewArea::kBottom, "Memory");
+  views->SetFocus(&memory);
+
+  // The keys select no tab: the focused view is given them.
+  Press({kKeyPageUp | kKeyCtrl, kKeyPageDown | kKeyCtrl});
+  EXPECT_EQ(views->GetSelectedTab(ViewArea::kBottom), "Memory");
+  EXPECT_EQ(GetFocusName(), "memory");
+  EXPECT_THAT(memory.keys,
+              ElementsAre(kKeyPageUp | kKeyCtrl, kKeyPageDown | kKeyCtrl));
 }
 
 TEST_F(PanelTest, KeysGoToTheFocusedViewWhileOpen) {

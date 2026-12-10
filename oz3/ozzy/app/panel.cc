@@ -28,14 +28,9 @@ namespace oz3 {
 namespace {
 
 // The panel's hot keys of its own, which move focus to the next or previous
-// shown view that takes keys.
+// view that may have focus, selecting its tab (see ViewSet::FocusNext).
 constexpr uint16_t kFocusNextKey = kKeyF6;
 constexpr uint16_t kFocusPreviousKey = kKeyF6 | kKeyShift;
-
-// The panel's hot keys of its own, which select the previous or next tab of
-// the area that has focus.
-constexpr uint16_t kPreviousTabKey = kKeyPageUp | kKeyCtrl;
-constexpr uint16_t kNextTabKey = kKeyPageDown | kKeyCtrl;
 
 // The keys of the panel's own views (see ViewKeys).
 constexpr uint16_t kLogFocusKey = CtrlKey('L');
@@ -202,7 +197,7 @@ bool Panel::MainViewHasKeys() const {
 
 bool Panel::RunHotKey(uint16_t key) {
   // While the main view has the keys, only a command's hot key marked always
-  // is the panel's, not those that move focus or select tabs.
+  // is the panel's, not those that move focus.
   const bool main_view_has_keys = MainViewHasKeys();
   if (main_view_has_keys && !commands_.IsAlwaysHotKey(key)) {
     return false;
@@ -214,13 +209,6 @@ bool Panel::RunHotKey(uint16_t key) {
   if (key == kFocusNextKey || key == kFocusPreviousKey) {
     views_.FocusNext(/*backward=*/key == kFocusPreviousKey);
     return true;
-  }
-  if (key == kNextTabKey || key == kPreviousTabKey) {
-    const std::optional<ViewArea> area = views_.GetFocusArea();
-    if (area.has_value() && IsTabbedArea(*area)) {
-      views_.SelectNextTab(*area, /*backward=*/key == kPreviousTabKey);
-      return true;
-    }
   }
   std::optional<absl::StatusOr<std::string>> result = commands_.RunHotKey(key);
   if (result.has_value()) {
@@ -350,10 +338,9 @@ void Panel::RegisterCommands() {
        .usage = "help [<command>]",
        .summary = "Lists the commands, or describes one.",
        .description =
-           "Ctrl+Alt+P closes the panel, F6 and Shift+F6 move focus between "
-           "the machine and the views, and Ctrl+PageUp and "
-           "Ctrl+PageDown select the previous and next tab of the area that "
-           "has focus.",
+           "Ctrl+Alt+P closes the panel, and F6 and Shift+F6 move focus to "
+           "the next and previous view, in every tab, always in the same "
+           "order, showing the tab of the view they move to.",
        .hot_keys = {{kHelpKey}, {kKeyF1}},
        .run = std::bind_front(&Panel::RunHelp, this)});
   AddCommand({.name = "quit",
