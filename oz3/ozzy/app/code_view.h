@@ -13,6 +13,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/status/statusor.h"
 #include "absl/types/span.h"
 #include "oz3/debugger/debug_files.h"
 #include "oz3/debugger/debug_location.h"
@@ -66,9 +67,24 @@ class CodeView final : public View {
   // does.
   bool ShowFile(int module, int file, int line);
 
+  // Returns the selected line as a location, as relative as the view can write
+  // it, with its module's name: the source line where it shows source (its file
+  // named by its name, or by its whole path where another file of the module
+  // has that name), and in disassembly, the address relative to its module as
+  // GetRelativeLocation gives it: the nearest label and an offset, or its
+  // segment and offset. It is the address where no module holds it, or that
+  // location is in other places too. Returns the error for the user if the view
+  // shows nothing, or no code is at or after the selected source line in its
+  // file.
+  absl::StatusOr<DebugLocation> GetSelectedLocation() const;
+
   // Reads the target, the modules, and the breakpoints, a change only if what
   // the view shows differs.
   void Update() override;
+
+  // Moves through the code shown. A key with nothing to act on, as with nothing
+  // shown, does nothing, and returns false.
+  bool HandleKey(uint16_t key) override;
 
   // kPreferredColumns wide, and as tall as it can be, within `max`.
   TextSize GetPreferredTextSize(TextSize max) const override;
@@ -99,6 +115,7 @@ class CodeView final : public View {
   // when one of these changes, or at the next stop.
   struct DisassemblyRead {
     DebugAddress selected;
+    DebugAddress top;
     int rows = 0;
     int core = 0;
 
@@ -162,9 +179,41 @@ class CodeView final : public View {
   // Returns the current core's next instruction, if the target is stopped.
   std::optional<DebugAddress> ReadNextAddress() const;
 
-  // Returns the first line to show in `rows` rows, which puts the selected
-  // one a third of the way down.
+  // Returns the first line to show in `rows` rows: the top kept while the
+  // selected line is in view, and otherwise the selected one a third of the way
+  // down.
   int GetTopLine(int rows) const;
+
+  // Returns whether the code shown moves, showing code with no source as
+  // disassembly at a stop first: source always, and disassembly at a stop.
+  bool ReadyToMove();
+
+  // Moves the selected line by `lines`, back if negative, and the top line with
+  // it by `scroll`, in `rows` rows. Disassembly moves only at a stop.
+  void MoveSource(int lines, int scroll, int rows);
+  void MoveDisassembly(int lines, int scroll, int rows);
+
+  // Goes to the start or end of the file or, in disassembly, of the segment.
+  void GoToEnd(bool end);
+
+  // Goes to the previous or next source file of the module that reads. Returns
+  // whether it did.
+  bool GoToFile(bool next);
+
+  // Switches between the source and the disassembly at the selected line.
+  // Returns whether it did.
+  bool SwitchMode();
+
+  // Returns the address of the first code at or after the selected source line
+  // in its file, or nullopt if there is none.
+  std::optional<DebugAddress> FindLineAddress() const;
+
+  // Returns whether `location` is in one place, `address`.
+  bool ResolvesTo(const DebugLocation& location, DebugAddress address) const;
+
+  // Returns the address `count` instructions after `address`, or before it if
+  // negative, which needs a stop.
+  DebugAddress StepAddress(DebugAddress address, int count) const;
 
   // Returns the address of the instruction before the one at `address`: the
   // start of the statement that wrote the word before it, or that word.
@@ -189,21 +238,23 @@ class CodeView final : public View {
   // In source, the module's id, its name, and its map as it was when the file
   // was shown, which is kept so the view stays valid if the module is removed
   // or given another map, until Update reads it. Then the file, the selected
-  // line, and the code each line wrote (Debugger::GetLineRanges), with the
-  // modules stamp it was read at, as it is read again only when the modules
+  // and top lines, and the code each line wrote (Debugger::GetLineRanges), with
+  // the modules stamp it was read at, as it is read again only when the modules
   // change, or another file is shown.
   int module_ = -1;
   std::string module_name_;
   std::shared_ptr<const ProgramMap> map_;
   int file_ = -1;
   int selected_line_ = 0;
+  int top_line_ = 0;
   DebugFileCode line_code_;
   int64_t line_code_stamp_ = -1;
 
   // In disassembly, or without source, the address shown. In disassembly, the
   // top instruction too, and the instructions last read, at a stop, which are
-  // faint while the Ozzy runs. The top keeps the selected one in view, a third
-  // of the way down when it moves out.
+  // faint while the Ozzy runs. The top keeps the selected one in view: a third
+  // of the way down when it is shown out of view, and at the top or the bottom
+  // when a key moves it out.
   DebugAddress selected_address_;
   DebugAddress top_address_;
   std::vector<DebugInstruction> instructions_;

@@ -1772,6 +1772,41 @@ Depends on: CL27, CL35.
   when its module gets a map, and when its file reads; no source while the
   Ozzy runs, following the modules.
 
+### CL29 [x] ozzy/app: The code view's keys
+
+Depends on: CL28, CL35.
+
+- The code view's keys: Up and Down, Page Up and Page Down, Ctrl+Home and
+  Ctrl+End, Home, Ctrl+Left and Ctrl+Right, and Tab. Source moves whether or not
+  the Ozzy is stopped; disassembly moves only at a stop, and Home and switching
+  to disassembly need one. Code with no source is disassembled at a stop to move
+  through, stepping forward by the instructions' sizes alone
+  (`Debugger::StepInstructions`, CL35), so a key disassembles only the page it
+  shows. Focus finds it in the same place whatever the Ozzy is doing, as it is
+  in a tab (CL36), and a key with nothing to act on (nothing shown, disassembly
+  or Home while the Ozzy runs, Tab with nothing to switch to) does nothing.
+- `GetSelectedLocation`: the selected line as a location, for `bp toggle` and
+  `bp switch` (CL17), as relative as the view can write it, with its module's
+  name: the source line (its file named by its name, or by its whole path where
+  another file of the module has that name), in disassembly the address relative
+  to its module as `GetRelativeLocation` (CL35) gives it, the nearest label and
+  an offset or its segment and offset, or the address, which it also is where no
+  module holds it, its module's name isn't printable, or a relative location is
+  in other places too. A source line with no code at or after it in its file is
+  no location.
+
+**Verify**
+- Standard checks.
+- Unit tests, with `view_testing.h`: scrolling through source and disassembly,
+  by lines, pages, and to the start and end; Home; moving between a module's
+  files, and none past the first or last; switching to disassembly and back; the
+  keys while the Ozzy runs, before a stop and after one, and none off; a key
+  that does nothing leaving code with no source; a line shown out of view of a
+  page's top, and another then shown in view of it, a third of the way down; the
+  selected location at a source line, a label, a segment offset, and an address,
+  in several places, and in a module whose name isn't printable, and of a file
+  named by its whole path where another file has its name.
+
 ### CL13 [ ] ozzy/app, manual: The code view
 
 Depends on: CL12, CL16, CL20.
