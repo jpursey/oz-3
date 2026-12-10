@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/functional/any_invocable.h"
 #include "absl/log/check.h"
 #include "oz3/ozzy/ui/keys.h"
 #include "oz3/ozzy/ui/view.h"
@@ -52,10 +53,13 @@ void ViewRegistration::Reset() {
 
 namespace {
 
-// Validates that only a view in a tabbed area has a tab.
+// Validates that only a view in a tabbed area has a tab or a title.
 void ValidatePlacement(const View& view, const ViewPlacement& placement) {
   CHECK(IsTabbedArea(placement.area) || placement.tab.empty())
       << "View \"" << view.GetName() << "\" has a tab in an area without tabs";
+  CHECK(IsTabbedArea(placement.area) || placement.title.empty())
+      << "View \"" << view.GetName()
+      << "\" has a title in an area without tabs";
 }
 
 // Returns whether `view`, placed in `area`, is given keys while it has focus:
@@ -70,20 +74,32 @@ ViewSet::~ViewSet() {
   CHECK(entries_.empty()) << "ViewSet destroyed with views still registered";
 }
 
-ViewRegistration ViewSet::Add(View* view, ViewPlacement placement) {
+ViewRegistration ViewSet::Add(View* view, ViewPlacement placement,
+                              ViewKeys keys,
+                              absl::AnyInvocable<void()> enabler) {
   CHECK(!updating_) << "Views can't be added during ViewSet::Update";
   CHECK(view != nullptr);
   ValidatePlacement(*view, placement);
   CHECK(view->set_ == nullptr)
       << "View \"" << view->GetName() << "\" is already in a ViewSet";
+  CHECK(keys.focus_key == 0 || keys.focus_key != keys.show_key)
+      << "View \"" << view->GetName() << "\" has one key for both";
   for (const Entry& entry : entries_) {
     CHECK(entry.view->GetName() != view->GetName())
         << "ViewSet already has a view named \"" << view->GetName() << "\"";
+    for (const uint16_t key : {keys.focus_key, keys.show_key}) {
+      CHECK(key == 0 ||
+            (key != entry.keys.focus_key && key != entry.keys.show_key))
+          << "Key " << GetKeyName(key) << " of view \"" << view->GetName()
+          << "\" is view \"" << entry.view->GetName() << "\"'s";
+    }
   }
   entries_.push_back({.view = view,
                       .placement = std::move(placement),
                       .shown = false,
-                      .enabled = true});
+                      .enabled = true,
+                      .keys = keys,
+                      .enabler = std::move(enabler)});
   view->set_ = this;
   view->stamp_ = NextStamp();
   return ViewRegistration(this, view);
@@ -169,6 +185,16 @@ bool ViewSet::IsEnabled(const View* view) const {
   return index >= 0 && entries_[index].enabled;
 }
 
+bool ViewSet::TryEnable(View* view) {
+  const int index = FindIndex(view);
+  CHECK(index >= 0) << "View is not in this ViewSet";
+  if (!entries_[index].enabled && entries_[index].enabler != nullptr) {
+    // The enabler adds and removes no views, so the index stays the view's.
+    entries_[index].enabler();
+  }
+  return entries_[index].enabled;
+}
+
 std::vector<View*> ViewSet::GetViews() const {
   std::vector<View*> views;
   views.reserve(entries_.size());
@@ -182,6 +208,36 @@ const ViewPlacement& ViewSet::GetPlacement(const View* view) const {
   const int index = FindIndex(view);
   CHECK(index >= 0) << "View is not in this ViewSet";
   return entries_[index].placement;
+}
+
+const ViewKeys& ViewSet::GetKeys(const View* view) const {
+  const int index = FindIndex(view);
+  CHECK(index >= 0) << "View is not in this ViewSet";
+  return entries_[index].keys;
+}
+
+View* ViewSet::FindByFocusKey(uint16_t key) const {
+  if (key == 0) {
+    return nullptr;
+  }
+  for (const Entry& entry : entries_) {
+    if (entry.keys.focus_key == key) {
+      return entry.view;
+    }
+  }
+  return nullptr;
+}
+
+View* ViewSet::FindByShowKey(uint16_t key) const {
+  if (key == 0) {
+    return nullptr;
+  }
+  for (const Entry& entry : entries_) {
+    if (entry.keys.show_key == key) {
+      return entry.view;
+    }
+  }
+  return nullptr;
 }
 
 bool ViewSet::IsShown(const View* view) const {

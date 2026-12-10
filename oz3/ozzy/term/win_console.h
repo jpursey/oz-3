@@ -23,7 +23,8 @@ namespace oz3 {
 //
 // Every key event holds the modifiers held with it, so Shift with A is 'A'
 // with Shift. Ctrl with a letter is its control code, 01h to 1Ah, even when
-// Alt is held too, unless they type a character, as AltGr does.
+// Alt is held too, unless they type a character, as AltGr does: an ASCII
+// character with Ctrl and Alt, or none for one outside ASCII.
 uint16_t GetKeyEvent(uint16_t virtual_key, char32_t character,
                      uint32_t control_keys);
 

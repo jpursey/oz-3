@@ -168,12 +168,7 @@ class AppStateTest : public ::testing::Test {
 
   // Returns the view named `name`, or null if it isn't in the panel.
   View* FindView(std::string_view name) {
-    for (View* const view : panel_.GetViews()->GetViews()) {
-      if (view->GetName() == name) {
-        return view;
-      }
-    }
-    return nullptr;
+    return oz3::FindView(*panel_.GetViews(), name);
   }
 
   // Returns whether `name` is a command now.

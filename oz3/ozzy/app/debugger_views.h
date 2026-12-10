@@ -31,9 +31,11 @@ namespace oz3 {
 // DebugTarget, which only this changes, from the stops it is given.
 class DebuggerViews final {
  public:
-  // Adds the views to `views`, and `debug` to `commands`. The modules and code
-  // views read the modules and breakpoints of `debugger`, the host's, and the
-  // source lines of `source_files`, which may be null. Each must outlive this.
+  // Adds the views to `views`, each with its keys (see ViewKeys), and `debug`
+  // to `commands`. Focusing a view while the group is closed opens it (see
+  // ViewSet::Add). The modules and code views read the modules and
+  // breakpoints of `debugger`, the host's, and the source lines of
+  // `source_files`, which may be null. Each must outlive this.
   DebuggerViews(ViewSet* views, CommandRegistry* commands,
                 const Debugger* debugger, SourceFiles* source_files);
   DebuggerViews(const DebuggerViews&) = delete;
@@ -93,8 +95,9 @@ class DebuggerViews final {
   absl::StatusOr<DebugLocation> GetSelectedCode() const;
 
  private:
-  // Adds `view` to the view set at `placement`, shown and disabled.
-  void AddView(View* view, ViewPlacement placement);
+  // Adds `view` to the view set at `placement`, with `keys`, shown and
+  // disabled, enabled by opening the group.
+  void AddView(View* view, ViewPlacement placement, ViewKeys keys);
 
   // The handler of `debug`.
   absl::StatusOr<std::string> RunDebug(const CommandArgs& args);

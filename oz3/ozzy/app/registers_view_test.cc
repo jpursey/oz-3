@@ -448,8 +448,8 @@ TEST_F(RegistersViewTest, ReadsOnlyWhenTheStopTheCoreOrTheModulesChange) {
   EXPECT_EQ(GetText(view), stopped);
 
   // A core change by key reads it again.
-  ASSERT_TRUE(view.HandleKey(kKeyRight));
-  ASSERT_TRUE(view.HandleKey(kKeyLeft));
+  ASSERT_TRUE(view.HandleKey(kKeyRight | kKeyCtrl));
+  ASSERT_TRUE(view.HandleKey(kKeyLeft | kKeyCtrl));
   EXPECT_TRUE(in_set.Changed());
   EXPECT_EQ(GetText(view)[3], GetIpRow());
 
@@ -515,7 +515,7 @@ TEST_F(RegistersViewTest, RunningKeepsTheStopFaintUntilOff) {
   EXPECT_THAT(GetAttributes(view), Each(kTextFaint));
 }
 
-TEST_F(RegistersViewTest, LeftAndRightShowTheCoreBeforeAndAfter) {
+TEST_F(RegistersViewTest, CtrlLeftAndRightShowTheCoreBeforeAndAfter) {
   Start(3, kSetProgram);
   RunToLabel("STOP");
   RegistersView view(&target_);
@@ -524,13 +524,13 @@ TEST_F(RegistersViewTest, LeftAndRightShowTheCoreBeforeAndAfter) {
   in_set.Changed();
 
   // Each key shows the other core at once, and the next stays at the last.
-  EXPECT_TRUE(view.HandleKey(kKeyRight));
+  EXPECT_TRUE(view.HandleKey(kKeyRight | kKeyCtrl));
   EXPECT_TRUE(in_set.Changed());
   EXPECT_EQ(GetText(view)[0], "Core 1: idle");
-  EXPECT_TRUE(view.HandleKey(kKeyRight));
+  EXPECT_TRUE(view.HandleKey(kKeyRight | kKeyCtrl));
   EXPECT_EQ(GetText(view)[0], "Core 2: idle");
   in_set.Changed();
-  EXPECT_TRUE(view.HandleKey(kKeyRight));
+  EXPECT_TRUE(view.HandleKey(kKeyRight | kKeyCtrl));
   EXPECT_FALSE(in_set.Changed());
   EXPECT_EQ(GetText(view)[0], "Core 2: idle");
 
@@ -539,16 +539,34 @@ TEST_F(RegistersViewTest, LeftAndRightShowTheCoreBeforeAndAfter) {
   view.Update();
   EXPECT_EQ(GetText(view)[0], "Core 2: idle");
 
-  // Left stays at the first.
-  EXPECT_TRUE(view.HandleKey(kKeyLeft));
+  // Ctrl+Left stays at the first.
+  EXPECT_TRUE(view.HandleKey(kKeyLeft | kKeyCtrl));
   EXPECT_EQ(GetText(view)[0], "Core 1: idle");
-  EXPECT_TRUE(view.HandleKey(kKeyLeft));
-  EXPECT_TRUE(view.HandleKey(kKeyLeft));
+  EXPECT_TRUE(view.HandleKey(kKeyLeft | kKeyCtrl));
+  EXPECT_TRUE(view.HandleKey(kKeyLeft | kKeyCtrl));
   EXPECT_THAT(GetText(view)[0], StartsWith("Core 0: at \"TEST\"[STOP]"));
 
   // Other keys aren't taken.
-  EXPECT_FALSE(view.HandleKey(kKeyLeft | kKeyCtrl));
   EXPECT_FALSE(view.HandleKey('a'));
+}
+
+TEST_F(RegistersViewTest, LeftAndRightAreNotTaken) {
+  Start(3, kSetProgram);
+  RunToLabel("STOP");
+  RegistersView view(&target_);
+  ViewInSet in_set(&view);
+  ShowStopped(view, 0);
+  ASSERT_TRUE(view.HandleKey(kKeyRight | kKeyCtrl));
+  const std::vector<std::string> shown = GetText(view);
+  ASSERT_EQ(shown[0], "Core 1: idle");
+  in_set.Changed();
+
+  EXPECT_FALSE(view.HandleKey(kKeyLeft));
+  EXPECT_FALSE(view.HandleKey(kKeyRight));
+  EXPECT_FALSE(in_set.Changed());
+  EXPECT_EQ(GetText(view), shown);
+  view.Update();
+  EXPECT_EQ(GetText(view), shown);
 }
 
 TEST_F(RegistersViewTest, FollowsTheCurrentCoreWhenItChangesOrIsChosen) {
@@ -556,7 +574,7 @@ TEST_F(RegistersViewTest, FollowsTheCurrentCoreWhenItChangesOrIsChosen) {
   RunToLabel("STOP");
   RegistersView view(&target_);
   ShowStopped(view, 0);
-  ASSERT_TRUE(view.HandleKey(kKeyRight));
+  ASSERT_TRUE(view.HandleKey(kKeyRight | kKeyCtrl));
   ASSERT_EQ(GetText(view)[0], "Core 1: idle");
 
   // A stop on the core that was already current keeps the view's core.
@@ -570,14 +588,14 @@ TEST_F(RegistersViewTest, FollowsTheCurrentCoreWhenItChangesOrIsChosen) {
   EXPECT_EQ(GetText(view)[0], "Core 2: idle");
 
   // So do stops on another core and back again before the view updates.
-  ASSERT_TRUE(view.HandleKey(kKeyLeft));
+  ASSERT_TRUE(view.HandleKey(kKeyLeft | kKeyCtrl));
   ASSERT_EQ(GetText(view)[0], "Core 1: idle");
   target_.SetStopped(&debugger_, processor_, 0);
   ShowStopped(view, 2);
   EXPECT_EQ(GetText(view)[0], "Core 2: idle");
 
   // Choosing a core shows it, even the one that is already current.
-  ASSERT_TRUE(view.HandleKey(kKeyLeft));
+  ASSERT_TRUE(view.HandleKey(kKeyLeft | kKeyCtrl));
   ASSERT_EQ(GetText(view)[0], "Core 1: idle");
   target_.SetCore(2);
   view.Update();
@@ -586,7 +604,7 @@ TEST_F(RegistersViewTest, FollowsTheCurrentCoreWhenItChangesOrIsChosen) {
   // A key after a choice the view hasn't updated for starts from the chosen
   // core.
   target_.SetCore(0);
-  ASSERT_TRUE(view.HandleKey(kKeyRight));
+  ASSERT_TRUE(view.HandleKey(kKeyRight | kKeyCtrl));
   EXPECT_EQ(GetText(view)[0], "Core 1: idle");
   view.Update();
   EXPECT_EQ(GetText(view)[0], "Core 1: idle");
@@ -680,11 +698,11 @@ TEST_F(RegistersViewTest, OnlyScrollsWhileRunningOrOff) {
   constexpr TextSize kSize = {.columns = RegistersView::kWideColumns,
                               .rows = 3};
 
-  // Off, Left and Right do nothing, and the rest scroll.
+  // Off, Ctrl+Left and Ctrl+Right do nothing, and the rest scroll.
   view.Update();
   GetTextAt(view, kSize);
-  EXPECT_FALSE(view.HandleKey(kKeyRight));
-  EXPECT_FALSE(view.HandleKey(kKeyLeft));
+  EXPECT_FALSE(view.HandleKey(kKeyRight | kKeyCtrl));
+  EXPECT_FALSE(view.HandleKey(kKeyLeft | kKeyCtrl));
   EXPECT_TRUE(view.HandleKey(kKeyDown));
   EXPECT_EQ(GetTextAt(view, kSize)[0], "R0 ????  R1 ????  R2 ????  R3 ????");
   EXPECT_TRUE(view.HandleKey(kKeyHome));
@@ -692,19 +710,19 @@ TEST_F(RegistersViewTest, OnlyScrollsWhileRunningOrOff) {
   // Running before a stop, the same.
   target_.SetRunning();
   view.Update();
-  EXPECT_FALSE(view.HandleKey(kKeyRight));
+  EXPECT_FALSE(view.HandleKey(kKeyRight | kKeyCtrl));
   EXPECT_TRUE(view.HandleKey(kKeyEnd));
   EXPECT_EQ(GetTextAt(view, kSize)[2], "MB C:? S:? D:? E:?");
   EXPECT_TRUE(view.HandleKey(kKeyHome));
 
-  // Running on from a stop, even before the view next updates, Right reads
-  // no core, and Down scrolls the stop's lines.
+  // Running on from a stop, even before the view next updates, Ctrl+Right
+  // reads no core, and Down scrolls the stop's lines.
   RunToLabel("STOP");
   ShowStopped(view, 0);
   const std::vector<std::string> stopped = GetText(view);
   GetTextAt(view, kSize);
   target_.EndStop();
-  EXPECT_FALSE(view.HandleKey(kKeyRight));
+  EXPECT_FALSE(view.HandleKey(kKeyRight | kKeyCtrl));
   EXPECT_TRUE(view.HandleKey(kKeyDown));
   view.Update();
   EXPECT_EQ(GetTextAt(view, kSize)[0], stopped[1]);
@@ -721,7 +739,7 @@ TEST_F(RegistersViewTest, OffDropsItsCoreAndScroll) {
   constexpr TextSize kSize = {.columns = RegistersView::kWideColumns,
                               .rows = 3};
   GetTextAt(view, kSize);
-  ASSERT_TRUE(view.HandleKey(kKeyRight));
+  ASSERT_TRUE(view.HandleKey(kKeyRight | kKeyCtrl));
   ASSERT_TRUE(view.HandleKey(kKeyDown));
   ASSERT_EQ(GetTextAt(view, kSize)[0], "R0 0000  R1 0000  R2 0000  R3 0000");
 
@@ -740,7 +758,7 @@ TEST_F(RegistersViewTest, RestartBetweenUpdatesShowsTheCurrentCore) {
   RunToLabel("STOP");
   RegistersView view(&target_);
   ShowStopped(view, 0);
-  ASSERT_TRUE(view.HandleKey(kKeyRight));
+  ASSERT_TRUE(view.HandleKey(kKeyRight | kKeyCtrl));
   ASSERT_EQ(GetText(view)[0], "Core 1: idle");
 
   target_.SetOff();

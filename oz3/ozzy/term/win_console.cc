@@ -63,6 +63,12 @@ uint16_t GetKey(uint16_t virtual_key, char32_t character, bool ctrl) {
     return static_cast<uint16_t>(character);
   }
 
+  // A character outside ASCII, as AltGr with a letter types on many layouts
+  // (such as the euro sign with E), is none, not Ctrl with the letter.
+  if (character > 0x7F) {
+    return 0;
+  }
+
   // Ctrl with a letter is its control code. Windows types it as the
   // character, but not with Alt held too, so it comes from the virtual key.
   if (ctrl && virtual_key >= 'A' && virtual_key <= 'Z') {

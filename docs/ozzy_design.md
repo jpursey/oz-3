@@ -534,7 +534,8 @@ opens it.
 | `eject <drive>`            | Take the disk out of a drive, as a floppy pulled       |
 | `drives`                   | List each drive and the image in it                    |
 | `stats`                    | Say how the machine has run, and its speed             |
-| `view <name>`              | Show or hide a view, `status` or `log` (Ctrl+L: log)   |
+| `view <name>`              | Show or hide a view, `status` or `log` (Ctrl+Alt+L: log) |
+| `focus <name>`             | Focus a view, showing it (Ctrl+L: log, Ctrl+P: prompt) |
 | `help [<command>]`         | List the commands, or say how to use one (Ctrl+H, F1)  |
 | `quit`                     | Quit the app, powering the machine off first           |
 
