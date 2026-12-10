@@ -2061,6 +2061,20 @@ TEST_F(OzzyAppTest, ViewKeysAreNoCommandsHotKeys) {
   EXPECT_THAT(GetLogLines(), Not(Contains(HasSubstr("isn't"))));
 }
 
+TEST_F(OzzyAppTest, ShowKeyWhileOffOpensThePanelAndShowsTheView) {
+  AddFrame({kPanelKey});
+  AddLine("off");
+  AddFrame({kPanelKey});
+  AddFrame({kLogViewKey});
+  AddFrame({kLogViewKey});
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_THAT(GetShownNames(2), ElementsAre("machine"));
+  EXPECT_THAT(GetShownNames(3),
+              ElementsAre("machine", "status", "log", "prompt"));
+  EXPECT_EQ(GetFrame(3).focus, "prompt");
+  EXPECT_THAT(GetShownNames(4), ElementsAre("machine", "status", "prompt"));
+}
+
 TEST_F(OzzyAppTest, ViewAndFocusHelpSayEachViewHasKeys) {
   AddFrame({kPanelKey});
   AddLine("help view");

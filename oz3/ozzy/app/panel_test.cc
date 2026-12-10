@@ -395,10 +395,10 @@ TEST_F(PanelTest, HotKeysRunWhileTheMainViewTakesNoKeys) {
   CommandRegistration other = RegisterCommand("other", "Other.", {{kKeyF7}});
   main_view_.takes_keys = false;
 
-  Press({kKeyF7, kLogViewKey});
+  Press({kKeyF7});
   EXPECT_FALSE(panel_.IsOpen());
   EXPECT_THAT(GetLog(), ElementsAre("Other."));
-  panel_.SetOpen(true);
+  Press({kLogViewKey});
   EXPECT_TRUE(IsDrawn("log"));
   EXPECT_THAT(main_view_.keys, IsEmpty());
 }
@@ -809,17 +809,20 @@ TEST_F(PanelTest, ViewKeyLeavesFocusWhereItIsOtherwise) {
   EXPECT_EQ(GetFocusName(), "right");
 }
 
-TEST_F(PanelTest, ShowKeyWhileClosedShowsAndHides) {
+TEST_F(PanelTest, ShowKeyWhileClosedOpensThePanelAndShowsTheView) {
   main_view_.takes_keys = false;
   ViewSet* const views = panel_.GetViews();
+  views->Reveal(panel_.GetLog());
+  views->SetAreaShown(ViewArea::kBottom, false);
   Press({kLogViewKey});
-  EXPECT_FALSE(panel_.IsOpen());
-  EXPECT_TRUE(views->IsShown(panel_.GetLog()));
-  Press({kLogViewKey});
-  EXPECT_FALSE(views->IsShown(panel_.GetLog()));
-  Press({kLogViewKey});
-  panel_.SetOpen(true);
+  EXPECT_TRUE(panel_.IsOpen());
   EXPECT_TRUE(IsDrawn("log"));
+  EXPECT_EQ(GetFocusName(), "prompt");
+
+  // With the panel open, it hides the view.
+  Press({kLogViewKey});
+  EXPECT_TRUE(panel_.IsOpen());
+  EXPECT_FALSE(IsDrawn("log"));
 }
 
 TEST_F(PanelTest, AViewsKeysFocusAndShowIt) {

@@ -71,16 +71,20 @@ std::string JoinNames(absl::Span<const std::string> names) {
 
 // Appends `keys`, those that aren't 0, to `text`, in parentheses, if any are.
 void AppendKeys(const ViewKeys& keys, std::string* text) {
-  std::string_view separator = " (";
-  for (const uint16_t key : {keys.focus_key, keys.show_key}) {
-    if (key != 0) {
-      absl::StrAppend(text, separator, GetKeyName(key));
-      separator = ", ";
-    }
+  if (keys.focus_key == 0 && keys.show_key == 0) {
+    return;
   }
-  if (separator != " (") {
-    absl::StrAppend(text, ")");
+  absl::StrAppend(text, " (");
+  if (keys.focus_key != 0) {
+    absl::StrAppend(text, GetKeyName(keys.focus_key));
   }
+  if (keys.focus_key != 0 && keys.show_key != 0) {
+    absl::StrAppend(text, ", ");
+  }
+  if (keys.show_key != 0) {
+    absl::StrAppend(text, GetKeyName(keys.show_key));
+  }
+  absl::StrAppend(text, ")");
 }
 
 // The error a command returns for the user.
@@ -418,13 +422,14 @@ std::string Panel::ToggleView(View* view) {
     return absl::StrFormat("The %s view will be %s when it is available.",
                            view->GetName(), will_be);
   }
-  // While the panel is closed, none of its views is drawn, so one that is
-  // shown is hidden.
-  bool hide = views_.IsDrawn(view);
+  // While the panel is closed, none of its views is in sight, so it opens and
+  // shows the view, focusing the prompt.
   if (!IsOpen()) {
-    hide = views_.IsShown(view);
+    SetOpen(true);
+    views_.Reveal(view);
+    return std::string();
   }
-  if (hide) {
+  if (views_.IsDrawn(view)) {
     // The prompt is drawn while `view` is, as both are tool views. It takes
     // focus first, so focus moves once.
     if (views_.GetFocus() == view) {
