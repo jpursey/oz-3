@@ -213,7 +213,6 @@ TEST_F(RegistersViewTest, Properties) {
   EXPECT_EQ(view.GetName(), "registers");
   EXPECT_EQ(view.GetBorder(), ViewBorder::kNone);
   EXPECT_FALSE(view.IsModal());
-  EXPECT_FALSE(view.TakesKeys());
 }
 
 TEST_F(RegistersViewTest, OffShowsNoValuesFaint) {
@@ -296,12 +295,13 @@ TEST_F(RegistersViewTest, LaysOutForItsSize) {
   RegistersView view(&target_);
   view.Update();
 
-  // Four to a row where they fit, and otherwise two.
+  // kPreferredColumns wide where there is room, and four to a row where they
+  // fit, and otherwise two.
   EXPECT_EQ(view.GetPreferredTextSize({.columns = 80, .rows = 25}),
-            (TextSize{.columns = RegistersView::kWideColumns, .rows = 7}));
+            (TextSize{.columns = RegistersView::kPreferredColumns, .rows = 7}));
   EXPECT_EQ(view.GetPreferredTextSize(
                 {.columns = RegistersView::kWideColumns - 1, .rows = 25}),
-            (TextSize{.columns = 18, .rows = 11}));
+            (TextSize{.columns = RegistersView::kWideColumns - 1, .rows = 11}));
   EXPECT_EQ(view.GetPreferredTextSize({.columns = 10, .rows = 5}),
             (TextSize{.columns = 10, .rows = 5}));
   EXPECT_THAT(GetRows(view.GetText({.columns = 8, .rows = 3})),
@@ -311,14 +311,43 @@ TEST_F(RegistersViewTest, LaysOutForItsSize) {
               ElementsAre("Core 0: off                       ",
                           "R0 ????  R1 ????  R2 ????  R3 ????"));
 
-  // A stop's first line can be wider.
+  // A stop's first line is longer, which doesn't change the size.
   Start(1, kSetProgram);
   RunToLabel("STOP");
   ShowStopped(view, 0);
   const std::vector<std::string> rows = GetText(view);
   ASSERT_GT(static_cast<int>(rows[0].size()), RegistersView::kWideColumns);
   EXPECT_EQ(view.GetPreferredTextSize({.columns = 80, .rows = 25}),
-            (TextSize{.columns = static_cast<int>(rows[0].size()), .rows = 7}));
+            (TextSize{.columns = RegistersView::kPreferredColumns, .rows = 7}));
+  EXPECT_EQ(view.GetPreferredTextSize({.columns = 40, .rows = 25}),
+            (TextSize{.columns = 40, .rows = 7}));
+}
+
+TEST_F(RegistersViewTest, PrefersTheRowsItWrites) {
+  // Laid out with rows to spare, wide and narrow, off and at a stop, the view
+  // writes exactly the rows it prefers.
+  RegistersView view(&target_);
+  view.Update();
+  for (int pass = 0; pass < 2; ++pass) {
+    if (pass == 1) {
+      Start(1, kSetProgram);
+      RunToLabel("STOP");
+      ShowStopped(view, 0);
+    }
+    for (const int columns :
+         {RegistersView::kWideColumns, RegistersView::kWideColumns - 1}) {
+      const TextSize max = {.columns = columns, .rows = 30};
+      const std::vector<std::string> rows = GetRows(view.GetText(max));
+      int written = 0;
+      for (int row = 0; row < static_cast<int>(rows.size()); ++row) {
+        if (rows[row].find_first_not_of(' ') != std::string::npos) {
+          written = row + 1;
+        }
+      }
+      EXPECT_EQ(view.GetPreferredTextSize(max).rows, written)
+          << "columns " << columns << ", pass " << pass;
+    }
+  }
 }
 
 TEST_F(RegistersViewTest, OnlyACoreBetweenInstructionsHasValues) {

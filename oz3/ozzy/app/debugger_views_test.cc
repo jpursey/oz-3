@@ -15,6 +15,7 @@
 #include "gtest/gtest.h"
 #include "oz3/core/core_types.h"
 #include "oz3/debugger/debugger.h"
+#include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/machine/boot_rom.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
@@ -32,11 +33,10 @@ namespace {
 using ::testing::Each;
 using ::testing::ElementsAre;
 
-// A view the set's focus is on, which takes keys.
+// A view the set's focus is on.
 class FocusView final : public View {
  public:
   FocusView() : View("focus") {}
-  bool TakesKeys() const override { return true; }
 
  protected:
   void LayOutText(TextContent&) const override {}
@@ -225,7 +225,7 @@ TEST_F(DebuggerViewsTest, ShowMemoryNeedsAStop) {
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
   debugger_views.EndStop();
   EXPECT_FALSE(debugger_views.ShowMemory({.bank = 0, .address = 0x1000}).ok());
-  EXPECT_FALSE(memory->TakesKeys());
+  EXPECT_FALSE(memory->HandleKey(kKeyDown));
 }
 
 TEST_F(DebuggerViewsTest, ShowMemoryOpensAndShowsItsTab) {

@@ -215,7 +215,9 @@ an editor's are (VS Code's side bars and panel):
   and stays as it was set. It takes over from the `status` and `log`
   commands, which become `view status` and `view log`.
 - **Tabs:** Ctrl+Page Up and Ctrl+Page Down select the previous and next tab of
-  the area that has focus. F6 moves focus through the drawn views, as now.
+  the area that has focus. F6 moves focus through the drawn views: every view
+  of the left, right, and bottom, whatever it does with keys, so their tabs
+  can always be selected, and the others while they take keys.
 - **Sizes:** an area wants the size its selected tab's views prefer: the left
   and right the widest view's width, and the bottom the tallest view's
   height. Each shown area first gets what it wants, up to a quarter of the
@@ -379,20 +381,21 @@ leaves out.
   registers, flags, and banks, the registers four to a row where the view is
   wide enough and otherwise two, with `????` for each value of a core that
   isn't between instructions (partway through one, starting an interrupt, or
-  returning from one). It takes no focus.
+  returning from one). It takes focus, as every view of the right does.
 - The registers and memory views are live only at a stop. While the Ozzy runs,
-  each keeps what it showed at the last stop, drawn faint, and takes no keys,
-  so the layout doesn't jump and the last values stay readable. Before the
-  first stop, and once a restart or power off ends the Ozzy, the registers
-  show `????` for every value, faint, saying the core is `running` or `off`,
-  and the memory view says so in one line (`The Ozzy isn't stopped.`), faint,
-  and starts again from 0:0000 for the next Ozzy.
+  each keeps what it showed at the last stop, drawn faint, and its keys do
+  nothing, so the layout doesn't jump and the last values stay readable.
+  Before the first stop, and once a restart or power off ends the Ozzy, the
+  registers show `????` for every value, faint, saying the core is `running`
+  or `off`, and the memory view says so in one line (`The Ozzy isn't
+  stopped.`), faint, and starts again from 0:0000 for the next Ozzy.
 - **Memory** (bottom): 8 words a row, each row its address, the words in
   hexadecimal, and the words' bytes as characters, low byte first, as packed
   strings are, with a faint `.` for a byte that isn't printable ASCII. So a
   string of a character a word reads `H.e.l.l.o.`, and a packed one `Hello.`.
   A label in a module's map gets a faint line of its own, above the row it is
-  in. `mem <location>` moves it to a location, and selects its tab. It takes
+  in, and its word is underlined, both its digits and its characters.
+  `mem <location>` moves it to a location, and selects its tab. It takes
   focus: Up and Down scroll a row, Page Up and Page Down a page of the view,
   Ctrl+Up and Ctrl+Down a memory page (1000h words), Ctrl+Left and Ctrl+Right
   go to the same address in the previous and next bank, and Home goes back to
@@ -1662,9 +1665,12 @@ Depends on: CL20.
 Depends on: CL32.
 
 - `Debugger::GetLineRanges(module, file)`: the code each line of a module's
-  source file wrote, as `DebugCode` (an address, a size within its bank, and
-  whether a statement starts there), by line, which the code view keeps and
-  reads again only when the modules change.
+  source file wrote, as a `DebugFileCode`, whose `GetLine(line)` gives a line's
+  `DebugCode` (an address, a size within its bank, and whether a statement
+  starts there). It holds two vectors, every line's code grouped by line and
+  each line's start, each sized once, as each line's code is counted before it
+  is placed, so a file's code is two allocations however long it is. The code
+  view keeps it and reads it again only when the modules change.
 - `Debugger::FindStatementStart(address)`: where the statement that wrote a word
   starts, the statement's own address even where it continues the one before it.
   The word before an instruction's statement start is the one before it, so no
@@ -1693,16 +1699,16 @@ Depends on: CL32.
 - Unit tests: a statement's start from a word partway through it and in a
   statement that continues another, and none where no statement wrote the word
   or no module or map holds it; each line's code in a file and an included one,
-  a macro's continuing statements not starting, and none for a file or module
-  that isn't there; a map fitting a module's segments, and not with too few
-  segments or a segment too small; a module whose map doesn't fit refused; in
-  the host, `SetModuleMap` failing for a map larger than the module, leaving its
-  map, and a debug port module whose only map is larger added without one; a
-  relative location at a label, at a segment offset, in no module, and in a
-  module whose name isn't printable;
-  `DebugCode::Contains` at the end of a bank; stepping by instructions of one
-  and two words, past the end of a bank, over words that are no instruction, and
-  for a core with no syntax.
+  a macro's continuing statements not starting, a file whose statements are out
+  of line order, a line out of range on either side, and none for a file or
+  module that isn't there, or by default; a map fitting a module's segments, and
+  not with too few segments or a segment too small; a module whose map doesn't
+  fit refused; in the host, `SetModuleMap` failing for a map larger than the
+  module, leaving its map, and a debug port module whose only map is larger
+  added without one; a relative location at a label, at a segment offset, in no
+  module, and in a module whose name isn't printable; `DebugCode::Contains` at
+  the end of a bank; stepping by instructions of one and two words, past the end
+  of a bank, over words that are no instruction, and for a core with no syntax.
 
 ### CL27 [x] ozzy/app: The code view
 
@@ -1778,18 +1784,18 @@ Depends on: CL28, CL35.
   to disassembly need one. Code with no source is disassembled at a stop to move
   through, stepping forward by the instructions' sizes alone
   (`Debugger::StepInstructions`, CL35), so a key disassembles only the page it
-  shows. The view always takes keys, so focus finds it in the same place
-  whatever the Ozzy is doing, and a key with nothing to act on (nothing shown,
-  disassembly or Home while the Ozzy runs, Tab with nothing to switch to) does
-  nothing.
+  shows. Focus finds it in the same place whatever the Ozzy is doing, as it is
+  in a tab (CL36), and a key with nothing to act on (nothing shown, disassembly
+  or Home while the Ozzy runs, Tab with nothing to switch to) does nothing.
 - `GetSelectedLocation`: the selected line as a location, for `bp toggle` and
   `bp switch` (CL17), as relative as the view can write it, with its module's
-  name: the source line (its file named by as much of its path as names it
-  alone), in disassembly the address relative to its module as
-  `GetRelativeLocation` (CL35) gives it, the nearest label and an offset or its
-  segment and offset, or the address, which it also is where no module holds it,
-  its module's name isn't printable, or a relative location is in other places
-  too. A source line with no code at or after it in its file is no location.
+  name: the source line (its file named by its name, or by its whole path where
+  another file of the module has that name), in disassembly the address relative
+  to its module as `GetRelativeLocation` (CL35) gives it, the nearest label and
+  an offset or its segment and offset, or the address, which it also is where no
+  module holds it, its module's name isn't printable, or a relative location is
+  in other places too. A source line with no code at or after it in its file is
+  no location.
 
 **Verify**
 - Standard checks.
@@ -1801,28 +1807,27 @@ Depends on: CL28, CL35.
   page's top, and another then shown in view of it, a third of the way down; the
   selected location at a source line, a label, a segment offset, and an address,
   in several places, and in a module whose name isn't printable, and of a file
-  named by part of its path, or by its whole path where no part of it names it
-  alone.
+  named by its whole path where another file has its name.
 
 ### CL13 [x] ozzy/app, manual: The code view in the debugger
 
 Depends on: CL14, CL29.
 
-- `DebuggerViews` owns CL27's code view, and adds it in the `Debug` tab,
-  above the registers. A stop (`DebuggerViews::Show`) shows it at the stopped
-  line, with its area and tab, even where `view` or `area` hid them, the only
-  view a stop shows, and returns it for the panel to focus. `SetCore` shows
-  the new current core's next instruction. As the view reads the host's
-  debugger and `SourceFiles`, `OzzyApp` creates `DebuggerViews` after the
-  host, and destroys it first.
+- `DebuggerViews` owns CL27's code view, and adds it in the `Debug` tab, above
+  the registers. A stop (`DebuggerViews::Show`) shows it at the stopped line,
+  with its area and tab, even where `view` or `area` hid them, the only view a
+  stop shows, and returns it for the panel to focus. `SetCore` shows the new
+  current core's next instruction. As the view reads the host's debugger and
+  `SourceFiles`, `OzzyApp` creates `DebuggerViews` after the host, and
+  destroys it first.
 - Focus at a stop is one rule in one place, `Panel::OpenForStop`, which
   `BreakState` calls as it enters, in place of CL9's opening the panel and
   `MoveFocusOffMainView`: it opens the panel if it is closed, and gives the
   code view focus where the Ozzy had the keys (the panel was closed, or the
-  main view had focus), or the prompt where the view isn't drawn or takes no
-  keys. Focus anywhere else stays, so a `step` typed at the prompt that stops
-  again leaves focus there. `MoveFocusOffMainView` goes, as this replaces its
-  one caller.
+  main view had focus), or the prompt where the view isn't drawn; it is in a
+  tab, so the view set gives it keys whatever it says of them (CL36). Focus
+  anywhere else stays, so a `step` typed at the prompt that stops again leaves
+  focus there. `MoveFocusOffMainView` goes, as this replaces its one caller.
 - The host's `SourceFiles` is always there, with the boot ROM's and the
   default loader's source added, and reads files only with a file system.
 - Manual: the code view, and focus at a stop, in the Debugging section.
@@ -1834,10 +1839,11 @@ Depends on: CL14, CL29.
   to the code view from the machine view and from a closed panel, and staying
   on the prompt and the log; nothing else shown or hidden at a stop; the view
   with no stop after a restart and a power off; the boot ROM's source at a
-  break with no map or source file on the host; `OpenForStop`; and the host's
-  boot ROM and loader source without a file system, kept through power on.
-- By hand: stepping through the boot ROM and the loader in `ozzyterm` (left for
-  the user).
+  break with no map or source file on the host; `OpenForStop`, also for a view
+  in a tab that takes no keys; and the host's boot ROM and loader source
+  without a file system, kept through power on.
+- By hand: stepping through the boot ROM and the loader in `ozzyterm` (left
+  for the user).
 
 ### CL17 [x] ozzy/app, manual: The code command and breakpoint keys
 

@@ -88,9 +88,10 @@ class ViewSet final {
 
   // Shows or hides `view`, which must be in the set: whether it is drawn while
   // the rules above allow it. A focused view that is no longer drawn loses
-  // focus to the first drawn view in its area that takes keys, or if there is
-  // none, to the next view as FocusNext finds it, or to none. So does one that
-  // a change to its placement, its area, or its area's tab no longer draws.
+  // focus to the first drawn view in its area that may have focus (see
+  // FocusNext), or if there is none, to the next view as FocusNext finds it,
+  // or to none. So does one that a change to its placement, its area, or its
+  // area's tab no longer draws.
   void SetShown(View* view, bool shown);
   bool IsShown(const View* view) const;
 
@@ -160,28 +161,32 @@ class ViewSet final {
   //----------------------------------------------------------------------------
 
   // Gives focus to `view`, which must be drawn, or to none if it is null. A
-  // focused view that doesn't take keys at the moment (see View::TakesKeys)
-  // keeps focus, and is given keys once it does. While a modal view has focus,
-  // a view that isn't modal is given focus once the modal views are hidden.
+  // focused view in the left, right, or bottom is given keys whatever it does
+  // with them. A focused view elsewhere that doesn't take keys at the moment
+  // (see View::TakesKeys) keeps focus, and is given keys once it does. While a
+  // modal view has focus, a view that isn't modal is given focus once the modal
+  // views are hidden.
   void SetFocus(View* view);
   View* GetFocus() const { return focus_; }
 
   // Returns the area of the focused view, or none if no view has focus.
   std::optional<ViewArea> GetFocusArea() const;
 
-  // Returns the focused view if it takes keys, which is where keys go and
-  // where a frontend shows a focus cursor (see TextCursorMode::kFocus), or
-  // null.
+  // Returns the focused view if it is given keys (see SetFocus), which is where
+  // keys go and where a frontend shows a focus cursor (see
+  // TextCursorMode::kFocus), or null.
   const View* GetKeyFocus() const;
 
-  // Moves focus to the next drawn view that takes keys and isn't modal after
-  // the focused one, or before it if `backward`, wrapping around. With no
-  // focused view, it is the first such view (or the last, if `backward`).
-  // Focus is unchanged if no other view takes keys, or a modal view has it.
+  // Moves focus to the next drawn view that may have focus after the focused
+  // one, or before it if `backward`, wrapping around. A view that isn't modal
+  // may have focus in the left, right, or bottom whatever it does with keys,
+  // and elsewhere while it takes keys (see View::TakesKeys). With no focused
+  // view, it is the first such view (or the last, if `backward`). Focus is
+  // unchanged if there is no other such view, or a modal view has it.
   void FocusNext(bool backward);
 
-  // Gives `key` to the focused view if it takes keys. Returns whether it took
-  // it.
+  // Gives `key` to the focused view if it is given keys (see SetFocus).
+  // Returns whether it took it.
   bool HandleKey(uint16_t key);
   bool HandleKeyChange(const KeyChange& change);
 
@@ -234,15 +239,18 @@ class ViewSet final {
   // area's: it is shown and enabled.
   static bool IsAvailable(const Entry& entry);
 
-  // Returns whether focus may move to `entry`'s view: it is drawn, takes keys,
-  // and isn't modal.
+  // Returns whether focus may move to `entry`'s view: it is drawn, is given
+  // keys, and isn't modal.
   bool IsFocusable(const Entry& entry) const;
+
+  // Returns the focused view if it is given keys, or null.
+  View* FindKeyFocus() const;
   View* FindNextFocus(const View* from, bool backward) const;
 
   // Returns the index of `area` in tabbed_areas_, which it must be in.
   static int GetTabbedIndex(ViewArea area);
 
-  // Returns the first drawn view in `area` that takes keys and isn't modal, or
+  // Returns the first view in `area` that may have focus (see IsFocusable), or
   // null if there is none.
   View* FindFocusIn(ViewArea area) const;
 
