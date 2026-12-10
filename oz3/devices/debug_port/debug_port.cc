@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant>
 
 #include "absl/memory/memory.h"
 #include "absl/strings/str_cat.h"
@@ -241,10 +242,11 @@ std::optional<DebugPortRecord> DebugPort::MakeRecord() const {
 }
 
 void DebugPort::AddRecord(const DebugPortRecord& record) {
-  if (const auto* module = std::get_if<DebugPortModule>(&record)) {
-    modules_[module->id] = *module;
-  } else if (const auto* unloaded = std::get_if<DebugPortUnloaded>(&record)) {
-    modules_.erase(unloaded->id);
+  if (std::holds_alternative<DebugPortModule>(record)) {
+    const DebugPortModule& module = std::get<DebugPortModule>(record);
+    modules_[module.id] = module;
+  } else if (std::holds_alternative<DebugPortUnloaded>(record)) {
+    modules_.erase(std::get<DebugPortUnloaded>(record).id);
   }
   if (callback_ != nullptr) {
     (*callback_)(record);

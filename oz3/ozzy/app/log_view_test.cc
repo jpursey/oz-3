@@ -136,10 +136,6 @@ TEST(LogViewTest, ScrollKeys) {
   EXPECT_TRUE(log.HandleKey(kKeyPageDown));
   EXPECT_TRUE(log.HandleKey(kKeyEnd));
   EXPECT_FALSE(in_set.Changed());
-
-  // Modifiers don't change what the keys do.
-  EXPECT_TRUE(log.HandleKey(kKeyUp | kKeyShift));
-  EXPECT_THAT(GetRows(log.GetText(size)), ElementsAre("g", "h", "i"));
 }
 
 TEST(LogViewTest, OtherKeysAreNotTaken) {
@@ -150,6 +146,14 @@ TEST(LogViewTest, OtherKeysAreNotTaken) {
   EXPECT_FALSE(log.HandleKey(kKeyEnter));
   EXPECT_FALSE(log.HandleKey(kKeyF1));
   EXPECT_FALSE(log.HandleKey(kKeyLeft));
+
+  // A scroll key with a modifier is another key, as in the other views.
+  ViewInSet in_set(&log);
+  in_set.Changed();
+  EXPECT_FALSE(log.HandleKey(kKeyUp | kKeyShift));
+  EXPECT_FALSE(log.HandleKey(kKeyPageUp | kKeyCtrl));
+  EXPECT_FALSE(log.HandleKey(kKeyHome | kKeyAlt));
+  EXPECT_FALSE(in_set.Changed());
 }
 
 TEST(LogViewTest, AddedLineScrollsToBottom) {

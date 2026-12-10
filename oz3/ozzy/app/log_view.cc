@@ -17,9 +17,6 @@ namespace oz3 {
 
 namespace {
 
-// The low byte of a typed key event, without its modifiers.
-int GetKeyCode(uint16_t key) { return key & 0xFF; }
-
 // Returns the rows `line` takes wrapped at `columns`, at least one.
 int GetWrappedRows(std::string_view line, int columns) {
   return std::max((GetTextCellCount(line) + columns - 1) / columns, 1);
@@ -50,7 +47,7 @@ bool LogView::HandleKey(uint16_t key) {
   const int max_scroll = GetMaxScroll(size);
   const int page = std::max(size.rows - 1, 1);
   int scroll = scroll_;
-  switch (GetKeyCode(key)) {
+  switch (key) {
     case kKeyUp:
       ++scroll;
       break;
