@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/functional/any_invocable.h"
 #include "absl/log/check.h"
 #include "oz3/ozzy/ui/keys.h"
 #include "oz3/ozzy/ui/view.h"
@@ -167,6 +168,22 @@ void ViewSet::SetEnabled(View* view, bool enabled) {
 bool ViewSet::IsEnabled(const View* view) const {
   const int index = FindIndex(view);
   return index >= 0 && entries_[index].enabled;
+}
+
+void ViewSet::SetEnabler(View* view, absl::AnyInvocable<void()> enabler) {
+  const int index = FindIndex(view);
+  CHECK(index >= 0) << "View is not in this ViewSet";
+  entries_[index].enabler = std::move(enabler);
+}
+
+bool ViewSet::TryEnable(View* view) {
+  const int index = FindIndex(view);
+  CHECK(index >= 0) << "View is not in this ViewSet";
+  if (!entries_[index].enabled && entries_[index].enabler != nullptr) {
+    // The enabler adds and removes no views, so the index stays the view's.
+    entries_[index].enabler();
+  }
+  return entries_[index].enabled;
 }
 
 std::vector<View*> ViewSet::GetViews() const {

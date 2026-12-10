@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "absl/status/statusor.h"
+#include "absl/types/span.h"
 #include "oz3/ozzy/app/error_view.h"
 #include "oz3/ozzy/app/frontend_keys.h"
 #include "oz3/ozzy/app/log_view.h"
@@ -23,16 +24,32 @@
 
 namespace oz3 {
 
+// The keys of a view the panel's commands name: one that focuses it, showing
+// it if it is hidden (`focus`), and one that shows or hides it (`view`), each 0
+// for none.
+struct ViewKeys {
+  std::string_view view;  // The view's name.
+  uint16_t focus_key = 0;
+  uint16_t view_key = 0;
+};
+
+// Adds the keys of `views` as hot keys of the panel's `focus` and `view`
+// commands in `commands`, kept while the returned registrations are. Each
+// key, as a hot key, is the panel's while it is open or the Ozzy takes no keys
+// (see Panel::HandleKeys).
+[[nodiscard]] std::vector<HotKeyRegistration> AddViewKeys(
+    CommandRegistry* commands, absl::Span<const ViewKeys> views);
+
 // The host's controls around an app's main view, which the panel key (see
 // IsPanelKey) opens and closes: the views in the areas of its layout (see
 // ViewArea), a status in the header, a log in the bottom, a command prompt in
 // the footer, and an error over them all until it is dismissed, and the
 // commands typed at the prompt or run by their hot keys.
 //
-// It has commands of its own, which show and hide views and areas, lay out the
-// bottom, list the commands, and quit. Others add their own views to its
-// ViewSet, register their own commands in its CommandRegistry, and write to
-// its log, each through a handle that removes what it added as it is
+// It has commands of its own, which show, hide, and focus views, show and hide
+// areas, lay out the bottom, list the commands, and quit. Others add their own
+// views to its ViewSet, register their own commands in its CommandRegistry, and
+// write to its log, each through a handle that removes what it added as it is
 // destroyed. While the panel is closed, only the main view is drawn.
 class Panel final {
  public:
@@ -147,15 +164,24 @@ class Panel final {
 
   // The handlers of the commands, which return what each says.
   absl::StatusOr<std::string> RunView(const CommandArgs& args);
+  absl::StatusOr<std::string> RunFocus(const CommandArgs& args);
   absl::StatusOr<std::string> RunArea(const CommandArgs& args);
   absl::StatusOr<std::string> RunLayout(const CommandArgs& args);
   absl::StatusOr<std::string> RunHelp(const CommandArgs& args);
   absl::StatusOr<std::string> RunQuit(const CommandArgs& args);
 
-  // Hides `view` if it is drawn, or else shows it (see ViewSet::Reveal), and
-  // returns what `view` says. A disabled view is only shown or hidden, for
-  // when it is enabled.
+  // Hides `view` if it is drawn, giving focus to the prompt if `view` had it,
+  // or else shows it (see ViewSet::Reveal), and returns what `view` says. A
+  // disabled view is only shown or hidden, for when it is enabled.
   std::string ToggleView(View* view);
+
+  // Returns whether `focus` can name `view`: the prompt, or a view in the
+  // left, right, or bottom.
+  bool CanBeFocused(const View* view) const;
+
+  // Enables `view` if it can be (see ViewSet::TryEnable), opens the panel,
+  // shows `view` (see ViewSet::Reveal), and gives it focus, as `focus` does.
+  absl::StatusOr<std::string> FocusView(View* view);
 
   View* const main_view_;
 
@@ -171,6 +197,9 @@ class Panel final {
   // The panel's commands, registered while the panel lives.
   CommandRegistry commands_;
   std::vector<CommandRegistration> command_registrations_;
+
+  // The keys of the panel's own views, removed before its commands are.
+  std::vector<HotKeyRegistration> view_key_registrations_;
 
   // Set by the quit key and the quit command, which end the app once the
   // frame's keys are handled.

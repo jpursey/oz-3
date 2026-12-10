@@ -31,9 +31,12 @@ namespace oz3 {
 // DebugTarget, which only this changes, from the stops it is given.
 class DebuggerViews final {
  public:
-  // Adds the views to `views`, and `debug` to `commands`. The modules and code
-  // views read the modules and breakpoints of `debugger`, the host's, and the
-  // source lines of `source_files`, which may be null. Each must outlive this.
+  // Adds the views to `views`, and `debug` and the views' keys (see ViewKeys)
+  // to `commands`, which must have the panel's `focus` and `view`. Focusing a
+  // view while the group is closed opens it (see ViewSet::SetEnabler). The
+  // modules and code views read the modules and breakpoints of `debugger`, the
+  // host's, and the source lines of `source_files`, which may be null. Each
+  // must outlive this.
   DebuggerViews(ViewSet* views, CommandRegistry* commands,
                 const Debugger* debugger, SourceFiles* source_files);
   DebuggerViews(const DebuggerViews&) = delete;
@@ -114,10 +117,11 @@ class DebuggerViews final {
   MemoryView memory_view_{&target_};
   bool open_ = false;
 
-  // The views, each in the set while this lives, and `debug`.
+  // The views, each in the set while this lives, `debug`, and the views' keys.
   std::vector<View*> added_views_;
   std::vector<ViewRegistration> view_registrations_;
   CommandRegistration debug_registration_;
+  std::vector<HotKeyRegistration> view_key_registrations_;
 };
 
 }  // namespace oz3

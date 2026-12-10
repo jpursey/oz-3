@@ -5,10 +5,15 @@
 
 #include "oz3/ozzy/app/debugger_views.h"
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
 #include <utility>
+
+#include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/app/panel.h"
+#include "oz3/ozzy/ui/keys.h"
 
 namespace oz3 {
 
@@ -18,6 +23,30 @@ namespace {
 // drawn at a stop, the code view above the registers, as views with one tab
 // name in an area share the tab, in their order.
 constexpr char kDebugTab[] = "Debug";
+
+// The keys of the views (see ViewKeys). Ctrl+M is the typed key event of
+// Ctrl+Enter too, and a POSIX terminal sends it as Enter, so there the memory
+// view's keys don't arrive.
+constexpr uint16_t kModulesFocusKey = CtrlKey('U');
+constexpr uint16_t kModulesViewKey = CtrlKey('U') | kKeyAlt;
+constexpr uint16_t kCodeFocusKey = CtrlKey('D');
+constexpr uint16_t kCodeViewKey = CtrlKey('D') | kKeyAlt;
+constexpr uint16_t kRegistersFocusKey = CtrlKey('R');
+constexpr uint16_t kRegistersViewKey = CtrlKey('R') | kKeyAlt;
+constexpr uint16_t kMemoryFocusKey = CtrlKey('M');
+constexpr uint16_t kMemoryViewKey = CtrlKey('M') | kKeyAlt;
+constexpr ViewKeys kViewKeys[] = {
+    {.view = "modules",
+     .focus_key = kModulesFocusKey,
+     .view_key = kModulesViewKey},
+    {.view = "code", .focus_key = kCodeFocusKey, .view_key = kCodeViewKey},
+    {.view = "registers",
+     .focus_key = kRegistersFocusKey,
+     .view_key = kRegistersViewKey},
+    {.view = "memory",
+     .focus_key = kMemoryFocusKey,
+     .view_key = kMemoryViewKey},
+};
 
 }  // namespace
 
@@ -43,12 +72,15 @@ DebuggerViews::DebuggerViews(ViewSet* views, CommandRegistry* commands,
           .description = "A stop opens them, and they stay open until this "
                          "closes them.",
           .run = std::bind_front(&DebuggerViews::RunDebug, this)}));
+  view_key_registrations_ = AddViewKeys(commands, kViewKeys);
 }
 
 void DebuggerViews::AddView(View* view, ViewPlacement placement) {
   view_registrations_.push_back(views_->Add(view, std::move(placement)));
   views_->SetEnabled(view, false);
   views_->SetShown(view, true);
+  views_->SetEnabler(view,
+                     std::bind_front(&DebuggerViews::SetOpen, this, true));
   added_views_.push_back(view);
 }
 

@@ -13,6 +13,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/functional/any_invocable.h"
 #include "oz3/ozzy/ui/keys.h"
 #include "oz3/ozzy/ui/view.h"
 
@@ -106,6 +107,15 @@ class ViewSet final {
   // enabled.
   void SetEnabled(View* view, bool enabled);
   bool IsEnabled(const View* view) const;
+
+  // Sets what enables `view`, which must be in the set, when TryEnable asks,
+  // such as opening the group of views it belongs to. It is kept while `view`
+  // is in the set, and must not add or remove views.
+  void SetEnabler(View* view, absl::AnyInvocable<void()> enabler);
+
+  // Runs `view`'s enabler if `view`, which must be in the set, is disabled and
+  // has one. Returns whether `view` is enabled.
+  bool TryEnable(View* view);
 
   // Shows or hides the tool views, as a group, keeping each view's own shown
   // state. They are hidden at first.
@@ -216,6 +226,7 @@ class ViewSet final {
     ViewPlacement placement;
     bool shown;
     bool enabled;
+    absl::AnyInvocable<void()> enabler;
   };
 
   // The state of a tabbed area (see GetTabbedIndex).

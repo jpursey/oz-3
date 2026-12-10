@@ -45,12 +45,13 @@ struct FakeShownView {
 
 // What a fake frontend was given at an Update: the set's stamp, the shown
 // views, bottom up, which of the left, right, and bottom areas were shown, the
-// bottom's layout, and the area that had focus.
+// bottom's layout, and the view that had focus, and its area.
 struct FakeFrame {
   int64_t stamp = 0;
   std::vector<FakeShownView> shown;
   std::vector<ViewArea> shown_areas;
   ViewBottomLayout bottom_layout = ViewBottomLayout::kFull;
+  std::string focus;  // Empty if no view had focus.
   std::optional<ViewArea> focus_area;
 };
 
@@ -150,6 +151,10 @@ class FakeFrontend final : public Frontend {
       }
     }
     frame.bottom_layout = views.GetBottomLayout();
+    const View* const focus = views.GetFocus();
+    if (focus != nullptr) {
+      frame.focus = std::string(focus->GetName());
+    }
     frame.focus_area = views.GetFocusArea();
   }
 

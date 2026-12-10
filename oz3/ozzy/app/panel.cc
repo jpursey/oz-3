@@ -37,8 +37,16 @@ constexpr uint16_t kFocusPreviousKey = kKeyF6 | kKeyShift;
 constexpr uint16_t kPreviousTabKey = kKeyPageUp | kKeyCtrl;
 constexpr uint16_t kNextTabKey = kKeyPageDown | kKeyCtrl;
 
+// The keys of the panel's own views (see ViewKeys).
+constexpr uint16_t kLogFocusKey = CtrlKey('L');
+constexpr uint16_t kLogViewKey = CtrlKey('L') | kKeyAlt;
+constexpr uint16_t kPromptFocusKey = CtrlKey('P');
+constexpr ViewKeys kPanelViewKeys[] = {
+    {.view = "log", .focus_key = kLogFocusKey, .view_key = kLogViewKey},
+    {.view = "prompt", .focus_key = kPromptFocusKey},
+};
+
 // The hot keys of the commands.
-constexpr uint16_t kLogKey = CtrlKey('L');
 constexpr uint16_t kHelpKey = CtrlKey('H');
 constexpr uint16_t kLeftAreaKey = kKeyLeft | kKeyCtrl | kKeyAlt;
 constexpr uint16_t kRightAreaKey = kKeyRight | kKeyCtrl | kKeyAlt;
@@ -78,6 +86,29 @@ absl::Status CommandError(std::string_view message) {
 }
 
 }  // namespace
+
+std::vector<HotKeyRegistration> AddViewKeys(CommandRegistry* commands,
+                                            absl::Span<const ViewKeys> views) {
+  std::vector<CommandHotKey> focus_keys;
+  std::vector<CommandHotKey> view_keys;
+  focus_keys.reserve(views.size());
+  view_keys.reserve(views.size());
+  for (const ViewKeys& view : views) {
+    if (view.focus_key != 0) {
+      focus_keys.push_back(
+          {.key = view.focus_key, .args = std::string(view.view)});
+    }
+    if (view.view_key != 0) {
+      view_keys.push_back(
+          {.key = view.view_key, .args = std::string(view.view)});
+    }
+  }
+  std::vector<HotKeyRegistration> registrations;
+  registrations.reserve(2);
+  registrations.push_back(commands->AddHotKeys("focus", std::move(focus_keys)));
+  registrations.push_back(commands->AddHotKeys("view", std::move(view_keys)));
+  return registrations;
+}
 
 Panel::Panel(View* main_view) : main_view_(main_view) {
   view_registrations_.push_back(
@@ -275,10 +306,20 @@ void Panel::RegisterCommands() {
               .summary = "Shows or hides a view, or lists the views.",
               .description =
                   "A view that isn't available now is shown or hidden once "
-                  "it is. While the log has focus (F6), Up, Down, PageUp, "
-                  "PageDown, Home, and End scroll it.",
-              .hot_keys = {{kLogKey, "log"}},
+                  "it is. Hiding the view that has focus focuses the prompt. "
+                  "While the log has focus, Up, Down, PageUp, PageDown, "
+                  "Home, and End scroll it.",
               .run = std::bind_front(&Panel::RunView, this)});
+  AddCommand({.name = "focus",
+              .args = "[$view=%ident]",
+              .usage = "focus [<name>]",
+              .summary = "Focuses a view, showing it, or lists the views.",
+              .description =
+                  "It opens the panel, and shows the view's area and selects "
+                  "its tab too. A view that isn't available now is made "
+                  "available where it can be, as the debugger's are by "
+                  "opening the debugger.",
+              .run = std::bind_front(&Panel::RunFocus, this)});
   AddCommand({.name = "area",
               .args = "$area=%ident",
               .usage = "area left | right | bottom",
@@ -306,7 +347,7 @@ void Panel::RegisterCommands() {
        .summary = "Lists the commands, or describes one.",
        .description =
            "Ctrl+Alt+P closes the panel, F6 and Shift+F6 move focus between "
-           "the machine, the log, and the prompt, and Ctrl+PageUp and "
+           "the machine and the views, and Ctrl+PageUp and "
            "Ctrl+PageDown select the previous and next tab of the area that "
            "has focus.",
        .hot_keys = {{kHelpKey}, {kKeyF1}},
@@ -315,6 +356,7 @@ void Panel::RegisterCommands() {
               .usage = "quit",
               .summary = "Powers the Ozzy off, and quits.",
               .run = std::bind_front(&Panel::RunQuit, this)});
+  view_key_registrations_ = AddViewKeys(&commands_, kPanelViewKeys);
 }
 
 void Panel::AddCommand(CommandDef def) {
@@ -350,10 +392,53 @@ std::string Panel::ToggleView(View* view) {
                            view->GetName(), will_be);
   }
   if (views_.IsDrawn(view)) {
+    // The prompt is drawn while `view` is, as both are tool views. It takes
+    // focus first, so focus moves once.
+    if (views_.GetFocus() == view) {
+      views_.SetFocus(&prompt_view_);
+    }
     views_.SetShown(view, false);
   } else {
     views_.Reveal(view);
   }
+  return std::string();
+}
+
+absl::StatusOr<std::string> Panel::RunFocus(const CommandArgs& args) {
+  const std::string_view name = args.GetString("view");
+  std::vector<std::string_view> names;
+  for (View* const view : views_.GetViews()) {
+    if (!CanBeFocused(view)) {
+      continue;
+    }
+    if (view->GetName() == name) {
+      return FocusView(view);
+    }
+    names.push_back(view->GetName());
+  }
+  if (name.empty()) {
+    return absl::StrCat("The views are ", JoinNames(names), ".");
+  }
+  return CommandError(absl::StrFormat("\"%s\" isn't a view. The views are %s.",
+                                      name, JoinNames(names)));
+}
+
+bool Panel::CanBeFocused(const View* view) const {
+  return view == &prompt_view_ || IsTabbedArea(views_.GetPlacement(view).area);
+}
+
+absl::StatusOr<std::string> Panel::FocusView(View* view) {
+  if (!views_.TryEnable(view)) {
+    return CommandError(
+        absl::StrFormat("The %s view isn't available now.", view->GetName()));
+  }
+
+  // Opening an open panel would move its focus.
+  if (!IsOpen()) {
+    SetOpen(true);
+  }
+  views_.Reveal(view);
+  views_.SetFocus(view);
   return std::string();
 }
 

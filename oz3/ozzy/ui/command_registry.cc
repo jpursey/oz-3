@@ -6,9 +6,12 @@
 #include "oz3/ozzy/ui/command_registry.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
@@ -187,6 +190,37 @@ void CommandRegistration::Reset() {
 }
 
 //==============================================================================
+// HotKeyRegistration
+//==============================================================================
+
+HotKeyRegistration::HotKeyRegistration(HotKeyRegistration&& other)
+    : registry_(std::exchange(other.registry_, nullptr)),
+      def_(std::exchange(other.def_, nullptr)),
+      keys_(std::exchange(other.keys_, {})) {}
+
+HotKeyRegistration& HotKeyRegistration::operator=(HotKeyRegistration&& other) {
+  if (this != &other) {
+    Reset();
+    registry_ = std::exchange(other.registry_, nullptr);
+    def_ = std::exchange(other.def_, nullptr);
+    keys_ = std::exchange(other.keys_, {});
+  }
+  return *this;
+}
+
+HotKeyRegistration::~HotKeyRegistration() { Reset(); }
+
+void HotKeyRegistration::Reset() {
+  if (def_ == nullptr) {
+    return;
+  }
+  registry_->RemoveHotKeys(def_, keys_);
+  registry_ = nullptr;
+  def_ = nullptr;
+  keys_.clear();
+}
+
+//==============================================================================
 // CommandRegistry
 //==============================================================================
 
@@ -204,24 +238,60 @@ CommandRegistration CommandRegistry::Register(std::unique_ptr<CommandDef> def) {
       << "Command \"" << def->name << "\" is already registered";
   CHECK(def->run != nullptr)
       << "Command \"" << def->name << "\" has no handler";
-  for (const CommandHotKey& hot_key : def->hot_keys) {
-    const uint16_t key = hot_key.key;
-    CHECK(absl::c_count_if(def->hot_keys,
-                           [key](const CommandHotKey& other) {
-                             return other.key == key;
-                           }) == 1)
-        << "Hot key " << GetKeyName(key) << " of command \"" << def->name
-        << "\" is listed more than once";
-    const Command* other = FindHotKey(key);
-    CHECK(other == nullptr)
-        << "Hot key " << GetKeyName(key) << " of command \"" << def->name
-        << "\" is command \"" << other->def->name << "\"'s";
-  }
+  ValidateHotKeys(def->name, def->hot_keys);
   const CommandDef* registered = def.get();
   commands_.push_back(
       std::make_unique<Command>(Command{.def = std::move(def)}));
   program_.reset();
   return CommandRegistration(this, registered);
+}
+
+HotKeyRegistration CommandRegistry::AddHotKeys(
+    std::string_view name, std::vector<CommandHotKey> hot_keys) {
+  Command* const command = FindCommand(name);
+  CHECK(command != nullptr) << "Command \"" << name << "\" isn't registered";
+  ValidateHotKeys(name, hot_keys);
+  std::vector<uint16_t> keys;
+  keys.reserve(hot_keys.size());
+  std::vector<CommandHotKey>& command_keys = command->def->hot_keys;
+  command_keys.reserve(command_keys.size() + hot_keys.size());
+  for (CommandHotKey& hot_key : hot_keys) {
+    keys.push_back(hot_key.key);
+    command_keys.push_back(std::move(hot_key));
+  }
+  ++command->hot_key_registrations;
+  return HotKeyRegistration(this, command->def.get(), std::move(keys));
+}
+
+void CommandRegistry::ValidateHotKeys(
+    std::string_view name, const std::vector<CommandHotKey>& hot_keys) const {
+  for (const CommandHotKey& hot_key : hot_keys) {
+    const uint16_t key = hot_key.key;
+    CHECK(absl::c_count_if(hot_keys,
+                           [key](const CommandHotKey& other) {
+                             return other.key == key;
+                           }) == 1)
+        << "Hot key " << GetKeyName(key) << " of command \"" << name
+        << "\" is listed more than once";
+    const Command* other = FindHotKey(key);
+    CHECK(other == nullptr)
+        << "Hot key " << GetKeyName(key) << " of command \"" << name
+        << "\" is command \"" << other->def->name << "\"'s";
+  }
+}
+
+void CommandRegistry::RemoveHotKeys(const CommandDef* def,
+                                    const std::vector<uint16_t>& keys) {
+  auto it = std::find_if(commands_.begin(), commands_.end(),
+                         [def](const std::unique_ptr<Command>& command) {
+                           return command->def.get() == def;
+                         });
+  CHECK(it != commands_.end());
+  Command* const command = it->get();
+  std::erase_if(command->def->hot_keys, [&keys](const CommandHotKey& hot_key) {
+    return absl::c_linear_search(keys, hot_key.key);
+  });
+  --command->hot_key_registrations;
 }
 
 void CommandRegistry::Unregister(const CommandDef* def) {
@@ -231,6 +301,9 @@ void CommandRegistry::Unregister(const CommandDef* def) {
                          });
   CHECK(it != commands_.end());
   CHECK(!(*it)->running) << "A command can't unregister itself while it runs";
+  CHECK((*it)->hot_key_registrations == 0)
+      << "Command \"" << def->name
+      << "\" is unregistered while it has hot keys added to it";
   commands_.erase(it);
   program_.reset();
 }
