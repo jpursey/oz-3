@@ -809,6 +809,7 @@ TEST_F(DebuggerTest, StepInstructions) {
   ASSERT_NE(program, nullptr);
   const DebugSegment segment = Load(*program, "A").segments[0];
   EXPECT_EQ(debugger_.StepInstructions(0, At(segment, 0), 0), At(segment, 0));
+  EXPECT_EQ(debugger_.StepInstructions(0, At(segment, 1), -1), At(segment, 1));
   EXPECT_EQ(debugger_.StepInstructions(0, At(segment, 0), 2), At(segment, 3));
   EXPECT_EQ(debugger_.StepInstructions(0, At(segment, 0), 3), At(segment, 4));
 
