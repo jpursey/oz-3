@@ -478,8 +478,9 @@ Both apps are three layers, and differ only in how they present the last:
   restart, as a floppy would be.
 - **The panel** is the host's controls for the machine, as the switches and
   drive slots on the front of a machine were: commands to power it on and off,
-  restart it, change disks, and quit, with more to come (such as pausing, the
-  speed, and the debugger). It is views tiled around the machine's (a status
+  restart it, change disks, debug it (see the worklog's
+  [Debugger](worklog/debugger.md)), and quit, with more to come (such as
+  pausing and the speed). It is views tiled around the machine's (a status
   above it, and a log and a command prompt below it, with an error floating
   over them all until it is dismissed), and a registry of commands, each with
   its arguments' grammar and hot keys. The views, the commands, and what they
@@ -534,7 +535,7 @@ opens it.
 | `eject <drive>`            | Take the disk out of a drive, as a floppy pulled       |
 | `drives`                   | List each drive and the image in it                    |
 | `stats`                    | Say how the machine has run, and its speed             |
-| `view <name>`              | Show or hide a view, `status` or `log` (Ctrl+Alt+L: log) |
+| `view <name>`              | Show or hide a view, such as `status` or `log` (Ctrl+Alt+L: log) |
 | `focus <name>`             | Focus a view, showing it (Ctrl+L: log, Ctrl+P: prompt) |
 | `help [<command>]`         | List the commands, or say how to use one (Ctrl+H, F1)  |
 | `quit`                     | Quit the app, powering the machine off first           |
@@ -651,6 +652,6 @@ alongside, independent of the OS, in its own items:
 3. *Headless ozzyterm* (ozzy, apps, manual): `--headless`.
 4. *Window app* (ozzy, apps, manual): `ozzy` in a window.
 
-Then *Debugger* (see [debugger.md](worklog/debugger.md)), which Ozzy
-integrates once there is a machine worth debugging. Later, and waiting in the backlog: the DMA coprocessor for fast
-screen and disk transfers.
+Then *Debugger* (see [debugger.md](worklog/debugger.md)), which `ozzyterm`
+has. Later, and waiting in the backlog: the DMA coprocessor for fast screen
+and disk transfers.

@@ -473,7 +473,7 @@ at or before an offset (`FindLabel`), to show an address as `label+n`.
 The map works in segment offsets, as every address is one: `IP` is already an
 offset in the code segment. To turn any other address in a bank into a segment
 offset, the debugger needs where each segment was loaded, which `ProgramLoader`
-doesn't record yet (see [debugger.md](worklog/debugger.md)).
+records (see [debugger.md](worklog/debugger.md)).
 
 ### Listing
 
