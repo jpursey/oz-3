@@ -242,11 +242,13 @@ std::optional<DebugPortRecord> DebugPort::MakeRecord() const {
 }
 
 void DebugPort::AddRecord(const DebugPortRecord& record) {
-  if (std::holds_alternative<DebugPortModule>(record)) {
-    const DebugPortModule& module = std::get<DebugPortModule>(record);
-    modules_[module.id] = module;
-  } else if (std::holds_alternative<DebugPortUnloaded>(record)) {
-    modules_.erase(std::get<DebugPortUnloaded>(record).id);
+  const DebugPortModule* const module = std::get_if<DebugPortModule>(&record);
+  const DebugPortUnloaded* const unloaded =
+      std::get_if<DebugPortUnloaded>(&record);
+  if (module != nullptr) {
+    modules_[module->id] = *module;
+  } else if (unloaded != nullptr) {
+    modules_.erase(unloaded->id);
   }
   if (callback_ != nullptr) {
     (*callback_)(record);

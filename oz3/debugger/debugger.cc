@@ -587,8 +587,9 @@ absl::StatusOr<std::vector<DebugAddress>> Debugger::Resolve(
       !status.ok()) {
     return status;
   }
-  if (std::holds_alternative<DebugAddress>(location)) {
-    return std::vector<DebugAddress>{std::get<DebugAddress>(location)};
+  const DebugAddress* const address = std::get_if<DebugAddress>(&location);
+  if (address != nullptr) {
+    return std::vector<DebugAddress>{*address};
   }
   std::vector<DebugAddress> addresses;
   for (const auto& [id, module] : modules_) {

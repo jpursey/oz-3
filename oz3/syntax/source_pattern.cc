@@ -225,21 +225,25 @@ absl::Status SourcePattern::ValidateParts(std::string_view pattern,
   for (int i = 0; i + 1 < static_cast<int>(parts.size()); ++i) {
     const Part& part = parts[i];
     const Part& next = parts[i + 1];
-    if (next.literal_type != gb::kTokenSymbol) {
+    const gb::Symbol* const next_symbol =
+        std::get_if<gb::Symbol>(&next.literal);
+    if (next.literal_type != gb::kTokenSymbol || next_symbol == nullptr) {
       continue;
     }
-    const gb::Symbol symbol = std::get<gb::Symbol>(next.literal);
+    const gb::Symbol symbol = *next_symbol;
     if (part.IsValue() && std::ranges::find(kBinaryOperators, symbol) !=
                               std::end(kBinaryOperators)) {
       return absl::InvalidArgumentError(absl::StrCat(
           pattern.substr(part.offset, part.size), " is followed by '",
           symbol.GetString(), "', which would continue its expression"));
     }
-    if (part.literal_type != gb::kTokenSymbol ||
+    const gb::Symbol* const part_symbol =
+        std::get_if<gb::Symbol>(&part.literal);
+    if (part.literal_type != gb::kTokenSymbol || part_symbol == nullptr ||
         part.offset + part.size != next.offset) {
       continue;
     }
-    const gb::Symbol previous = std::get<gb::Symbol>(part.literal);
+    const gb::Symbol previous = *part_symbol;
     const gb::Symbol joined =
         absl::StrCat(previous.GetString(), symbol.GetString().substr(0, 1));
     if (std::ranges::find(kSymbols, joined) != std::end(kSymbols)) {

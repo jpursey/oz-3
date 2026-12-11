@@ -302,8 +302,9 @@ std::optional<InstructionMatch> MatchForm(
   }
   std::vector<std::pair<Expression, uint32_t>> numbers;
   for (const Part& part : form.GetParts()) {
+    const int64_t* const literal = std::get_if<int64_t>(&part.literal);
     if (part.kind != Part::Kind::kLiteral ||
-        part.literal_type != gb::kTokenInt) {
+        part.literal_type != gb::kTokenInt || literal == nullptr) {
       continue;
     }
     Expression number = Expression::Create(
@@ -311,9 +312,7 @@ std::optional<InstructionMatch> MatchForm(
     if (number.IsBracketed()) {
       return std::nullopt;
     }
-    numbers.emplace_back(
-        std::move(number),
-        static_cast<uint32_t>(std::get<int64_t>(part.literal)));
+    numbers.emplace_back(std::move(number), static_cast<uint32_t>(*literal));
   }
 
   // First pass values are evaluated last, and an error is only kept from a
