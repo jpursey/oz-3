@@ -7,6 +7,7 @@
 #define OZ3_OZZY_UI_TEXT_CONTENT_H_
 
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -106,6 +107,11 @@ int GetTextCellCount(std::string_view text);
 // Returns the start of `text` that takes its first `cells` cells, or all of it
 // if it takes fewer.
 std::string_view GetTextCells(std::string_view text, int cells);
+
+// Returns `text` with each tab as the spaces to the next tab stop, one every
+// `tab_cells` cells, which must be at least 1, counting cells as
+// GetTextCellCount does.
+std::string ExpandTabs(std::string_view text, int tab_cells);
 
 // Writes `text` from `position` rightward, with `attributes` on each of its
 // cells.

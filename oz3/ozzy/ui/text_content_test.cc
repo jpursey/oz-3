@@ -85,6 +85,18 @@ TEST(TextContentTest, GetTextCells) {
             "\xFF\xFE");
 }
 
+TEST(TextContentTest, ExpandTabs) {
+  EXPECT_EQ(ExpandTabs("", 4), "");
+  EXPECT_EQ(ExpandTabs("abc", 4), "abc");
+  EXPECT_EQ(ExpandTabs("\t", 4), "    ");
+  EXPECT_EQ(ExpandTabs("a\tb\t\tc", 4), "a   b       c");
+  EXPECT_EQ(ExpandTabs("abcd\te", 4), "abcd    e");
+  EXPECT_EQ(ExpandTabs("ab\tc", 3), "ab c");
+
+  // Tab stops count cells, not bytes.
+  EXPECT_EQ(ExpandTabs(Utf8(U"\u00E9\tx"), 4), Utf8(U"\u00E9   x"));
+}
+
 TEST(TextContentTest, WriteText) {
   TextContent content = MakeContent({.columns = 6, .rows = 2});
   WriteText(content, {.column = 1, .row = 1}, "abc", kTextInverse);

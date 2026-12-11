@@ -26,7 +26,7 @@
 #include "oz3/debugger/debugger.h"
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/debug_target.h"
-#include "oz3/ozzy/machine/boot_rom.h"
+#include "oz3/ozzy/app/debug_view_testing.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
@@ -62,17 +62,12 @@ constexpr int kDataWords = 12;
 
 // Tests of the memory view, of an Ozzy whose bank 1 has no memory in its last
 // page, and whose debugger has a module, "TEST", for kDataProgram.
-class MemoryViewTest : public ::testing::Test {
+class MemoryViewTest : public DebugViewTest {
  protected:
   void SetUp() override {
     OzzySettings settings;
     settings.banks = {0x7FFE, 0x7FFF};
-    ozzy_ = CreateTestOzzy(settings);
-    ASSERT_NE(ozzy_, nullptr);
-    processor_ = ozzy_->GetProcessor();
-    debugger_.Attach(processor_,
-                     {{.cores = kAllCores, .syntax = &GetDefaultSyntax()}});
-    loader_ = std::make_unique<ProgramLoader>(processor_);
+    ASSERT_NO_FATAL_FAILURE(CreateOzzy(settings));
     start_ = AddModule(1, "TEST", kDataProgram);
     ASSERT_FALSE(HasFailure());
   }
@@ -87,46 +82,12 @@ class MemoryViewTest : public ::testing::Test {
       ADD_FAILURE() << "The program didn't assemble";
       return {};
     }
-    const ProgramLoader::Handle handle = loader_->Load(program->GetProgram());
-    if (handle == ProgramLoader::kInvalidHandle) {
-      ADD_FAILURE() << "The program didn't load";
-      return {};
-    }
-    if (!debugger_
-             .AddModule(id, MakeDebugModule(name, program->GetProgram(),
-                                            *loader_->GetProgram(handle),
-                                            std::make_shared<ProgramMap>(
-                                                program->GetMap())))
-             .ok()) {
-      ADD_FAILURE() << "The module wasn't added";
+    if (DebugViewTest::AddModule(id, name, *program) ==
+        ProgramLoader::kInvalidHandle) {
       return {};
     }
     const DebugSegment& segment = debugger_.GetModule(id)->segments[0];
     return {.bank = segment.bank, .address = segment.address};
-  }
-
-  // Sets the target stopped, as the processor is, and updates `view`.
-  void ShowStopped(MemoryView& view) {
-    target_.SetStopped(&debugger_, processor_, 0);
-    view.Update();
-  }
-
-  // Sets the target running, as it powers on, and updates `view`.
-  void ShowRunning(MemoryView& view) {
-    target_.SetRunning();
-    view.Update();
-  }
-
-  // Ends the target's stop, as the processor runs on, and updates `view`.
-  void ShowEndStop(MemoryView& view) {
-    target_.EndStop();
-    view.Update();
-  }
-
-  // Sets the target off, and updates `view`.
-  void ShowOff(MemoryView& view) {
-    target_.SetOff();
-    view.Update();
   }
 
   // Returns the attributes of every cell of `view`'s text at `size`.
@@ -180,13 +141,8 @@ class MemoryViewTest : public ::testing::Test {
     return FormatLocation(view.GetAddress());
   }
 
-  Debugger debugger_;
-  std::unique_ptr<Ozzy> ozzy_;
-  Processor* processor_ = nullptr;
   std::vector<std::unique_ptr<AsmProgram>> programs_;
-  std::unique_ptr<ProgramLoader> loader_;
   DebugAddress start_;  // The module's segment.
-  DebugTarget target_;
 };
 
 TEST_F(MemoryViewTest, Properties) {
@@ -207,7 +163,7 @@ TEST_F(MemoryViewTest, OffSaysItIsntStopped) {
   // Off, it says the Ozzy isn't stopped, faint, and its keys do nothing.
   MemoryView view(&target_);
   view.Update();
-  EXPECT_THAT(GetText(view, 2), ElementsAre("The Ozzy isn't stopped.", ""));
+  EXPECT_THAT(GetText(view, 2), ElementsAre(DebugTarget::kNotStoppedText, ""));
   EXPECT_THAT(GetAttributes(view, {.columns = 23, .rows = 1}),
               Each(kTextFaint));
   EXPECT_FALSE(view.HandleKey(kKeyDown));
@@ -217,7 +173,7 @@ TEST_F(MemoryViewTest, OffSaysItIsntStopped) {
 TEST_F(MemoryViewTest, RunningBeforeAStopSaysItIsntStopped) {
   MemoryView view(&target_);
   ShowRunning(view);
-  EXPECT_THAT(GetText(view, 1), ElementsAre("The Ozzy isn't stopped."));
+  EXPECT_THAT(GetText(view, 1), ElementsAre(DebugTarget::kNotStoppedText));
   EXPECT_THAT(GetAttributes(view, {.columns = 23, .rows = 1}),
               Each(kTextFaint));
   EXPECT_FALSE(view.HandleKey(kKeyDown));
@@ -230,7 +186,7 @@ TEST_F(MemoryViewTest, OffAfterAStopDropsItAndStartsAgain) {
   view.MoveTo({.bank = 1, .address = 0x2000});
   ShowEndStop(view);
   ShowOff(view);
-  EXPECT_THAT(GetText(view, 1), ElementsAre("The Ozzy isn't stopped."));
+  EXPECT_THAT(GetText(view, 1), ElementsAre(DebugTarget::kNotStoppedText));
   EXPECT_EQ(GetAddressText(view), "0:0000");
 
   // Home goes back to the start too.
@@ -284,7 +240,7 @@ TEST_F(MemoryViewTest, RestartDropsTheOldOzzy) {
   view.MoveTo({.bank = 1, .address = 0x2000});
   ShowOff(view);
   ShowRunning(view);
-  EXPECT_THAT(GetText(view, 1), ElementsAre("The Ozzy isn't stopped."));
+  EXPECT_THAT(GetText(view, 1), ElementsAre(DebugTarget::kNotStoppedText));
   EXPECT_EQ(GetAddressText(view), "0:0000");
 }
 

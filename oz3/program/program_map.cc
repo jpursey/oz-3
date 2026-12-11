@@ -19,6 +19,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/types/span.h"
 #include "oz3/core/core_types.h"
 
 namespace oz3 {
@@ -141,6 +142,19 @@ SegmentOffset GetSegmentOffset(const ProgramMap::Statement& statement) {
 SegmentOffset GetSegmentOffset(const ProgramMap::Label& label) {
   return {label.segment, label.offset};
 }
+
+// Orders labels and a segment and offset by segment and offset, to search the
+// labels for the offset.
+struct LabelOffsetLess {
+  bool operator()(const ProgramMap::Label& label,
+                  const SegmentOffset& key) const {
+    return GetSegmentOffset(label) < key;
+  }
+  bool operator()(const SegmentOffset& key,
+                  const ProgramMap::Label& label) const {
+    return key < GetSegmentOffset(label);
+  }
+};
 
 }  // namespace
 
@@ -279,6 +293,14 @@ const ProgramMap::Label* ProgramMap::FindLabel(int segment, int offset) const {
                           return GetSegmentOffset(label) < key;
                         });
   return &*it;
+}
+
+absl::Span<const ProgramMap::Label> ProgramMap::FindLabels(int segment,
+                                                           int offset) const {
+  const auto [begin, end] = absl::c_equal_range(
+      labels_, SegmentOffset{segment, offset}, LabelOffsetLess());
+  return absl::MakeConstSpan(labels_).subspan(begin - labels_.begin(),
+                                              end - begin);
 }
 
 //==============================================================================
