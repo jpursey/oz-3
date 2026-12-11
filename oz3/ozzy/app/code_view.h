@@ -117,10 +117,12 @@ class CodeView final : public View {
     bool operator==(const DisassemblyRead&) const = default;
   };
 
-  // Shows nothing, or no source or disassembly.
+  // Shows nothing.
   void ShowNothing();
-  void ClearSource();
-  void ClearDisassembly();
+
+  // Sets what the view shows, dropping all it held of source and disassembly
+  // if that changes.
+  void SetContent(Content content);
 
   // Shows the disassembly at `address`, selecting it, if the target is
   // stopped: `chosen` by the user with Tab, so kept while the modules and the

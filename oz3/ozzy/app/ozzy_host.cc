@@ -288,8 +288,8 @@ absl::Status OzzyHost::SetModuleMap(std::string_view name,
     const absl::Status status = debugger_.AddModule(id, std::move(module));
     CHECK(status.ok()) << status;
   }
+  source_files_.ForgetFiles(*map);
   module_maps_[absl::AsciiStrToUpper(name)] = std::move(map);
-  source_files_.ForgetFiles();
   return absl::OkStatus();
 }
 
@@ -300,13 +300,18 @@ void OzzyHost::OnPowerRequest(PowerRequest request) {
 }
 
 void OzzyHost::OnDebugPortRecord(const DebugPortRecord& record) {
-  if (std::holds_alternative<DebugPortModule>(record)) {
-    AddDebugPortModule(std::get<DebugPortModule>(record));
-  } else if (std::holds_alternative<DebugPortUnloaded>(record)) {
-    debugger_.RemoveModule(std::get<DebugPortUnloaded>(record).id);
-  } else if (std::holds_alternative<DebugPortBreak>(record)) {
+  const DebugPortModule* const module = std::get_if<DebugPortModule>(&record);
+  const DebugPortUnloaded* const unloaded =
+      std::get_if<DebugPortUnloaded>(&record);
+  const DebugPortBreak* const break_record =
+      std::get_if<DebugPortBreak>(&record);
+  if (module != nullptr) {
+    AddDebugPortModule(*module);
+  } else if (unloaded != nullptr) {
+    debugger_.RemoveModule(unloaded->id);
+  } else if (break_record != nullptr) {
     // The debug port allows any core up to kMaxCores.
-    const int core = std::get<DebugPortBreak>(record).core;
+    const int core = break_record->core;
     if (core < ozzy_->GetProcessor()->GetNumCores()) {
       debugger_.Break(core);
     }
@@ -324,7 +329,7 @@ void OzzyHost::AddDebugPortModule(const DebugPortModule& record) {
   }
   module.map = FindModuleMap(module, record.drive);
   if (module.map != nullptr) {
-    source_files_.ForgetFiles();
+    source_files_.ForgetFiles(*module.map);
   }
 
   // The debug port checks each field's range, and FindModuleMap gives only a

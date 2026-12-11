@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -124,7 +123,7 @@ constexpr int kUnlaidRows = 16;
 // Returns the line the view shows with nothing read at a stop.
 std::vector<TextCell> MakeNotStoppedLine() {
   std::vector<TextCell> line;
-  AppendText(line, "The Ozzy isn't stopped.");
+  AppendText(line, DebugTarget::kNotStoppedText);
   return line;
 }
 
@@ -322,30 +321,16 @@ void MemoryView::LayOutText(TextContent& content) const {
 
 bool MemoryView::AppendLabels(DebugAddress address,
                               std::vector<Line>& lines) const {
-  // A label at a segment's end, past its last word, is at no word, so it gets
-  // no line.
-  const Debugger* const debugger = target_->GetDebugger();
-  const std::optional<DebugAddressInfo> info = debugger->FindAddress(address);
-  if (!info.has_value() || info->label == nullptr ||
-      info->label->offset != info->offset) {
-    return false;
-  }
-
-  // The info's label is the first by name at its offset, and the map's labels
-  // are in order, so the others at the word follow it.
   const absl::Span<const ProgramMap::Label> labels =
-      debugger->GetModule(info->module)->map->GetLabels();
-  for (const ProgramMap::Label* label = info->label;
-       label != labels.data() + labels.size() &&
-       label->segment == info->segment && label->offset == info->offset;
-       ++label) {
+      target_->GetDebugger()->FindLabels(address);
+  for (const ProgramMap::Label& label : labels) {
     // The label's name lines up with the rows' words.
     Line& line = lines.emplace_back();
     AppendText(line, FormatLocation(address), kTextFaint);
     line.resize(kWordsColumn, {.code_point = U' ', .attributes = kTextFaint});
-    AppendText(line, absl::StrCat(label->name, ":"), kTextFaint);
+    AppendText(line, absl::StrCat(label.name, ":"), kTextFaint);
   }
-  return true;
+  return !labels.empty();
 }
 
 MemoryView::Lines MemoryView::ReadLines(int count) const {

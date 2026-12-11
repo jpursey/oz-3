@@ -23,6 +23,7 @@
 #include "oz3/debugger/debugger.h"
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/debug_target.h"
+#include "oz3/ozzy/app/debug_view_testing.h"
 #include "oz3/ozzy/app/modules_view.h"
 #include "oz3/ozzy/machine/boot_rom.h"
 #include "oz3/ozzy/machine/ozzy.h"
@@ -52,14 +53,12 @@ class FocusView final : public View {
   void LayOutText(TextContent&) const override {}
 };
 
-class DebuggerViewsTest : public ::testing::Test {
+class DebuggerViewsTest : public DebugViewTest {
  protected:
-  DebuggerViewsTest() {
+  void SetUp() override {
     OzzySettings settings;
     settings.cores = 2;
-    ozzy_ = CreateTestOzzy(settings);
-    debugger_.Attach(ozzy_->GetProcessor(),
-                     {{.cores = kAllCores, .syntax = &GetDefaultSyntax()}});
+    ASSERT_NO_FATAL_FAILURE(CreateOzzy(settings));
     focus_registration_ =
         views_.Add(&focus_, {.area = ViewArea::kBottom, .tab = "Log"});
     views_.SetToolViewsShown(true);
@@ -123,9 +122,6 @@ class DebuggerViewsTest : public ::testing::Test {
   // The size GetFirstRow reads.
   static constexpr TextSize kFirstRowSize = {.columns = 20, .rows = 1};
 
-  DebugTarget target_;
-  Debugger debugger_;
-  std::unique_ptr<Ozzy> ozzy_;
   ViewSet views_;
   FocusView focus_;
   ViewRegistration focus_registration_;
@@ -383,7 +379,7 @@ TEST_F(DebuggerViewsTest, OffDropsTheStopBeforeTheNextUpdate) {
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
   EXPECT_EQ(GetFirstRow(), "Core 0: at 0:0000");
   EXPECT_NE(GetRowText(GetCode()->GetText({.columns = 23, .rows = 1}), 0),
-            "The Ozzy isn't stopped.");
+            DebugTarget::kNotStoppedText);
   debugger_views.EndStop();
   debugger_views.SetOff();
   debugger_views.SetRunning();
@@ -391,7 +387,7 @@ TEST_F(DebuggerViewsTest, OffDropsTheStopBeforeTheNextUpdate) {
 
   // The code view keeps nothing of the old stop.
   EXPECT_EQ(GetRowText(GetCode()->GetText({.columns = 23, .rows = 1}), 0),
-            "The Ozzy isn't stopped.");
+            DebugTarget::kNotStoppedText);
 
   // The memory view too, though `mem` had moved it.
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
@@ -400,7 +396,7 @@ TEST_F(DebuggerViewsTest, OffDropsTheStopBeforeTheNextUpdate) {
   debugger_views.SetOff();
   debugger_views.SetRunning();
   EXPECT_EQ(GetRowText(GetMemory()->GetText({.columns = 23, .rows = 1}), 0),
-            "The Ozzy isn't stopped.");
+            DebugTarget::kNotStoppedText);
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
   views_.Update();
   EXPECT_EQ(GetRowText(GetMemory()->GetText({.columns = 8, .rows = 1}), 0),

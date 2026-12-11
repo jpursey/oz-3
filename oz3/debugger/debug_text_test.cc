@@ -16,6 +16,7 @@
 #include "absl/types/span.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "oz3/core/core_types.h"
 #include "oz3/core/cpu_core.h"
 #include "oz3/core/memory_bank.h"
 #include "oz3/core/processor.h"
@@ -300,6 +301,43 @@ TEST(DebugTextTest, FormatModuleName) {
   EXPECT_EQ(FormatModuleName("OZOS.SYS"), "\"OZOS.SYS\"");
   EXPECT_EQ(FormatModuleName("A\"B"), R"("A""B")");
   EXPECT_EQ(FormatModuleName(""), "\"\"");
+}
+
+//==============================================================================
+// DescribeCores, DescribeSegment, and DescribeBreakpoint
+//==============================================================================
+
+TEST(DebugTextTest, DescribeCores) {
+  EXPECT_EQ(DescribeCores(kAllCores), "all cores");
+  EXPECT_EQ(DescribeCores(0), "no cores");
+  EXPECT_EQ(DescribeCores(0b0100), "core 2");
+  EXPECT_EQ(DescribeCores(0b0101), "cores 0, 2");
+}
+
+TEST(DebugTextTest, DescribeSegment) {
+  EXPECT_EQ(DescribeSegment({.bank = 2, .address = 0x1000, .size = 0x20}),
+            "2:1000-101F");
+  EXPECT_EQ(DescribeSegment({.bank = 10, .address = 0xA0, .size = 1}),
+            "A:00A0-00A0");
+}
+
+TEST(DebugTextTest, DescribeBreakpoint) {
+  const DebugLine line = {.file = "main.oza", .line = 12};
+  EXPECT_EQ(DescribeBreakpoint({.id = 3,
+                                .location = line,
+                                .cores = 0b10,
+                                .addresses = {{2, 0x1012}}}),
+            R"(3: ["main.oza":12], core 1, set at 2:1012)");
+  EXPECT_EQ(DescribeBreakpoint({.id = 4,
+                                .location = line,
+                                .enabled = false,
+                                .addresses = {{0, 0x10}, {1, 0x10}}}),
+            R"(4: ["main.oza":12], disabled at 0:0010, 1:0010)");
+  EXPECT_EQ(DescribeBreakpoint({.id = 5, .location = line}),
+            R"(5: ["main.oza":12], pending)");
+  EXPECT_EQ(DescribeBreakpoint(
+                {.id = 6, .location = line, .cores = 0, .enabled = false}),
+            R"(6: ["main.oza":12], no cores, pending, disabled)");
 }
 
 //==============================================================================
