@@ -127,6 +127,10 @@ class CodeView final : public View {
   // once it has some. Returns whether it does.
   bool ShowDisassembly(DebugAddress address, bool chosen);
 
+  // Shows the source line the word at `address` is in, selecting it, if its
+  // module has a map that says and the file reads. Returns whether it does.
+  bool ShowSourceAt(DebugAddress address);
+
   // Returns the source line the word at `address` is in, if its module has a
   // map that says.
   std::optional<SourceLine> FindSourceLine(DebugAddress address) const;

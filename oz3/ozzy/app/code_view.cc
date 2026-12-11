@@ -125,8 +125,7 @@ std::optional<DebugAddress> CodeView::ReadNextAddress() const {
 }
 
 void CodeView::ShowAddress(DebugAddress address) {
-  const std::optional<SourceLine> line = FindSourceLine(address);
-  if (line.has_value() && ShowFile(line->module, line->file, line->line)) {
+  if (ShowSourceAt(address)) {
     return;
   }
   if (ShowDisassembly(address, /*chosen=*/false)) {
@@ -295,6 +294,11 @@ bool CodeView::ResolvesTo(const DebugLocation& location,
          addresses->front() == address;
 }
 
+bool CodeView::ShowSourceAt(DebugAddress address) {
+  const std::optional<SourceLine> line = FindSourceLine(address);
+  return line.has_value() && ShowFile(line->module, line->file, line->line);
+}
+
 std::optional<CodeView::SourceLine> CodeView::FindSourceLine(
     DebugAddress address) const {
   const std::optional<DebugAddressInfo> info = debugger_->FindAddress(address);
@@ -364,11 +368,8 @@ void CodeView::ReadModules() {
   // now. Disassembly chosen with Tab is kept, as is any other, with the labels
   // of the modules there now.
   if (content_ == Content::kDisassembly) {
-    if (!chosen_) {
-      const std::optional<SourceLine> line = FindSourceLine(selected_address_);
-      if (line.has_value() && ShowFile(line->module, line->file, line->line)) {
-        return;
-      }
+    if (!chosen_ && ShowSourceAt(selected_address_)) {
+      return;
     }
     ReadLabels();
     return;
@@ -393,13 +394,8 @@ void CodeView::ReadLines() {
   // Code with no source may have it now that a file was added or read again,
   // but disassembly chosen with Tab is kept.
   if (content_ == Content::kDisassembly) {
-    if (chosen_) {
-      return;
-    }
-    if (const std::optional<SourceLine> line =
-            FindSourceLine(selected_address_);
-        line.has_value()) {
-      ShowFile(line->module, line->file, line->line);
+    if (!chosen_) {
+      ShowSourceAt(selected_address_);
     }
     return;
   }
@@ -695,8 +691,7 @@ bool CodeView::SwitchMode() {
     return ShowDisassembly(selected_address_, /*chosen=*/false);
   }
   if (content_ == Content::kDisassembly) {
-    const std::optional<SourceLine> line = FindSourceLine(selected_address_);
-    return line.has_value() && ShowFile(line->module, line->file, line->line);
+    return ShowSourceAt(selected_address_);
   }
 
   // A line that wrote nothing switches at the next line that did.
