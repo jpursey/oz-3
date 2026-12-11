@@ -104,18 +104,17 @@ std::optional<DebugAddress> CodeView::ReadNextAddress() const {
 }
 
 void CodeView::ShowAddress(DebugAddress address) {
-  const std::optional<SourceLine> line = FindSourceLine(address);
-  if (line.has_value() && ShowFile(line->module, line->file, line->line)) {
+  if (ShowSourceAt(address) || ShowDisassembly(address)) {
     return;
   }
-  if (ShowDisassembly(address)) {
-    return;
-  }
-  content_ = Content::kNoSource;
-  ClearSource();
-  ClearDisassembly();
+  SetContent(Content::kNoSource);
   selected_address_ = address;
   Changed();
+}
+
+bool CodeView::ShowSourceAt(DebugAddress address) {
+  const std::optional<SourceLine> line = FindSourceLine(address);
+  return line.has_value() && ShowFile(line->module, line->file, line->line);
 }
 
 bool CodeView::ShowFile(int module, int file, int line) {
@@ -136,8 +135,7 @@ bool CodeView::ShowFile(int module, int file, int line) {
   }
   if (content_ != Content::kSource || module_ != module || file_ != file ||
       map_ != debug_module->map) {
-    content_ = Content::kSource;
-    ClearDisassembly();
+    SetContent(Content::kSource);
     top_line_ = 0;
     module_ = module;
     module_name_ = debug_module->name;
@@ -162,11 +160,7 @@ bool CodeView::ShowDisassembly(DebugAddress address) {
 
   // Memory already read is kept, as ReadDisassembly reads it again only when
   // it needs to.
-  if (content_ != Content::kDisassembly) {
-    content_ = Content::kDisassembly;
-    ClearSource();
-    ClearDisassembly();
-  }
+  SetContent(Content::kDisassembly);
   if (address != selected_address_) {
     selected_address_ = address;
     Changed();
@@ -179,31 +173,30 @@ void CodeView::ShowNothing() {
   if (content_ == Content::kNothing) {
     return;
   }
-  content_ = Content::kNothing;
+  SetContent(Content::kNothing);
   selected_address_ = {};
   selected_line_ = 0;
   top_address_ = {};
   top_line_ = 0;
-  ClearSource();
-  ClearDisassembly();
   Changed();
 }
 
-void CodeView::ClearDisassembly() {
-  instructions_.clear();
-  labels_.clear();
-  disassembly_module_.clear();
-  read_.reset();
-  faint_ = false;
-}
-
-void CodeView::ClearSource() {
+void CodeView::SetContent(Content content) {
+  if (content == content_) {
+    return;
+  }
+  content_ = content;
   module_ = -1;
   module_name_.clear();
   map_ = nullptr;
   file_ = -1;
   line_code_ = {};
   line_code_stamp_ = -1;
+  instructions_.clear();
+  labels_.clear();
+  disassembly_module_.clear();
+  read_.reset();
+  faint_ = false;
 }
 
 void CodeView::ReadLineCode() {
@@ -341,8 +334,7 @@ void CodeView::ReadModules() {
   // Code with no source may have it now. Disassembly is kept otherwise, with
   // the labels of the modules there now.
   if (content_ == Content::kDisassembly) {
-    const std::optional<SourceLine> line = FindSourceLine(selected_address_);
-    if (!line.has_value() || !ShowFile(line->module, line->file, line->line)) {
+    if (!ShowSourceAt(selected_address_)) {
       ReadLabels();
     }
     return;
@@ -366,11 +358,7 @@ void CodeView::ReadModules() {
 void CodeView::ReadLines() {
   // Code with no source may have it now that a file was added or read again.
   if (content_ == Content::kDisassembly) {
-    if (const std::optional<SourceLine> line =
-            FindSourceLine(selected_address_);
-        line.has_value()) {
-      ShowFile(line->module, line->file, line->line);
-    }
+    ShowSourceAt(selected_address_);
     return;
   }
   if (content_ == Content::kNoSource) {

@@ -116,10 +116,16 @@ class CodeView final : public View {
     bool operator==(const DisassemblyRead&) const = default;
   };
 
-  // Shows nothing, or no source or disassembly.
+  // Shows nothing.
   void ShowNothing();
-  void ClearSource();
-  void ClearDisassembly();
+
+  // Sets what the view shows, dropping all it held of source and disassembly
+  // if that changes.
+  void SetContent(Content content);
+
+  // Shows the source line of the word at `address`, selecting it, if its
+  // module's map says which and the file reads. Returns whether it does.
+  bool ShowSourceAt(DebugAddress address);
 
   // Shows the disassembly at `address`, selecting it, if the target is
   // stopped. Returns whether it does.
