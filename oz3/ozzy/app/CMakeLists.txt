@@ -10,6 +10,7 @@ set(oz3_ozzy_app_SOURCE
   code_view.cc code_view.h
   debug_commands.cc debug_commands.h
   debug_target.h
+  debug_view_keys.h
   debugger_views.cc debugger_views.h
   disk_commands.cc disk_commands.h
   error_view.cc error_view.h

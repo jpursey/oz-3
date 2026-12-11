@@ -28,8 +28,9 @@ namespace oz3 {
 
 // The code of the debugger's modules ("code"): a module's source, or its
 // disassembly at a stop, a line each, marking the current core's next
-// instruction and the breakpoints. It shows its DebugTarget, and the modules,
-// maps, and breakpoints of its Debugger.
+// instruction and the breakpoints. In disassembly, each label at an instruction
+// is a faint line above it, which L hides and shows. It shows its DebugTarget,
+// and the modules, maps, and breakpoints of its Debugger.
 //
 // ```
 // "TEST" main.oza
@@ -117,6 +118,13 @@ class CodeView final : public View {
     bool operator==(const DisassemblyRead&) const = default;
   };
 
+  // The top line of disassembly: an instruction read, and the first of its
+  // label lines shown, which is its count of them where only its own line is.
+  struct DisassemblyTop {
+    int instruction = 0;
+    int label = 0;
+  };
+
   // Shows nothing.
   void ShowNothing();
 
@@ -156,9 +164,17 @@ class CodeView final : public View {
   void ReadDisassembly();
   void ReadBreakpoints();
 
-  // Reads the label at each instruction read, and the name of the selected
-  // one's module, which the layout writes.
+  // Reads the labels at each instruction read, while they are shown, and the
+  // name of the selected one's module, which the layout writes.
   void ReadLabels();
+
+  // Returns how many label lines instruction `instruction` of those read has.
+  int GetLabelCount(int instruction) const;
+
+  // Returns the top line to show in `rows` rows, from instruction `from` of
+  // those read on: the selected instruction's line, as many of its label lines
+  // as fit, and then at most `above` lines before them.
+  DisassemblyTop FindTop(int from, int above, int rows) const;
 
   // Reads `rows` instructions from a top that keeps the selected one in view,
   // and sets the top.
@@ -265,10 +281,18 @@ class CodeView final : public View {
   DebugAddress selected_address_;
   DebugAddress top_address_;
   std::vector<DebugInstruction> instructions_;
-  std::vector<std::string> labels_;  // Each instruction's, or empty.
-  std::string disassembly_module_;   // The selected one's, or empty.
+  int first_shown_ = 0;             // The top's, of instructions_.
+  std::string disassembly_module_;  // The selected one's, or empty.
   std::optional<DisassemblyRead> read_;
   bool faint_ = false;
+
+  // The label lines of the instructions read, each a label's name and ":",
+  // instruction i's from label_starts_[i] up to label_starts_[i + 1]. Both are
+  // empty while the labels are hidden, as L hides them, which is kept until
+  // the view is destroyed.
+  std::vector<std::string> label_lines_;
+  std::vector<int> label_starts_;
+  bool show_labels_ = true;
 
   // Whether the disassembly shown was chosen with Tab, as each ShowDisassembly
   // sets it. It means nothing outside disassembly.

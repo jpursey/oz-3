@@ -48,6 +48,7 @@ namespace {
 using ::testing::_;
 using ::testing::Contains;
 using ::testing::ElementsAre;
+using ::testing::Not;
 using ::testing::Optional;
 using ::testing::VariantWith;
 
@@ -73,6 +74,17 @@ constexpr std::string_view kLibSource =
     "FUNC:\n"
     "\tMOV R1, 1234h ; a\t\xC3\xA9\tb\n"
     "    RET\n";
+
+// A program with two labels at its first instruction, and one at each after.
+constexpr std::string_view kLabelsSource = R"---(    .STACK 16
+MAIN:
+START:
+    MVQ R0, 1
+ONE:
+    NOP
+TWO:
+    JP MAIN
+)---";
 
 // Returns the marks the view writes before a line's address: `breakpoint`
 // and `next`, each a mark or a space, and a space.
@@ -153,20 +165,21 @@ class CodeViewTest : public DebugViewTest {
     return addresses->front();
   }
 
-  // Returns the view's rows, laid out at kSize, without trailing spaces.
-  std::vector<std::string> GetText() {
+  // Returns the view's rows, laid out at `size`, without trailing spaces.
+  std::vector<std::string> GetText(TextSize size = kSize) {
     view_->Update();
-    std::vector<std::string> rows = GetRows(view_->GetText(kSize));
+    std::vector<std::string> rows = GetRows(view_->GetText(size));
     for (std::string& row : rows) {
       absl::StripTrailingAsciiWhitespace(&row);
     }
     return rows;
   }
 
-  // Returns the attributes of the first cell of each row of the view.
-  std::vector<uint8_t> GetAttributes() {
+  // Returns the attributes of the first cell of each row of the view, laid out
+  // at `size`.
+  std::vector<uint8_t> GetAttributes(TextSize size = kSize) {
     view_->Update();
-    const TextContent& content = view_->GetText(kSize);
+    const TextContent& content = view_->GetText(size);
     std::vector<uint8_t> attributes;
     for (int row = 0; row < content.size.rows; ++row) {
       attributes.push_back(GetRowAttributes(content, row).front());
@@ -334,13 +347,17 @@ TEST_F(CodeViewTest, WordPartwayThroughAnInstructionSelectsIt) {
 TEST_F(CodeViewTest, DisassemblyWithAMapAndNoSource) {
   Start(/*with_map=*/true, /*with_source=*/false);
   RunTo("[MAIN]");
+
+  // Each label is a faint line of its own above its instruction, with no
+  // address or marks, and the instruction's line is selected.
   EXPECT_THAT(
       GetText(),
-      ElementsAre("\"TEST\" disassembly", "   0FFE       NOP",
-                  "   0FFF       NOP",
-                  Marks(U' ', CodeView::kNextMark) + "1000 MAIN: MVQ.LW R0, 1",
-                  "   1001       CALL 0005h", "   1003 STOP: JP 0003h",
-                  "   1005 FUNC: MOV.LW R1, 1234h"));
+      ElementsAre(
+          "\"TEST\" disassembly", "   0FFE NOP", "   0FFF NOP",
+          "   MAIN:", Marks(U' ', CodeView::kNextMark) + "1000 MVQ.LW R0, 1",
+          "   1001 CALL 0005h", "   STOP:"));
+  EXPECT_THAT(GetAttributes(),
+              ElementsAre(0, 0, 0, kTextFaint, kTextInverse, 0, kTextFaint));
 }
 
 TEST_F(CodeViewTest, AddressAndFileShown) {
@@ -493,6 +510,116 @@ TEST_F(CodeViewTest, StopReadsTheLinesCodeOnlyWhenTheModulesChange) {
   EXPECT_THAT(GetText(), Contains(Marks(U' ', U' ') + "3001     CALL FUNC"));
 }
 
+TEST_F(CodeViewTest, EachLabelAtAnInstructionIsALine) {
+  Start(/*with_map=*/true, /*with_source=*/false, kLabelsSource);
+  RunTo("[MAIN]");
+  ASSERT_TRUE(debugger_.AddBreakpoint(GetAddress("[MAIN]")).ok());
+
+  // The marks are only on the instruction's line.
+  EXPECT_THAT(GetText(), ElementsAre("\"TEST\" disassembly", "   0FFE NOP",
+                                     "   0FFF NOP", "   MAIN:", "   START:",
+                                     Marks(CodeView::kBreakpointMark,
+                                           CodeView::kNextMark) +
+                                         "1000 MVQ.LW R0, 1",
+                                     "   ONE:"));
+  EXPECT_THAT(GetAttributes(), ElementsAre(0, 0, 0, kTextFaint, kTextFaint,
+                                           kTextInverse, kTextFaint));
+}
+
+TEST_F(CodeViewTest, LabelLinesPushTheSelectedInstructionDownInAView) {
+  Start(/*with_map=*/true, /*with_source=*/false, kLabelsSource);
+  RunTo("[MAIN]");
+
+  // A title and two rows: the selected instruction's line, and as many of its
+  // labels as fit above it.
+  constexpr TextSize kSmall = {.columns = 48, .rows = 3};
+  EXPECT_THAT(GetText(kSmall), ElementsAre(_, "   START:",
+                                           Marks(U' ', CodeView::kNextMark) +
+                                               "1000 MVQ.LW R0, 1"));
+  EXPECT_THAT(GetAttributes(kSmall), ElementsAre(0, kTextFaint, kTextInverse));
+
+  // Down and Up move an instruction at a time, past the label lines, and the
+  // selected one stays in view.
+  EXPECT_TRUE(view_->HandleKey(kKeyDown));
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[ONE]");
+  EXPECT_THAT(GetText(kSmall), ElementsAre(_, "   ONE:", "   1001 NOP"));
+  EXPECT_THAT(GetAttributes(kSmall), ElementsAre(0, kTextFaint, kTextInverse));
+  EXPECT_TRUE(view_->HandleKey(kKeyDown));
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[TWO]");
+  EXPECT_THAT(GetText(kSmall), ElementsAre(_, "   TWO:", "   1002 JP 0000h"));
+  EXPECT_TRUE(view_->HandleKey(kKeyUp));
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[ONE]");
+  EXPECT_THAT(GetText(kSmall), ElementsAre(_, "   ONE:", "   1001 NOP"));
+  EXPECT_TRUE(view_->HandleKey(kKeyUp));
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[MAIN]");
+  EXPECT_THAT(GetText(kSmall), ElementsAre(_, "   START:",
+                                           Marks(U' ', CodeView::kNextMark) +
+                                               "1000 MVQ.LW R0, 1"));
+}
+
+TEST_F(CodeViewTest, LHidesAndShowsTheLabels) {
+  Start(/*with_map=*/true, /*with_source=*/false);
+  RunTo("[MAIN]");
+  const std::vector<std::string> shown = GetText();
+
+  // Hidden, the instructions' lines are as they were, in the same columns,
+  // with more of them in view.
+  Type({'L'});
+  EXPECT_THAT(
+      GetText(),
+      ElementsAre("\"TEST\" disassembly", "   0FFE NOP", "   0FFF NOP",
+                  Marks(U' ', CodeView::kNextMark) + "1000 MVQ.LW R0, 1",
+                  "   1001 CALL 0005h", "   1003 JP 0003h",
+                  "   1005 MOV.LW R1, 1234h"));
+  EXPECT_THAT(GetAttributes(), ElementsAre(0, 0, 0, kTextInverse, 0, 0, 0));
+
+  // The title still names the module, and the letter in either case shows
+  // them again, but not with Shift.
+  EXPECT_EQ(GetText().front(), "\"TEST\" disassembly");
+  Type({'l'});
+  EXPECT_EQ(GetText(), shown);
+  EXPECT_FALSE(view_->HandleKey('L' | kKeyShift));
+  EXPECT_FALSE(view_->HandleKey('L' | kKeyCtrl));
+  EXPECT_EQ(GetText(), shown);
+}
+
+TEST_F(CodeViewTest, LabelsHiddenStayHidden) {
+  Start(/*with_map=*/true, /*with_source=*/false);
+  RunTo("[MAIN]");
+  Type({'L'});
+  const std::vector<std::string> hidden = GetText();
+
+  // While the Ozzy runs, L shows them on the faint rows.
+  ShowEndStop();
+  EXPECT_THAT(GetText(), Not(Contains("   MAIN:")));
+  Type({'L'});
+  EXPECT_THAT(GetText(), Contains("   MAIN:"));
+  EXPECT_EQ(GetAttributes()[3], kTextFaint);
+  Type({'L'});
+
+  // A stop, and a restart, keep them hidden.
+  ShowStopped();
+  EXPECT_EQ(GetText(), hidden);
+  ShowOff();
+  ShowRunning();
+  ShowStopped();
+  EXPECT_EQ(GetText(), hidden);
+}
+
+TEST_F(CodeViewTest, LIsntTakenWithoutDisassembly) {
+  Start();
+  ShowRunning();
+  EXPECT_FALSE(view_->HandleKey('L'));
+  RunTo("[MAIN]");
+  EXPECT_THAT(GetText(), Contains("\"TEST\" main.oza"));
+  EXPECT_FALSE(view_->HandleKey('L'));
+  EXPECT_FALSE(view_->HandleKey('l'));
+
+  // It shows the labels in disassembly as before.
+  Type({kKeyTab});
+  EXPECT_THAT(GetText(), Contains("   MAIN:"));
+}
+
 TEST_F(CodeViewTest, DisassemblyAfterData) {
   // Data before MAIN decodes as instructions that pass over it.
   Start(/*with_map=*/true, /*with_source=*/false,
@@ -502,8 +629,8 @@ TEST_F(CodeViewTest, DisassemblyAfterData) {
         "    MVQ R0, 1\n"
         "    JP MAIN\n");
   RunTo("[MAIN]");
-  EXPECT_THAT(GetText(), Contains(Marks(U' ', CodeView::kNextMark) +
-                                  "1007 MAIN: MVQ.LW R0, 1"));
+  EXPECT_THAT(GetText(),
+              Contains(Marks(U' ', CodeView::kNextMark) + "1007 MVQ.LW R0, 1"));
 }
 
 TEST_F(CodeViewTest, BankThatIsNoMemoryBanksHasNoSource) {
@@ -593,10 +720,10 @@ TEST_F(CodeViewTest, FileThatNoLongerReads) {
   GetText();
   ASSERT_TRUE(file_system_.DeleteFile("mem:/main.oza"));
   source_files_.ForgetFiles();
-  EXPECT_THAT(GetText(), ElementsAre("\"TEST\" disassembly", _, _,
+  EXPECT_THAT(GetText(), ElementsAre("\"TEST\" disassembly", _, _, "   MAIN:",
                                      Marks(U' ', CodeView::kNextMark) +
-                                         "1000 MAIN: MVQ.LW R0, 1",
-                                     _, _, _));
+                                         "1000 MVQ.LW R0, 1",
+                                     _, _));
 }
 
 TEST_F(CodeViewTest, KeysDoNothingWithNothingShown) {
@@ -653,9 +780,9 @@ TEST_F(CodeViewTest, TabSwitchesBetweenSourceAndDisassembly) {
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[MAIN+1]");
   EXPECT_THAT(
       GetText(),
-      ElementsAre("\"TEST\" disassembly", "   0FFF       NOP",
-                  Marks(U' ', CodeView::kNextMark) + "1000 MAIN: MVQ.LW R0, 1",
-                  "   1001       CALL 0005h", _, _, _));
+      ElementsAre("\"TEST\" disassembly", "   0FFF NOP", "   MAIN:",
+                  Marks(U' ', CodeView::kNextMark) + "1000 MVQ.LW R0, 1",
+                  "   1001 CALL 0005h", _, _));
   Type({kKeyTab});
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":4]");
 
@@ -765,21 +892,25 @@ TEST_F(CodeViewTest, KeysMoveThroughDisassembly) {
   Type({kKeyUp, kKeyUp});
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[MAIN]");
   EXPECT_THAT(GetText(),
-              ElementsAre(_, "   1000 MAIN: MVQ.LW R0, 1", _, _, _, _, _));
+              ElementsAre(_, "   MAIN:", "   1000 MVQ.LW R0, 1", _, _, _, _));
   Type({kKeyDown, kKeyDown});
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[STOP]");
 
-  // Down past the bottom scrolls, keeping the selected line in view.
+  // Down past the bottom scrolls as far as it must to keep the selected line
+  // in view, at the bottom, cutting the top instruction's label.
   Type({kKeyDown, kKeyDown, kKeyDown, kKeyDown});
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[FUNC+4]");
-  EXPECT_THAT(GetText(), ElementsAre(_, "   1001       CALL 0005h", _, _, _, _,
-                                     "   1009       NOP"));
+  EXPECT_THAT(GetText(),
+              ElementsAre(_, "   1003 JP 0003h", "   FUNC:", _, "   1007 RET",
+                          "   1008 NOP", "   1009 NOP"));
+  EXPECT_EQ(GetAttributes()[6], kTextInverse);
 
   // A page moves the selected line and the view.
   Type({kKeyPageUp});
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[MAIN+1]");
-  EXPECT_THAT(GetText(), ElementsAre(_, "   0FFC       NOP", _, _, _,
-                                     "   1000 MAIN: MVQ.LW R0, 1", _));
+  EXPECT_THAT(GetText(), ElementsAre(_, "   0FFD NOP", _, _,
+                                     "   MAIN:", "   1000 MVQ.LW R0, 1",
+                                     "   1001 CALL 0005h"));
   Type({kKeyPageDown});
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[FUNC+4]");
 

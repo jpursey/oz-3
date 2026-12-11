@@ -21,12 +21,16 @@
 #include "oz3/core/cpu_core.h"
 #include "oz3/debugger/debug_text.h"
 #include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/app/debug_view_keys.h"
 #include "oz3/ozzy/ui/text_content.h"
 #include "oz3/program/program_map.h"
 
 namespace oz3 {
 
 namespace {
+
+// The cells of a line's marks, and the space after them (see GetMarks).
+constexpr int kMarksCells = 3;
 
 // The cells of an address, and the space after it.
 constexpr int kAddressCells = 5;
@@ -186,7 +190,9 @@ void CodeView::SetContent(Content content) {
   line_code_ = {};
   line_code_stamp_ = -1;
   instructions_.clear();
-  labels_.clear();
+  first_shown_ = 0;
+  label_lines_.clear();
+  label_starts_.clear();
   disassembly_module_.clear();
   read_.reset();
   faint_ = false;
@@ -420,11 +426,20 @@ void CodeView::ReadDisassembly() {
     selected_address_ = selected->address;
     read_->selected = selected_address_;
   }
-  read_->top = top_address_;
   instructions_ = std::move(instructions);
 
   // The labels and the title's module are held, so a layout only writes them.
   ReadLabels();
+
+  // Label lines push the selected instruction down, so the top moves on as far
+  // as it must for the selected one's line to be in view. It is never past the
+  // selected instruction, so the instructions read from it reach it, and
+  // reading again from it finds it already in place.
+  first_shown_ = FindTop(0, read.rows, read.rows).instruction;
+  if (!instructions_.empty()) {
+    top_address_ = instructions_[first_shown_].address;
+  }
+  read_->top = top_address_;
 }
 
 std::vector<DebugInstruction> CodeView::ReadInstructions(int rows) {
@@ -493,6 +508,19 @@ bool CodeView::HandleKey(uint16_t key) {
   Update();
   if (content_ == Content::kNothing) {
     return false;
+  }
+
+  // L changes only what disassembly draws, so it works while the Ozzy runs.
+  // At a stop, the instructions are read again, as how many fit changes, and
+  // otherwise only the labels of those shown are.
+  if (content_ == Content::kDisassembly && IsLabelsKey(key)) {
+    show_labels_ = !show_labels_;
+    read_.reset();
+    ReadDisassembly();
+    if (faint_) {
+      ReadLabels();
+    }
+    return true;
   }
 
   switch (key) {
@@ -810,15 +838,26 @@ void CodeView::LayOutSource(TextContent& content) const {
 }
 
 void CodeView::ReadLabels() {
-  labels_.clear();
-  labels_.reserve(instructions_.size());
-  for (const DebugInstruction& instruction : instructions_) {
-    // Only the first of several labels at an instruction is shown.
-    std::string& label = labels_.emplace_back();
-    const absl::Span<const ProgramMap::Label> labels =
-        debugger_->FindLabels(instruction.address);
-    if (!labels.empty()) {
-      label = absl::StrCat(labels.front().name, ":");
+  // Every label at an instruction is a line, so the labels are counted first,
+  // and each vector is sized once. Hidden, none are read.
+  label_lines_.clear();
+  label_starts_.clear();
+  if (show_labels_) {
+    const int count = static_cast<int>(instructions_.size());
+    label_starts_.resize(count + 1);
+    int lines = 0;
+    for (int i = 0; i < count; ++i) {
+      label_starts_[i] = lines;
+      lines += static_cast<int>(
+          debugger_->FindLabels(instructions_[i].address).size());
+    }
+    label_starts_[count] = lines;
+    label_lines_.reserve(lines);
+    for (const DebugInstruction& instruction : instructions_) {
+      for (const ProgramMap::Label& label :
+           debugger_->FindLabels(instruction.address)) {
+        label_lines_.push_back(absl::StrCat(label.name, ":"));
+      }
     }
   }
   const std::optional<DebugAddressInfo> info =
@@ -830,39 +869,73 @@ void CodeView::ReadLabels() {
   Changed();
 }
 
-void CodeView::LayOutDisassembly(TextContent& content) const {
-  // The instructions were read for the size last laid out, so at another size
-  // they start where the selected one is in view.
-  const int rows = content.size.rows - 1;
+int CodeView::GetLabelCount(int instruction) const {
+  if (label_starts_.empty()) {
+    return 0;
+  }
+  return label_starts_[instruction + 1] - label_starts_[instruction];
+}
+
+CodeView::DisassemblyTop CodeView::FindTop(int from, int above,
+                                           int rows) const {
   const DebugInstruction* const selected =
       FindInstruction(instructions_, selected_address_);
-  const int count_read = static_cast<int>(instructions_.size());
-  int first = 0;
-  if (selected != nullptr && selected - instructions_.data() >= rows) {
-    first =
-        std::min(static_cast<int>(selected - instructions_.data()) - rows / 3,
-                 count_read - rows);
+  if (selected == nullptr) {
+    return {.instruction = from};
   }
-  const absl::Span<const DebugInstruction> instructions =
-      absl::MakeConstSpan(instructions_).subspan(first);
+
+  // The selected instruction's line, and as many of its labels as fit.
+  DisassemblyTop top = {.instruction =
+                            static_cast<int>(selected - instructions_.data())};
+  const int label_count = GetLabelCount(top.instruction);
+  int taken = std::min(label_count + 1, rows);
+  top.label = label_count + 1 - taken;
+
+  // Then the lines before them, an instruction's line and then its labels.
+  const int limit = std::min(taken + above, rows);
+  while (taken < limit && top.instruction > from) {
+    --top.instruction;
+    const int count = GetLabelCount(top.instruction);
+    const int labels = std::min(count, limit - taken - 1);
+    top.label = count - labels;
+    taken += labels + 1;
+  }
+  return top;
+}
+
+void CodeView::LayOutDisassembly(TextContent& content) const {
+  // The instructions were read for the size last laid out, and the labels
+  // read then, so at another size, or with the modules changed since, the
+  // selected one may not be in view from the top, and is shown a third of the
+  // way down.
+  const int rows = content.size.rows - 1;
+  DisassemblyTop top = FindTop(first_shown_, rows, rows);
+  if (top.instruction != first_shown_) {
+    top = FindTop(0, rows / 3, rows);
+  }
 
   // While the Ozzy runs, the rows last read are faint, title too.
   const uint8_t base = faint_ ? kTextFaint : 0;
   SetTextAttributes(content, 0, base);
-  const int count = std::min(rows, static_cast<int>(instructions.size()));
-
-  // Labels are written in a column as wide as the widest shown.
-  const absl::Span<const std::string> labels =
-      absl::MakeConstSpan(labels_).subspan(first);
-  int label_cells = 0;
-  for (int row = 0; row < count; ++row) {
-    if (!labels[row].empty()) {
-      label_cells = std::max(label_cells, GetTextCellCount(labels[row]) + 1);
+  const int count = static_cast<int>(instructions_.size());
+  int row = 1;
+  for (int i = top.instruction; i < count && row <= rows; ++i) {
+    // Each label is a faint line of its own above the instruction, in the
+    // address's column, those of the top one from the first that fits.
+    const int label_count = GetLabelCount(i);
+    int label = 0;
+    if (i == top.instruction) {
+      label = top.label;
     }
-  }
-
-  for (int row = 0; row < count; ++row) {
-    const DebugInstruction& instruction = instructions[row];
+    for (; label < label_count && row <= rows; ++label, ++row) {
+      WriteText(content, {.column = kMarksCells, .row = row},
+                label_lines_[label_starts_[i] + label]);
+      SetTextAttributes(content, row, kTextFaint);
+    }
+    if (row > rows) {
+      break;
+    }
+    const DebugInstruction& instruction = instructions_[i];
 
     // An instruction that passes the end of its bank wraps to its start.
     const int bank_words = kMemoryBankMaxSize - instruction.address.address;
@@ -874,15 +947,14 @@ void CodeView::LayOutDisassembly(TextContent& content) const {
     };
     std::string text = GetMarks(code);
     absl::StrAppendFormat(&text, "%04X %s", instruction.address.address,
-                          labels[row]);
-    text.append(label_cells - GetTextCellCount(labels[row]), ' ');
-    absl::StrAppend(&text, instruction.text);
-    WriteText(content, {.row = row + 1}, text);
+                          instruction.text);
+    WriteText(content, {.row = row}, text);
     uint8_t attributes = base;
     if (instruction.address == selected_address_) {
       attributes |= kTextInverse;
     }
-    SetTextAttributes(content, row + 1, attributes);
+    SetTextAttributes(content, row, attributes);
+    ++row;
   }
 }
 

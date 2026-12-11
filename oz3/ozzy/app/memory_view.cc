@@ -22,6 +22,7 @@
 #include "oz3/debugger/debug_text.h"
 #include "oz3/debugger/debugger.h"
 #include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/app/debug_view_keys.h"
 #include "oz3/program/program_map.h"
 
 namespace oz3 {
@@ -119,10 +120,6 @@ uint16_t GetPreviousPageBoundary(uint16_t address) {
   return static_cast<uint16_t>(before / kMemoryBankPageSize *
                                kMemoryBankPageSize);
 }
-
-// Returns whether `key` is the letter L, which toggles the labels, in either
-// case (as Caps Lock types it), with no modifier, Shift included.
-bool IsLabelsKey(uint16_t key) { return key == 'L' || key == 'l'; }
 
 }  // namespace
 
