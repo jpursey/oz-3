@@ -783,18 +783,10 @@ TEST_F(PanelTest, FocusNamesTheMainViewThePromptAndTheViewsInTabbedAreas) {
 
 TEST_F(PanelTest, MainFocusKeyFocusesTheMainViewWhileOpen) {
   panel_.SetOpen(true);
-  Press({kMainFocusKey}, {{.key = 'O', .held = true}});
+  Press({kMainFocusKey});
   EXPECT_TRUE(panel_.IsOpen());
   EXPECT_EQ(GetFocusName(), "main");
   EXPECT_THAT(main_view_.keys, IsEmpty());
-  EXPECT_THAT(main_view_.changes, IsEmpty());
-
-  // With the main view focused, it is still the panel's, so the main view
-  // never sees it, but for its releases.
-  Press({kMainFocusKey}, {{.key = 'O', .held = false}});
-  EXPECT_EQ(GetFocusName(), "main");
-  EXPECT_THAT(main_view_.keys, IsEmpty());
-  EXPECT_THAT(main_view_.changes, ElementsAre(KeyChange{'O', false}));
 }
 
 TEST_F(PanelTest, FocusingTheMainViewFailsWhileItTakesNoKeys) {

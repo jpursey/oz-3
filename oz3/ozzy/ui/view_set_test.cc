@@ -437,6 +437,22 @@ TEST(ViewSetTest, FocusedViewThatTakesNoKeysKeepsFocus) {
   EXPECT_THAT(a.GetKeys(), ElementsAre('x'));
 }
 
+TEST(ViewSetTest, IsGivenKeysInATabbedAreaOrWhileItTakesKeys) {
+  ViewSet views;
+  TestView main("main", ViewArea::kMain, ViewInput::kFocused,
+                /*takes_keys=*/false);
+  TestView log("log", ViewArea::kBottom, ViewInput::kFocused,
+               /*takes_keys=*/false);
+  ViewRegistration main_reg = main.AddTo(views);
+  ViewRegistration log_reg = log.AddTo(views);
+
+  // Whether or not either is shown or has focus.
+  EXPECT_FALSE(views.IsGivenKeys(&main));
+  EXPECT_TRUE(views.IsGivenKeys(&log));
+  main.SetTakesKeys(true);
+  EXPECT_TRUE(views.IsGivenKeys(&main));
+}
+
 TEST(ViewSetTest, ViewInATabbedAreaHasFocusWhetherOrNotItTakesKeys) {
   ViewSet views;
   TestView main("main");

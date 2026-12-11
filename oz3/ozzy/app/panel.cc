@@ -445,8 +445,9 @@ absl::StatusOr<std::string> Panel::FocusView(View* view) {
         absl::StrFormat("The %s view isn't available now.", view->GetName()));
   }
 
-  // The main view has focus only while it takes keys (see HandleKeys).
-  if (view == main_view_ && !main_view_->TakesKeys()) {
+  // A view that wouldn't be given keys is focused only by the view set (see
+  // HandleKeys), as the main view is while it takes no keys.
+  if (!views_.IsGivenKeys(view)) {
     return CommandError(
         absl::StrFormat("The %s view takes no keys now.", view->GetName()));
   }

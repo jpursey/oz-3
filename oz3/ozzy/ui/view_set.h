@@ -136,6 +136,11 @@ class ViewSet final {
   // Returns whether `view` is drawn.
   bool IsDrawn(const View* view) const;
 
+  // Returns whether `view`, which must be in the set, is given keys while it
+  // has focus (see SetFocus): in the left, right, or bottom whatever it does
+  // with them, and elsewhere while it takes keys (see View::TakesKeys).
+  bool IsGivenKeys(const View* view) const;
+
   // Returns the views, bottom up, each valid while it is in the set.
   std::vector<View*> GetViews() const;
 

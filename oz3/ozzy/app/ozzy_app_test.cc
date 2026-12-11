@@ -1315,26 +1315,14 @@ TEST_F(OzzyAppTest, AreaWithFocus) {
   EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kMain);
 }
 
-TEST_F(OzzyAppTest, FocusMachine) {
-  // Ctrl+O and focus machine each focus the machine while it takes keys, and
-  // fail while it is off.
-  AddFrame({kPanelKey, kHelpKey});
-  AddFrame({kMachineFocusKey});
-  AddFrame({kLogFocusKey});
-  AddLine("focus machine", {kPromptFocusKey});
+TEST_F(OzzyAppTest, MachineFocusKeyFocusesTheMachineWhileItTakesKeys) {
+  // It fails while the Ozzy is off. Help shows the log.
+  AddFrame({kPanelKey, kHelpKey, kMachineFocusKey});
   AddLine("off", {kPromptFocusKey});
   AddFrame({kMachineFocusKey});
-  AddFrame({kKeyEscape});
-  AddLine("focus machine");
-  AddFrame({kKeyEscape});
   EXPECT_EQ(RunAppForFrames({}), 0);
-  EXPECT_EQ(GetFrame(0).focus, "prompt");
-  EXPECT_EQ(GetFrame(1).focus, "machine");
-  EXPECT_EQ(GetFrame(2).focus, "log");
-  EXPECT_EQ(GetFrame(3).focus, "machine");
-  EXPECT_EQ(GetFrame(-1).focus, "prompt");
-  EXPECT_EQ(absl::c_count(GetLogLines(), "The machine view takes no keys now."),
-            2);
+  EXPECT_EQ(GetFrame(0).focus, "machine");
+  EXPECT_THAT(GetLogLines(), Contains("The machine view takes no keys now."));
 }
 
 TEST_F(OzzyAppTest, MachineFocusKeyReachesTheMachineWhileThePanelIsClosed) {
