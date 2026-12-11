@@ -12,7 +12,9 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -76,6 +78,27 @@ std::string NameBreakpoints(const std::vector<int>& ids) {
     return absl::StrCat("breakpoint ", ids.front());
   }
   return absl::StrCat("breakpoints ", absl::StrJoin(ids, ", "));
+}
+
+// Returns whether `location` is relative, and names no module, so it is in
+// every module that has it.
+bool NamesNoModule(const DebugLocation& location) {
+  return std::visit(
+      [](const auto& relative) {
+        if constexpr (std::is_same_v<std::decay_t<decltype(relative)>,
+                                     DebugAddress>) {
+          return false;
+        } else {
+          return !relative.module.has_value();
+        }
+      },
+      location);
+}
+
+// The error for a location that is in no module.
+absl::Status NoModuleError(const DebugLocation& location) {
+  return CommandError(
+      absl::StrCat("No module has ", FormatLocation(location), "."));
 }
 
 // Returns breakpoint `id` of `debugger`, or nullopt if there is none.
@@ -143,10 +166,14 @@ DebugCommands::DebugCommands(OzzyHost* host, DebuggerViews* debugger_views,
   registrations_.push_back(commands->Register(std::make_unique<CommandDef>(
       CommandDef{.name = "mem",
                  .args = "$where=Text",
-                 .usage = "mem <location>",
+                 .usage = "mem <location> | <label>",
                  .summary = "Shows memory from a location in the memory view.",
                  .description =
-                     "It needs a stop. While the view has focus, Up and Down "
+                     "It needs a stop. A label alone, as the views write it "
+                     "(LOOP or LOOP+2), is the label in any module. A "
+                     "location that names no module is taken in the code "
+                     "view's module where it is there. While the view has "
+                     "focus, Up and Down "
                      "scroll it a row, PageUp and PageDown a page, Ctrl+Up "
                      "and Ctrl+Down a memory page (1000h words), Ctrl+PageUp "
                      "and Ctrl+PageDown to the previous and next memory page "
@@ -184,6 +211,68 @@ absl::StatusOr<DebugLocation> DebugCommands::GetLocation(
   return location;
 }
 
+absl::StatusOr<DebugLocation> DebugCommands::GetLabelOrLocation(
+    const CommandArgs& args) const {
+  absl::StatusOr<DebugLocation> location = GetLocation(args);
+  if (location.ok()) {
+    return location;
+  }
+
+  // A label alone is read as written in brackets, and anything else that
+  // reads that way fails as written.
+  absl::StatusOr<DebugLocation> label =
+      ParseLocation(absl::StrCat("[", args.GetText("where"), "]"));
+  if (label.ok() && std::holds_alternative<DebugLabel>(*label)) {
+    return label;
+  }
+  return location.status();
+}
+
+absl::StatusOr<std::vector<DebugAddress>> DebugCommands::Resolve(
+    const DebugLocation& location) const {
+  absl::StatusOr<std::vector<DebugAddress>> addresses =
+      debugger_->Resolve(location);
+  if (!addresses.ok()) {
+    return CommandError(addresses.status().message());
+  }
+  return addresses;
+}
+
+absl::StatusOr<std::vector<DebugAddress>> DebugCommands::ResolvePreferringCode(
+    const DebugLocation& location) const {
+  absl::StatusOr<std::vector<DebugAddress>> addresses = Resolve(location);
+  if (!addresses.ok()) {
+    return addresses;
+  }
+  if (addresses->size() <= 1 || !NamesNoModule(location)) {
+    return addresses;
+  }
+  const std::optional<int> module = debugger_views_->GetSelectedCodeModule();
+  if (!module.has_value()) {
+    return addresses;
+  }
+  std::vector<DebugAddress> in_module;
+  for (const DebugAddress address : *addresses) {
+    const std::optional<DebugAddressInfo> info =
+        debugger_->FindAddress(address);
+    if (info.has_value() && info->module == *module) {
+      in_module.push_back(address);
+    }
+  }
+  if (in_module.empty()) {
+    return addresses;
+  }
+  return in_module;
+}
+
+absl::StatusOr<std::string> DebugCommands::ShowMemory(DebugAddress address) {
+  if (absl::Status status = debugger_views_->ShowMemory(address);
+      !status.ok()) {
+    return status;
+  }
+  return std::string();
+}
+
 absl::StatusOr<DebugLocation> DebugCommands::GetLocationOrSelected(
     const CommandArgs& args) const {
   if (args.GetItem("where") == nullptr) {
@@ -204,28 +293,32 @@ absl::StatusOr<DebugAddress> DebugCommands::GetLoadedAddress(
     return address.status();
   }
   if (!address->has_value()) {
-    return CommandError(
-        absl::StrCat("No module has ", FormatLocation(*location), "."));
+    return NoModuleError(*location);
   }
   return **address;
 }
 
+absl::Status DebugCommands::SeveralPlacesError(
+    const DebugLocation& location,
+    const std::vector<DebugAddress>& addresses) const {
+  return CommandError(absl::StrCat(
+      FormatLocation(location), " is in several places: ",
+      absl::StrJoin(addresses, ", ",
+                    [this](std::string* out, DebugAddress address) {
+                      absl::StrAppend(out,
+                                      DescribeAddress(*debugger_, address));
+                    }),
+      ". Name its module, or give an address."));
+}
+
 absl::StatusOr<std::optional<DebugAddress>> DebugCommands::ValidateOneAddress(
     const DebugLocation& location) const {
-  absl::StatusOr<std::vector<DebugAddress>> addresses =
-      debugger_->Resolve(location);
+  absl::StatusOr<std::vector<DebugAddress>> addresses = Resolve(location);
   if (!addresses.ok()) {
-    return CommandError(addresses.status().message());
+    return addresses.status();
   }
   if (addresses->size() > 1) {
-    return CommandError(absl::StrCat(
-        FormatLocation(location), " is in several places: ",
-        absl::StrJoin(*addresses, ", ",
-                      [this](std::string* out, DebugAddress address) {
-                        absl::StrAppend(out,
-                                        DescribeAddress(*debugger_, address));
-                      }),
-        ". Name its module, or give an address."));
+    return SeveralPlacesError(location, *addresses);
   }
   if (addresses->empty()) {
     return std::nullopt;
@@ -476,15 +569,22 @@ absl::StatusOr<std::string> DebugCommands::RunMem(const CommandArgs& args) {
       !status.ok()) {
     return status;
   }
-  absl::StatusOr<DebugAddress> address = GetLoadedAddress(args);
-  if (!address.ok()) {
-    return address.status();
+  absl::StatusOr<DebugLocation> location = GetLabelOrLocation(args);
+  if (!location.ok()) {
+    return location.status();
   }
-  if (absl::Status status = debugger_views_->ShowMemory(*address);
-      !status.ok()) {
-    return status;
+  absl::StatusOr<std::vector<DebugAddress>> addresses =
+      ResolvePreferringCode(*location);
+  if (!addresses.ok()) {
+    return addresses.status();
   }
-  return std::string();
+  if (addresses->empty()) {
+    return NoModuleError(*location);
+  }
+  if (addresses->size() > 1) {
+    return SeveralPlacesError(*location, *addresses);
+  }
+  return ShowMemory(addresses->front());
 }
 
 absl::StatusOr<std::string> DebugCommands::RunCode(const CommandArgs& args) {
