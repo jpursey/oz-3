@@ -82,6 +82,21 @@ std::vector<TextCell> MakeNotStoppedLine() {
   return line;
 }
 
+// Returns the first memory page boundary after `address`, wrapping around the
+// end of the bank.
+uint16_t GetNextPageBoundary(uint16_t address) {
+  return static_cast<uint16_t>((address / kMemoryBankPageSize + 1) *
+                               kMemoryBankPageSize);
+}
+
+// Returns the last memory page boundary before `address`, wrapping around the
+// start of the bank.
+uint16_t GetPreviousPageBoundary(uint16_t address) {
+  const uint16_t before = static_cast<uint16_t>(address - 1);
+  return static_cast<uint16_t>(before / kMemoryBankPageSize *
+                               kMemoryBankPageSize);
+}
+
 // Returns whether `key` is the letter L, which toggles the labels, in either
 // case (as Caps Lock types it), with no modifier, Shift included.
 bool IsLabelsKey(uint16_t key) { return key == 'L' || key == 'l'; }
@@ -190,6 +205,12 @@ bool MemoryView::HandleKey(uint16_t key) {
       break;
     case kKeyDown | kKeyCtrl:
       address.address += kMemoryBankPageSize;
+      break;
+    case kKeyPageUp | kKeyCtrl:
+      address.address = GetPreviousPageBoundary(address.address);
+      break;
+    case kKeyPageDown | kKeyCtrl:
+      address.address = GetNextPageBoundary(address.address);
       break;
     case kKeyLeft | kKeyCtrl:
       address.bank = std::max(address.bank - 1, 0);
