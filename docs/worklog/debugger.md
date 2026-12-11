@@ -481,9 +481,11 @@ What follows from it:
   library's text functions. `bp toggle` and `bp switch` act at one address, or
   without a location, at the code view's selected line
   (`CodeView::GetSelectedLocation`, as relative as the view can write it).
-  `mem` also reads a label alone, as the views write it, and takes a location
+  `mem` also reads a label alone, as the views write it, takes a location
   that names no module in the code view's module
-  (`CodeView::GetSelectedModule`) where it is there.
+  (`CodeView::GetSelectedModule`) where it is there, and asks which place to
+  show of one still in several, with `Panel::Choose`, keeping the
+  `ChoiceHandle` so the choice ends with the commands.
 - **The machine view** takes its screen's picture at each stop
   (`Screen::TakePicture`, which reads the screen's page with no lock and
   changes nothing a program sees), when the target's stop count moves.

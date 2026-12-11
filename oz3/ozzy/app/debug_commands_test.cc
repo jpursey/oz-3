@@ -497,22 +497,53 @@ TEST_F(MemCommandTest, PrefersTheCodeViewsModule) {
   // A module it names is still its own.
   EXPECT_EQ(Run("mem \"a\"[LOOP]"), "");
   EXPECT_THAT(GetMemoryRow(), StartsWith("1:1001"));
+  EXPECT_FALSE(panel_.GetViews()->IsDrawn(FindView("choice")));
 
   // Not while the debugger is closed.
   Run("debug");
   ASSERT_FALSE(debugger_views_->IsOpen());
-  EXPECT_THAT(RunError("mem LOOP"),
-              StartsWith("[LOOP] is in several places: "));
+  EXPECT_EQ(Run("mem LOOP"), "");
+  EXPECT_TRUE(panel_.GetViews()->IsDrawn(FindView("choice")));
 }
 
-TEST_F(MemCommandTest, SeveralPlacesFails) {
-  // The code view shows the boot ROM, which has no LOOP, so it fails as
-  // `bp toggle` does.
+TEST_F(MemCommandTest, ChoosesAmongSeveralPlaces) {
+  // The code view shows the boot ROM, which has no LOOP.
   ShowStop();
-  const std::string several = RunError("mem LOOP");
-  EXPECT_THAT(several, StartsWith("[LOOP] is in several places: "));
-  EXPECT_EQ(several, RunError("bp toggle [LOOP]"));
-  EXPECT_EQ(several, RunError("mem [LOOP]"));
+  const std::string before = GetMemoryRow();
+  EXPECT_EQ(Run("mem LOOP"), "");
+  View* const choice = FindView("choice");
+  ASSERT_TRUE(panel_.GetViews()->IsDrawn(choice));
+  const std::vector<std::string> rows =
+      GetRows(choice->GetText({.columns = 76, .rows = 3}));
+  EXPECT_THAT(rows[0], StartsWith("[LOOP] is in several places."));
+  EXPECT_THAT(rows[1], StartsWith(" \"A\"[LOOP] (1:1001)"));
+  EXPECT_THAT(rows[2], StartsWith(" \"B\"[LOOP] (1:2001)"));
+
+  // Escape cancels it.
+  panel_.HandleKeys({.typed = {kKeyEscape}});
+  EXPECT_FALSE(panel_.GetViews()->IsDrawn(choice));
+  EXPECT_EQ(GetMemoryRow(), before);
+
+  // Enter shows the chosen place, as does a location in a module that is in
+  // several places.
+  EXPECT_EQ(Run("mem [LOOP]"), "");
+  panel_.HandleKeys({.typed = {kKeyDown, kKeyEnter}});
+  EXPECT_FALSE(panel_.GetViews()->IsDrawn(choice));
+  EXPECT_THAT(GetMemoryRow(), StartsWith("1:2001"));
+  AddModule(3, "A", 0x3000);
+  EXPECT_EQ(Run("mem \"a\"[MAIN]"), "");
+  panel_.HandleKeys({.typed = {kKeyEnter}});
+  EXPECT_THAT(GetMemoryRow(), StartsWith("1:1000"));
+}
+
+TEST_F(MemCommandTest, ChoiceEndsAsTheOzzyPowersOff) {
+  ShowStop();
+  EXPECT_EQ(Run("mem LOOP"), "");
+  ASSERT_TRUE(panel_.GetViews()->IsDrawn(FindView("choice")));
+  Run("off");
+  states_->Update(absl::ZeroDuration());
+  ASSERT_TRUE(IsActive<OffState>());
+  EXPECT_FALSE(panel_.GetViews()->IsDrawn(FindView("choice")));
 }
 
 //==============================================================================

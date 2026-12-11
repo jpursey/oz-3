@@ -14,8 +14,10 @@
 #include "absl/status/statusor.h"
 #include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debugger.h"
+#include "oz3/ozzy/app/choice_view.h"
 #include "oz3/ozzy/app/debugger_views.h"
 #include "oz3/ozzy/app/ozzy_host.h"
+#include "oz3/ozzy/app/panel.h"
 #include "oz3/ozzy/ui/command_registry.h"
 
 namespace oz3 {
@@ -26,13 +28,13 @@ namespace oz3 {
 
 // The commands of a host's debugger, `bp` for its breakpoints, `module` for
 // its modules, `mem` for the memory view, and `code` for the code view,
-// registered while this lives. Its owner keeps it while the host's Ozzy is on.
+// registered while this lives, with any choice `mem` asks for open until it is
+// made or this is destroyed. Its owner keeps it while the host's Ozzy is on.
 class DebugCommands final {
  public:
-  // Registers the commands in `commands`. The host's Ozzy must be on, and
-  // `host`, `debugger_views`, and `commands` must outlive this.
-  DebugCommands(OzzyHost* host, DebuggerViews* debugger_views,
-                CommandRegistry* commands);
+  // Registers the commands in the panel's commands. The host's Ozzy must be
+  // on, and `host`, `debugger_views`, and `panel` must outlive this.
+  DebugCommands(OzzyHost* host, DebuggerViews* debugger_views, Panel* panel);
 
   DebugCommands(const DebugCommands&) = delete;
   DebugCommands& operator=(const DebugCommands&) = delete;
@@ -136,8 +138,12 @@ class DebugCommands final {
 
   OzzyHost* const host_;
   DebuggerViews* const debugger_views_;
+  Panel* const panel_;
   Debugger* const debugger_;
   std::vector<CommandRegistration> registrations_;
+
+  // The choice of where `mem` shows memory from, while it is open.
+  ChoiceHandle mem_choice_;
 };
 
 }  // namespace oz3
