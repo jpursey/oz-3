@@ -1,0 +1,285 @@
+; Copyright (c) 2026 John Pursey
+;
+; Use of this source code is governed by an MIT-style License that can be found
+; in the LICENSE file or at https://opensource.org/licenses/MIT.
+
+;===============================================================================
+; The Ozzy OS
+;
+; This program contains all the system functions needed to load and run programs
+; from disk, interact with hardware in a cooperative way between cores, and
+; support a minimal command line to list and launch programs.
+;===============================================================================
+
+; Define the stack size as 256 words
+.CONST STACK_SIZE = 100h
+.STACK STACK_SIZE  
+
+;-------------------------------------------------------------------------------
+; General constants
+;-------------------------------------------------------------------------------
+
+.CONST PAGE_SIZE = 1000h  ; Size of a memory page in bytes
+
+;-------------------------------------------------------------------------------
+; The machine table (see oz3/ozzy/machine/machine_table.h)
+;-------------------------------------------------------------------------------
+
+.CONST TABLE = 0F00h
+.CONST TABLE_CLOCK_HZ = TABLE + 1
+.CONST TABLE_CORES = TABLE + 3
+.CONST TABLE_BANKS = TABLE + 5
+.CONST TABLE_DEVICES = TABLE + 6
+.CONST TABLE_BANK_ENTRIES = TABLE + 08h
+.CONST TABLE_DEVICE_ENTRIES = TABLE + 28h
+
+; A bank entry: its RAM pages are its second word.
+.CONST BANK_ENTRY_RAM = 1
+.CONST BANK_ENTRY_SIZE = 2
+
+; A device entry.
+.CONST DEVICE_ENTRY_TYPE = 0
+.CONST DEVICE_ENTRY_PORT = 1
+.CONST DEVICE_ENTRY_BANK = 4
+.CONST DEVICE_ENTRY_PAGE = 5
+.CONST DEVICE_ENTRY_COLUMNS = 6  ; A screen's
+.CONST DEVICE_ENTRY_ROWS = 7
+.CONST DEVICE_ENTRY_LETTER = 6   ; A drive's
+.CONST DEVICE_ENTRY_SIZE = 8
+
+; Device types.
+.CONST DEVICE_TYPE_SCREEN = 1
+.CONST DEVICE_TYPE_KEYBOARD = 2
+.CONST DEVICE_TYPE_TELETYPE = 3
+.CONST DEVICE_TYPE_TIMER = 4
+.CONST DEVICE_TYPE_DRIVE = 5
+
+; Ports (fixed values on every Ozzy)
+.CONST PORT_POWER = 0
+.CONST PORT_DEBUG = 5
+.CONST PORT_KEY = 1
+.CONST PORT_TELETYPE = 2
+.CONST PORT_TIMER_TICKS = 3
+.CONST PORT_TIMER_CLOCK = 4
+.CONST PORT_DRIVES = 16         ; First port for drives (drive A:)
+.CONST DRIVE_PORT_COUNT = 3     ; Number of ports per drive
+.CONST DRIVE_PORT_COMMAND = 0   ; Drive command port (offset)
+.CONST DRIVE_PORT_DATA = 1      ; Drive data port (offset)
+.CONST DRIVE_PORT_STATUS = 2    ; Drive status port (offset)
+
+;-------------------------------------------------------------------------------
+; MACRO: PortRetry
+;
+; Args:
+;   op    - The operation to retry on the port
+;   port  - The port to perform the operation on
+;   value - The value to use (read into for input, written for output)
+;-------------------------------------------------------------------------------
+
+.MACRO PortRetry op, port, value
+@retry:
+    op port, value
+    JC NS, @retry
+.ENDM
+
+;-------------------------------------------------------------------------------
+; Boot Routine
+;
+; This determines the capabilities of the system, installs interrupt handlers,
+; and initiates the command-line interface.
+;-------------------------------------------------------------------------------
+
+    CALL CReadMachineTable
+    HALT
+
+;-------------------------------------------------------------------------------
+; JRestart
+;
+; Prereq: None
+; Params: None
+; Change: None
+; Return: None
+;
+; Restarts the machine.
+;-------------------------------------------------------------------------------
+
+JRestart:
+    PortRetry OUTS.IW, PORT_POWER, 2
+    HALT
+
+;-------------------------------------------------------------------------------
+; CReadMachineTable
+;
+; Prereq: None
+; Params: None
+; Change: All registers
+; Return: None
+;
+; Reads the machine table and initializes system capabilities. If the machine
+; table is invalid, it restarts the machine
+;-------------------------------------------------------------------------------
+
+CReadMachineTable:
+    ; Set the extra bank to point to the machine table page
+    MOV R3, 0
+    MOV R7, 0
+    RST SELF, EXTRA
+
+    ; Must be version 1, or we abort and restart the machine
+    MOV R0, E(TABLE)
+    CMP R0, 1
+    JC NZ, JRestart
+
+    ; Read in the memory bank map
+    CALL CReadBankMap
+
+    ; Read in the device table
+    CALL CReadDeviceTable
+
+    ; Done
+    RET
+
+;-------------------------------------------------------------------------------
+; CReadBankMap
+;
+; Prereq: None
+; Params: None
+; Change: All registers
+; Return: None
+;
+; Reads the bank map from the machine table and initializes the physical memory
+; that can be allocated from, and the currently free memory (which is the same
+; to start with).
+;-------------------------------------------------------------------------------
+
+CReadBankMap:
+    MOV R7, E(TABLE_BANKS)
+    MOV R4, TABLE_BANK_ENTRIES + BANK_ENTRY_RAM
+    MOV R2, v_physical_memory
+@next_bank:
+    MOV R0, (R4)
+    MOV (R2), R0
+    ADQ R2, 1
+    ADQ R4, BANK_ENTRY_SIZE
+    JD R7, @next_bank
+
+    ; Adjust the free memory mask to exclude the loader which is always in
+    ; the second page of bank 0
+    MOV R0, D(v_physical_memory)
+    AND R0, ~0002h
+
+    ; Adjust the free memory to exclude the OS. First determine which memory
+    ; bank we are running from (it is always one bank, but may not be bank 0)
+    MOV R2, MB
+    AND R2, 0Fh  ; Mask to get the bank number
+    ADD R2, v_physical_memory
+
+    ; Determine the last page
+    MOV R0, BC
+    MOV R1, R0
+    ROL R0, 4
+    AND R0, 0Fh             ; R0 is start page
+    AND R1, PAGE_SIZE - 1   ; R1 is offset within the page
+    ADD R1, MODULE_SIZE     ; R1 is size of the OS module from page boundary
+    MOV R3, R1
+    ROL R1, 4
+    AND R1, 0Fh
+    AND R3, 0FFFh
+    JC Z, @alloc_pages
+    ADQ R1, 1
+
+@alloc_pages:
+    ; R1 is now the number of pages used in the OS module
+    MVQ D3, 1
+    SHL R6, R0
+@mask_page:
+    OR R7, R6
+    SHL R6, 1
+    JD R1, @mask_page
+    NOT R7
+    AND R7, (R2)
+    MOV (R2), R7
+    ; Now copy the physical memory map to the free memory map
+    MOV R0, v_physical_memory
+    MOV R1, v_free_memory
+    MOV R7, E(TABLE_BANKS)
+    MVIR (R1), (R0)
+
+    RET
+
+;-------------------------------------------------------------------------------
+; CReadDeviceTable
+;
+; Prereq: None
+; Params: None
+; Change: All registers
+; Return: None
+;
+; Determines which devices are present on the system.
+;-------------------------------------------------------------------------------
+
+CReadDeviceTable:
+    MOV R7, E(TABLE_DEVICES)
+    MOV R4, TABLE_DEVICE_ENTRIES + DEVICE_ENTRY_TYPE
+    MVQ R1, 0
+    MVQ R2, 0
+
+@next_device:
+    MOV R0, (R4)
+    CMP R0, DEVICE_TYPE_SCREEN
+    JC NZ, @test_keyboard
+    OR R1, 1 << DEVICE_TYPE_SCREEN
+    JP @continue
+
+@test_keyboard:
+    CMP R0, DEVICE_TYPE_KEYBOARD
+    JC NZ, @test_teletype
+    OR R1, 1 << DEVICE_TYPE_KEYBOARD
+    JP @continue
+
+@test_teletype:
+    CMP R0, DEVICE_TYPE_TELETYPE
+    JC NZ, @test_timer
+    OR R1, 1 << DEVICE_TYPE_TELETYPE
+    JP @continue
+
+@test_timer:
+    CMP R0, DEVICE_TYPE_TIMER
+    JC NZ, @test_drive
+    OR R1, 1 << DEVICE_TYPE_TIMER
+    JP @continue
+
+@test_drive:
+    CMP R0, DEVICE_TYPE_DRIVE
+    JC NZ, @continue
+    ADQ R2, 1
+
+@continue:
+    ADQ R4, DEVICE_ENTRY_SIZE
+    JD R7, @next_device
+
+    ; Store the device mask and drive count in the variables
+    MOV D(v_device_mask), R1
+    MOV D(v_drive_count), R2
+
+    ; Implementation to read the device table goes here
+    RET
+
+;-------------------------------------------------------------------------------
+; Variables
+;-------------------------------------------------------------------------------
+
+v_device_mask:      .DW 0
+v_drive_count:      .DW 0
+v_physical_memory:  .DW SIZE(16) 0
+v_free_memory:      .DW SIZE(16) 0
+
+;-------------------------------------------------------------------------------
+; End of the OZOS module
+;-------------------------------------------------------------------------------
+
+.CONST MODULE_SIZE = $ + STACK_SIZE
+.CONST MODULE_MAX_SIZE = 8000h  ; No more than 32K words
+.IF MODULE_SIZE > MODULE_MAX_SIZE
+    .ERROR "OZOS module is ", MODULE_SIZE, " words, exceeding ", MODULE_MAX_SIZE, " max words."
+.ENDIF
