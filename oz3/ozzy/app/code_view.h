@@ -123,8 +123,14 @@ class CodeView final : public View {
   void ClearDisassembly();
 
   // Shows the disassembly at `address`, selecting it, if the target is
-  // stopped. Returns whether it does.
-  bool ShowDisassembly(DebugAddress address);
+  // stopped: `chosen` by the user with Tab, so kept while the modules and the
+  // source files change, or else shown as the code has no source, so source
+  // once it has some. Returns whether it does.
+  bool ShowDisassembly(DebugAddress address, bool chosen);
+
+  // Shows the source line the word at `address` is in, selecting it, if its
+  // module has a map that says and the file reads. Returns whether it does.
+  bool ShowSourceAt(DebugAddress address);
 
   // Returns the source line the word at `address` is in, if its module has a
   // map that says.
@@ -261,6 +267,10 @@ class CodeView final : public View {
   std::string disassembly_module_;   // The selected one's, or empty.
   std::optional<DisassemblyRead> read_;
   bool faint_ = false;
+
+  // Whether the disassembly shown was chosen with Tab, as each ShowDisassembly
+  // sets it. It means nothing outside disassembly.
+  bool chosen_ = false;
 
   // What the view last read, to know when it changes: the current core's next
   // instruction while the target is stopped, and the stamps of the modules, the

@@ -184,6 +184,19 @@ TEST_F(DebugFilesTest, PathAsGivenBeatsFolders) {
   EXPECT_THAT(files.GetLines("mem:/lib/io.oza"), ElementsAre("MAIN"));
 }
 
+TEST_F(DebugFilesTest, EmptyFolderIsTheCurrentFolder) {
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/run"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/run/io.oza", "IO\n"));
+
+  // A folder protocol's current folder is its root, so the default protocol,
+  // "run:", runs in "mem:/run".
+  ASSERT_TRUE(file_system_.Register("mem:/run", "run"));
+  ASSERT_TRUE(file_system_.SetDefaultProtocol("run"));
+  SourceFiles files(&file_system_, {"mem:/missing", ""});
+
+  EXPECT_THAT(files.GetLines("C:/build/lib/io.oza"), ElementsAre("IO"));
+}
+
 TEST_F(DebugFilesTest, ForgetFilesReadsThemAgain) {
   ASSERT_TRUE(file_system_.WriteFile("mem:/main.oza", "OLD\n"));
   SourceFiles files(&file_system_, {});
