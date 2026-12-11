@@ -11,6 +11,7 @@
 
 #include "oz3/debugger/debug_location.h"
 #include "oz3/ozzy/app/debug_target.h"
+#include "oz3/ozzy/ui/movement.h"
 #include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
 
@@ -74,6 +75,10 @@ class MemoryView final : public View {
   // Appends a line to `lines` for each label at `address` in its module's map,
   // and returns whether there were any.
   bool AppendLabels(DebugAddress address, std::vector<Line>& lines) const;
+
+  // Moves `address`, the first row's, by `movement`, and returns whether it
+  // was one the view moves by.
+  bool MoveAddress(Movement movement, DebugAddress& address) const;
 
   // Moves the first row to `address`, if it isn't there.
   void SetAddress(DebugAddress address);
