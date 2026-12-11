@@ -929,7 +929,7 @@ TEST_F(MemoryViewTest, RegisterKeysShowTheMemoryThere) {
   ShowStopped(view);
   ASSERT_TRUE(view.HandleKey('C'));
   view.Update();
-  EXPECT_THAT(GetText(view, 1)[0], StartsWith("1:1234  ABCD 0000"));
+  EXPECT_THAT(GetText(view, 1)[0], StartsWith("1:1234 W  ABCD 0000"));
 }
 
 TEST_F(MemoryViewTest, StackKeysWrapInTheBank) {
