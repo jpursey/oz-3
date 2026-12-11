@@ -168,6 +168,10 @@ class CodeView final : public View {
   // name of the selected one's module, which the layout writes.
   void ReadLabels();
 
+  // Reads the labels again, as they changed, with the instructions at a stop,
+  // as the label lines change how many fit.
+  void ReadLabelsAgain();
+
   // Returns how many label lines instruction `instruction` of those read has.
   int GetLabelCount(int instruction) const;
 

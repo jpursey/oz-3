@@ -342,7 +342,7 @@ void CodeView::ReadModules() {
     if (!chosen_ && ShowSourceAt(selected_address_)) {
       return;
     }
-    ReadLabels();
+    ReadLabelsAgain();
     return;
   }
   if (content_ == Content::kNoSource) {
@@ -442,6 +442,16 @@ void CodeView::ReadDisassembly() {
   read_->top = top_address_;
 }
 
+void CodeView::ReadLabelsAgain() {
+  // At a stop, the instructions are read again too, as how many fit changes
+  // with the label lines.
+  read_.reset();
+  ReadDisassembly();
+  if (faint_) {
+    ReadLabels();
+  }
+}
+
 std::vector<DebugInstruction> CodeView::ReadInstructions(int rows) {
   // The top is kept while decoding from it reaches the selected instruction,
   // and otherwise steps back from it, a third of the rows at most, and less
@@ -511,15 +521,9 @@ bool CodeView::HandleKey(uint16_t key) {
   }
 
   // L changes only what disassembly draws, so it works while the Ozzy runs.
-  // At a stop, the instructions are read again, as how many fit changes, and
-  // otherwise only the labels of those shown are.
   if (content_ == Content::kDisassembly && IsLabelsKey(key)) {
     show_labels_ = !show_labels_;
-    read_.reset();
-    ReadDisassembly();
-    if (faint_) {
-      ReadLabels();
-    }
+    ReadLabelsAgain();
     return true;
   }
 
@@ -838,24 +842,24 @@ void CodeView::LayOutSource(TextContent& content) const {
 }
 
 void CodeView::ReadLabels() {
-  // Every label at an instruction is a line, so the labels are counted first,
-  // and each vector is sized once. Hidden, none are read.
+  // Every label at an instruction is a line, so the labels are found and
+  // counted first, and each vector is sized once. Hidden, none are read.
   label_lines_.clear();
   label_starts_.clear();
   if (show_labels_) {
     const int count = static_cast<int>(instructions_.size());
+    std::vector<absl::Span<const ProgramMap::Label>> labels(count);
     label_starts_.resize(count + 1);
     int lines = 0;
     for (int i = 0; i < count; ++i) {
+      labels[i] = debugger_->FindLabels(instructions_[i].address);
       label_starts_[i] = lines;
-      lines += static_cast<int>(
-          debugger_->FindLabels(instructions_[i].address).size());
+      lines += static_cast<int>(labels[i].size());
     }
     label_starts_[count] = lines;
     label_lines_.reserve(lines);
-    for (const DebugInstruction& instruction : instructions_) {
-      for (const ProgramMap::Label& label :
-           debugger_->FindLabels(instruction.address)) {
+    for (const absl::Span<const ProgramMap::Label> at : labels) {
+      for (const ProgramMap::Label& label : at) {
         label_lines_.push_back(absl::StrCat(label.name, ":"));
       }
     }
@@ -904,10 +908,9 @@ CodeView::DisassemblyTop CodeView::FindTop(int from, int above,
 }
 
 void CodeView::LayOutDisassembly(TextContent& content) const {
-  // The instructions were read for the size last laid out, and the labels
-  // read then, so at another size, or with the modules changed since, the
-  // selected one may not be in view from the top, and is shown a third of the
-  // way down.
+  // The instructions were read for the size last laid out, so at another size,
+  // or with the labels shown since while the Ozzy runs, the selected one may
+  // not be in view from the top, and is shown a third of the way down.
   const int rows = content.size.rows - 1;
   DisassemblyTop top = FindTop(first_shown_, rows, rows);
   if (top.instruction != first_shown_) {
@@ -923,10 +926,7 @@ void CodeView::LayOutDisassembly(TextContent& content) const {
     // Each label is a faint line of its own above the instruction, in the
     // address's column, those of the top one from the first that fits.
     const int label_count = GetLabelCount(i);
-    int label = 0;
-    if (i == top.instruction) {
-      label = top.label;
-    }
+    int label = i == top.instruction ? top.label : 0;
     for (; label < label_count && row <= rows; ++label, ++row) {
       WriteText(content, {.column = kMarksCells, .row = row},
                 label_lines_[label_starts_[i] + label]);
