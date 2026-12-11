@@ -97,9 +97,9 @@ void PeekWords(const MemoryBank* bank, uint16_t address,
   }
 }
 
-// Returns the letter for the kind of memory of `bank`'s page at `address`: M if
-// a memory map owns it, W if a program can write its physical memory, R if it
-// can only read it, or - if it has neither.
+// Returns the letter for the kind of memory of `bank`'s page at `address`, from
+// the bank's page masks: M if a memory map can read or write it, W if a program
+// can write its physical memory, R if it can only read it, or - if neither.
 char GetPageKind(const MemoryBank* bank, uint16_t address) {
   const uint16_t page_bit =
       static_cast<uint16_t>(1 << (address / kMemoryBankPageSize));
@@ -328,9 +328,10 @@ bool MemoryView::AppendLabels(DebugAddress address,
        label->segment == info->segment && label->offset == info->offset;
        ++label) {
     // The label's name lines up with the rows' words.
-    AppendText(lines.emplace_back(),
-               absl::StrCat(FormatLocation(address), "    ", label->name, ":"),
-               kTextFaint);
+    Line& line = lines.emplace_back();
+    AppendText(line, FormatLocation(address), kTextFaint);
+    line.resize(kWordsColumn, {.code_point = U' ', .attributes = kTextFaint});
+    AppendText(line, absl::StrCat(label->name, ":"), kTextFaint);
   }
   return true;
 }

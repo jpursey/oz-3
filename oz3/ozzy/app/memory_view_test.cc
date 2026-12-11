@@ -357,7 +357,7 @@ TEST_F(MemoryViewTest, LabelsOnTheLastWord) {
   const TextContent& content = view.GetText({.columns = 80, .rows = 3});
   EXPECT_EQ(
       GetTrimmedRows(content)[2],
-      absl::StrFormat("%X:%04X W  3412 0048 0065 006C 006C 006F 0000 6548  "
+      absl::StrFormat("%X:%04X R  3412 0048 0065 006C 006C 006F 0000 6548  "
                       ".4H.e.l.l.o...He",
                       start_.bank, start_.address - 1));
   EXPECT_EQ(
@@ -501,13 +501,13 @@ TEST_F(MemoryViewTest, RowsSayTheirKindOfMemory) {
 }
 
 TEST_F(MemoryViewTest, RowAcrossPagesSaysItsFirstWordsKind) {
+  // From the boot ROM's page to RAM, where the module is loaded first.
+  ASSERT_EQ(FormatLocation(start_), "0:1000");
   MemoryView view(&target_);
   ShowStopped(view);
   view.MoveTo({.bank = 0, .address = 0x0FFC});
-  EXPECT_THAT(GetText(view, 1)[0], StartsWith("0:0FFC R  "));
-  view.MoveTo({.bank = 0, .address = 0xEFFC});
-  view.Update();
-  EXPECT_THAT(GetText(view, 1)[0], StartsWith("0:EFFC W  "));
+  EXPECT_THAT(GetText(view, 2),
+              ElementsAre("0:1000    MAIN:", StartsWith("0:0FFC R  ")));
 
   // Wrapping at the bank's end, from the screen's page to the boot ROM's.
   view.MoveTo({.bank = 0, .address = 0xFFFC});

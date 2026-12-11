@@ -289,7 +289,7 @@ TEST_F(DebuggerViewsTest, ShowMemoryOpensAndShowsItsTab) {
   EXPECT_EQ(views_.GetFocus(), memory);
   views_.Update();
   EXPECT_EQ(GetRowText(memory->GetText({.columns = 8, .rows = 1}), 0),
-            "0:1000  ");
+            "0:1000 W");
 
   // In the between layout too, it is in its own tab.
   views_.SetBottomLayout(ViewBottomLayout::kBetween);
@@ -390,7 +390,7 @@ TEST_F(DebuggerViewsTest, OffDropsTheStopBeforeTheNextUpdate) {
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
   views_.Update();
   EXPECT_EQ(GetRowText(GetMemory()->GetText({.columns = 8, .rows = 1}), 0),
-            "0:0000  ");
+            "0:0000 R");
 
   // The modules view lists none of the old Ozzy's modules, though the
   // debugger still has them as the target goes off.
