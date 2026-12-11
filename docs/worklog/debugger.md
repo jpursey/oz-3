@@ -47,7 +47,7 @@ extensions are at most four characters.
 The manual is the specification of what all of this does (see Behavior). This
 summary covers how it is built, and the decisions behind it. It was built in
 38 CLs, and some twenty follow-ups as it was tried out (jpursey/oz-3 #124 to
-#PRLAST).
+#192).
 
 ## Behavior
 
@@ -429,7 +429,9 @@ What follows from it:
   calls `Debugger::Break` for a break. So a module is in the debugger before
   the code it announces runs. A record the host drops, a break for a core the
   Ozzy doesn't have or a module the debugger rejects, gets a line in the app's
-  log. `RunResult::stopped` says whether a run stopped.
+  log, returned in `RunResult::log_lines`: the first 10 after each power on,
+  then one line saying no more are logged. `RunResult::stopped` says whether a
+  run stopped.
 - **A module's map** is the first of these that fits it: the map `module map`
   gave for its name (`SetModuleMap`, kept through power cycles); on the disk
   it was loaded from, its name with the extension `OZ3M`, read from the disk's
