@@ -1316,12 +1316,17 @@ TEST_F(OzzyAppTest, AreaWithFocus) {
 }
 
 TEST_F(OzzyAppTest, MachineFocusKeyFocusesTheMachineWhileItTakesKeys) {
-  // It fails while the Ozzy is off. Help shows the log.
+  // Ctrl+O focuses the machine while the Ozzy is on, and fails while it is off,
+  // leaving focus with the prompt once the error is dismissed. Help shows the
+  // log.
   AddFrame({kPanelKey, kHelpKey, kMachineFocusKey});
   AddLine("off", {kPromptFocusKey});
   AddFrame({kMachineFocusKey});
+  AddFrame({kKeyEscape});
   EXPECT_EQ(RunAppForFrames({}), 0);
   EXPECT_EQ(GetFrame(0).focus, "machine");
+  EXPECT_EQ(GetFrame(2).focus, "error");
+  EXPECT_EQ(GetFrame(3).focus, "prompt");
   EXPECT_THAT(GetLogLines(), Contains("The machine view takes no keys now."));
 }
 
