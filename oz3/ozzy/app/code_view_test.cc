@@ -664,6 +664,75 @@ TEST_F(CodeViewTest, TabSwitchesBetweenSourceAndDisassembly) {
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[STOP]");
 }
 
+TEST_F(CodeViewTest, DisassemblyChosenWithTabStaysUntilTabOrAStop) {
+  Start();
+  RunTo("[MAIN]");
+  Type({kKeyTab});
+  EXPECT_THAT(GetText(), Contains("\"TEST\" disassembly"));
+
+  // A module added, the source files forgotten, as the host does when a
+  // module is added with a map, and a module given a new map, each keep the
+  // disassembly.
+  ASSERT_TRUE(debugger_
+                  .AddModule(2, {.name = "OTHER",
+                                 .segments = {{.address = 0x8000, .size = 1}}})
+                  .ok());
+  EXPECT_THAT(GetText(), Contains("\"TEST\" disassembly"));
+  source_files_.ForgetFiles();
+  EXPECT_THAT(GetText(), Contains("\"TEST\" disassembly"));
+  DebugModule module = *debugger_.GetModule(1);
+  module.map = std::make_shared<ProgramMap>(*module.map);
+  ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
+  EXPECT_THAT(GetText(), Contains("\"TEST\" disassembly"));
+
+  // Its labels are those of the modules there now.
+  const DebugModule removed = *debugger_.GetModule(1);
+  debugger_.RemoveModule(1);
+  EXPECT_THAT(GetText(),
+              Contains(Marks(U' ', CodeView::kNextMark) + "1000 MVQ.LW R0, 1"));
+
+  // Tab, and a stop, show source.
+  ASSERT_TRUE(debugger_.AddModule(1, removed).ok());
+  EXPECT_THAT(GetText(), Contains("\"TEST\" disassembly"));
+  Type({kKeyTab});
+  EXPECT_THAT(GetText(), Contains("\"TEST\" main.oza"));
+  Type({kKeyTab});
+  EXPECT_THAT(GetText(), Contains("\"TEST\" disassembly"));
+  ShowStopped();
+  EXPECT_THAT(GetText(), Contains("\"TEST\" main.oza"));
+}
+
+TEST_F(CodeViewTest, DisassemblyChosenWithTabStaysAsItMoves) {
+  Start();
+  RunTo("[MAIN]");
+  Type({kKeyTab, kKeyEnd | kKeyCtrl});
+  ASSERT_TRUE(debugger_
+                  .AddModule(2, {.name = "OTHER",
+                                 .segments = {{.address = 0x8000, .size = 1}}})
+                  .ok());
+  EXPECT_THAT(GetText(), Contains("\"TEST\" disassembly"));
+}
+
+TEST_F(CodeViewTest, DisassemblyMovedWithNoSourceGivesWayToSource) {
+  Start(/*with_map=*/false);
+  RunTo("\"TEST\"[0:1]");
+  Type({kKeyDown});
+  DebugModule module = *debugger_.GetModule(1);
+  module.map = std::make_shared<ProgramMap>(program_->GetMap());
+  ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
+  EXPECT_THAT(GetText(), Contains("\"TEST\" main.oza"));
+}
+
+TEST_F(CodeViewTest, DisassemblyAtItsEndsWithNoSourceGivesWayToSource) {
+  Start(/*with_map=*/false);
+  RunTo("\"TEST\"[0:1]");
+  Type({kKeyEnd | kKeyCtrl, kKeyHome | kKeyCtrl});
+  DebugModule module = *debugger_.GetModule(1);
+  module.map = std::make_shared<ProgramMap>(program_->GetMap());
+  ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
+  EXPECT_THAT(GetText(), Contains("\"TEST\" main.oza"));
+}
+
 TEST_F(CodeViewTest, ModulesFilesInTurn) {
   Start();
   RunTo("[MAIN]");

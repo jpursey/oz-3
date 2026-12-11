@@ -101,17 +101,12 @@ std::optional<DebugAddress> CodeView::ReadNextAddress() const {
 }
 
 void CodeView::ShowAddress(DebugAddress address) {
-  if (ShowSourceAt(address) || ShowDisassembly(address)) {
+  if (ShowSourceAt(address) || ShowDisassembly(address, /*chosen=*/false)) {
     return;
   }
   SetContent(Content::kNoSource);
   selected_address_ = address;
   Changed();
-}
-
-bool CodeView::ShowSourceAt(DebugAddress address) {
-  const std::optional<SourceLine> line = FindSourceLine(address);
-  return line.has_value() && ShowFile(line->module, line->file, line->line);
 }
 
 bool CodeView::ShowFile(int module, int file, int line) {
@@ -149,7 +144,7 @@ bool CodeView::ShowFile(int module, int file, int line) {
   return true;
 }
 
-bool CodeView::ShowDisassembly(DebugAddress address) {
+bool CodeView::ShowDisassembly(DebugAddress address, bool chosen) {
   if (target_->GetState() != DebugTarget::State::kStopped || address.bank < 0 ||
       address.bank >= kMaxMemoryBanks) {
     return false;
@@ -158,6 +153,7 @@ bool CodeView::ShowDisassembly(DebugAddress address) {
   // Memory already read is kept, as ReadDisassembly reads it again only when
   // it needs to.
   SetContent(Content::kDisassembly);
+  chosen_ = chosen;
   if (address != selected_address_) {
     selected_address_ = address;
     Changed();
@@ -263,6 +259,11 @@ bool CodeView::ResolvesTo(const DebugLocation& location,
          addresses->front() == address;
 }
 
+bool CodeView::ShowSourceAt(DebugAddress address) {
+  const std::optional<SourceLine> line = FindSourceLine(address);
+  return line.has_value() && ShowFile(line->module, line->file, line->line);
+}
+
 std::optional<CodeView::SourceLine> CodeView::FindSourceLine(
     DebugAddress address) const {
   const std::optional<DebugAddressInfo> info = debugger_->FindAddress(address);
@@ -328,13 +329,14 @@ void CodeView::ReadModules() {
   // A module added, removed, or given a map may change what the view shows.
   Changed();
 
-  // Code with no source may have it now. Disassembly is kept otherwise, with
-  // the labels of the modules there now.
+  // Disassembly shown as the code had no source shows source if it has some
+  // now. Disassembly chosen with Tab is kept, as is any other, with the labels
+  // of the modules there now.
   if (content_ == Content::kDisassembly) {
-    const std::optional<SourceLine> line = FindSourceLine(selected_address_);
-    if (!line.has_value() || !ShowFile(line->module, line->file, line->line)) {
-      ReadLabels();
+    if (!chosen_ && ShowSourceAt(selected_address_)) {
+      return;
     }
+    ReadLabels();
     return;
   }
   if (content_ == Content::kNoSource) {
@@ -354,9 +356,12 @@ void CodeView::ReadModules() {
 }
 
 void CodeView::ReadLines() {
-  // Code with no source may have it now that a file was added or read again.
+  // Code with no source may have it now that a file was added or read again,
+  // but disassembly chosen with Tab is kept.
   if (content_ == Content::kDisassembly) {
-    ShowSourceAt(selected_address_);
+    if (!chosen_) {
+      ShowSourceAt(selected_address_);
+    }
     return;
   }
   if (content_ == Content::kNoSource) {
@@ -558,7 +563,7 @@ bool CodeView::HandleMovement(Movement movement) {
 bool CodeView::ReadyToMove() {
   // Code with no source is shown as disassembly at a stop, to move through.
   if (content_ == Content::kNoSource) {
-    ShowDisassembly(selected_address_);
+    ShowDisassembly(selected_address_, /*chosen=*/false);
   }
 
   // Source moves whether or not the Ozzy is stopped, and disassembly only at a
@@ -602,21 +607,26 @@ void CodeView::GoToEnd(bool end) {
     Changed();
     return;
   }
+
+  // Disassembly moves on as it was shown, chosen with Tab or not.
   const std::optional<DebugAddressInfo> info =
       debugger_->FindAddress(selected_address_);
   if (!info.has_value()) {
     const uint16_t address = end ? 0xFFFF : 0;
-    ShowDisassembly({.bank = selected_address_.bank, .address = address});
+    ShowDisassembly({.bank = selected_address_.bank, .address = address},
+                    chosen_);
     return;
   }
   const DebugSegment& segment =
       debugger_->GetModule(info->module)->segments[info->segment];
   if (end) {
-    ShowDisassembly(GetPreviousAddress(
-        {.bank = segment.bank,
-         .address = static_cast<uint16_t>(segment.address + segment.size)}));
+    ShowDisassembly(GetPreviousAddress({.bank = segment.bank,
+                                        .address = static_cast<uint16_t>(
+                                            segment.address + segment.size)}),
+                    chosen_);
   } else {
-    ShowDisassembly({.bank = segment.bank, .address = segment.address});
+    ShowDisassembly({.bank = segment.bank, .address = segment.address},
+                    chosen_);
   }
 }
 
@@ -643,17 +653,18 @@ bool CodeView::GoToFile(bool next) {
 }
 
 bool CodeView::SwitchMode() {
+  // Code with no source is disassembled as it would be to move through it, so
+  // it still shows source once it has some.
   if (content_ == Content::kNoSource) {
-    return ShowDisassembly(selected_address_);
+    return ShowDisassembly(selected_address_, /*chosen=*/false);
   }
   if (content_ == Content::kDisassembly) {
-    const std::optional<SourceLine> line = FindSourceLine(selected_address_);
-    return line.has_value() && ShowFile(line->module, line->file, line->line);
+    return ShowSourceAt(selected_address_);
   }
 
   // A line that wrote nothing switches at the next line that did.
   const std::optional<DebugAddress> address = FindLineAddress();
-  return address.has_value() && ShowDisassembly(*address);
+  return address.has_value() && ShowDisassembly(*address, /*chosen=*/true);
 }
 
 std::optional<DebugAddress> CodeView::FindLineAddress() const {

@@ -54,7 +54,8 @@ std::shared_ptr<const ProgramMap> GetUnownedMap(const ProgramMap& map) {
 }
 
 // Returns the folders source files are looked for in, from the debug maps
-// `maps`: each entry, or the folder of one that ends in .oz3m, as a map file.
+// `maps`: each entry, or for one that ends in .oz3m, as a map file, its folder,
+// which is empty, the current folder, for a map file named alone.
 std::vector<std::string> GetSourceFolders(absl::Span<const std::string> maps) {
   std::vector<std::string> folders;
   folders.reserve(maps.size());

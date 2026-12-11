@@ -54,8 +54,9 @@ class SourceFiles final {
  public:
   // Reads files in `file_system`, which must outlive this. A file that doesn't
   // read at its path is looked for in `folders`, in order: first at its path in
-  // each, if the path is relative, then by its name, in any case, in each. With
-  // a null `file_system`, only added files have lines.
+  // each, if the path is relative, then by its name, in any case, in each. A
+  // relative folder is from the current folder, and an empty one is the
+  // current folder. With a null `file_system`, only added files have lines.
   SourceFiles(gb::FileSystem* file_system, std::vector<std::string> folders);
 
   SourceFiles(const SourceFiles&) = delete;
