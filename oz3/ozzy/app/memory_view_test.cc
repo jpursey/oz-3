@@ -62,7 +62,7 @@ constexpr std::string_view kDataProgram = R"---(
 constexpr int kDataWords = 12;
 
 // The keys that go to where the current core's registers point.
-constexpr uint16_t kRegisterKeys[] = {'C', 'D', 'E', 'S', 'F'};
+constexpr char kRegisterKeys[] = {'C', 'D', 'E', 'S', 'F'};
 
 // Tests of the memory view, of an Ozzy with two cores, whose bank 0 has no
 // memory in its first page, and whose debugger has a module, "TEST", for
@@ -932,8 +932,8 @@ TEST_F(MemoryViewTest, RegisterKeysTakeNoOtherModifier) {
   SetCore0Registers();
   MemoryView view(&target_);
   ShowStopped(view);
-  for (const uint16_t letter : kRegisterKeys) {
-    const uint16_t lower = letter - 'A' + 'a';
+  for (const char letter : kRegisterKeys) {
+    const char lower = static_cast<char>(letter - 'A' + 'a');
     EXPECT_FALSE(view.HandleKey(letter | kKeyShift)) << letter;
     EXPECT_FALSE(view.HandleKey(lower | kKeyShift)) << letter;
     EXPECT_FALSE(view.HandleKey(letter | kKeyCtrl)) << letter;
@@ -959,11 +959,11 @@ TEST_F(MemoryViewTest, HomeGoesBackToMemAfterARegisterKey) {
 TEST_F(MemoryViewTest, RegisterKeysDoNothingUnlessStopped) {
   SetCore0Registers();
   MemoryView view(&target_);
-  for (const uint16_t key : kRegisterKeys) {
+  for (const char key : kRegisterKeys) {
     EXPECT_FALSE(view.HandleKey(key)) << key;
   }
   ShowRunning(view);
-  for (const uint16_t key : kRegisterKeys) {
+  for (const char key : kRegisterKeys) {
     EXPECT_FALSE(view.HandleKey(key)) << key;
   }
   EXPECT_EQ(GetAddressText(view), "0:0000");
@@ -984,7 +984,7 @@ TEST_F(MemoryViewTest, RegisterKeysGoNowhereFromACoreNotBetweenInstructions) {
   MemoryView view(&target_);
   ShowStopped(view);
   view.MoveTo(start_);
-  for (const uint16_t key : kRegisterKeys) {
+  for (const char key : kRegisterKeys) {
     EXPECT_TRUE(view.HandleKey(key)) << key;
   }
   EXPECT_EQ(view.GetAddress(), start_);
