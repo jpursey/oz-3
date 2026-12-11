@@ -356,7 +356,11 @@ void Panel::RegisterCommands() {
        .description =
            "Ctrl+Alt+P closes the panel, and F6 and Shift+F6 move focus to "
            "the next and previous view, in every tab, always in the same "
-           "order, showing the tab of the view they move to.",
+           "order, showing the tab of the view they move to. At the prompt, "
+           "Left, Right, Home, and End move the cursor, Ctrl+Left and "
+           "Ctrl+Right move it by word, Backspace and Delete take off the "
+           "character before and after it, and Up and Down go back and forth "
+           "through the lines entered before.",
        .hot_keys = {{kHelpKey}, {kKeyF1}},
        .run = std::bind_front(&Panel::RunHelp, this)});
   AddCommand({.name = "quit",
