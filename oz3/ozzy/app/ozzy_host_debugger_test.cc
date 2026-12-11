@@ -107,10 +107,12 @@ constexpr std::string_view kOwnLoaderSource = R"(
         .DW 4F42h, 544Fh
 )";
 
-// A program that asks the debug port to break core `%d`, then halts.
+// A program that asks the debug port to break core `%d`, `%d` times, then
+// halts with R0 as 1.
 constexpr std::string_view kBreakProgram = R"---(
     .STACK 16
         MVQ R1, %d
+        MOV R2, %d
     start:
         OUTS.ID 5, 00010003h    ; Start a break
         JC NS, start
@@ -120,6 +122,8 @@ constexpr std::string_view kBreakProgram = R"---(
     wait:
         TSTP.I 5
         JC S, wait
+        SUB R2, 1
+        JC NZ, start
         MVQ R0, 1
         HALT
 )---";
@@ -164,6 +168,9 @@ constexpr std::string_view kReannounceProgram = R"---(
 struct RunEnd {
   bool halted = false;
   bool stopped = false;
+
+  // The log lines of every run (see OzzyHost::RunResult::log_lines).
+  std::vector<std::string> log_lines;
 };
 
 // Expects `module` to have `map`, by its segments and labels.
@@ -269,7 +276,10 @@ class OzzyHostDebuggerTest : public ::testing::Test {
   static RunEnd RunUntil(OzzyHost& host, bool (*done)(Ozzy&) = nullptr) {
     RunEnd end;
     for (absl::Duration time; time < kMaxRunTime; time += kRunStep) {
-      if (host.Run(kRunStep).stopped) {
+      const OzzyHost::RunResult result = host.Run(kRunStep);
+      end.log_lines.insert(end.log_lines.end(), result.log_lines.begin(),
+                           result.log_lines.end());
+      if (result.stopped) {
         end.stopped = true;
         return end;
       }
@@ -296,6 +306,17 @@ class OzzyHostDebuggerTest : public ::testing::Test {
     });
     EXPECT_TRUE(host.GetOzzy()->GetKeyboard()->TypeKey(kKeyEnter));
     return RunUntil(host);
+  }
+
+  // Loads the program that breaks core 2 `breaks` times on `host`, which must
+  // be on, runs it, which takes far less than the run's time, and returns the
+  // run's log lines.
+  static std::vector<std::string> RunBreaks(OzzyHost& host, int breaks) {
+    EXPECT_TRUE(LoadOnCore0(*host.GetOzzy(),
+                            absl::StrFormat(kBreakProgram, 2, breaks)));
+    OzzyHost::RunResult result = host.Run(absl::Seconds(1));
+    EXPECT_TRUE(IsHalted(*host.GetOzzy()));
+    return std::move(result.log_lines);
   }
 
   // Returns the names of the host's debugger's modules, in memory order.
@@ -495,9 +516,13 @@ TEST_F(OzzyHostDebuggerTest, ModuleAnnouncedAgainBadlyIsRemoved) {
   ASSERT_TRUE(host->PowerOn().ok());
   ASSERT_TRUE(LoadOnCore0(*host->GetOzzy(), kReannounceProgram));
 
-  EXPECT_TRUE(RunUntil(*host).halted);
+  const RunEnd end = RunUntil(*host);
+  EXPECT_TRUE(end.halted);
   EXPECT_EQ(host->GetOzzy()->GetDebugPort()->GetModules().size(), 1);
   EXPECT_EQ(host->GetDebugger()->GetModule(5), nullptr);
+  EXPECT_THAT(end.log_lines,
+              ElementsAre("Debug port: module \"AB\" (id 5) dropped: Segment "
+                          "1 of AB overlaps segment 0."));
 }
 
 TEST_F(OzzyHostDebuggerTest, BreakpointInTheOsStopsItAgainAfterARestart) {
@@ -637,7 +662,8 @@ TEST_F(OzzyHostDebuggerTest, BreakRecordStopsTheCore) {
   std::unique_ptr<OzzyHost> host = CreateHost();
   ASSERT_NE(host, nullptr);
   ASSERT_TRUE(host->PowerOn().ok());
-  ASSERT_TRUE(LoadOnCore0(*host->GetOzzy(), absl::StrFormat(kBreakProgram, 0)));
+  ASSERT_TRUE(
+      LoadOnCore0(*host->GetOzzy(), absl::StrFormat(kBreakProgram, 0, 1)));
 
   const RunEnd end = RunUntil(*host);
   ASSERT_TRUE(end.stopped);
@@ -645,6 +671,7 @@ TEST_F(OzzyHostDebuggerTest, BreakRecordStopsTheCore) {
       host->GetDebugger()->GetStops(),
       ElementsAre(DebugStop{.core = 0, .reason = DebugStop::Reason::kBreak}));
   EXPECT_EQ(GetRegisters(*host->GetOzzy())[CpuCore::R0], 0);
+  EXPECT_THAT(end.log_lines, IsEmpty());
 
   // A run of no time runs nothing, so nothing stops it.
   const OzzyHost::RunResult result = host->Run(absl::ZeroDuration());
@@ -652,19 +679,53 @@ TEST_F(OzzyHostDebuggerTest, BreakRecordStopsTheCore) {
   EXPECT_FALSE(result.stopped);
 }
 
-TEST_F(OzzyHostDebuggerTest, BreakRecordForACoreTheOzzyDoesntHaveIsIgnored) {
+TEST_F(OzzyHostDebuggerTest, BreakRecordForACoreTheOzzyDoesntHaveIsDropped) {
   MakeTestImage(&file_system_, kImagePath);
   std::unique_ptr<OzzyHost> host = CreateHost();
   ASSERT_NE(host, nullptr);
   ASSERT_TRUE(host->PowerOn().ok());
   ASSERT_EQ(host->GetOzzy()->GetProcessor()->GetNumCores(), 1);
-  ASSERT_TRUE(LoadOnCore0(*host->GetOzzy(), absl::StrFormat(kBreakProgram, 1)));
+  ASSERT_TRUE(
+      LoadOnCore0(*host->GetOzzy(), absl::StrFormat(kBreakProgram, 1, 1)));
 
   const RunEnd end = RunUntil(*host);
   EXPECT_TRUE(end.halted);
   EXPECT_FALSE(end.stopped);
   EXPECT_THAT(host->GetDebugger()->GetStops(), IsEmpty());
   EXPECT_EQ(GetRegisters(*host->GetOzzy())[CpuCore::R0], 1);
+  EXPECT_THAT(end.log_lines,
+              ElementsAre("Debug port: break for core 1 dropped: the Ozzy has "
+                          "1 core."));
+}
+
+TEST_F(OzzyHostDebuggerTest, DroppedRecordsLoggedAreLimitedEachPowerOn) {
+  constexpr std::string_view kLine =
+      "Debug port: break for core 2 dropped: the Ozzy has 1 core.";
+  constexpr std::string_view kLastLine =
+      "Debug port: more records dropped, which aren't logged until the Ozzy "
+      "powers on again.";
+  constexpr int kBreaks = OzzyHost::kMaxDroppedRecordLines - 4;
+  MakeTestImage(&file_system_, kImagePath);
+  std::unique_ptr<OzzyHost> host = CreateHost();
+  ASSERT_NE(host, nullptr);
+
+  for (const bool power_cycle : {false, true}) {
+    SCOPED_TRACE(power_cycle ? "After a power cycle" : "At the first power on");
+    if (power_cycle) {
+      host->PowerOff();
+    }
+    ASSERT_TRUE(host->PowerOn().ok());
+
+    // The limit holds across runs, and the line that says so comes once.
+    EXPECT_THAT(
+        RunBreaks(*host, kBreaks),
+        ElementsAreArray(std::vector<std::string_view>(kBreaks, kLine)));
+    std::vector<std::string_view> expected(
+        OzzyHost::kMaxDroppedRecordLines - kBreaks, kLine);
+    expected.push_back(kLastLine);
+    EXPECT_THAT(RunBreaks(*host, kBreaks), ElementsAreArray(expected));
+    EXPECT_THAT(RunBreaks(*host, kBreaks), IsEmpty());
+  }
 }
 
 //------------------------------------------------------------------------------

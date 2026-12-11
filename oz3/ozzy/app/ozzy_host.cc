@@ -25,6 +25,7 @@
 #include "gb/file/path.h"
 #include "oz3/core/memory_bank.h"
 #include "oz3/debugger/debug_files.h"
+#include "oz3/debugger/debug_text.h"
 #include "oz3/devices/disk_drive/disk_drive.h"
 #include "oz3/disk/disk_file_protocol.h"
 #include "oz3/disk/disk_filename.h"
@@ -132,6 +133,7 @@ absl::Status OzzyHost::PowerOn() {
   }
   ozzy_ = *std::move(ozzy);
   ++power_and_disk_changes_;
+  dropped_record_count_ = 0;
 
   // The source files may have changed since they were read.
   source_files_.ForgetFiles();
@@ -154,12 +156,15 @@ void OzzyHost::PowerOff() {
 
 OzzyHost::RunResult OzzyHost::Run(absl::Duration time) {
   CHECK(ozzy_ != nullptr) << "The Ozzy is off";
-  // A request from running the Ozzy other than through Run is dropped.
+  // A request or dropped record from running the Ozzy other than through Run
+  // is forgotten.
   power_request_.reset();
+  dropped_record_lines_.clear();
   RunResult result;
   result.cycles = ozzy_->Run(time);
   result.power_request = power_request_;
   result.stopped = ozzy_->GetProcessor()->GetStoppedCores() != 0;
+  result.log_lines = std::exchange(dropped_record_lines_, {});
   return result;
 }
 
@@ -312,8 +317,18 @@ void OzzyHost::OnDebugPortRecord(const DebugPortRecord& record) {
   } else if (break_record != nullptr) {
     // The debug port allows any core up to kMaxCores.
     const int core = break_record->core;
-    if (core < ozzy_->GetProcessor()->GetNumCores()) {
+    const int core_count = ozzy_->GetProcessor()->GetNumCores();
+    if (core < core_count) {
       debugger_.Break(core);
+    } else if (CountDroppedRecord()) {
+      std::string line = absl::StrCat("Debug port: break for core ", core,
+                                      " dropped: the Ozzy has ", core_count);
+      if (core_count == 1) {
+        absl::StrAppend(&line, " core.");
+      } else {
+        absl::StrAppend(&line, " cores.");
+      }
+      dropped_record_lines_.push_back(std::move(line));
     }
   }
 }
@@ -336,9 +351,38 @@ void OzzyHost::AddDebugPortModule(const DebugPortModule& record) {
   // map that fits, so what the debugger rejects is a module whose segments
   // overlap each other, which can't be debugged. The id's module before it is
   // gone all the same, as its memory has been reused.
-  if (!debugger_.AddModule(record.id, std::move(module)).ok()) {
-    debugger_.RemoveModule(record.id);
+  const absl::Status status = debugger_.AddModule(record.id, std::move(module));
+  if (status.ok()) {
+    return;
   }
+  debugger_.RemoveModule(record.id);
+  if (CountDroppedRecord()) {
+    dropped_record_lines_.push_back(
+        absl::StrCat("Debug port: module ", FormatModuleName(record.name),
+                     " (id ", record.id, ") dropped: ", status.message(), "."));
+  }
+}
+
+bool OzzyHost::CountDroppedRecord() {
+  if (dropped_record_count_ > kMaxDroppedRecordLines) {
+    return false;
+  }
+
+  // The lines are moved out at the end of each Run, so the first of a run
+  // sizes them for the most the rest of the power on can return: a line for
+  // each record still logged, and the one that says no more are.
+  if (dropped_record_lines_.empty()) {
+    dropped_record_lines_.reserve(kMaxDroppedRecordLines + 1 -
+                                  dropped_record_count_);
+  }
+  ++dropped_record_count_;
+  if (dropped_record_count_ > kMaxDroppedRecordLines) {
+    dropped_record_lines_.emplace_back(
+        "Debug port: more records dropped, which aren't logged until the Ozzy "
+        "powers on again.");
+    return false;
+  }
+  return true;
 }
 
 std::shared_ptr<const ProgramMap> OzzyHost::FindModuleMap(
