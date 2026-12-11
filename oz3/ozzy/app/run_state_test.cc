@@ -6,8 +6,10 @@
 #include "oz3/ozzy/app/run_state.h"
 
 #include <optional>
+#include <string>
 #include <string_view>
 
+#include "absl/strings/str_format.h"
 #include "absl/time/time.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -125,6 +127,25 @@ TEST_F(RunStateTest, ShutDownLogsTheExitCodeAndChangesToOffState) {
   // The panel opens, without showing the log.
   EXPECT_TRUE(panel_.IsOpen());
   EXPECT_FALSE(panel_.GetViews()->IsDrawn(panel_.GetLog()));
+}
+
+TEST_F(RunStateTest, DroppedDebugPortRecordIsLoggedWithoutShowingTheLog) {
+  CreateStates();
+  const std::string program = absl::StrFormat(kStateTestBreakCore, 3);
+  LoadAtFirstPowerOn(program);
+  Enter<OnState>();
+  states_->Update(kFrameTime);
+  EXPECT_TRUE(IsActive<RunState>());
+  EXPECT_TRUE(host_->GetDebugger()->GetStops().empty());
+  EXPECT_THAT(GetLog(),
+              ElementsAre("Debug port: break for core 3 dropped: the Ozzy has "
+                          "1 core."));
+  EXPECT_FALSE(panel_.IsOpen());
+  EXPECT_FALSE(panel_.GetViews()->IsDrawn(panel_.GetLog()));
+
+  // Later updates drop nothing more.
+  states_->Update(kFrameTime);
+  EXPECT_EQ(GetLog().size(), 1);
 }
 
 TEST_F(RunStateTest, RestartPowersOnANewOzzyThatRunsInTheNextUpdate) {
