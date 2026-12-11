@@ -338,6 +338,8 @@ Code that loads other code tells the [debug port](3.7-Debug-Port.md) what it loa
 
 The boot ROM waits for the debug port to take the record's last word before it starts the loader. The default loader doesn't wait, as it needs no wait: the debug port takes each word the cycle after it is written. Either way, the host knows of the code before it runs. An operating system with no contents or stack has no words to announce, so the debug port ignores the default loader's record of it, as a segment of size 0 is 64 Kiw, which doesn't fit after 1200h. A disk's own loader may announce what it loads too, as module 2. So the operating system picks the ids of the programs it loads from 3.
 
+`ozzyterm` drops two records the debug port takes, as it can't act on them, and says so in the panel's log, which it doesn't show for them: a module its debugger can't follow, as its segments overlap each other, which also drops the module with that id before it (`Debug port: module "AB" (id 5) dropped: Segment 1 of AB overlaps segment 0.`), and a break for a core the Ozzy doesn't have (`Debug port: break for core 5 dropped: the Ozzy has 2 cores.`). A program that writes such records over and over gets at most 10 of these lines a frame, and then one saying how many more it dropped (`Debug port: 37 more records dropped.`).
+
 ### Running Ozzy
 
 `ozzyterm` runs an Ozzy in the console (the Windows console, or a terminal on Linux and other POSIX systems), from its config file, or the default Ozzy without one:

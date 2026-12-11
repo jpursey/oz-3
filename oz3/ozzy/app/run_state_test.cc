@@ -27,6 +27,23 @@ using ::testing::Optional;
 // The time of an update, at about 60 frames a second.
 constexpr absl::Duration kFrameTime = absl::Microseconds(16667);
 
+// A program that asks the debug port to break core 3, which the Ozzy doesn't
+// have, then halts.
+constexpr std::string_view kBreakCore3Program = R"---(
+    .STACK 16
+        MVQ R1, 3
+    start:
+        OUTS.ID 5, 00010003h    ; Start a break
+        JC NS, start
+    core:
+        OUTS.IW 5, R1
+        JC NS, core
+    wait:
+        TSTP.I 5
+        JC S, wait
+        HALT
+)---";
+
 class RunStateTest : public AppStateTest {
  protected:
   // Loads `program` on core 0 at the first power on, leaving the Ozzys of
@@ -125,6 +142,24 @@ TEST_F(RunStateTest, ShutDownLogsTheExitCodeAndChangesToOffState) {
   // The panel opens, without showing the log.
   EXPECT_TRUE(panel_.IsOpen());
   EXPECT_FALSE(panel_.GetViews()->IsDrawn(panel_.GetLog()));
+}
+
+TEST_F(RunStateTest, DroppedDebugPortRecordIsLoggedWithoutShowingTheLog) {
+  CreateStates();
+  LoadAtFirstPowerOn(kBreakCore3Program);
+  Enter<OnState>();
+  states_->Update(kFrameTime);
+  EXPECT_TRUE(IsActive<RunState>());
+  EXPECT_TRUE(host_->GetDebugger()->GetStops().empty());
+  EXPECT_THAT(GetLog(),
+              ElementsAre("Debug port: break for core 3 dropped: the Ozzy has "
+                          "1 core."));
+  EXPECT_FALSE(panel_.IsOpen());
+  EXPECT_FALSE(panel_.GetViews()->IsDrawn(panel_.GetLog()));
+
+  // Later updates drop nothing more.
+  states_->Update(kFrameTime);
+  EXPECT_EQ(GetLog().size(), 1);
 }
 
 TEST_F(RunStateTest, RestartPowersOnANewOzzyThatRunsInTheNextUpdate) {

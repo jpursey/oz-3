@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
@@ -82,6 +83,10 @@ class OzzyHost final {
   static constexpr int kBootRomModuleId = 0;
   static constexpr std::string_view kBootRomModuleName = "<BOOTROM>";
 
+  // The most lines a Run returns for the debug port records it dropped (see
+  // RunResult::log_lines).
+  static constexpr int kMaxDroppedRecordLines = 10;
+
   //----------------------------------------------------------------------------
   // Types
   //----------------------------------------------------------------------------
@@ -99,6 +104,12 @@ class OzzyHost final {
     // early, dropping the rest of its time (see Ozzy::Run). The debugger's
     // GetStops says why. The next Run carries on from the stop.
     bool stopped = false;
+
+    // Lines for the app's log, oldest first: one for each debug port record
+    // the host dropped during the run (see Debugging), at most
+    // kMaxDroppedRecordLines, then one saying how many more it dropped, if
+    // any. Empty when nothing was dropped.
+    std::vector<std::string> log_lines;
   };
 
   //----------------------------------------------------------------------------
@@ -209,7 +220,9 @@ class OzzyHost final {
   //   4. For "<LOADER>", the default loader's map, if its words in memory are
   //      the default loader's (see GetDefaultLoaderBootArea).
   // A module with none of them has no map. A break record stops the core it
-  // names, if the Ozzy has it.
+  // names. A break record for a core the Ozzy doesn't have, and a module the
+  // debugger rejects (see Debugger::AddModule), are dropped, each with a line
+  // in the run's log_lines (see RunResult).
   //----------------------------------------------------------------------------
 
   // Gives every module named `name`, in any case, the map in the map file at
@@ -243,6 +256,10 @@ class OzzyHost final {
   // Adds the module the debug port announced, with its map.
   void AddDebugPortModule(const DebugPortModule& record);
 
+  // Adds `line`, about a debug port record that was dropped, to the current
+  // Run's log lines, or counts it if they are full.
+  void AddDroppedRecordLine(std::string line);
+
   // Returns the map for `module`, which the debug port announced as loaded
   // from `drive` (-1 for none), from the first place that has one that fits
   // it, or null if none does (see Debugging).
@@ -266,6 +283,11 @@ class OzzyHost final {
 
   // The first power request of the current Run.
   std::optional<PowerRequest> power_request_;
+
+  // The current Run's lines for the debug port records it dropped, and how
+  // many more it dropped once they were full.
+  std::vector<std::string> dropped_record_lines_;
+  int more_dropped_records_ = 0;
 
   Debugger debugger_;
   SourceFiles source_files_;

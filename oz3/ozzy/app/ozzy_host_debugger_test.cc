@@ -4,6 +4,7 @@
 // in the LICENSE file or at https://opensource.org/licenses/MIT.
 
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -124,6 +125,26 @@ constexpr std::string_view kBreakProgram = R"---(
         HALT
 )---";
 
+// A program that asks the debug port to break core `%d`, `%d` times, then
+// halts.
+constexpr std::string_view kBreakLoopProgram = R"---(
+    .STACK 16
+        MVQ R1, %d
+        MOV R2, %d
+    start:
+        OUTS.ID 5, 00010003h    ; Start a break
+        JC NS, start
+    core:
+        OUTS.IW 5, R1
+        JC NS, core
+    wait:
+        TSTP.I 5
+        JC S, wait
+        SUB R2, 1
+        JC NZ, start
+        HALT
+)---";
+
 // A program that announces module 5, "AB", at 2000h, and then announces it
 // again with segments that overlap each other.
 constexpr std::string_view kReannounceProgram = R"---(
@@ -164,6 +185,9 @@ constexpr std::string_view kReannounceProgram = R"---(
 struct RunEnd {
   bool halted = false;
   bool stopped = false;
+
+  // The log lines of every run (see OzzyHost::RunResult::log_lines).
+  std::vector<std::string> log_lines;
 };
 
 // Expects `module` to have `map`, by its segments and labels.
@@ -269,7 +293,11 @@ class OzzyHostDebuggerTest : public ::testing::Test {
   static RunEnd RunUntil(OzzyHost& host, bool (*done)(Ozzy&) = nullptr) {
     RunEnd end;
     for (absl::Duration time; time < kMaxRunTime; time += kRunStep) {
-      if (host.Run(kRunStep).stopped) {
+      OzzyHost::RunResult result = host.Run(kRunStep);
+      end.log_lines.insert(end.log_lines.end(),
+                           std::make_move_iterator(result.log_lines.begin()),
+                           std::make_move_iterator(result.log_lines.end()));
+      if (result.stopped) {
         end.stopped = true;
         return end;
       }
@@ -495,9 +523,13 @@ TEST_F(OzzyHostDebuggerTest, ModuleAnnouncedAgainBadlyIsRemoved) {
   ASSERT_TRUE(host->PowerOn().ok());
   ASSERT_TRUE(LoadOnCore0(*host->GetOzzy(), kReannounceProgram));
 
-  EXPECT_TRUE(RunUntil(*host).halted);
+  const RunEnd end = RunUntil(*host);
+  EXPECT_TRUE(end.halted);
   EXPECT_EQ(host->GetOzzy()->GetDebugPort()->GetModules().size(), 1);
   EXPECT_EQ(host->GetDebugger()->GetModule(5), nullptr);
+  EXPECT_THAT(end.log_lines,
+              ElementsAre("Debug port: module \"AB\" (id 5) dropped: Segment "
+                          "1 of AB overlaps segment 0."));
 }
 
 TEST_F(OzzyHostDebuggerTest, BreakpointInTheOsStopsItAgainAfterARestart) {
@@ -645,6 +677,7 @@ TEST_F(OzzyHostDebuggerTest, BreakRecordStopsTheCore) {
       host->GetDebugger()->GetStops(),
       ElementsAre(DebugStop{.core = 0, .reason = DebugStop::Reason::kBreak}));
   EXPECT_EQ(GetRegisters(*host->GetOzzy())[CpuCore::R0], 0);
+  EXPECT_THAT(end.log_lines, IsEmpty());
 
   // A run of no time runs nothing, so nothing stops it.
   const OzzyHost::RunResult result = host->Run(absl::ZeroDuration());
@@ -652,7 +685,7 @@ TEST_F(OzzyHostDebuggerTest, BreakRecordStopsTheCore) {
   EXPECT_FALSE(result.stopped);
 }
 
-TEST_F(OzzyHostDebuggerTest, BreakRecordForACoreTheOzzyDoesntHaveIsIgnored) {
+TEST_F(OzzyHostDebuggerTest, BreakRecordForACoreTheOzzyDoesntHaveIsDropped) {
   MakeTestImage(&file_system_, kImagePath);
   std::unique_ptr<OzzyHost> host = CreateHost();
   ASSERT_NE(host, nullptr);
@@ -665,6 +698,31 @@ TEST_F(OzzyHostDebuggerTest, BreakRecordForACoreTheOzzyDoesntHaveIsIgnored) {
   EXPECT_FALSE(end.stopped);
   EXPECT_THAT(host->GetDebugger()->GetStops(), IsEmpty());
   EXPECT_EQ(GetRegisters(*host->GetOzzy())[CpuCore::R0], 1);
+  EXPECT_THAT(end.log_lines,
+              ElementsAre("Debug port: break for core 1 dropped: the Ozzy has "
+                          "1 core."));
+}
+
+TEST_F(OzzyHostDebuggerTest, DroppedRecordLinesOfARunAreLimited) {
+  MakeTestImage(&file_system_, kImagePath);
+  std::unique_ptr<OzzyHost> host = CreateHost();
+  ASSERT_NE(host, nullptr);
+  ASSERT_TRUE(host->PowerOn().ok());
+  constexpr int kBreaks = OzzyHost::kMaxDroppedRecordLines + 5;
+  ASSERT_TRUE(LoadOnCore0(*host->GetOzzy(),
+                          absl::StrFormat(kBreakLoopProgram, 2, kBreaks)));
+
+  // The program runs in far less than one run's time.
+  const OzzyHost::RunResult result = host->Run(absl::Seconds(1));
+  ASSERT_TRUE(IsHalted(*host->GetOzzy()));
+  std::vector<std::string> expected(
+      OzzyHost::kMaxDroppedRecordLines,
+      "Debug port: break for core 2 dropped: the Ozzy has 1 core.");
+  expected.push_back("Debug port: 5 more records dropped.");
+  EXPECT_THAT(result.log_lines, ElementsAreArray(expected));
+
+  // Each run returns only its own lines.
+  EXPECT_THAT(host->Run(kRunStep).log_lines, IsEmpty());
 }
 
 //------------------------------------------------------------------------------

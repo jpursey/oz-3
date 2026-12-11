@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
@@ -40,6 +41,11 @@ void RunState::OnUpdate(absl::Duration delta_time) {
   stats_->time += delta_time;
   stats_->cycles += result.cycles;
   UpdateSpeed();
+
+  // What the host dropped is logged, without showing the log.
+  for (const std::string& line : result.log_lines) {
+    log_->AddLines(line);
+  }
 
   // A power request replaces or ends the Ozzy, which ends a stop in the same
   // run.

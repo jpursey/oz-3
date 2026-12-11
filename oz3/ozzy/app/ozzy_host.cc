@@ -25,6 +25,7 @@
 #include "gb/file/path.h"
 #include "oz3/core/memory_bank.h"
 #include "oz3/debugger/debug_files.h"
+#include "oz3/debugger/debug_text.h"
 #include "oz3/devices/disk_drive/disk_drive.h"
 #include "oz3/disk/disk_file_protocol.h"
 #include "oz3/disk/disk_filename.h"
@@ -154,12 +155,21 @@ void OzzyHost::PowerOff() {
 
 OzzyHost::RunResult OzzyHost::Run(absl::Duration time) {
   CHECK(ozzy_ != nullptr) << "The Ozzy is off";
-  // A request from running the Ozzy other than through Run is dropped.
+  // A request or dropped record from running the Ozzy other than through Run
+  // is forgotten.
   power_request_.reset();
+  dropped_record_lines_.clear();
+  more_dropped_records_ = 0;
   RunResult result;
   result.cycles = ozzy_->Run(time);
   result.power_request = power_request_;
   result.stopped = ozzy_->GetProcessor()->GetStoppedCores() != 0;
+  if (more_dropped_records_ > 0) {
+    dropped_record_lines_.push_back(absl::StrCat(
+        "Debug port: ", more_dropped_records_, " more records dropped."));
+  }
+  result.log_lines = std::move(dropped_record_lines_);
+  dropped_record_lines_.clear();
   return result;
 }
 
@@ -312,9 +322,19 @@ void OzzyHost::OnDebugPortRecord(const DebugPortRecord& record) {
   } else if (break_record != nullptr) {
     // The debug port allows any core up to kMaxCores.
     const int core = break_record->core;
-    if (core < ozzy_->GetProcessor()->GetNumCores()) {
+    const int core_count = ozzy_->GetProcessor()->GetNumCores();
+    if (core < core_count) {
       debugger_.Break(core);
+      return;
     }
+    std::string line = absl::StrCat("Debug port: break for core ", core,
+                                    " dropped: the Ozzy has ", core_count);
+    if (core_count == 1) {
+      absl::StrAppend(&line, " core.");
+    } else {
+      absl::StrAppend(&line, " cores.");
+    }
+    AddDroppedRecordLine(std::move(line));
   }
 }
 
@@ -336,8 +356,20 @@ void OzzyHost::AddDebugPortModule(const DebugPortModule& record) {
   // map that fits, so what the debugger rejects is a module whose segments
   // overlap each other, which can't be debugged. The id's module before it is
   // gone all the same, as its memory has been reused.
-  if (!debugger_.AddModule(record.id, std::move(module)).ok()) {
+  const absl::Status status = debugger_.AddModule(record.id, std::move(module));
+  if (!status.ok()) {
     debugger_.RemoveModule(record.id);
+    AddDroppedRecordLine(
+        absl::StrCat("Debug port: module ", FormatModuleName(record.name),
+                     " (id ", record.id, ") dropped: ", status.message(), "."));
+  }
+}
+
+void OzzyHost::AddDroppedRecordLine(std::string line) {
+  if (static_cast<int>(dropped_record_lines_.size()) < kMaxDroppedRecordLines) {
+    dropped_record_lines_.push_back(std::move(line));
+  } else {
+    ++more_dropped_records_;
   }
 }
 
