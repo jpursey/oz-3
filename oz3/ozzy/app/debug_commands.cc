@@ -200,12 +200,13 @@ DebugCommands::DebugCommands(OzzyHost* host, DebuggerViews* debugger_views,
                  .description =
                      "It needs a stop. While the view has focus, Up and Down "
                      "scroll it a row, PageUp and PageDown a page, Ctrl+Up "
-                     "and Ctrl+Down a memory page (1000h words), Ctrl+Left "
-                     "and Ctrl+Right go to the previous and next bank, "
-                     "Shift+Left and Shift+Right move it by a word, Home "
-                     "goes back to the location, and L hides and shows the "
-                     "labels. C, D, E, S, and F go to where the current "
-                     "core's BC, BD, BE, SP, and FP point.",
+                     "and Ctrl+Down a memory page (1000h words), Ctrl+PageUp "
+                     "and Ctrl+PageDown to the previous and next memory page "
+                     "boundary, Ctrl+Left and Ctrl+Right go to the previous "
+                     "and next bank, Shift+Left and Shift+Right move it by a "
+                     "word, Home goes back to the location, and L hides and "
+                     "shows the labels. C, D, E, S, and F go to where the "
+                     "current core's BC, BD, BE, SP, and FP point.",
                  .run = std::bind_front(&DebugCommands::RunMem, this)})));
   registrations_.push_back(commands->Register(std::make_unique<CommandDef>(
       CommandDef{.name = "code",
