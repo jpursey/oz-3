@@ -4,7 +4,6 @@
 // in the LICENSE file or at https://opensource.org/licenses/MIT.
 
 #include <cstdint>
-#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -108,26 +107,9 @@ constexpr std::string_view kOwnLoaderSource = R"(
         .DW 4F42h, 544Fh
 )";
 
-// A program that asks the debug port to break core `%d`, then halts.
-constexpr std::string_view kBreakProgram = R"---(
-    .STACK 16
-        MVQ R1, %d
-    start:
-        OUTS.ID 5, 00010003h    ; Start a break
-        JC NS, start
-    core:
-        OUTS.IW 5, R1
-        JC NS, core
-    wait:
-        TSTP.I 5
-        JC S, wait
-        MVQ R0, 1
-        HALT
-)---";
-
 // A program that asks the debug port to break core `%d`, `%d` times, then
-// halts.
-constexpr std::string_view kBreakLoopProgram = R"---(
+// halts with R0 as 1.
+constexpr std::string_view kBreakProgram = R"---(
     .STACK 16
         MVQ R1, %d
         MOV R2, %d
@@ -142,6 +124,7 @@ constexpr std::string_view kBreakLoopProgram = R"---(
         JC S, wait
         SUB R2, 1
         JC NZ, start
+        MVQ R0, 1
         HALT
 )---";
 
@@ -293,10 +276,9 @@ class OzzyHostDebuggerTest : public ::testing::Test {
   static RunEnd RunUntil(OzzyHost& host, bool (*done)(Ozzy&) = nullptr) {
     RunEnd end;
     for (absl::Duration time; time < kMaxRunTime; time += kRunStep) {
-      OzzyHost::RunResult result = host.Run(kRunStep);
-      end.log_lines.insert(end.log_lines.end(),
-                           std::make_move_iterator(result.log_lines.begin()),
-                           std::make_move_iterator(result.log_lines.end()));
+      const OzzyHost::RunResult result = host.Run(kRunStep);
+      end.log_lines.insert(end.log_lines.end(), result.log_lines.begin(),
+                           result.log_lines.end());
       if (result.stopped) {
         end.stopped = true;
         return end;
@@ -669,7 +651,8 @@ TEST_F(OzzyHostDebuggerTest, BreakRecordStopsTheCore) {
   std::unique_ptr<OzzyHost> host = CreateHost();
   ASSERT_NE(host, nullptr);
   ASSERT_TRUE(host->PowerOn().ok());
-  ASSERT_TRUE(LoadOnCore0(*host->GetOzzy(), absl::StrFormat(kBreakProgram, 0)));
+  ASSERT_TRUE(
+      LoadOnCore0(*host->GetOzzy(), absl::StrFormat(kBreakProgram, 0, 1)));
 
   const RunEnd end = RunUntil(*host);
   ASSERT_TRUE(end.stopped);
@@ -691,7 +674,8 @@ TEST_F(OzzyHostDebuggerTest, BreakRecordForACoreTheOzzyDoesntHaveIsDropped) {
   ASSERT_NE(host, nullptr);
   ASSERT_TRUE(host->PowerOn().ok());
   ASSERT_EQ(host->GetOzzy()->GetProcessor()->GetNumCores(), 1);
-  ASSERT_TRUE(LoadOnCore0(*host->GetOzzy(), absl::StrFormat(kBreakProgram, 1)));
+  ASSERT_TRUE(
+      LoadOnCore0(*host->GetOzzy(), absl::StrFormat(kBreakProgram, 1, 1)));
 
   const RunEnd end = RunUntil(*host);
   EXPECT_TRUE(end.halted);
@@ -710,7 +694,7 @@ TEST_F(OzzyHostDebuggerTest, DroppedRecordLinesOfARunAreLimited) {
   ASSERT_TRUE(host->PowerOn().ok());
   constexpr int kBreaks = OzzyHost::kMaxDroppedRecordLines + 5;
   ASSERT_TRUE(LoadOnCore0(*host->GetOzzy(),
-                          absl::StrFormat(kBreakLoopProgram, 2, kBreaks)));
+                          absl::StrFormat(kBreakProgram, 2, kBreaks)));
 
   // The program runs in far less than one run's time.
   const OzzyHost::RunResult result = host->Run(absl::Seconds(1));

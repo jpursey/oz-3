@@ -6,8 +6,10 @@
 #include "oz3/ozzy/app/run_state.h"
 
 #include <optional>
+#include <string>
 #include <string_view>
 
+#include "absl/strings/str_format.h"
 #include "absl/time/time.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -26,23 +28,6 @@ using ::testing::Optional;
 
 // The time of an update, at about 60 frames a second.
 constexpr absl::Duration kFrameTime = absl::Microseconds(16667);
-
-// A program that asks the debug port to break core 3, which the Ozzy doesn't
-// have, then halts.
-constexpr std::string_view kBreakCore3Program = R"---(
-    .STACK 16
-        MVQ R1, 3
-    start:
-        OUTS.ID 5, 00010003h    ; Start a break
-        JC NS, start
-    core:
-        OUTS.IW 5, R1
-        JC NS, core
-    wait:
-        TSTP.I 5
-        JC S, wait
-        HALT
-)---";
 
 class RunStateTest : public AppStateTest {
  protected:
@@ -146,7 +131,8 @@ TEST_F(RunStateTest, ShutDownLogsTheExitCodeAndChangesToOffState) {
 
 TEST_F(RunStateTest, DroppedDebugPortRecordIsLoggedWithoutShowingTheLog) {
   CreateStates();
-  LoadAtFirstPowerOn(kBreakCore3Program);
+  const std::string program = absl::StrFormat(kStateTestBreakCore, 3);
+  LoadAtFirstPowerOn(program);
   Enter<OnState>();
   states_->Update(kFrameTime);
   EXPECT_TRUE(IsActive<RunState>());

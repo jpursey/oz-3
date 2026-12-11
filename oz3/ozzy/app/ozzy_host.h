@@ -256,9 +256,10 @@ class OzzyHost final {
   // Adds the module the debug port announced, with its map.
   void AddDebugPortModule(const DebugPortModule& record);
 
-  // Adds `line`, about a debug port record that was dropped, to the current
-  // Run's log lines, or counts it if they are full.
-  void AddDroppedRecordLine(std::string line);
+  // Counts a debug port record that was dropped, and returns whether the
+  // current Run has room for its line, which the caller then adds to
+  // dropped_record_lines_.
+  bool CountDroppedRecord();
 
   // Returns the map for `module`, which the debug port announced as loaded
   // from `drive` (-1 for none), from the first place that has one that fits

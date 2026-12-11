@@ -168,8 +168,7 @@ OzzyHost::RunResult OzzyHost::Run(absl::Duration time) {
     dropped_record_lines_.push_back(absl::StrCat(
         "Debug port: ", more_dropped_records_, " more records dropped."));
   }
-  result.log_lines = std::move(dropped_record_lines_);
-  dropped_record_lines_.clear();
+  result.log_lines = std::exchange(dropped_record_lines_, {});
   return result;
 }
 
@@ -325,16 +324,16 @@ void OzzyHost::OnDebugPortRecord(const DebugPortRecord& record) {
     const int core_count = ozzy_->GetProcessor()->GetNumCores();
     if (core < core_count) {
       debugger_.Break(core);
-      return;
+    } else if (CountDroppedRecord()) {
+      std::string line = absl::StrCat("Debug port: break for core ", core,
+                                      " dropped: the Ozzy has ", core_count);
+      if (core_count == 1) {
+        absl::StrAppend(&line, " core.");
+      } else {
+        absl::StrAppend(&line, " cores.");
+      }
+      dropped_record_lines_.push_back(std::move(line));
     }
-    std::string line = absl::StrCat("Debug port: break for core ", core,
-                                    " dropped: the Ozzy has ", core_count);
-    if (core_count == 1) {
-      absl::StrAppend(&line, " core.");
-    } else {
-      absl::StrAppend(&line, " cores.");
-    }
-    AddDroppedRecordLine(std::move(line));
   }
 }
 
@@ -357,20 +356,30 @@ void OzzyHost::AddDebugPortModule(const DebugPortModule& record) {
   // overlap each other, which can't be debugged. The id's module before it is
   // gone all the same, as its memory has been reused.
   const absl::Status status = debugger_.AddModule(record.id, std::move(module));
-  if (!status.ok()) {
-    debugger_.RemoveModule(record.id);
-    AddDroppedRecordLine(
+  if (status.ok()) {
+    return;
+  }
+  debugger_.RemoveModule(record.id);
+  if (CountDroppedRecord()) {
+    dropped_record_lines_.push_back(
         absl::StrCat("Debug port: module ", FormatModuleName(record.name),
                      " (id ", record.id, ") dropped: ", status.message(), "."));
   }
 }
 
-void OzzyHost::AddDroppedRecordLine(std::string line) {
-  if (static_cast<int>(dropped_record_lines_.size()) < kMaxDroppedRecordLines) {
-    dropped_record_lines_.push_back(std::move(line));
-  } else {
+bool OzzyHost::CountDroppedRecord() {
+  const int count = static_cast<int>(dropped_record_lines_.size());
+  if (count >= kMaxDroppedRecordLines) {
     ++more_dropped_records_;
+    return false;
   }
+
+  // The lines are moved out at the end of each Run, so the first of a run
+  // sizes them for the most a run returns.
+  if (count == 0) {
+    dropped_record_lines_.reserve(kMaxDroppedRecordLines + 1);
+  }
+  return true;
 }
 
 std::shared_ptr<const ProgramMap> OzzyHost::FindModuleMap(
