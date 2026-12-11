@@ -83,8 +83,8 @@ class OzzyHost final {
   static constexpr int kBootRomModuleId = 0;
   static constexpr std::string_view kBootRomModuleName = "<BOOTROM>";
 
-  // The most lines a Run returns for the debug port records it dropped (see
-  // RunResult::log_lines).
+  // The most debug port records dropped after each power on that are logged
+  // (see RunResult::log_lines).
   static constexpr int kMaxDroppedRecordLines = 10;
 
   //----------------------------------------------------------------------------
@@ -106,9 +106,10 @@ class OzzyHost final {
     bool stopped = false;
 
     // Lines for the app's log, oldest first: one for each debug port record
-    // the host dropped during the run (see Debugging), at most
-    // kMaxDroppedRecordLines, then one saying how many more it dropped, if
-    // any. Empty when nothing was dropped.
+    // the host dropped during the run (see Debugging), for the first
+    // kMaxDroppedRecordLines since the Ozzy powered on, then once, a line
+    // saying no more are logged until it powers on again. Empty when nothing
+    // was dropped, or after that line.
     std::vector<std::string> log_lines;
   };
 
@@ -256,9 +257,9 @@ class OzzyHost final {
   // Adds the module the debug port announced, with its map.
   void AddDebugPortModule(const DebugPortModule& record);
 
-  // Counts a debug port record that was dropped, and returns whether the
-  // current Run has room for its line, which the caller then adds to
-  // dropped_record_lines_.
+  // Counts a debug port record that was dropped, and returns whether its line
+  // is logged, which the caller then adds to dropped_record_lines_. Adds the
+  // line that says no more are, once.
   bool CountDroppedRecord();
 
   // Returns the map for `module`, which the debug port announced as loaded
@@ -286,9 +287,10 @@ class OzzyHost final {
   std::optional<PowerRequest> power_request_;
 
   // The current Run's lines for the debug port records it dropped, and how
-  // many more it dropped once they were full.
+  // many records were dropped since the Ozzy powered on, up to one past
+  // kMaxDroppedRecordLines.
   std::vector<std::string> dropped_record_lines_;
-  int more_dropped_records_ = 0;
+  int dropped_record_count_ = 0;
 
   Debugger debugger_;
   SourceFiles source_files_;

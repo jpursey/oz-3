@@ -133,6 +133,7 @@ absl::Status OzzyHost::PowerOn() {
   }
   ozzy_ = *std::move(ozzy);
   ++power_and_disk_changes_;
+  dropped_record_count_ = 0;
 
   // The source files may have changed since they were read.
   source_files_.ForgetFiles();
@@ -159,21 +160,10 @@ OzzyHost::RunResult OzzyHost::Run(absl::Duration time) {
   // is forgotten.
   power_request_.reset();
   dropped_record_lines_.clear();
-  more_dropped_records_ = 0;
   RunResult result;
   result.cycles = ozzy_->Run(time);
   result.power_request = power_request_;
   result.stopped = ozzy_->GetProcessor()->GetStoppedCores() != 0;
-  if (more_dropped_records_ > 0) {
-    std::string line =
-        absl::StrCat("Debug port: ", more_dropped_records_, " more record");
-    if (more_dropped_records_ == 1) {
-      absl::StrAppend(&line, " dropped.");
-    } else {
-      absl::StrAppend(&line, "s dropped.");
-    }
-    dropped_record_lines_.push_back(std::move(line));
-  }
   result.log_lines = std::exchange(dropped_record_lines_, {});
   return result;
 }
@@ -374,16 +364,23 @@ void OzzyHost::AddDebugPortModule(const DebugPortModule& record) {
 }
 
 bool OzzyHost::CountDroppedRecord() {
-  const int count = static_cast<int>(dropped_record_lines_.size());
-  if (count >= kMaxDroppedRecordLines) {
-    ++more_dropped_records_;
+  if (dropped_record_count_ > kMaxDroppedRecordLines) {
     return false;
   }
 
   // The lines are moved out at the end of each Run, so the first of a run
-  // sizes them for the most a run returns.
-  if (count == 0) {
-    dropped_record_lines_.reserve(kMaxDroppedRecordLines + 1);
+  // sizes them for the most the rest of the power on can return: a line for
+  // each record still logged, and the one that says no more are.
+  if (dropped_record_lines_.empty()) {
+    dropped_record_lines_.reserve(kMaxDroppedRecordLines + 1 -
+                                  dropped_record_count_);
+  }
+  ++dropped_record_count_;
+  if (dropped_record_count_ > kMaxDroppedRecordLines) {
+    dropped_record_lines_.emplace_back(
+        "Debug port: more records dropped, which aren't logged until the Ozzy "
+        "powers on again.");
+    return false;
   }
   return true;
 }

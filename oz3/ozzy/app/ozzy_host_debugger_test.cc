@@ -308,6 +308,17 @@ class OzzyHostDebuggerTest : public ::testing::Test {
     return RunUntil(host);
   }
 
+  // Loads the program that breaks core 2 `breaks` times on `host`, which must
+  // be on, runs it, which takes far less than the run's time, and returns the
+  // run's log lines.
+  static std::vector<std::string> RunBreaks(OzzyHost& host, int breaks) {
+    EXPECT_TRUE(LoadOnCore0(*host.GetOzzy(),
+                            absl::StrFormat(kBreakProgram, 2, breaks)));
+    OzzyHost::RunResult result = host.Run(absl::Seconds(1));
+    EXPECT_TRUE(IsHalted(*host.GetOzzy()));
+    return std::move(result.log_lines);
+  }
+
   // Returns the names of the host's debugger's modules, in memory order.
   static std::vector<std::string> GetModuleNames(OzzyHost& host) {
     std::vector<std::string> names;
@@ -687,41 +698,34 @@ TEST_F(OzzyHostDebuggerTest, BreakRecordForACoreTheOzzyDoesntHaveIsDropped) {
                           "1 core."));
 }
 
-TEST_F(OzzyHostDebuggerTest, DroppedRecordLinesOfARunAreLimited) {
+TEST_F(OzzyHostDebuggerTest, DroppedRecordsLoggedAreLimitedEachPowerOn) {
+  constexpr std::string_view kLine =
+      "Debug port: break for core 2 dropped: the Ozzy has 1 core.";
+  constexpr std::string_view kLastLine =
+      "Debug port: more records dropped, which aren't logged until the Ozzy "
+      "powers on again.";
+  constexpr int kBreaks = OzzyHost::kMaxDroppedRecordLines - 4;
   MakeTestImage(&file_system_, kImagePath);
   std::unique_ptr<OzzyHost> host = CreateHost();
   ASSERT_NE(host, nullptr);
-  ASSERT_TRUE(host->PowerOn().ok());
-  constexpr int kBreaks = OzzyHost::kMaxDroppedRecordLines + 5;
-  ASSERT_TRUE(LoadOnCore0(*host->GetOzzy(),
-                          absl::StrFormat(kBreakProgram, 2, kBreaks)));
 
-  // The program runs in far less than one run's time.
-  const OzzyHost::RunResult result = host->Run(absl::Seconds(1));
-  ASSERT_TRUE(IsHalted(*host->GetOzzy()));
-  std::vector<std::string> expected(
-      OzzyHost::kMaxDroppedRecordLines,
-      "Debug port: break for core 2 dropped: the Ozzy has 1 core.");
-  expected.push_back("Debug port: 5 more records dropped.");
-  EXPECT_THAT(result.log_lines, ElementsAreArray(expected));
+  for (const bool power_cycle : {false, true}) {
+    SCOPED_TRACE(power_cycle ? "After a power cycle" : "At the first power on");
+    if (power_cycle) {
+      host->PowerOff();
+    }
+    ASSERT_TRUE(host->PowerOn().ok());
 
-  // Each run returns only its own lines.
-  EXPECT_THAT(host->Run(kRunStep).log_lines, IsEmpty());
-}
-
-TEST_F(OzzyHostDebuggerTest, OneMoreDroppedRecordIsOneRecord) {
-  MakeTestImage(&file_system_, kImagePath);
-  std::unique_ptr<OzzyHost> host = CreateHost();
-  ASSERT_NE(host, nullptr);
-  ASSERT_TRUE(host->PowerOn().ok());
-  ASSERT_TRUE(LoadOnCore0(
-      *host->GetOzzy(),
-      absl::StrFormat(kBreakProgram, 2, OzzyHost::kMaxDroppedRecordLines + 1)));
-
-  const OzzyHost::RunResult result = host->Run(absl::Seconds(1));
-  ASSERT_TRUE(IsHalted(*host->GetOzzy()));
-  ASSERT_EQ(result.log_lines.size(), OzzyHost::kMaxDroppedRecordLines + 1);
-  EXPECT_EQ(result.log_lines.back(), "Debug port: 1 more record dropped.");
+    // The limit holds across runs, and the line that says so comes once.
+    EXPECT_THAT(
+        RunBreaks(*host, kBreaks),
+        ElementsAreArray(std::vector<std::string_view>(kBreaks, kLine)));
+    std::vector<std::string_view> expected(
+        OzzyHost::kMaxDroppedRecordLines - kBreaks, kLine);
+    expected.push_back(kLastLine);
+    EXPECT_THAT(RunBreaks(*host, kBreaks), ElementsAreArray(expected));
+    EXPECT_THAT(RunBreaks(*host, kBreaks), IsEmpty());
+  }
 }
 
 //------------------------------------------------------------------------------
