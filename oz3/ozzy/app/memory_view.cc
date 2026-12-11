@@ -158,14 +158,15 @@ DebugAddress GetRegisterAddress(const CpuCore& core, RegisterKey key) {
     case RegisterKey::kExtra:
       return {.bank = banks.extra, .address = registers[CpuCore::BE]};
     case RegisterKey::kStack:
-      return {.bank = banks.stack,
-              .address =
-                  GetStackRow(registers[CpuCore::BS], registers[CpuCore::SP])};
-    case RegisterKey::kFrame:
-      return {.bank = banks.stack,
-              .address =
-                  GetStackRow(registers[CpuCore::BS], registers[CpuCore::FP])};
+    case RegisterKey::kFrame: {
+      const int pointer =
+          key == RegisterKey::kStack ? CpuCore::SP : CpuCore::FP;
+      return {
+          .bank = banks.stack,
+          .address = GetStackRow(registers[CpuCore::BS], registers[pointer])};
+    }
     case RegisterKey::kNone:
+      // HandleKey never asks where kNone goes.
       break;
   }
   return {};
