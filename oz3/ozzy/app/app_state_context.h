@@ -28,10 +28,11 @@ namespace oz3 {
 //==============================================================================
 // What the app's states share
 //
-// The app's states (OffState, OnState, and RunState) are in a state machine
-// whose context holds what they share, each under its own type, which the app
-// puts there and which outlives the state machine. Each state's contract names
-// those it uses, from the constraints below.
+// The app's states (OffState, OnState, and its children RunState and
+// BreakState) are in a state machine whose context holds what they share, each
+// under its own type, which the app puts there and which outlives the state
+// machine. Each state's contract names those it uses, from the constraints
+// below.
 //==============================================================================
 
 // How an app's Ozzy ran, from its first power on, through each restart, to its
