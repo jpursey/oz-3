@@ -101,6 +101,8 @@ Panel::Panel(View* main_view) : main_view_(main_view) {
                                            {.area = ViewArea::kFooter},
                                            {.focus_key = kPromptFocusKey}));
   view_registrations_.push_back(
+      views_.Add(&choice_view_, {.area = ViewArea::kFloating}));
+  view_registrations_.push_back(
       views_.Add(&error_view_, {.area = ViewArea::kFloating}));
 
   // The panel's views are the tool views, so they are drawn while it is open.
@@ -175,6 +177,11 @@ bool Panel::HandleKey(uint16_t key) {
   const View* const focus = views_.GetFocus();
   if (focus != nullptr && focus->IsModal()) {
     views_.HandleKey(key);
+    if (std::optional<absl::StatusOr<std::string>> result =
+            choice_view_.RunChosen();
+        result.has_value()) {
+      ShowResult(*std::move(result));
+    }
     return false;
   }
   // A hot key run while the main view has focus, open panel or not, is one
@@ -251,6 +258,19 @@ void Panel::ShowError(std::string_view message) {
   error_view_.SetMessage(message);
   log_view_.AddLines(message);
   views_.SetShown(&error_view_, true);
+}
+
+//------------------------------------------------------------------------------
+// Choices
+//------------------------------------------------------------------------------
+
+ChoiceHandle Panel::Choose(std::string_view question,
+                           std::vector<std::string> options,
+                           ChoiceCallback on_choose) {
+  ChoiceHandle handle = choice_view_.SetChoice(question, std::move(options),
+                                               std::move(on_choose));
+  views_.SetShown(&choice_view_, true);
+  return handle;
 }
 
 //------------------------------------------------------------------------------
