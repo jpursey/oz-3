@@ -202,10 +202,10 @@ DebugCommands::DebugCommands(OzzyHost* host, DebuggerViews* debugger_views,
                      "scroll it a row, PageUp and PageDown a page, Ctrl+Up "
                      "and Ctrl+Down a memory page (1000h words), Ctrl+Left "
                      "and Ctrl+Right go to the previous and next bank, "
-                     "Home goes back to the location, and L hides and shows "
-                     "the labels. C, D, and E go to where the current core's "
-                     "BC, BD, and BE point, and S and F to the rows where "
-                     "its SP and FP point.",
+                     "Shift+Left and Shift+Right move it by a word, Home "
+                     "goes back to the location, and L hides and shows the "
+                     "labels. C, D, E, S, and F go to where the current "
+                     "core's BC, BD, BE, SP, and FP point.",
                  .run = std::bind_front(&DebugCommands::RunMem, this)})));
   registrations_.push_back(commands->Register(std::make_unique<CommandDef>(
       CommandDef{.name = "code",

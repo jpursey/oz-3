@@ -132,7 +132,7 @@ class MemoryViewTest : public ::testing::Test {
 
   // Sets core 0's registers to point into banks 1 to 4, a different one for
   // each of MB's banks: CODE 1:1234, DATA 3:2345, EXTRA 4:3456, and STACK 2,
-  // from 4000, with SP 13 and FP F.
+  // from 4000, with SP 13 and FP F, neither on a row.
   void SetCore0Registers() {
     const CpuCore::Banks banks = {.code = 1, .stack = 2, .data = 3, .extra = 4};
     SetCoreRegisters(0,
@@ -855,17 +855,17 @@ TEST_F(MemoryViewTest, RegisterKeysGoWhereTheCoresRegistersPoint) {
   MemoryView view(&target_);
   ShowStopped(view);
 
-  // C, D, and E go to their registers' addresses; S and F to the row of the
-  // stack's address, BS + SP or BS + FP, in the STACK bank. Each in either
-  // case.
+  // C, D, and E go to their registers' addresses; S and F to the stack's
+  // address, BS + SP or BS + FP, in the STACK bank, each exactly, on a row or
+  // not. Each in either case.
   struct KeyAddress {
     char key;
     std::string_view address;
   };
   for (const KeyAddress expected :
        {KeyAddress{'C', "1:1234"}, KeyAddress{'D', "3:2345"},
-        KeyAddress{'E', "4:3456"}, KeyAddress{'S', "2:4010"},
-        KeyAddress{'F', "2:4008"}}) {
+        KeyAddress{'E', "4:3456"}, KeyAddress{'S', "2:4013"},
+        KeyAddress{'F', "2:400F"}}) {
     for (const char key :
          {expected.key, static_cast<char>(expected.key - 'A' + 'a')}) {
       view.MoveTo({});
@@ -885,24 +885,14 @@ TEST_F(MemoryViewTest, RegisterKeysShowTheMemoryThere) {
   EXPECT_THAT(GetText(view, 1)[0], StartsWith("1:1234  ABCD 0000"));
 }
 
-TEST_F(MemoryViewTest, StackKeysRoundDownToARowAndWrapInTheBank) {
-  MemoryView view(&target_);
-
-  // On a row, it is that row.
-  SetCoreRegisters(0, {.bs = 0x4000}, /*sp=*/0x10, /*fp=*/0x8);
-  ShowStopped(view);
-  ASSERT_TRUE(view.HandleKey('S'));
-  EXPECT_EQ(GetAddressText(view), "0:4010");
-  ASSERT_TRUE(view.HandleKey('F'));
-  EXPECT_EQ(GetAddressText(view), "0:4008");
-
-  // BS + SP and BS + FP wrap around the bank's end.
+TEST_F(MemoryViewTest, StackKeysWrapInTheBank) {
   SetCoreRegisters(0, {.bs = 0xFFF8}, /*sp=*/0xB, /*fp=*/0x7);
+  MemoryView view(&target_);
   ShowStopped(view);
   ASSERT_TRUE(view.HandleKey('S'));
-  EXPECT_EQ(GetAddressText(view), "0:0000");
+  EXPECT_EQ(GetAddressText(view), "0:0003");
   ASSERT_TRUE(view.HandleKey('F'));
-  EXPECT_EQ(GetAddressText(view), "0:FFF8");
+  EXPECT_EQ(GetAddressText(view), "0:FFFF");
 }
 
 TEST_F(MemoryViewTest, RegisterKeysGoByTheCurrentCore) {
@@ -951,7 +941,7 @@ TEST_F(MemoryViewTest, HomeGoesBackToMemAfterARegisterKey) {
   ASSERT_TRUE(view.HandleKey('D'));
   ASSERT_EQ(GetAddressText(view), "3:2345");
   ASSERT_TRUE(view.HandleKey('S'));
-  ASSERT_EQ(GetAddressText(view), "2:4010");
+  ASSERT_EQ(GetAddressText(view), "2:4013");
   EXPECT_TRUE(view.HandleKey(kKeyHome));
   EXPECT_EQ(view.GetAddress(), start_);
 }
@@ -988,6 +978,58 @@ TEST_F(MemoryViewTest, RegisterKeysGoNowhereFromACoreNotBetweenInstructions) {
     EXPECT_TRUE(view.HandleKey(key)) << key;
   }
   EXPECT_EQ(view.GetAddress(), start_);
+}
+
+TEST_F(MemoryViewTest, ShiftLeftAndRightMoveByAWordAndStopAtTheBanksEnds) {
+  MemoryView view(&target_);
+  ShowStopped(view);
+  view.MoveTo({.bank = 1, .address = 0x1000});
+  EXPECT_TRUE(view.HandleKey(kKeyRight | kKeyShift));
+  EXPECT_EQ(GetAddressText(view), "1:1001");
+  EXPECT_TRUE(view.HandleKey(kKeyRight | kKeyShift));
+  EXPECT_EQ(GetAddressText(view), "1:1002");
+  EXPECT_TRUE(view.HandleKey(kKeyLeft | kKeyShift));
+  EXPECT_EQ(GetAddressText(view), "1:1001");
+
+  // Each row starts a word on, so a row is the address and the 7 after it.
+  view.Update();
+  EXPECT_THAT(GetText(view, 2),
+              ElementsAre(StartsWith("1:1001 "), StartsWith("1:1009 ")));
+
+  // At the bank's start and end, they stop, in the same bank.
+  view.MoveTo({.bank = 1, .address = 0x0000});
+  EXPECT_TRUE(view.HandleKey(kKeyLeft | kKeyShift));
+  EXPECT_EQ(GetAddressText(view), "1:0000");
+  view.MoveTo({.bank = 1, .address = 0xFFFF});
+  EXPECT_TRUE(view.HandleKey(kKeyRight | kKeyShift));
+  EXPECT_EQ(GetAddressText(view), "1:FFFF");
+
+  // Home goes back to where `mem` last put it.
+  view.MoveTo({.bank = 1, .address = 0x1000});
+  EXPECT_TRUE(view.HandleKey(kKeyRight | kKeyShift));
+  EXPECT_TRUE(view.HandleKey(kKeyHome));
+  EXPECT_EQ(GetAddressText(view), "1:1000");
+}
+
+TEST_F(MemoryViewTest, ShiftLeftAndRightTakeNoOtherModifier) {
+  MemoryView view(&target_);
+  ShowStopped(view);
+  view.MoveTo({.bank = 1, .address = 0x1000});
+  for (const uint16_t key : {kKeyLeft, kKeyRight}) {
+    EXPECT_FALSE(view.HandleKey(key | kKeyShift | kKeyAlt));
+    EXPECT_FALSE(view.HandleKey(key | kKeyShift | kKeyCtrl));
+    EXPECT_FALSE(view.HandleKey(key | kKeyShift | kKeyCtrl | kKeyAlt));
+  }
+  EXPECT_EQ(GetAddressText(view), "1:1000");
+}
+
+TEST_F(MemoryViewTest, ShiftLeftAndRightDoNothingUnlessStopped) {
+  MemoryView view(&target_);
+  EXPECT_FALSE(view.HandleKey(kKeyRight | kKeyShift));
+  ShowRunning(view);
+  EXPECT_FALSE(view.HandleKey(kKeyRight | kKeyShift));
+  EXPECT_FALSE(view.HandleKey(kKeyLeft | kKeyShift));
+  EXPECT_EQ(GetAddressText(view), "0:0000");
 }
 
 }  // namespace

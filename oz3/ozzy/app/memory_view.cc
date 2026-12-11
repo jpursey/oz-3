@@ -109,8 +109,8 @@ enum class RegisterKey {
   kCode,   // C: the CODE bank, at BC.
   kData,   // D: the DATA bank, at BD.
   kExtra,  // E: the EXTRA bank, at BE.
-  kStack,  // S: the STACK bank, at SP's row.
-  kFrame,  // F: the STACK bank, at FP's row.
+  kStack,  // S: the STACK bank, at BS + SP.
+  kFrame,  // F: the STACK bank, at BS + FP.
 };
 
 // Returns the register key `key` is, a letter in either case with no modifier,
@@ -137,13 +137,6 @@ RegisterKey GetRegisterKey(uint16_t key) {
   }
 }
 
-// Returns the address of the row holding `offset` from `bs`, a stack offset,
-// wrapping in the bank.
-uint16_t GetStackRow(uint16_t bs, uint16_t offset) {
-  const uint16_t address = static_cast<uint16_t>(bs + offset);
-  return static_cast<uint16_t>(address - address % MemoryView::kRowWords);
-}
-
 // Returns where `key`, which isn't kNone, goes on `core`, which must be between
 // instructions.
 DebugAddress GetRegisterAddress(const CpuCore& core, RegisterKey key) {
@@ -161,9 +154,9 @@ DebugAddress GetRegisterAddress(const CpuCore& core, RegisterKey key) {
     case RegisterKey::kFrame: {
       const int pointer =
           key == RegisterKey::kStack ? CpuCore::SP : CpuCore::FP;
-      return {
-          .bank = banks.stack,
-          .address = GetStackRow(registers[CpuCore::BS], registers[pointer])};
+      return {.bank = banks.stack,
+              .address = static_cast<uint16_t>(registers[CpuCore::BS] +
+                                               registers[pointer])};
     }
     case RegisterKey::kNone:
       // HandleKey never asks where kNone goes.
@@ -284,6 +277,13 @@ bool MemoryView::HandleKey(uint16_t key) {
       break;
     case kKeyRight | kKeyCtrl:
       address.bank = std::min(address.bank + 1, kMaxMemoryBanks - 1);
+      break;
+    case kKeyLeft | kKeyShift:
+      address.address = static_cast<uint16_t>(std::max(address.address - 1, 0));
+      break;
+    case kKeyRight | kKeyShift:
+      address.address =
+          static_cast<uint16_t>(std::min(address.address + 1, 0xFFFF));
       break;
     default:
       if (!MoveAddress(GetMovement(key), address)) {
