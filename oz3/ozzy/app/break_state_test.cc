@@ -14,6 +14,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/devices/screen/screen.h"
 #include "oz3/ozzy/app/app_state_testing.h"
 #include "oz3/ozzy/app/frontend_keys.h"
 #include "oz3/ozzy/app/off_state.h"
@@ -96,6 +97,15 @@ class BreakStateTest : public AppStateTest {
   void RevealLogWithFocus() {
     panel_.GetViews()->Reveal(panel_.GetLog());
     panel_.GetViews()->SetFocus(panel_.GetLog());
+  }
+
+  // Returns the characters of the first two cells of the screen's top row, as
+  // the machine view shows them.
+  std::u32string GetScreenTopLeft() {
+    const ScreenPicture& picture = host_->GetOzzy()->GetScreen()->GetPicture();
+    const TextContent& text = machine_view_.GetText(
+        {.columns = picture.columns, .rows = picture.rows});
+    return {text.cells[0].code_point, text.cells[1].code_point};
   }
 
   // Returns the addresses the log says core 0 is at, in order.
@@ -440,6 +450,58 @@ TEST_F(BreakStateTest, DebuggerViewsShowTheStopAndStayAsItRunsOn) {
   EXPECT_EQ(views->GetFocus()->GetName(), "prompt");
   EXPECT_EQ(views->GetSelectedTab(ViewArea::kRight), right_tab);
   EXPECT_FALSE(views->IsDrawn(panel_.GetLog()));
+}
+
+// Asks the debug port to break core 0, which stops in the wait loop three
+// steps before the program writes "AB" to the top left of the screen, a letter
+// every two steps, and loops.
+constexpr std::string_view kBreakThenWriteScreen = R"---(
+    .STACK 16
+        MVQ R1, 0
+        MOV BE, 0F000h      ; The screen's page, in EXTRA
+    start:
+        OUTS.ID 5, 00010003h
+        JC NS, start
+    core:
+        OUTS.IW 5, R1
+        JC NS, core
+    wait:
+        TSTP.I 5
+        JC S, wait
+        MOV R0, 41h         ; 'A'
+        MOV E(0), R0
+        MOV R0, 42h         ; 'B'
+        MOV E(1), R0
+    loop:
+        JP loop
+)---";
+
+TEST_F(BreakStateTest, MachineViewShowsTheScreenAsItIsAtEachStop) {
+  CreateStates();
+  StopAtFirstBreak(kBreakThenWriteScreen);
+  const Screen* const screen = host_->GetOzzy()->GetScreen();
+  ASSERT_NE(screen, nullptr);
+  ASSERT_EQ(screen->GetFrameCount(), 0);
+  machine_view_.Update();
+  const std::u32string before = GetScreenTopLeft();
+  ASSERT_EQ(before.size(), 2);
+
+  // Each step shows what it wrote, with no refresh between.
+  const std::u32string a = {U'A', before[1]};
+  for (const std::u32string& shown :
+       {before, before, before, a, a, std::u32string(U"AB")}) {
+    Run("step");
+    states_->Update(kFrameTime);
+    ASSERT_TRUE(IsActive<BreakState>());
+    machine_view_.Update();
+    EXPECT_EQ(GetScreenTopLeft(), shown);
+  }
+  EXPECT_EQ(screen->GetFrameCount(), 0);
+
+  // A frame at the same stop takes no picture, so the view doesn't change.
+  const int64_t stamp = machine_view_.GetStamp();
+  machine_view_.Update();
+  EXPECT_EQ(machine_view_.GetStamp(), stamp);
 }
 
 TEST_F(BreakStateTest, FocusMovesThroughTheDebuggerAtAStop) {

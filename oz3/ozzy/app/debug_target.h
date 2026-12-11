@@ -14,9 +14,9 @@ namespace oz3 {
 
 // The Ozzy as the debugger's views see it, which each reads at its Update: off,
 // running, or stopped in the debugger, and the current core. One owner changes
-// it, and the views only read it. The owner updates the views each time it sets
-// the Ozzy off, as a restart can power the Ozzy on again before they next
-// update.
+// it (DebuggerViews), and views only read it, the machine view included, which
+// reads its stops. The owner updates the debugger's views each time it sets the
+// Ozzy off, as a restart can power the Ozzy on again before they next update.
 class DebugTarget final {
  public:
   enum class State {
@@ -46,7 +46,8 @@ class DebugTarget final {
 
   // How many times the Ozzy has stopped, which only grows: at each SetStopped.
   // Its memory and registers change only between stops, so a view that read
-  // them at a stop reads them again only when this moves.
+  // them at a stop (as the machine view reads the screen) reads them again only
+  // when this moves.
   int GetStopCount() const { return stop_count_; }
 
   // Sets the Ozzy off, with core 0 the current core.
