@@ -45,15 +45,17 @@ void LayOutMessage(TextContent& content,
 
 }  // namespace
 
-MachineView::MachineView() : View(kName) {}
+MachineView::MachineView(const DebugTarget* target)
+    : View(kName), target_(target) {}
 
 void MachineView::Attach(Ozzy* ozzy) {
   CHECK(ozzy != nullptr);
   CHECK(ozzy_ == nullptr) << "An Ozzy is already attached";
   ozzy_ = ozzy;
+  stop_count_ = target_->GetStopCount();
 
   // The picture has the screen's size from the start, blank until the first
-  // refresh.
+  // refresh or stop.
   const Screen* const screen = ozzy_->GetScreen();
   preferred_size_ = {};
   if (screen != nullptr) {
@@ -73,6 +75,7 @@ void MachineView::Detach() {
   ozzy_ = nullptr;
   teletype_view_.reset();
   frame_count_ = 0;
+  has_picture_ = false;
   image_ = {};
   Changed();
 }
@@ -124,12 +127,27 @@ void MachineView::Update() {
       }
     }
   }
-  if (Screen* const screen = ozzy_->GetScreen();
-      screen != nullptr && screen->GetFrameCount() != frame_count_) {
-    frame_count_ = screen->GetFrameCount();
-    UpdateImage();
-    Changed();
+
+  // While the Ozzy runs, the screen's picture changes at its refreshes. At
+  // each stop, the picture is taken from the screen's memory as it is, which
+  // shows what the code that ran to the stop wrote since the last refresh.
+  Screen* const screen = ozzy_->GetScreen();
+  if (screen == nullptr) {
+    return;
   }
+  const int stop_count = target_->GetStopCount();
+  const int64_t frame_count = screen->GetFrameCount();
+  if (stop_count == stop_count_ && frame_count == frame_count_) {
+    return;
+  }
+  if (stop_count != stop_count_) {
+    screen->TakePicture();
+  }
+  stop_count_ = stop_count;
+  frame_count_ = frame_count;
+  has_picture_ = true;
+  UpdateImage();
+  Changed();
 }
 
 bool MachineView::TakesKeys() const {
@@ -184,8 +202,8 @@ void MachineView::LayOutText(TextContent& content) const {
 }
 
 void MachineView::LayOutScreen(TextContent& content) const {
-  // Nothing is shown before the first refresh.
-  if (frame_count_ == 0) {
+  // Nothing is shown before the first refresh or stop.
+  if (!has_picture_) {
     return;
   }
   const ScreenPicture& picture = ozzy_->GetScreen()->GetPicture();

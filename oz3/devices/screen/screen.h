@@ -279,6 +279,10 @@ class ScreenMemory final : public MemoryMap {
   void FillColumn(int column);
   void FillRow(int row);
 
+  // The screen reads the page without a lock between Processor::Execute calls
+  // (see Screen::TakePicture).
+  friend class Screen;
+
   std::array<uint16_t, kMemoryBankPageSize> mem_ = {};
   std::array<uint16_t, kScreenCharacterSetSize> characters_ = {};
 };
@@ -350,7 +354,7 @@ class ScreenFactory final : public DeviceFactory {
 // so it is drawn whole.
 //
 // The host reads the picture with GetPicture(), which changes only at a
-// refresh.
+// refresh, or when the host takes it with TakePicture().
 class Screen final : public Device {
  public:
   //----------------------------------------------------------------------------
@@ -369,9 +373,17 @@ class Screen final : public Device {
   // Host interface
   //----------------------------------------------------------------------------
 
-  // Returns the picture taken at the last refresh, which is blank before the
-  // first. Called between Processor::Execute calls.
+  // Returns the picture taken at the last refresh or TakePicture, which is
+  // blank before the first. Called between Processor::Execute calls.
   const ScreenPicture& GetPicture() const { return picture_; }
+
+  // Takes the picture from the page as it is now, as a debugger shows a
+  // stopped program's screen. It isn't a refresh: the frame count, the frame
+  // counter, the next refresh, and the blinks stay as they are, so the program
+  // runs the same however often it is called. It reads the page without its
+  // bank's lock, so it shows a core's writes even while the core holds the
+  // bank. Called between Processor::Execute calls.
+  void TakePicture();
 
   // Returns the number of refreshes since power on, which the frame counter
   // holds the low 16 bits of.
@@ -404,6 +416,11 @@ class Screen final : public Device {
 
   // Adds one to the frame counter, and takes the picture from the page.
   void Refresh(const Lock& lock);
+
+  // Takes the picture from the page's words `mem` and character set
+  // `characters`.
+  void DoTakePicture(absl::Span<const uint16_t> mem,
+                     absl::Span<const uint16_t> characters);
 
   // Returns whether a blink at `blink_hz` is in its on phase this frame.
   bool IsBlinkOn(int blink_hz) const;

@@ -20,6 +20,7 @@
 #include "gb/game/game.h"
 #include "gb/game/game_state_machine.h"
 #include "oz3/ozzy/app/app_state_context.h"
+#include "oz3/ozzy/app/debug_target.h"
 #include "oz3/ozzy/app/disk_commands.h"
 #include "oz3/ozzy/app/frontend.h"
 #include "oz3/ozzy/app/machine_view.h"
@@ -167,9 +168,13 @@ class OzzyApp final : public gb::Game {
   // Calls the context's power-on callback, or does nothing if it has none.
   OzzyPowerOnCallback power_on_callback_ = [](Ozzy&) {};
 
+  // The Ozzy as the debugger's views show it, which they change, and the
+  // machine view reads.
+  DebugTarget debug_target_;
+
   // The panel, around the machine view, with `stats` registered in it while
   // the app lives.
-  MachineView machine_view_;
+  MachineView machine_view_{&debug_target_};
   Panel panel_{&machine_view_};
   CommandRegistration stats_registration_;
 
