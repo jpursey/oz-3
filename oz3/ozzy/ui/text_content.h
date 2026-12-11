@@ -109,7 +109,8 @@ int GetTextCellCount(std::string_view text);
 std::string_view GetTextCells(std::string_view text, int cells);
 
 // Returns `text` with each tab as the spaces to the next tab stop, one every
-// `tab_cells` cells, counting cells as GetTextCellCount does.
+// `tab_cells` cells, which must be at least 1, counting cells as
+// GetTextCellCount does.
 std::string ExpandTabs(std::string_view text, int tab_cells);
 
 // Writes `text` from `position` rightward, with `attributes` on each of its

@@ -71,7 +71,8 @@ std::string FormatModuleName(std::string_view name);
 // "core 2", "cores 0, 2", or "no cores".
 std::string DescribeCores(uint8_t cores);
 
-// Returns `segment` for the user, as the words it covers ("2:1000-101F").
+// Returns `segment`, whose size must be at least 1, as a module's segments
+// are, for the user, as the words it covers ("2:1000-101F").
 std::string DescribeSegment(const DebugSegment& segment);
 
 // Returns `breakpoint` for the user: its id, where it was set, its cores if it

@@ -79,9 +79,10 @@ class SourceFiles final {
   // when any file may have changed, as when it powers on.
   void ForgetFiles();
 
-  // Forgets the files `map` names that were read, as ForgetFiles does, keeping
-  // the others. A host calls this when it gives a module a new map, as a
-  // rebuild may have changed its source files.
+  // Forgets each file that was read whose name, in any case, is that of a file
+  // `map` names, as ForgetFiles does, keeping the others. It goes by name, as
+  // other maps may name the same file by other paths. A host calls this when
+  // it gives a module a new map, as a rebuild may have changed its files.
   void ForgetFiles(const ProgramMap& map);
 
   // Returns a stamp that changes whenever a span GetLines returned may be

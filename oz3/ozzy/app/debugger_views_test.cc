@@ -55,10 +55,10 @@ class FocusView final : public View {
 
 class DebuggerViewsTest : public DebugViewTest {
  protected:
-  DebuggerViewsTest() {
+  void SetUp() override {
     OzzySettings settings;
     settings.cores = 2;
-    CreateOzzy(settings);
+    ASSERT_NO_FATAL_FAILURE(CreateOzzy(settings));
     focus_registration_ =
         views_.Add(&focus_, {.area = ViewArea::kBottom, .tab = "Log"});
     views_.SetToolViewsShown(true);

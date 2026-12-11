@@ -232,6 +232,13 @@ TEST_F(DebugFilesTest, ForgetFilesOfAMapReadsOnlyThemAgain) {
   EXPECT_THAT(files.GetLines("mem:/main.oza"), ElementsAre("NEW"));
   EXPECT_THAT(files.GetLines("mem:/new.oza"), ElementsAre("NEW"));
   EXPECT_THAT(files.GetLines("mem:/other.oza"), ElementsAre("OLD"));
+
+  // A file is forgotten by its name, in any case, as another map may name it
+  // by another path.
+  ASSERT_TRUE(file_system_.WriteFile("mem:/main.oza", "NEWER\n"));
+  files.ForgetFiles(MakeMap({"build/MAIN.OZA"}));
+  EXPECT_THAT(files.GetLines("mem:/main.oza"), ElementsAre("NEWER"));
+  EXPECT_THAT(files.GetLines("mem:/other.oza"), ElementsAre("OLD"));
 }
 
 TEST_F(DebugFilesTest, StampChangesWhenLinesMayBeInvalid) {

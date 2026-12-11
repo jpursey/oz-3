@@ -12,9 +12,12 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
+#include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/types/span.h"
 #include "gb/file/file.h"
 #include "gb/file/path.h"
 #include "oz3/program/program_map.h"
@@ -48,6 +51,19 @@ std::optional<std::string> FindFile(gb::FileSystem& file_system,
       break;
   }
   return std::nullopt;
+}
+
+// Returns the name of the file at `path`, as a map names it.
+std::string GetFileName(std::string_view path) {
+  return std::string(gb::RemoveFolder(gb::NormalizePath(path)));
+}
+
+// Returns whether the file at `path` has one of `names`, in any case.
+bool HasName(absl::Span<const std::string> names, std::string_view path) {
+  const std::string name = GetFileName(path);
+  return absl::c_any_of(names, [&name](const std::string& other) {
+    return absl::EqualsIgnoreCase(other, name);
+  });
 }
 
 // Returns `paths`, each normalized.
@@ -121,13 +137,15 @@ void SourceFiles::ForgetFiles() {
 }
 
 void SourceFiles::ForgetFiles(const ProgramMap& map) {
-  bool forgot = false;
-  for (const std::string& path : map.GetFiles()) {
-    if (files_.erase(path) > 0) {
-      forgot = true;
-    }
+  const absl::Span<const std::string> paths = map.GetFiles();
+  std::vector<std::string> names;
+  names.reserve(paths.size());
+  for (const std::string& path : paths) {
+    names.emplace_back(GetFileName(path));
   }
-  if (forgot) {
+  if (absl::erase_if(files_, [&names](const auto& file) {
+        return HasName(names, file.first);
+      }) > 0) {
     ++stamp_;
   }
 }

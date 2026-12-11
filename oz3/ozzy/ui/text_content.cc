@@ -108,6 +108,7 @@ std::string_view GetTextCells(std::string_view text, int cells) {
 }
 
 std::string ExpandTabs(std::string_view text, int tab_cells) {
+  CHECK_GT(tab_cells, 0);
   std::string expanded;
   expanded.reserve(text.size());
   int cells = 0;
