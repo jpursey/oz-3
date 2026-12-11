@@ -456,7 +456,7 @@ TEST_F(MemCommandTest, ShowsTheMemoryAndSelectsItsTab) {
 
   // A location in a module, read as typed, and no log shown.
   EXPECT_EQ(Run(R"(mem "b"[0:4])"), "");
-  EXPECT_EQ(GetMemoryRow(), "1:2004  ");
+  EXPECT_EQ(GetMemoryRow(), "1:2004 -");
   EXPECT_FALSE(panel_.GetViews()->IsShown(panel_.GetLog()));
 }
 

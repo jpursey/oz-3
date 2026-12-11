@@ -151,11 +151,11 @@ TEST_F(MemoryViewTest, Properties) {
   EXPECT_EQ(view.GetBorder(), ViewBorder::kNone);
   EXPECT_FALSE(view.IsModal());
   EXPECT_EQ(view.GetPreferredTextSize({.columns = 80, .rows = 30}),
-            (TextSize{.columns = 65, .rows = 10}));
+            (TextSize{.columns = 67, .rows = 10}));
   EXPECT_EQ(view.GetPreferredTextSize({.columns = 40, .rows = 6}),
             (TextSize{.columns = 40, .rows = 3}));
   EXPECT_EQ(view.GetPreferredTextSize({.columns = 80, .rows = 2}),
-            (TextSize{.columns = 65, .rows = 2}));
+            (TextSize{.columns = 67, .rows = 2}));
   EXPECT_EQ(view.GetAddress(), DebugAddress());
 }
 
@@ -204,7 +204,7 @@ TEST_F(MemoryViewTest, MovedWhileOffShowsItAtTheNextStop) {
   view.Update();
   ShowRunning(view);
   ShowStopped(view);
-  EXPECT_THAT(GetText(view, 1)[0], StartsWith("1:2000  "));
+  EXPECT_THAT(GetText(view, 1)[0], StartsWith("1:2000 W  "));
 }
 
 TEST_F(MemoryViewTest, KeysWorkOnlyWhileTheOzzyIsStopped) {
@@ -259,17 +259,17 @@ TEST_F(MemoryViewTest, WordsCharactersAndLabels) {
   EXPECT_THAT(
       rows,
       ElementsAre(
-          absl::StrFormat("%X:%04X  MAIN:", bank, address),
-          absl::StrFormat("%X:%04X  PACKED:", bank, address + 6),
-          absl::StrFormat("%X:%04X  0048 0065 006C 006C 006F 0000 6548 6C6C  "
+          absl::StrFormat("%X:%04X    MAIN:", bank, address),
+          absl::StrFormat("%X:%04X    PACKED:", bank, address + 6),
+          absl::StrFormat("%X:%04X W  0048 0065 006C 006C 006F 0000 6548 6C6C  "
                           "H.e.l.l.o...Hell",
                           bank, address),
-          absl::StrFormat("%X:%04X  ALIAS:", bank, address + 10),
-          absl::StrFormat("%X:%04X  OTHER:", bank, address + 10),
-          absl::StrFormat("%X:%04X  006F 0000 FFFF 001F 2041 7E7F 0000 8020  "
+          absl::StrFormat("%X:%04X    ALIAS:", bank, address + 10),
+          absl::StrFormat("%X:%04X    OTHER:", bank, address + 10),
+          absl::StrFormat("%X:%04X W  006F 0000 FFFF 001F 2041 7E7F 0000 8020  "
                           "o.......A .~.. .",
                           bank, address + 8),
-          absl::StrFormat("%X:%04X  0000 0000 0000 0000 0000 0000 0000 0000  "
+          absl::StrFormat("%X:%04X W  0000 0000 0000 0000 0000 0000 0000 0000  "
                           "................",
                           bank, address + 16)));
 
@@ -281,20 +281,21 @@ TEST_F(MemoryViewTest, WordsCharactersAndLabels) {
               Each(kTextFaint));
   EXPECT_THAT(absl::MakeConstSpan(label).subspan(rows[0].size()), Each(0));
   EXPECT_EQ(GetUnderlines(content, 0), "");
-  EXPECT_EQ(GetUnderlines(content, 2),
-            //       0048 0065 006C 006C 006F 0000 6548 6C6C  H.e.l.l.o...Hell
-            "        ____                          ____       __          __");
+  EXPECT_EQ(
+      GetUnderlines(content, 2),
+      //         0048 0065 006C 006C 006F 0000 6548 6C6C  H.e.l.l.o...Hell
+      "          ____                          ____       __          __");
   EXPECT_EQ(GetUnderlines(content, 5),
-            //       006F 0000 FFFF 001F 2041 7E7F 0000 8020  o.......A .~.. .
-            "                  ____                               __");
+            //         006F 0000 FFFF 001F 2041 7E7F 0000 8020  o.......A .~.. .
+            "                    ____                               __");
   EXPECT_EQ(GetUnderlines(content, 6), "");
   const std::vector<uint8_t> words = GetRowAttributes(content, 2);
-  EXPECT_THAT(absl::MakeConstSpan(words).first(8), Each(0));
-  EXPECT_THAT(absl::MakeConstSpan(words).subspan(8, 5),
+  EXPECT_THAT(absl::MakeConstSpan(words).first(10), Each(0));
+  EXPECT_THAT(absl::MakeConstSpan(words).subspan(10, 5),
               ElementsAre(kTextUnderline, kTextUnderline, kTextUnderline,
                           kTextUnderline, 0));
   const uint8_t kFaintUnderline = kTextFaint | kTextUnderline;
-  EXPECT_THAT(absl::MakeConstSpan(words).subspan(49, 16),
+  EXPECT_THAT(absl::MakeConstSpan(words).subspan(51, 16),
               ElementsAre(kTextUnderline, kFaintUnderline, 0, kTextFaint, 0,
                           kTextFaint, 0, kTextFaint, 0, kTextFaint, kTextFaint,
                           kTextFaint, kTextUnderline, kTextUnderline, 0, 0));
@@ -310,14 +311,15 @@ TEST_F(MemoryViewTest, LabelsOnTheLastWord) {
   view.MoveTo({.bank = start_.bank,
                .address = static_cast<uint16_t>(start_.address - 1)});
   const TextContent& content = view.GetText({.columns = 80, .rows = 3});
-  EXPECT_EQ(GetTrimmedRows(content)[2],
-            absl::StrFormat("%X:%04X  3412 0048 0065 006C 006C 006F 0000 6548  "
-                            ".4H.e.l.l.o...He",
-                            start_.bank, start_.address - 1));
+  EXPECT_EQ(
+      GetTrimmedRows(content)[2],
+      absl::StrFormat("%X:%04X R  3412 0048 0065 006C 006C 006F 0000 6548  "
+                      ".4H.e.l.l.o...He",
+                      start_.bank, start_.address - 1));
   EXPECT_EQ(
       GetUnderlines(content, 2),
-      //       3412 0048 0065 006C 006C 006F 0000 6548  .4H.e.l.l.o...He
-      "             ____                          ____    __          __");
+      //         3412 0048 0065 006C 006C 006F 0000 6548  .4H.e.l.l.o...He
+      "               ____                          ____    __          __");
 }
 
 TEST_F(MemoryViewTest, LabelsOnWordsSideBySide) {
@@ -336,11 +338,11 @@ TEST_F(MemoryViewTest, LabelsOnWordsSideBySide) {
   view.MoveTo(start);
   const TextContent& content = view.GetText({.columns = 80, .rows = 3});
   EXPECT_THAT(GetTrimmedRows(content)[2],
-              StartsWith(absl::StrFormat("%X:%04X  4241 4443 ", start.bank,
+              StartsWith(absl::StrFormat("%X:%04X W  4241 4443 ", start.bank,
                                          start.address)));
   EXPECT_EQ(GetUnderlines(content, 2),
-            //       4241 4443 0000 0000 0000 0000 0000 0000  ABCD
-            "        ____ ____                                ____");
+            //         4241 4443 0000 0000 0000 0000 0000 0000  ABCD
+            "          ____ ____                                ____");
 }
 
 TEST_F(MemoryViewTest, RunningOnKeepsTheUnderlines) {
@@ -350,12 +352,13 @@ TEST_F(MemoryViewTest, RunningOnKeepsTheUnderlines) {
   GetText(view, 3);
   ShowEndStop(view);
   const TextContent& content = view.GetText({.columns = 80, .rows = 3});
-  EXPECT_EQ(GetUnderlines(content, 2),
-            "        ____                          ____       __          __");
+  EXPECT_EQ(
+      GetUnderlines(content, 2),
+      "          ____                          ____       __          __");
   const std::vector<uint8_t> words = GetRowAttributes(content, 2);
-  EXPECT_EQ(words[8], kTextFaint | kTextUnderline);
-  EXPECT_EQ(words[12], kTextFaint);
-  EXPECT_EQ(words[49], kTextFaint | kTextUnderline);
+  EXPECT_EQ(words[10], kTextFaint | kTextUnderline);
+  EXPECT_EQ(words[14], kTextFaint);
+  EXPECT_EQ(words[51], kTextFaint | kTextUnderline);
 }
 
 TEST_F(MemoryViewTest, LabelsCutOffAtTheLastRow) {
@@ -363,7 +366,7 @@ TEST_F(MemoryViewTest, LabelsCutOffAtTheLastRow) {
   ShowStopped(view);
   view.MoveTo(start_);
   EXPECT_THAT(GetText(view, 1),
-              ElementsAre(absl::StrFormat("%X:%04X  MAIN:", start_.bank,
+              ElementsAre(absl::StrFormat("%X:%04X    MAIN:", start_.bank,
                                           start_.address)));
 }
 
@@ -376,12 +379,12 @@ TEST_F(MemoryViewTest, WordsWithNoMemory) {
   ShowStopped(view);
   view.MoveTo({.bank = 1, .address = 0xEFFC});
   EXPECT_THAT(GetText(view, 1),
-              ElementsAre("1:EFFC  4241 4443 4645 4847 ---- ---- ---- ----  "
+              ElementsAre("1:EFFC W  4241 4443 4645 4847 ---- ---- ---- ----  "
                           "ABCDEFGH"));
   view.MoveTo({.bank = 1, .address = 0xFFFC});
   view.Update();
   EXPECT_THAT(GetText(view, 1),
-              ElementsAre("1:FFFC  ---- ---- ---- ---- 4241 4443 4645 4847  "
+              ElementsAre("1:FFFC -  ---- ---- ---- ---- 4241 4443 4645 4847  "
                           "        ABCDEFGH"));
 }
 
@@ -403,17 +406,17 @@ TEST_F(MemoryViewTest, ScreenPageWordsAreFaint) {
   view.MoveTo({.bank = 0, .address = 0xEFFC});
   const TextContent& content = view.GetText({.columns = 80, .rows = 1});
   EXPECT_THAT(GetTrimmedRows(content),
-              ElementsAre("0:EFFC  3231 3433 3635 3837 4241 4443 4645 4847  "
+              ElementsAre("0:EFFC W  3231 3433 3635 3837 4241 4443 4645 4847  "
                           "12345678ABCDEFGH"));
 
   // The screen's words are faint, their digits and their characters.
   const std::vector<uint8_t> attributes = GetRowAttributes(content, 0);
   for (int word = 0; word < MemoryView::kRowWords; ++word) {
     const uint8_t expected = word < 4 ? 0 : kTextFaint;
-    EXPECT_THAT(absl::MakeConstSpan(attributes).subspan(8 + word * 5, 4),
+    EXPECT_THAT(absl::MakeConstSpan(attributes).subspan(10 + word * 5, 4),
                 Each(expected))
         << "Word " << word;
-    EXPECT_THAT(absl::MakeConstSpan(attributes).subspan(49 + word * 2, 2),
+    EXPECT_THAT(absl::MakeConstSpan(attributes).subspan(51 + word * 2, 2),
                 Each(expected))
         << "Word " << word;
   }
@@ -425,8 +428,47 @@ TEST_F(MemoryViewTest, ScreenPageShowsItsControlWords) {
   ShowStopped(view);
   view.MoveTo({.bank = 0, .address = 0xFFEC});
   EXPECT_THAT(GetText(view, 1),
-              ElementsAre("0:FFEC  0000 0000 0000 0000 0050 0018 0000 0000  "
+              ElementsAre("0:FFEC M  0000 0000 0000 0000 0050 0018 0000 0000  "
                           "........P......."));
+}
+
+TEST_F(MemoryViewTest, RowsSayTheirKindOfMemory) {
+  // Bank 0 has the boot ROM in page 0, RAM, and the screen's page last, and
+  // bank 1 has no memory in its last page.
+  MemoryView view(&target_);
+  ShowStopped(view);
+  view.MoveTo({.bank = 0, .address = 0x0000});
+  EXPECT_THAT(GetText(view, 1)[0], StartsWith("0:0000 R  "));
+  view.MoveTo({.bank = 0, .address = 0x2000});
+  view.Update();
+  EXPECT_THAT(GetText(view, 1)[0], StartsWith("0:2000 W  "));
+  view.MoveTo({.bank = 1, .address = 0xF000});
+  view.Update();
+  EXPECT_THAT(GetText(view, 1)[0], StartsWith("1:F000 -  ---- "));
+  view.MoveTo({.bank = 0, .address = 0xF000});
+  view.Update();
+  const TextContent& content = view.GetText({.columns = 80, .rows = 1});
+  EXPECT_THAT(GetTrimmedRows(content)[0], StartsWith("0:F000 M  "));
+
+  // The letter is plain, though the mapped page's words are faint.
+  const std::vector<uint8_t> attributes = GetRowAttributes(content, 0);
+  EXPECT_EQ(attributes[7], 0);
+  EXPECT_EQ(attributes[10], kTextFaint);
+}
+
+TEST_F(MemoryViewTest, RowAcrossPagesSaysItsFirstWordsKind) {
+  // From the boot ROM's page to RAM, where the module is loaded first.
+  ASSERT_EQ(FormatLocation(start_), "0:1000");
+  MemoryView view(&target_);
+  ShowStopped(view);
+  view.MoveTo({.bank = 0, .address = 0x0FFC});
+  EXPECT_THAT(GetText(view, 2),
+              ElementsAre("0:1000    MAIN:", StartsWith("0:0FFC R  ")));
+
+  // Wrapping at the bank's end, from the screen's page to the boot ROM's.
+  view.MoveTo({.bank = 0, .address = 0xFFFC});
+  view.Update();
+  EXPECT_THAT(GetText(view, 1)[0], StartsWith("0:FFFC M  "));
 }
 
 TEST_F(MemoryViewTest, KeysScroll) {
@@ -559,7 +601,7 @@ TEST_F(MemoryViewTest, AddressKeptThroughStops) {
   ShowEndStop(view);
   ShowStopped(view);
   EXPECT_EQ(GetAddressText(view), "1:2008");
-  EXPECT_THAT(GetText(view, 1)[0], StartsWith("1:2008  "));
+  EXPECT_THAT(GetText(view, 1)[0], StartsWith("1:2008 W  "));
   EXPECT_TRUE(view.HandleKey(kKeyHome));
   EXPECT_EQ(GetAddressText(view), "1:2000");
 }
@@ -589,7 +631,7 @@ TEST_F(MemoryViewTest, RunningOnKeepsTheStopFaint) {
   // The next stop reads it again, not faint.
   ShowStopped(view);
   EXPECT_TRUE(in_set.Changed());
-  EXPECT_THAT(GetText(view, 1)[0], StartsWith("1:2000  1234 "));
+  EXPECT_THAT(GetText(view, 1)[0], StartsWith("1:2000 W  1234 "));
   EXPECT_THAT(GetAttributes(view, {.columns = 8, .rows = 1}), Each(0));
   EXPECT_TRUE(view.HandleKey(kKeyDown));
 }
@@ -601,7 +643,7 @@ TEST_F(MemoryViewTest, RunningOnBeforeItWasDrawnKeepsTheStop) {
   ShowStopped(view);
   ShowEndStop(view);
   GetMem(1, 0x2000, 1)[0] = 0;
-  EXPECT_THAT(GetText(view, 1)[0], StartsWith("1:2000  4241 "));
+  EXPECT_THAT(GetText(view, 1)[0], StartsWith("1:2000 W  4241 "));
 }
 
 TEST_F(MemoryViewTest, ChangesOnlyWhenWhatItShowsChanges) {
@@ -619,7 +661,7 @@ TEST_F(MemoryViewTest, ChangesOnlyWhenWhatItShowsChanges) {
   GetMem(1, 0x2008, 1)[0] = 0x1234;
   ShowStopped(view);
   EXPECT_TRUE(in_set.Changed());
-  EXPECT_EQ(GetText(view, 2)[1].substr(0, 12), "1:2008  1234");
+  EXPECT_EQ(GetText(view, 2)[1].substr(0, 14), "1:2008 W  1234");
   GetMem(1, 0x2010, 1)[0] = 0x1234;
   ShowStopped(view);
   EXPECT_FALSE(in_set.Changed());
@@ -649,12 +691,12 @@ TEST_F(MemoryViewTest, ReadsOnlyWhenTheStopTheAddressTheSizeOrModulesChange) {
   GetMem(1, 0x2000, 1)[0] = 0x1111;
   view.Update();
   EXPECT_FALSE(in_set.Changed());
-  EXPECT_THAT(GetText(view, 2)[0], StartsWith("1:2000  0000 "));
+  EXPECT_THAT(GetText(view, 2)[0], StartsWith("1:2000 W  0000 "));
 
   // A new stop reads it again.
   ShowStopped(view);
   EXPECT_TRUE(in_set.Changed());
-  EXPECT_THAT(GetText(view, 2)[0], StartsWith("1:2000  1111 "));
+  EXPECT_THAT(GetText(view, 2)[0], StartsWith("1:2000 W  1111 "));
 
   // So does a move.
   GetMem(1, 0x2000, 1)[0] = 0x2222;
@@ -662,11 +704,11 @@ TEST_F(MemoryViewTest, ReadsOnlyWhenTheStopTheAddressTheSizeOrModulesChange) {
   view.Update();
   ASSERT_TRUE(view.HandleKey(kKeyUp));
   view.Update();
-  EXPECT_THAT(GetText(view, 2)[0], StartsWith("1:2000  2222 "));
+  EXPECT_THAT(GetText(view, 2)[0], StartsWith("1:2000 W  2222 "));
 
   // So does a new size, which the next Update keeps.
   GetMem(1, 0x2000, 1)[0] = 0x3333;
-  EXPECT_THAT(GetText(view, 3)[0], StartsWith("1:2000  3333 "));
+  EXPECT_THAT(GetText(view, 3)[0], StartsWith("1:2000 W  3333 "));
   in_set.Changed();
   view.Update();
   EXPECT_FALSE(in_set.Changed());
@@ -692,8 +734,8 @@ TEST_F(MemoryViewTest, LHidesAndShowsTheLabels) {
   view.Update();
   const TextContent& content = view.GetText({.columns = 80, .rows = 7});
   const std::vector<std::string> hidden = GetTrimmedRows(content);
-  EXPECT_THAT(hidden[0], StartsWith(FormatLocation(start_) + "  0048 "));
-  EXPECT_THAT(hidden[6], StartsWith(absl::StrFormat("%X:%04X  ", start_.bank,
+  EXPECT_THAT(hidden[0], StartsWith(FormatLocation(start_) + " W  0048 "));
+  EXPECT_THAT(hidden[6], StartsWith(absl::StrFormat("%X:%04X W  ", start_.bank,
                                                     start_.address + 48)));
   for (int row = 0; row < 7; ++row) {
     EXPECT_EQ(GetUnderlines(content, row), "");

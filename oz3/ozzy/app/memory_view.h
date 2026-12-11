@@ -18,15 +18,16 @@
 namespace oz3 {
 
 // The memory of a stopped processor ("memory"), 8 words a row from an address
-// in one of its banks, each word also as its bytes' characters, with the
+// in one of its banks, each row with the kind of memory of its first word's
+// page (R, W, M, or -), each word also as its bytes' characters, with the
 // labels of the modules' maps, each word with a label underlined. At a stop, L
 // hides and shows the labels, which are shown at first. It shows its
 // DebugTarget.
 //
 // ```
-// 0:1000  MAIN:
-// 0:1000  0048 0065 006C 006C 006F 0000 6548 6C6C  H.e.l.l.o...Hell
-// 0:1008  006F 0000 0000 0000 0000 0000 0000 0000  o...............
+// 0:1000    MAIN:
+// 0:1000 W  0048 0065 006C 006C 006F 0000 6548 6C6C  H.e.l.l.o...Hell
+// 0:1008 W  006F 0000 0000 0000 0000 0000 0000 0000  o...............
 // ```
 class MemoryView final : public View {
  public:

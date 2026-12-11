@@ -28,11 +28,13 @@ namespace oz3 {
 
 namespace {
 
-// The columns of a row: its address, then the words, each 4 digits after a
-// space, then two spaces, and the words' characters, 2 each.
+// The columns of a row: its address, a space and its kind of memory's letter,
+// then the words, each 4 digits after a space and the first after two, then two
+// spaces, and the words' characters, 2 each.
 constexpr int kAddressColumns = 6;
+constexpr int kKindColumns = 2;
 constexpr int kWordColumns = 5;
-constexpr int kWordsColumn = kAddressColumns + 2;
+constexpr int kWordsColumn = kAddressColumns + kKindColumns + 2;
 constexpr int kCharactersColumn =
     kWordsColumn + MemoryView::kRowWords * kWordColumns + 1;
 constexpr int kRowColumns = kCharactersColumn + MemoryView::kRowWords * 2;
@@ -92,6 +94,26 @@ void PeekWords(const MemoryBank* bank, uint16_t address,
     std::fill_n(sources.begin() + word, page_words, source);
     word += page_words;
   }
+}
+
+// Returns the letter for the kind of memory of `bank`'s page at `address`, from
+// the bank's page masks: M if a memory map can read or write it, W if a program
+// can write its physical memory, R if it can only read it, or - if neither.
+char GetPageKind(const MemoryBank* bank, uint16_t address) {
+  const uint16_t page_bit =
+      static_cast<uint16_t>(1 << (address / kMemoryBankPageSize));
+  const MemoryPageMasks map_masks = bank->GetMapPageMasks();
+  if (((map_masks.read_mask | map_masks.write_mask) & page_bit) != 0) {
+    return 'M';
+  }
+  const MemoryPageMasks mem_masks = bank->GetMemPageMasks();
+  if ((mem_masks.write_mask & page_bit) != 0) {
+    return 'W';
+  }
+  if ((mem_masks.read_mask & page_bit) != 0) {
+    return 'R';
+  }
+  return '-';
 }
 
 // The rows the view reads at a stop before it was ever laid out, so it has the
@@ -302,9 +324,11 @@ bool MemoryView::AppendLabels(DebugAddress address,
   const absl::Span<const ProgramMap::Label> labels =
       target_->GetDebugger()->FindLabels(address);
   for (const ProgramMap::Label& label : labels) {
-    AppendText(lines.emplace_back(),
-               absl::StrCat(FormatLocation(address), "  ", label.name, ":"),
-               kTextFaint);
+    // The label's name lines up with the rows' words.
+    Line& line = lines.emplace_back();
+    AppendText(line, FormatLocation(address), kTextFaint);
+    line.resize(kWordsColumn, {.code_point = U' ', .attributes = kTextFaint});
+    AppendText(line, absl::StrCat(label.name, ":"), kTextFaint);
   }
   return !labels.empty();
 }
@@ -331,10 +355,11 @@ MemoryView::Lines MemoryView::ReadLines(int count) const {
       }
     }
 
-    // The row: its address, its words, and their characters, with each word
-    // that has a label underlined.
+    // The row: its address, the kind of memory of its first word's page, its
+    // words, and their characters, with each word that has a label underlined.
     Line& line = lines.lines.emplace_back();
-    AppendText(line, absl::StrCat(FormatLocation(row_address), " "));
+    AppendText(line, absl::StrFormat("%s %c ", FormatLocation(row_address),
+                                     GetPageKind(bank, row_address.address)));
     Line characters;
 
     // The words, without a lock, as the processor is stopped. A page a device
