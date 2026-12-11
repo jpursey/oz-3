@@ -8,9 +8,12 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include "absl/log/check.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
 #include "gb/base/unicode.h"
 
 namespace oz3 {
@@ -102,6 +105,23 @@ std::string_view GetTextCells(std::string_view text, int cells) {
     ConsumeCellCodePoint(&rest);
   }
   return text.substr(0, text.size() - rest.size());
+}
+
+std::string ExpandTabs(std::string_view text, int tab_cells) {
+  std::string expanded;
+  int cells = 0;
+  bool first = true;
+  for (const std::string_view part : absl::StrSplit(text, '\t')) {
+    if (!first) {
+      const int spaces = tab_cells - cells % tab_cells;
+      expanded.append(spaces, ' ');
+      cells += spaces;
+    }
+    first = false;
+    absl::StrAppend(&expanded, part);
+    cells += GetTextCellCount(part);
+  }
+  return expanded;
 }
 
 void WriteText(TextContent& content, TextPosition position,

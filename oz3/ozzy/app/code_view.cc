@@ -16,7 +16,6 @@
 
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "absl/strings/str_split.h"
 #include "gb/base/unicode.h"
 #include "gb/file/path.h"
 #include "oz3/core/cpu_core.h"
@@ -35,32 +34,12 @@ constexpr std::string_view kNothingText = "The Ozzy isn't stopped.";
 // The cells of an address, and the space after it.
 constexpr int kAddressCells = 5;
 
-// Source lines' tabs stop every this many cells, and the spaces of a whole
-// tab.
+// Source lines' tabs stop every this many cells.
 constexpr int kTabCells = 4;
-constexpr std::string_view kTabSpaces = "    ";
 
 // The rows of lines the view reads disassembly for before it is first laid
 // out.
 constexpr int kDefaultRows = 24;
-
-// Returns `line` with each tab as the spaces to the next tab stop.
-std::string ExpandTabs(std::string_view line) {
-  std::string text;
-  int cells = 0;
-  bool first = true;
-  for (const std::string_view part : absl::StrSplit(line, '\t')) {
-    if (!first) {
-      const int spaces = kTabCells - cells % kTabCells;
-      absl::StrAppend(&text, kTabSpaces.substr(0, spaces));
-      cells += spaces;
-    }
-    first = false;
-    absl::StrAppend(&text, part);
-    cells += GetTextCellCount(part);
-  }
-  return text;
-}
 
 // Returns the first of `code` where a statement starts, or null if there is
 // none.
@@ -817,7 +796,7 @@ void CodeView::LayOutSource(TextContent& content) const {
     } else {
       text.append(kAddressCells, ' ');
     }
-    absl::StrAppend(&text, ExpandTabs(lines[line]));
+    absl::StrAppend(&text, ExpandTabs(lines[line], kTabCells));
     uint8_t attributes = 0;
     if (code.empty()) {
       attributes |= kTextFaint;
