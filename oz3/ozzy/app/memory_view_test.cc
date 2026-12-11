@@ -673,6 +673,137 @@ TEST_F(MemoryViewTest, ReadsOnlyWhenTheStopTheAddressTheSizeOrModulesChange) {
   EXPECT_THAT(GetText(view, 3)[0], HasSubstr("MAIN:"));
 }
 
+TEST_F(MemoryViewTest, LHidesAndShowsTheLabels) {
+  MemoryView view(&target_);
+  ShowStopped(view);
+  view.MoveTo(start_);
+  const std::vector<std::string> shown = GetText(view, 7);
+  ASSERT_THAT(shown[0], HasSubstr("MAIN:"));
+
+  // Hidden, every row is a row of words, with no underlines.
+  EXPECT_TRUE(view.HandleKey('L'));
+  view.Update();
+  const TextContent& content = view.GetText({.columns = 80, .rows = 7});
+  const std::vector<std::string> hidden = GetTrimmedRows(content);
+  EXPECT_THAT(hidden[0], StartsWith(FormatLocation(start_) + "  0048 "));
+  EXPECT_THAT(hidden[6], StartsWith(absl::StrFormat("%X:%04X  ", start_.bank,
+                                                    start_.address + 48)));
+  for (int row = 0; row < 7; ++row) {
+    EXPECT_EQ(GetUnderlines(content, row), "");
+    EXPECT_THAT(hidden[row], Not(HasSubstr(":  ")));
+  }
+
+  // Shown again, it is as it was, with either case of the letter.
+  EXPECT_TRUE(view.HandleKey('L'));
+  view.Update();
+  EXPECT_EQ(GetText(view, 7), shown);
+  EXPECT_TRUE(view.HandleKey('l'));
+  EXPECT_TRUE(view.HandleKey('L'));
+  view.Update();
+  EXPECT_EQ(GetText(view, 7), shown);
+}
+
+TEST_F(MemoryViewTest, LTakesNoOtherModifier) {
+  MemoryView view(&target_);
+  ShowStopped(view);
+  view.MoveTo(start_);
+  EXPECT_FALSE(view.HandleKey('L' | kKeyShift));
+  EXPECT_FALSE(view.HandleKey('l' | kKeyShift));
+  EXPECT_FALSE(view.HandleKey('L' | kKeyCtrl));
+  EXPECT_FALSE(view.HandleKey('L' | kKeyCtrl | kKeyAlt));
+  EXPECT_FALSE(view.HandleKey('L' | kKeyAlt));
+  EXPECT_FALSE(view.HandleKey('K'));
+  EXPECT_THAT(GetText(view, 1)[0], HasSubstr("MAIN:"));
+}
+
+TEST_F(MemoryViewTest, LIsTakenOnlyWhileTheOzzyIsStopped) {
+  MemoryView view(&target_);
+  EXPECT_FALSE(view.HandleKey('L'));
+  ShowStopped(view);
+  view.MoveTo(start_);
+  ShowRunning(view);
+  EXPECT_FALSE(view.HandleKey('L'));
+  ShowStopped(view);
+  EXPECT_THAT(GetText(view, 1)[0], HasSubstr("MAIN:"));
+}
+
+TEST_F(MemoryViewTest, HiddenLabelsStayHiddenThroughEverything) {
+  MemoryView view(&target_);
+  ShowStopped(view);
+  view.MoveTo(start_);
+  ASSERT_TRUE(view.HandleKey('L'));
+  // A label's line is the only kind of line that ends in a colon.
+  const auto no_labels = [&] {
+    for (const std::string& row : GetText(view, 8)) {
+      if (row.back() == ':') {
+        return false;
+      }
+    }
+    return true;
+  };
+  view.Update();
+  EXPECT_TRUE(no_labels());
+
+  // A new stop, `mem`, Home, and the Ozzy running on.
+  ShowStopped(view);
+  EXPECT_TRUE(no_labels());
+  view.MoveTo({.bank = start_.bank, .address = start_.address});
+  view.Update();
+  EXPECT_TRUE(no_labels());
+  EXPECT_TRUE(view.HandleKey(kKeyDown));
+  EXPECT_TRUE(view.HandleKey(kKeyHome));
+  view.Update();
+  EXPECT_TRUE(no_labels());
+  ShowEndStop(view);
+  EXPECT_TRUE(no_labels());
+
+  // Off and on, and hidden and shown as a view.
+  ShowOff(view);
+  ShowRunning(view);
+  ShowStopped(view);
+  view.MoveTo(start_);
+  view.Update();
+  EXPECT_TRUE(no_labels());
+  ASSERT_TRUE(view.HandleKey('L'));
+  view.Update();
+  EXPECT_THAT(GetText(view, 1)[0], HasSubstr("MAIN:"));
+}
+
+TEST_F(MemoryViewTest, PagesByTheRowsShownWithLabelsHidden) {
+  MemoryView view(&target_);
+  ShowStopped(view);
+  view.MoveTo(start_);
+  ASSERT_TRUE(view.HandleKey('L'));
+  view.Update();
+  GetText(view, 6);
+  EXPECT_TRUE(view.HandleKey(kKeyPageDown));
+  EXPECT_EQ(view.GetAddress().address, start_.address + 48);
+}
+
+TEST_F(MemoryViewTest, OneLIsOneChange) {
+  MemoryView view(&target_);
+  ViewInSet in_set(&view);
+  view.MoveTo(start_);
+  ShowStopped(view);
+  GetText(view, 6);
+  ASSERT_TRUE(view.HandleKey('L'));
+  view.Update();
+  GetText(view, 6);
+  in_set.Changed();
+  const std::vector<std::string> hidden = GetText(view, 6);
+
+  // One L is a change, once.
+  ASSERT_TRUE(view.HandleKey('L'));
+  EXPECT_TRUE(in_set.Changed());
+  view.Update();
+  EXPECT_TRUE(in_set.Changed());
+  EXPECT_THAT(GetText(view, 6)[0], HasSubstr("MAIN:"));
+  in_set.Changed();
+  view.Update();
+  EXPECT_FALSE(in_set.Changed());
+  EXPECT_NE(GetText(view, 6), hidden);
+}
+
 TEST_F(MemoryViewTest, LaidOutAtNoRowsReadsNothingMore) {
   MemoryView view(&target_);
   ViewInSet in_set(&view);

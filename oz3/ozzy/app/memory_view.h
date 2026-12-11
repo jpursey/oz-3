@@ -18,7 +18,8 @@ namespace oz3 {
 
 // The memory of a stopped processor ("memory"), 8 words a row from an address
 // in one of its banks, each word also as its bytes' characters, with the
-// labels of the modules' maps, each word with a label underlined. It shows its
+// labels of the modules' maps, each word with a label underlined. At a stop, L
+// hides and shows the labels, which are shown at first. It shows its
 // DebugTarget.
 //
 // ```
@@ -83,6 +84,7 @@ class MemoryView final : public View {
   const DebugTarget* const target_;
   DebugAddress address_;
   DebugAddress home_;
+  bool show_labels_ = true;
   // The target's state at the last Update, which the view is drawn by.
   DebugTarget::State state_ = DebugTarget::State::kOff;
 
@@ -94,11 +96,12 @@ class MemoryView final : public View {
   // Whether the view was ever laid out, even at no rows.
   mutable bool laid_out_ = false;
 
-  // The target's stop count, the modules stamp, and the address the lines
-  // were last read at, at a stop.
+  // The target's stop count, the modules stamp, the address, and whether
+  // labels were shown, as the lines were last read at a stop.
   int read_stop_count_ = -1;
   int64_t read_modules_stamp_ = -1;
   DebugAddress read_address_;
+  bool read_show_labels_ = true;
 };
 
 }  // namespace oz3

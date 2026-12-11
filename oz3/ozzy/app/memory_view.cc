@@ -97,6 +97,10 @@ uint16_t GetPreviousPageBoundary(uint16_t address) {
                                kMemoryBankPageSize);
 }
 
+// Returns whether `key` is the letter L, which toggles the labels, in either
+// case (as Caps Lock types it), with no modifier, Shift included.
+bool IsLabelsKey(uint16_t key) { return key == 'L' || key == 'l'; }
+
 }  // namespace
 
 MemoryView::MemoryView(const DebugTarget* target)
@@ -148,12 +152,14 @@ void MemoryView::Update() {
       const int64_t modules_stamp = target_->GetDebugger()->GetModulesStamp();
       if (stop_count == read_stop_count_ &&
           modules_stamp == read_modules_stamp_ && address_ == read_address_ &&
+          show_labels_ == read_show_labels_ &&
           rows == static_cast<int>(lines_.lines.size())) {
         return;
       }
       read_stop_count_ = stop_count;
       read_modules_stamp_ = modules_stamp;
       read_address_ = address_;
+      read_show_labels_ = show_labels_;
       SetLines(ReadLines(rows));
       return;
     }
@@ -170,6 +176,11 @@ void MemoryView::SetLines(Lines lines) {
 bool MemoryView::HandleKey(uint16_t key) {
   if (target_->GetState() != DebugTarget::State::kStopped) {
     return false;
+  }
+  if (IsLabelsKey(key)) {
+    show_labels_ = !show_labels_;
+    Changed();
+    return true;
   }
 
   // Keys scroll by the rows as they were last laid out, which is what was
@@ -286,15 +297,17 @@ MemoryView::Lines MemoryView::ReadLines(int count) const {
   while (static_cast<int>(lines.lines.size()) < count) {
     // The labels of the row's words, each a line above it.
     std::array<bool, kRowWords> labeled = {};
-    for (int word = 0; word < kRowWords; ++word) {
-      labeled[word] = AppendLabels(
-          {.bank = row_address.bank,
-           .address = static_cast<uint16_t>(row_address.address + word)},
-          lines.lines);
-    }
-    if (static_cast<int>(lines.lines.size()) >= count) {
-      lines.lines.resize(count);
-      break;
+    if (show_labels_) {
+      for (int word = 0; word < kRowWords; ++word) {
+        labeled[word] = AppendLabels(
+            {.bank = row_address.bank,
+             .address = static_cast<uint16_t>(row_address.address + word)},
+            lines.lines);
+      }
+      if (static_cast<int>(lines.lines.size()) >= count) {
+        lines.lines.resize(count);
+        break;
+      }
     }
 
     // The row: its address, its words, and their characters, with each word
