@@ -128,12 +128,10 @@ class MachineView final : public View {
   // The teletype's lines, while an Ozzy without a screen is attached.
   std::optional<TeletypeView> teletype_view_;
 
-  // The screen's frame count and the target's stop count last shown, and
-  // whether the screen's picture has been shown since the Ozzy was attached,
-  // which it is at its first refresh or stop.
-  int64_t frame_count_ = 0;
+  // The screen's picture count last shown, which is 0 until its first picture,
+  // and the target's stop count last seen.
+  int64_t picture_count_ = 0;
   int stop_count_ = 0;
-  bool has_picture_ = false;
 
   // The screen's pixels, with no levels while there are none to show.
   ImageContent image_;

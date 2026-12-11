@@ -548,9 +548,11 @@ TEST_F(ScreenTest, TakePictureShowsThePageAsItIsNow) {
       {0, 0, CursorWord(ScreenCursorMode::kOn, ScreenCursorStyle::kInverse)});
   EXPECT_THAT(screen_->GetPicture().cells, ElementsAre(0, 0));
 
-  // It reads the page even while the bank is held.
+  // It reads the page even while the bank is held, and counts the picture.
+  EXPECT_EQ(screen_->GetPictureCount(), 1);
   std::unique_ptr<Lock> lock = LockBank();
   screen_->TakePicture();
+  EXPECT_EQ(screen_->GetPictureCount(), 2);
   lock.reset();
   const ScreenPicture& picture = screen_->GetPicture();
   EXPECT_THAT(picture.cells, ElementsAre('A', 0));
@@ -566,21 +568,23 @@ TEST_F(ScreenTest, TakePictureShowsThePageAsItIsNow) {
 // Runs a program against a screen, for comparing runs.
 class ScreenRunTest : public ScreenTest {
  protected:
-  // Where a run's program is at its end, and the cycle of each refresh.
+  // The cycle of each refresh, and what the program and the screen hold at a
+  // run's end: the core's registers and raised interrupts, the frame count,
+  // and every word of the screen's page.
   struct Run {
     bool operator==(const Run&) const = default;
 
     std::vector<Cycles> refresh_cycles;
-    uint16_t r1 = 0;
-    uint16_t r5 = 0;
-    uint16_t r6 = 0;
+    std::vector<uint16_t> registers;
+    uint32_t interrupts = 0;
     int64_t frame_count = 0;
+    std::vector<uint16_t> page;
   };
 
   // Runs, for kRunCycles, a program that counts refreshes in R6 from their
-  // interrupts, keeps the frame counter in R5, and writes the screen in
-  // between, so the refreshes often wait for the bank. Takes the picture after
-  // each cycle if `take_pictures`.
+  // interrupts, keeps the frame counter in R5, and writes the screen's cells,
+  // cursor, and scroll in between, so the refreshes often wait for the bank,
+  // until it halts. Takes the picture after each cycle if `take_pictures`.
   Run RunProgram(bool take_pictures) {
     Run run;
     EXPECT_TRUE(InitScreen({.page = kPage,
@@ -595,10 +599,15 @@ class ScreenRunTest : public ScreenTest {
           MVQ R1, 0
           MVQ R6, 0
           EI
-      idle:
+      loop:
           ADQ R1, 1
           MOV E(0), R1
-          JP idle
+          MOV E(0FF5h), R1    ; The cursor's column
+          MOV E(0FF3h), R1    ; The scroll column
+          CMP R1, 20
+          JC NZ, loop
+          DI
+          HALT
 
       handler:
           ADQ R6, 1
@@ -616,10 +625,13 @@ class ScreenRunTest : public ScreenTest {
       }
     }
     const CoreState& state = GetState();
-    run.r1 = state.r1;
-    run.r5 = state.r5;
-    run.r6 = state.r6;
+    EXPECT_TRUE(state.core.GetState() == CpuCore::State::kIdle);
+    run.registers = {state.r0, state.r1, state.r2, state.r3,
+                     state.r4, state.r5, state.r6, state.r7,
+                     state.ip, state.sp, state.fp, state.st};
+    run.interrupts = state.core.GetInterrupts();
     run.frame_count = screen_->GetFrameCount();
+    run.page = ReadScreen(0, kMemoryBankPageSize);
     return run;
   }
 
@@ -629,9 +641,9 @@ class ScreenRunTest : public ScreenTest {
 TEST_F(ScreenRunTest, TakePictureDoesNotChangeHowAProgramRuns) {
   const Run without_pictures = RunProgram(/*take_pictures=*/false);
   EXPECT_EQ(without_pictures.refresh_cycles.size(), 9);
-  EXPECT_EQ(without_pictures.r6, 9);
-  EXPECT_EQ(without_pictures.r5, 9);
   EXPECT_EQ(without_pictures.frame_count, 9);
+  EXPECT_EQ(without_pictures.page[ScreenMemory::kFrameCountAddress], 9);
+  EXPECT_EQ(without_pictures.registers[1], 20);
   EXPECT_EQ(RunProgram(/*take_pictures=*/true), without_pictures);
 }
 

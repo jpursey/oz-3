@@ -74,8 +74,7 @@ void MachineView::Detach() {
   ReleaseKeys();
   ozzy_ = nullptr;
   teletype_view_.reset();
-  frame_count_ = 0;
-  has_picture_ = false;
+  picture_count_ = 0;
   image_ = {};
   Changed();
 }
@@ -135,17 +134,14 @@ void MachineView::Update() {
   if (screen == nullptr) {
     return;
   }
-  const int stop_count = target_->GetStopCount();
-  const int64_t frame_count = screen->GetFrameCount();
-  if (stop_count == stop_count_ && frame_count == frame_count_) {
-    return;
-  }
-  if (stop_count != stop_count_) {
+  if (target_->GetStopCount() != stop_count_) {
+    stop_count_ = target_->GetStopCount();
     screen->TakePicture();
   }
-  stop_count_ = stop_count;
-  frame_count_ = frame_count;
-  has_picture_ = true;
+  if (screen->GetPictureCount() == picture_count_) {
+    return;
+  }
+  picture_count_ = screen->GetPictureCount();
   UpdateImage();
   Changed();
 }
@@ -203,7 +199,7 @@ void MachineView::LayOutText(TextContent& content) const {
 
 void MachineView::LayOutScreen(TextContent& content) const {
   // Nothing is shown before the first refresh or stop.
-  if (!has_picture_) {
+  if (picture_count_ == 0) {
     return;
   }
   const ScreenPicture& picture = ozzy_->GetScreen()->GetPicture();

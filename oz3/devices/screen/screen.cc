@@ -262,7 +262,9 @@ Cycles Screen::GetRefreshCycle() const {
   return (frame_count_ + 1) * GetClockHz() / refresh_hz_;
 }
 
-void Screen::TakePicture() { DoTakePicture(memory_.mem_, memory_.characters_); }
+void Screen::TakePicture() {
+  DoTakePicture(memory_.PeekMem(), memory_.PeekCharacters());
+}
 
 void Screen::Refresh(const Lock& lock) {
   ++frame_count_;
@@ -272,6 +274,7 @@ void Screen::Refresh(const Lock& lock) {
 
 void Screen::DoTakePicture(absl::Span<const uint16_t> mem,
                            absl::Span<const uint16_t> characters) {
+  ++picture_count_;
   const int columns = picture_.columns;
   const int rows = picture_.rows;
 

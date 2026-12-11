@@ -261,6 +261,19 @@ class ScreenMemory final : public MemoryMap {
   // Sets the frame counter. `lock` must be a lock on the page's bank.
   void SetFrameCount(const Lock& lock, uint16_t count);
 
+  //----------------------------------------------------------------------------
+  // Host operations
+  //
+  // Called between Processor::Execute calls, while nothing runs, so they need
+  // no lock, and read the page as it is even while a core holds its bank.
+  //----------------------------------------------------------------------------
+
+  // Returns the page's words.
+  absl::Span<const uint16_t> PeekMem() const { return mem_; }
+
+  // Returns the character set.
+  absl::Span<const uint16_t> PeekCharacters() const { return characters_; }
+
  protected:
   //----------------------------------------------------------------------------
   // MemoryMap implementation
@@ -278,10 +291,6 @@ class ScreenMemory final : public MemoryMap {
   // or row outside the screen fills nothing.
   void FillColumn(int column);
   void FillRow(int row);
-
-  // The screen reads the page without a lock between Processor::Execute calls
-  // (see Screen::TakePicture).
-  friend class Screen;
 
   std::array<uint16_t, kMemoryBankPageSize> mem_ = {};
   std::array<uint16_t, kScreenCharacterSetSize> characters_ = {};
@@ -377,6 +386,10 @@ class Screen final : public Device {
   // blank before the first. Called between Processor::Execute calls.
   const ScreenPicture& GetPicture() const { return picture_; }
 
+  // Returns the number of pictures taken since power on, at refreshes and by
+  // TakePicture, so the picture changes only when this does.
+  int64_t GetPictureCount() const { return picture_count_; }
+
   // Takes the picture from the page as it is now, as a debugger shows a
   // stopped program's screen. It isn't a refresh: the frame count, the frame
   // counter, the next refresh, and the blinks stay as they are, so the program
@@ -437,6 +450,7 @@ class Screen final : public Device {
   ScreenMemory memory_;
   ScreenPicture picture_;
   int64_t frame_count_ = 0;
+  int64_t picture_count_ = 0;
   std::unique_ptr<Lock> lock_;  // The bank's lock, while it is requested.
 };
 
