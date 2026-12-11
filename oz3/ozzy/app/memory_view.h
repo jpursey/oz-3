@@ -21,8 +21,9 @@ namespace oz3 {
 // in one of its banks, each row with the kind of memory of its first word's
 // page (R, W, M, or -), each word also as its bytes' characters, with the
 // labels of the modules' maps, each word with a label underlined. At a stop, L
-// hides and shows the labels, which are shown at first. It shows its
-// DebugTarget.
+// hides and shows the labels, which are shown at first, C, D, E, S, and F go
+// to where the current core's BC, BD, BE, SP, and FP point, and Shift+Left and
+// Shift+Right move the address by a word. It shows its DebugTarget.
 //
 // ```
 // 0:1000    MAIN:
