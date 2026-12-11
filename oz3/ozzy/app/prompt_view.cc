@@ -14,6 +14,7 @@
 
 #include "absl/strings/ascii.h"
 #include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/ui/movement.h"
 
 namespace oz3 {
 
@@ -35,6 +36,31 @@ bool TypesCharacter(uint16_t key) {
          (ctrl_alt == 0 || ctrl_alt == (kKeyCtrl | kKeyAlt));
 }
 
+// Returns the start of the word before `position` in `line`, or the start of
+// the line. A word is a run of characters other than spaces.
+int GetPreviousWordStart(std::string_view line, int position) {
+  while (position > 0 && line[position - 1] == ' ') {
+    --position;
+  }
+  while (position > 0 && line[position - 1] != ' ') {
+    --position;
+  }
+  return position;
+}
+
+// Returns the start of the word after `position` in `line`, or the end of the
+// line.
+int GetNextWordStart(std::string_view line, int position) {
+  const int size = static_cast<int>(line.size());
+  while (position < size && line[position] != ' ') {
+    ++position;
+  }
+  while (position < size && line[position] == ' ') {
+    ++position;
+  }
+  return position;
+}
+
 }  // namespace
 
 PromptView::PromptView() : View("prompt") {}
@@ -46,19 +72,46 @@ std::optional<std::string> PromptView::TakeLine() {
 bool PromptView::TakesKeys() const { return true; }
 
 bool PromptView::HandleKey(uint16_t key) {
+  const int size = static_cast<int>(line_.size());
   if (TypesCharacter(key)) {
-    if (static_cast<int>(line_.size()) < kMaxLineSize) {
-      line_.push_back(static_cast<char>(GetKeyCode(key)));
+    if (size < kMaxLineSize) {
+      line_.insert(line_.begin() + cursor_, static_cast<char>(GetKeyCode(key)));
       Changed();
+      MoveCursor(cursor_ + 1);
     }
     return true;
   }
   switch (key & ~kKeyShift) {
     case kKeyBackspace:
-      if (!line_.empty()) {
-        line_.pop_back();
+      if (cursor_ > 0) {
+        line_.erase(cursor_ - 1, 1);
+        Changed();
+        MoveCursor(cursor_ - 1);
+      }
+      return true;
+    case kKeyDelete:
+      if (cursor_ < size) {
+        line_.erase(cursor_, 1);
         Changed();
       }
+      return true;
+    case kKeyLeft:
+      MoveCursor(cursor_ - 1);
+      return true;
+    case kKeyRight:
+      MoveCursor(cursor_ + 1);
+      return true;
+    case kKeyLeft | kKeyCtrl:
+      MoveCursor(GetPreviousWordStart(line_, cursor_));
+      return true;
+    case kKeyRight | kKeyCtrl:
+      MoveCursor(GetNextWordStart(line_, cursor_));
+      return true;
+    case kKeyHome:
+      MoveCursor(0);
+      return true;
+    case kKeyEnd:
+      MoveCursor(size);
       return true;
     case kKeyEscape:
       ClearLine();
@@ -78,11 +131,29 @@ TextSize PromptView::GetPreferredTextSize(TextSize max) const {
   return {.columns = max.columns, .rows = std::min(max.rows, 1)};
 }
 
+void PromptView::MoveCursor(int position) {
+  position = std::clamp(position, 0, static_cast<int>(line_.size()));
+  if (position != cursor_) {
+    cursor_ = position;
+    first_shown_ = GetFirstShown(GetLaidOutSize().columns);
+    Changed();
+  }
+}
+
 void PromptView::ClearLine() {
+  cursor_ = 0;
+  first_shown_ = 0;
   if (!line_.empty()) {
     line_.clear();
     Changed();
   }
+}
+
+int PromptView::GetFirstShown(int columns) const {
+  // The cursor may be after the last character, so it is one more position
+  // than the line has characters.
+  return KeepInView(first_shown_, cursor_, columns - kPromptColumns,
+                    static_cast<int>(line_.size()) + 1);
 }
 
 void PromptView::LayOutText(TextContent& content) const {
@@ -91,14 +162,12 @@ void PromptView::LayOutText(TextContent& content) const {
   if (line_.empty()) {
     WriteText(content, {.column = kPromptColumns}, kHint, kTextFaint);
   } else {
-    // Typed characters are ASCII, so each is a byte and a cell. The end of the
-    // line is shown, leaving a cell for the cursor after it.
-    const int room = std::max(content.size.columns - kPromptColumns - 1, 0);
-    const int size = static_cast<int>(line_.size());
-    const std::string_view shown =
-        std::string_view(line_).substr(size - std::min(size, room));
-    WriteText(content, {.column = kPromptColumns}, shown);
-    cursor_column += static_cast<int>(shown.size());
+    // Typed characters are ASCII, so each is a byte and a cell.
+    const int first = GetFirstShown(content.size.columns);
+    const int room = std::max(content.size.columns - kPromptColumns, 0);
+    WriteText(content, {.column = kPromptColumns},
+              std::string_view(line_).substr(first, room));
+    cursor_column += cursor_ - first;
   }
   if (cursor_column < content.size.columns && content.size.rows > 0) {
     content.cursor_mode = TextCursorMode::kFocus;
