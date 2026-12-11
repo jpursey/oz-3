@@ -61,13 +61,37 @@ void AppendText(std::vector<TextCell>& line, std::string_view text,
   }
 }
 
-// Appends `byte` to `line` as a character: itself if it is printable ASCII,
-// or else a faint ".".
-void AppendByte(std::vector<TextCell>& line, uint8_t byte) {
+// Appends `byte` to `line` as a character, with `attributes`: itself if it is
+// printable ASCII, or else a faint ".".
+void AppendByte(std::vector<TextCell>& line, uint8_t byte,
+                uint8_t attributes = 0) {
   if (byte >= 0x20 && byte <= 0x7E) {
-    line.push_back({.code_point = static_cast<char32_t>(byte)});
+    line.push_back(
+        {.code_point = static_cast<char32_t>(byte), .attributes = attributes});
   } else {
-    line.push_back({.code_point = U'.', .attributes = kTextFaint});
+    line.push_back(
+        {.code_point = U'.',
+         .attributes = static_cast<uint8_t>(attributes | kTextFaint)});
+  }
+}
+
+// Fills `words` from `bank` at `address`, as MemoryBank::Peek does, wrapping at
+// the end of the bank, and `sources` with where each came from. `bank` is read
+// without a lock, so its processor must be stopped.
+void PeekWords(const MemoryBank* bank, uint16_t address,
+               absl::Span<uint16_t> words, absl::Span<MemorySource> sources) {
+  DCHECK_EQ(words.size(), sources.size());
+  const int count = static_cast<int>(words.size());
+  int word = 0;
+  while (word < count) {
+    // A call for each page the words are in.
+    const uint16_t page_address = static_cast<uint16_t>(address + word);
+    const int page_words = std::min(
+        count - word, kMemoryBankPageSize - page_address % kMemoryBankPageSize);
+    const MemorySource source =
+        bank->Peek(page_address, words.subspan(word, page_words));
+    std::fill_n(sources.begin() + word, page_words, source);
+    word += page_words;
   }
 }
 
@@ -315,20 +339,28 @@ MemoryView::Lines MemoryView::ReadLines(int count) const {
     Line& line = lines.lines.emplace_back();
     AppendText(line, absl::StrCat(FormatLocation(row_address), " "));
     Line characters;
+
+    // The words, without a lock, as the processor is stopped. A page a device
+    // maps shows what the device has there, faint, as it isn't the bank's own
+    // memory.
+    std::array<uint16_t, kRowWords> words = {};
+    std::array<MemorySource, kRowWords> sources = {};
+    PeekWords(bank, row_address.address, absl::MakeSpan(words),
+              absl::MakeSpan(sources));
     for (int word = 0; word < kRowWords; ++word) {
-      // The bank's own word, without a lock, as the processor is stopped. A
-      // page a device maps shows the word under the map, not what a program
-      // reads there.
-      const absl::Span<const uint16_t> mem =
-          bank->GetMem(static_cast<uint16_t>(row_address.address + word), 1);
-      if (mem.empty()) {
+      if (sources[word] == MemorySource::kNone) {
         AppendText(line, " ----");
         AppendText(characters, "  ");
         continue;
       }
-      AppendText(line, absl::StrFormat(" %04X", mem[0]));
-      AppendByte(characters, static_cast<uint8_t>(mem[0] & 0xFF));
-      AppendByte(characters, static_cast<uint8_t>(mem[0] >> 8));
+      const uint8_t attributes =
+          sources[word] == MemorySource::kMap ? kTextFaint : 0;
+      AppendText(line, " ");
+      AppendText(line, absl::StrFormat("%04X", words[word]), attributes);
+      AppendByte(characters, static_cast<uint8_t>(words[word] & 0xFF),
+                 attributes);
+      AppendByte(characters, static_cast<uint8_t>(words[word] >> 8),
+                 attributes);
     }
     AppendText(line, "  ");
     DCHECK_EQ(static_cast<int>(line.size()), kCharactersColumn);

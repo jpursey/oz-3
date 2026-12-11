@@ -120,7 +120,12 @@ void ScreenMemory::SetFrameCount(const Lock& lock, uint16_t count) {
 }
 
 void ScreenMemory::Read(int address, uint16_t* data, int size) {
+  Peek(address, data, size);
+}
+
+bool ScreenMemory::Peek(int address, uint16_t* data, int size) const {
   std::copy_n(mem_.begin() + address, size, data);
+  return true;
 }
 
 void ScreenMemory::Write(int address, const uint16_t* data, int size) {

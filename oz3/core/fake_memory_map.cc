@@ -16,8 +16,13 @@ FakeMemoryMap::FakeMemoryMap(int page_count)
     : mem_(page_count * kMemoryBankPageSize) {}
 
 void FakeMemoryMap::Read(int address, uint16_t* data, int size) {
+  Peek(address, data, size);
+}
+
+bool FakeMemoryMap::Peek(int address, uint16_t* data, int size) const {
   CHECK(address >= 0 && address + size <= static_cast<int>(mem_.size()));
   std::memcpy(data, mem_.data() + address, size * sizeof(uint16_t));
+  return true;
 }
 
 void FakeMemoryMap::Write(int address, const uint16_t* data, int size) {

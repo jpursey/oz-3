@@ -42,6 +42,7 @@ class FakeMemoryMap final : public MemoryMap {
   // MemoryMap implementation.
   void Read(int address, uint16_t* data, int size) override;
   void Write(int address, const uint16_t* data, int size) override;
+  bool Peek(int address, uint16_t* data, int size) const override;
 
  private:
   std::vector<uint16_t> mem_;

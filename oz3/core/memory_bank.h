@@ -39,6 +39,22 @@ struct MemoryMapPages {
 };
 
 //==============================================================================
+// MemorySource
+//==============================================================================
+
+// Where words peeked at in a memory bank came from (see MemoryBank::Peek).
+enum class MemorySource {
+  // Nothing: the page has no memory, or its map has nothing to show.
+  kNone,
+
+  // The bank's physical memory.
+  kPhysical,
+
+  // The memory map that owns the page.
+  kMap,
+};
+
+//==============================================================================
 // MemoryBank
 //==============================================================================
 
@@ -135,6 +151,16 @@ class MemoryBank final : public Component {
   // return no data.
   absl::Span<uint16_t> GetMem(int address, int size);
   absl::Span<const uint16_t> GetMem(int address, int size) const;
+
+  // Fills `data` with the words from `address`, which must all be in one page,
+  // from the memory map that owns the page, or else from physical memory, and
+  // returns where they came from. If that is MemorySource::kNone, `data` is
+  // unchanged.
+  //
+  // Like GetMem, this ignores the page masks, consumes no cycles, and does not
+  // affect the address bus. It also takes no lock, so it may only be called
+  // while the processor is stopped between calls to Processor::Execute.
+  MemorySource Peek(int address, absl::Span<uint16_t> data) const;
 
  private:
   //----------------------------------------------------------------------------

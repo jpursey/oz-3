@@ -574,5 +574,86 @@ TEST(MemoryBankTest, MemoryMapLeavesItsBankWithIt) {
   EXPECT_TRUE(lock->IsLocked(new_bank));
 }
 
+TEST(MemoryBankTest, PeekPhysicalMemory) {
+  MemoryBank bank(MemoryBankConfig().SetMemPages(
+      {.start_page = 2, .page_count = 2}, MemoryPageMasks::WriteOnly()));
+  InitMemory(bank.GetMem(2 * kMemoryBankPageSize, 2 * kMemoryBankPageSize));
+
+  // Physical memory shows whatever the page masks are.
+  std::vector<uint16_t> words(3, 0xFFFF);
+  EXPECT_EQ(bank.Peek(2 * kMemoryBankPageSize - 3, absl::MakeSpan(words)),
+            MemorySource::kNone);
+  EXPECT_THAT(words, Each(0xFFFF));
+  EXPECT_EQ(bank.Peek(3 * kMemoryBankPageSize + 4, absl::MakeSpan(words)),
+            MemorySource::kPhysical);
+  EXPECT_THAT(words, ElementsAre(0x1004, 0x1005, 0x1006));
+  EXPECT_EQ(bank.Peek(kMemoryBankPageSize, absl::MakeSpan(words)),
+            MemorySource::kNone);
+  EXPECT_THAT(words, ElementsAre(0x1004, 0x1005, 0x1006));
+}
+
+TEST(MemoryBankTest, PeekMappedMemory) {
+  FakeMemoryMap memory_map(2);
+  AltInitMemory(memory_map.GetMem());
+  const MemoryMapPages maps[] = {{.map = &memory_map,
+                                  .pages = {.start_page = 4, .page_count = 2},
+                                  .masks = MemoryPageMasks::WriteOnly()}};
+  MemoryBank bank(MemoryBankConfig::MaxRam(), maps);
+  InitMemory(bank.GetMem(0, kMemoryBankMaxSize));
+
+  // The map's words show at the map's own addresses, whatever its masks, and
+  // the physical memory under it doesn't show.
+  std::vector<uint16_t> words(2);
+  EXPECT_EQ(bank.Peek(5 * kMemoryBankPageSize + 6, absl::MakeSpan(words)),
+            MemorySource::kMap);
+  EXPECT_THAT(words, ElementsAre(GetAltInitWord(1, 6), GetAltInitWord(1, 7)));
+  EXPECT_EQ(bank.Peek(6 * kMemoryBankPageSize, absl::MakeSpan(words)),
+            MemorySource::kPhysical);
+  EXPECT_THAT(words, ElementsAre(GetInitWord(6, 0), GetInitWord(6, 1)));
+}
+
+TEST(MemoryBankTest, PeekMapWithNothingToShow) {
+  MemoryMap memory_map;
+  const MemoryMapPages maps[] = {
+      {.map = &memory_map, .pages = {.start_page = 4, .page_count = 1}}};
+  MemoryBank bank(MemoryBankConfig::MaxRam(), maps);
+  InitMemory(bank.GetMem(0, kMemoryBankMaxSize));
+
+  std::vector<uint16_t> words(2, 0xFFFF);
+  EXPECT_EQ(bank.Peek(4 * kMemoryBankPageSize, absl::MakeSpan(words)),
+            MemorySource::kNone);
+  EXPECT_THAT(words, Each(0xFFFF));
+}
+
+TEST(MemoryBankTest, PeekHasNoEffect) {
+  FakeMemoryMap memory_map(1);
+  AltInitMemory(memory_map.GetMem());
+  int write_count = 0;
+  memory_map.SetOnWrite([&write_count] { ++write_count; });
+  const MemoryMapPages maps[] = {
+      {.map = &memory_map, .pages = {.start_page = 4, .page_count = 1}}};
+  MemoryBank bank(MemoryBankConfig::MaxRam(), maps);
+  InitMemory(bank.GetMem(0, kMemoryBankMaxSize));
+
+  // Peeking takes no lock, so it works while the bank is locked, and leaves
+  // the address bus, the memory, and the map as they were.
+  auto lock = bank.RequestLock();
+  bank.SetAddress(*lock, 0x1234);
+  std::vector<uint16_t> words(kMemoryBankPageSize);
+  EXPECT_EQ(bank.Peek(4 * kMemoryBankPageSize, absl::MakeSpan(words)),
+            MemorySource::kMap);
+  EXPECT_EQ(bank.Peek(5 * kMemoryBankPageSize, absl::MakeSpan(words)),
+            MemorySource::kPhysical);
+  EXPECT_EQ(bank.GetAddress(*lock), 0x1234);
+  EXPECT_EQ(write_count, 0);
+  for (int i = 0; i < kMemoryBankPageSize; ++i) {
+    ASSERT_EQ(memory_map.GetMem()[i], GetAltInitWord(0, i));
+    ASSERT_EQ(bank.GetMem(4 * kMemoryBankPageSize + i, 1)[0],
+              GetInitWord(4, i));
+  }
+  lock.reset();
+  EXPECT_TRUE(bank.RequestLock()->IsLocked());
+}
+
 }  // namespace
 }  // namespace oz3
