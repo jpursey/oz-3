@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -168,6 +169,13 @@ absl::StatusOr<DebugLocation> DebuggerViews::GetSelectedCode() const {
         "The debugger is closed: debug opens it.");
   }
   return code_view_.GetSelectedLocation();
+}
+
+std::optional<int> DebuggerViews::GetSelectedCodeModule() const {
+  if (!open_) {
+    return std::nullopt;
+  }
+  return code_view_.GetSelectedModule();
 }
 
 absl::StatusOr<std::string> DebuggerViews::RunDebug(const CommandArgs&) {

@@ -758,6 +758,28 @@ TEST_F(CodeViewTest, KeysDoNothingWithNothingShown) {
             "The code view shows no code.");
 }
 
+TEST_F(CodeViewTest, SelectedModule) {
+  Start();
+  EXPECT_EQ(view_->GetSelectedModule(), std::nullopt);
+
+  // In source, and in disassembly.
+  RunTo("[MAIN]");
+  EXPECT_EQ(view_->GetSelectedModule(), 1);
+  Type({kKeyTab});
+  EXPECT_THAT(GetText(), Contains("   MAIN:"));
+  EXPECT_EQ(view_->GetSelectedModule(), 1);
+
+  // No module holds the address.
+  view_->ShowAddress({.bank = 3, .address = 0});
+  EXPECT_EQ(view_->GetSelectedModule(), std::nullopt);
+
+  // The source's module is gone, before the view reads the modules.
+  view_->ShowAddress(GetAddress("[MAIN]"));
+  EXPECT_EQ(view_->GetSelectedModule(), 1);
+  debugger_.RemoveModule(1);
+  EXPECT_EQ(view_->GetSelectedModule(), std::nullopt);
+}
+
 TEST_F(CodeViewTest, KeysMoveThroughSource) {
   Start();
   RunTo("[MAIN]");
