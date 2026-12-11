@@ -28,9 +28,6 @@ namespace oz3 {
 
 namespace {
 
-// What the view says with nothing to show.
-constexpr std::string_view kNothingText = "The Ozzy isn't stopped.";
-
 // The cells of an address, and the space after it.
 constexpr int kAddressCells = 5;
 
@@ -750,7 +747,7 @@ void CodeView::LayOutText(TextContent& content) const {
   }
   switch (content_) {
     case Content::kNothing:
-      WriteText(content, {}, kNothingText);
+      WriteText(content, {}, DebugTarget::kNotStoppedText);
       SetTextAttributes(content, 0, kTextFaint);
       return;
     case Content::kNoSource:

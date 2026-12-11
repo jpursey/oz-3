@@ -692,7 +692,8 @@ TEST_F(OzzyHostDebuggerTest, SourceFilesReadAgainForANewMapAndAtPowerOn) {
   std::vector<gb::ParseError> errors;
   std::unique_ptr<AsmProgram> os = AssembleProgram(
       GetDefaultSyntax(), "temp:/main.oza", std::string(kOsSource), &errors);
-  ASSERT_NE(os, nullptr);
+  ASSERT_NE(os, nullptr) << (errors.empty() ? ""
+                                            : errors.front().FormatMessage());
   WriteMap(kOsMapPath, os->GetMap());
   std::unique_ptr<OzzyHost> host = CreateHost();
   ASSERT_NE(host, nullptr);

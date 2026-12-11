@@ -440,8 +440,7 @@ TEST_F(ModulesViewTest, OffListsNoneThroughARestart) {
   target_.SetOff();
   view_.Update();
   debugger_.Detach();
-  debugger_.Attach(processor_,
-                   {{.cores = kAllCores, .syntax = &GetDefaultSyntax()}});
+  AttachDebugger();
   AddData();
   ASSERT_TRUE(debugger_.AddModule(kCopyId, module_).ok());
   target_.SetRunning();

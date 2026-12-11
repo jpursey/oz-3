@@ -510,25 +510,15 @@ std::optional<DebugAddress> Debugger::FindStatementStart(
 
 absl::Span<const ProgramMap::Label> Debugger::FindLabels(
     DebugAddress address) const {
-  // A label at a segment's end, past its last word, is at no word.
-  const std::optional<DebugAddressInfo> info = FindAddress(address);
-  if (!info.has_value() || info->label == nullptr ||
-      info->label->offset != info->offset) {
+  const SegmentEntry* const entry = FindSegment(address);
+  if (entry == nullptr) {
     return {};
   }
-
-  // The info's label is the first by name at its offset, and the map's labels
-  // are in order, so the others at the word follow it.
-  const absl::Span<const ProgramMap::Label> labels =
-      modules_.find(info->module)->second.map->GetLabels();
-  const int first = static_cast<int>(info->label - labels.data());
-  const int count = static_cast<int>(labels.size());
-  int end = first + 1;
-  while (end < count && labels[end].segment == info->segment &&
-         labels[end].offset == info->offset) {
-    ++end;
+  const ProgramMap* const map = modules_.find(entry->module)->second.map.get();
+  if (map == nullptr) {
+    return {};
   }
-  return labels.subspan(first, end - first);
+  return map->FindLabels(entry->segment, address.address - entry->begin);
 }
 
 DebugFileCode Debugger::GetLineRanges(int module, int file) const {

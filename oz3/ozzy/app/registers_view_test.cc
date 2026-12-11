@@ -29,7 +29,6 @@
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/debug_target.h"
 #include "oz3/ozzy/app/debug_view_testing.h"
-#include "oz3/ozzy/machine/boot_rom.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"

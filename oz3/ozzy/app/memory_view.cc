@@ -77,7 +77,7 @@ constexpr int kUnlaidRows = 16;
 // Returns the line the view shows with nothing read at a stop.
 std::vector<TextCell> MakeNotStoppedLine() {
   std::vector<TextCell> line;
-  AppendText(line, "The Ozzy isn't stopped.");
+  AppendText(line, DebugTarget::kNotStoppedText);
   return line;
 }
 

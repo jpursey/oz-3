@@ -28,9 +28,6 @@
 
 namespace oz3 {
 
-// What the code and memory views say while the Ozzy isn't stopped.
-inline constexpr std::string_view kNotStoppedText = "The Ozzy isn't stopped.";
-
 // Tests of the debugger's views of a DebugTarget, for an Ozzy whose debugger
 // has the modules the test adds.
 class DebugViewTest : public ::testing::Test {
@@ -41,9 +38,14 @@ class DebugViewTest : public ::testing::Test {
     ozzy_ = CreateTestOzzy(settings);
     ASSERT_NE(ozzy_, nullptr);
     processor_ = ozzy_->GetProcessor();
+    AttachDebugger();
+    loader_ = std::make_unique<ProgramLoader>(processor_);
+  }
+
+  // Attaches the debugger to the Ozzy, every core with the default syntax.
+  void AttachDebugger() {
     debugger_.Attach(processor_,
                      {{.cores = kAllCores, .syntax = &GetDefaultSyntax()}});
-    loader_ = std::make_unique<ProgramLoader>(processor_);
   }
 
   // Loads `program`, and adds it to the debugger as module `id`, named `name`,

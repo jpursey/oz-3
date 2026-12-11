@@ -26,7 +26,6 @@
 #include "gtest/gtest.h"
 #include "oz3/asm/program_assembler.h"
 #include "oz3/core/core_types.h"
-#include "oz3/core/cpu_core.h"
 #include "oz3/core/processor.h"
 #include "oz3/debugger/debug_files.h"
 #include "oz3/debugger/debug_location.h"
@@ -211,13 +210,15 @@ class CodeViewTest : public DebugViewTest {
 
 TEST_F(CodeViewTest, NothingToShowBeforeAStop) {
   Start();
-  EXPECT_THAT(GetText(), ElementsAre(kNotStoppedText, "", "", "", "", "", ""));
+  EXPECT_THAT(GetText(), ElementsAre(DebugTarget::kNotStoppedText, "", "", "",
+                                     "", "", ""));
   EXPECT_EQ(GetAttributes()[0], kTextFaint);
 
   // The next instruction needs a stop.
   ShowRunning();
   view_->ShowNextInstruction();
-  EXPECT_THAT(GetText(), ElementsAre(kNotStoppedText, "", "", "", "", "", ""));
+  EXPECT_THAT(GetText(), ElementsAre(DebugTarget::kNotStoppedText, "", "", "",
+                                     "", "", ""));
 }
 
 TEST_F(CodeViewTest, SourceAtAStop) {
@@ -377,7 +378,8 @@ TEST_F(CodeViewTest, SourceWhileTheOzzyRuns) {
 
   // Off, nothing of the Ozzy stays, though its module is still there.
   ShowOff();
-  EXPECT_THAT(GetText(), ElementsAre(kNotStoppedText, "", "", "", "", "", ""));
+  EXPECT_THAT(GetText(), ElementsAre(DebugTarget::kNotStoppedText, "", "", "",
+                                     "", "", ""));
 }
 
 TEST_F(CodeViewTest, SourceBeforeAStop) {
@@ -397,7 +399,8 @@ TEST_F(CodeViewTest, RestartDropsTheOldOzzy) {
   GetText();
   ShowOff();
   ShowRunning();
-  EXPECT_THAT(GetText(), ElementsAre(kNotStoppedText, "", "", "", "", "", ""));
+  EXPECT_THAT(GetText(), ElementsAre(DebugTarget::kNotStoppedText, "", "", "",
+                                     "", "", ""));
 }
 
 TEST_F(CodeViewTest, DisassemblyWhileTheOzzyRuns) {
@@ -418,7 +421,8 @@ TEST_F(CodeViewTest, DisassemblyWhileTheOzzyRuns) {
   EXPECT_EQ(GetText(), stopped);
   EXPECT_EQ(GetAttributes()[3], kTextInverse);
   ShowOff();
-  EXPECT_THAT(GetText(), ElementsAre(kNotStoppedText, "", "", "", "", "", ""));
+  EXPECT_THAT(GetText(), ElementsAre(DebugTarget::kNotStoppedText, "", "", "",
+                                     "", "", ""));
 }
 
 TEST_F(CodeViewTest, NoDisassemblyBeforeAStop) {
@@ -435,7 +439,8 @@ TEST_F(CodeViewTest, RestartDropsTheDisassembly) {
   GetText();
   ShowOff();
   ShowRunning();
-  EXPECT_THAT(GetText(), ElementsAre(kNotStoppedText, "", "", "", "", "", ""));
+  EXPECT_THAT(GetText(), ElementsAre(DebugTarget::kNotStoppedText, "", "", "",
+                                     "", "", ""));
 }
 
 TEST_F(CodeViewTest, ModuleWithANewMapOrGone) {
@@ -539,7 +544,8 @@ TEST_F(CodeViewTest, NoSourceWhileTheOzzyRuns) {
   view_->ShowAddress({.bank = 0, .address = 0x2000});
   EXPECT_THAT(GetText(), Contains("No source at 0:2000."));
   ShowOff();
-  EXPECT_THAT(GetText(), ElementsAre(kNotStoppedText, "", "", "", "", "", ""));
+  EXPECT_THAT(GetText(), ElementsAre(DebugTarget::kNotStoppedText, "", "", "",
+                                     "", "", ""));
 }
 
 TEST_F(CodeViewTest, SourceReadAgainWhenTheModulesChange) {

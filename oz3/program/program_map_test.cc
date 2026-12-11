@@ -367,6 +367,22 @@ TEST(ProgramMapTest, FindLabel) {
   EXPECT_EQ(map.FindLabel(0, -1), nullptr);
 }
 
+TEST(ProgramMapTest, FindLabels) {
+  const ProgramMap map = MakeMap();
+
+  // Every label at the offset, by name, and none between labels, in another
+  // segment, or past the last.
+  EXPECT_THAT(map.FindLabels(0, 0),
+              ElementsAre(Field(&Label::name, "START"),
+                          Field(&Label::name, "START@LOOP")));
+  EXPECT_THAT(map.FindLabels(0, 2),
+              ElementsAre(Field(&Label::name, "START@NEXT")));
+  EXPECT_THAT(map.FindLabels(1, 4), ElementsAre(Field(&Label::name, "TABLE")));
+  EXPECT_THAT(map.FindLabels(0, 1), IsEmpty());
+  EXPECT_THAT(map.FindLabels(1, 0), IsEmpty());
+  EXPECT_THAT(map.FindLabels(0, 10), IsEmpty());
+}
+
 TEST(ProgramMapTest, FindLabelInSegment) {
   const ProgramMap map = MakeMap();
 

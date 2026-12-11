@@ -109,6 +109,7 @@ std::string_view GetTextCells(std::string_view text, int cells) {
 
 std::string ExpandTabs(std::string_view text, int tab_cells) {
   std::string expanded;
+  expanded.reserve(text.size());
   int cells = 0;
   bool first = true;
   for (const std::string_view part : absl::StrSplit(text, '\t')) {

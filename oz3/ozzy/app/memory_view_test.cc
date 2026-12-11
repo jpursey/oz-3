@@ -26,7 +26,6 @@
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/debug_target.h"
 #include "oz3/ozzy/app/debug_view_testing.h"
-#include "oz3/ozzy/machine/boot_rom.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
@@ -163,7 +162,7 @@ TEST_F(MemoryViewTest, OffSaysItIsntStopped) {
   // Off, it says the Ozzy isn't stopped, faint, and its keys do nothing.
   MemoryView view(&target_);
   view.Update();
-  EXPECT_THAT(GetText(view, 2), ElementsAre(kNotStoppedText, ""));
+  EXPECT_THAT(GetText(view, 2), ElementsAre(DebugTarget::kNotStoppedText, ""));
   EXPECT_THAT(GetAttributes(view, {.columns = 23, .rows = 1}),
               Each(kTextFaint));
   EXPECT_FALSE(view.HandleKey(kKeyDown));
@@ -173,7 +172,7 @@ TEST_F(MemoryViewTest, OffSaysItIsntStopped) {
 TEST_F(MemoryViewTest, RunningBeforeAStopSaysItIsntStopped) {
   MemoryView view(&target_);
   ShowRunning(view);
-  EXPECT_THAT(GetText(view, 1), ElementsAre(kNotStoppedText));
+  EXPECT_THAT(GetText(view, 1), ElementsAre(DebugTarget::kNotStoppedText));
   EXPECT_THAT(GetAttributes(view, {.columns = 23, .rows = 1}),
               Each(kTextFaint));
   EXPECT_FALSE(view.HandleKey(kKeyDown));
@@ -186,7 +185,7 @@ TEST_F(MemoryViewTest, OffAfterAStopDropsItAndStartsAgain) {
   view.MoveTo({.bank = 1, .address = 0x2000});
   ShowEndStop(view);
   ShowOff(view);
-  EXPECT_THAT(GetText(view, 1), ElementsAre(kNotStoppedText));
+  EXPECT_THAT(GetText(view, 1), ElementsAre(DebugTarget::kNotStoppedText));
   EXPECT_EQ(GetAddressText(view), "0:0000");
 
   // Home goes back to the start too.
@@ -240,7 +239,7 @@ TEST_F(MemoryViewTest, RestartDropsTheOldOzzy) {
   view.MoveTo({.bank = 1, .address = 0x2000});
   ShowOff(view);
   ShowRunning(view);
-  EXPECT_THAT(GetText(view, 1), ElementsAre(kNotStoppedText));
+  EXPECT_THAT(GetText(view, 1), ElementsAre(DebugTarget::kNotStoppedText));
   EXPECT_EQ(GetAddressText(view), "0:0000");
 }
 

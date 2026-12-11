@@ -285,9 +285,9 @@ class Debugger final : public TrapHandler {
   // statement's own address, even where it continues the one before it.
   std::optional<DebugAddress> FindStatementStart(DebugAddress address) const;
 
-  // Returns the labels at the word at `address`, in their map's order (a label
-  // before the local labels in its scope), or none if no module's map has one
-  // there. The span is valid until its module is replaced or removed.
+  // Returns the labels at the word at `address`, by name (a label before the
+  // local labels in its scope), or none if no module's map has one there. The
+  // span is valid until its module is replaced or removed.
   absl::Span<const ProgramMap::Label> FindLabels(DebugAddress address) const;
 
   // Returns the code each line of source file `file` of module `module`'s map
