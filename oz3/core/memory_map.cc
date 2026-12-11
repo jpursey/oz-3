@@ -27,4 +27,8 @@ void MemoryMap::Read(int address, uint16_t* data, int size) {
 
 void MemoryMap::Write(int address, const uint16_t* data, int size) {}
 
+bool MemoryMap::Peek(int address, uint16_t* data, int size) const {
+  return false;
+}
+
 }  // namespace oz3

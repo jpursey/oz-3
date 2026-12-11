@@ -286,6 +286,26 @@ TEST_F(ScreenTest, IsBlankAtPowerOn) {
               ElementsAre(80, 24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
 }
 
+TEST_F(ScreenTest, PeekShowsWhatAProgramReads) {
+  ASSERT_TRUE(InitScreen());
+  WriteScreen(0, {0x0148, 0x0169});
+  WriteScreen(ScreenMemory::kScrollColumnAddress, {3, 4});
+  WriteScreen(ScreenMemory::kCharacterWindowAddress,
+              {kScreenCharacterWindowOpen});
+  const std::vector<uint16_t> read = ReadScreen(0, kMemoryBankPageSize);
+
+  // The bank peeks at the screen's page without a lock, so it works while the
+  // bank is locked, and the page reads the same after.
+  std::unique_ptr<Lock> lock = LockBank();
+  std::vector<uint16_t> peeked(kMemoryBankPageSize);
+  EXPECT_EQ(
+      GetProcessor().GetMemory(bank_)->Peek(start_, absl::MakeSpan(peeked)),
+      MemorySource::kMap);
+  lock.reset();
+  EXPECT_EQ(peeked, read);
+  EXPECT_EQ(ReadScreen(0, kMemoryBankPageSize), read);
+}
+
 TEST_F(ScreenTest, CellsWrittenByAProgramAppearAtTheNextRefresh) {
   // Refresh 1 is at cycle 125.
   ASSERT_TRUE(InitScreen({.page = kPage, .refresh_hz = 8}));

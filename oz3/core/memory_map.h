@@ -30,6 +30,9 @@ namespace oz3 {
 // owner does with the map's storage must take the lock too. A derived map
 // enforces this by taking a Lock reference in its accessors, and verifying it
 // with IsLocked, as Lockable describes.
+//
+// A map whose words a host's debugger should see overrides Peek as well as
+// Read.
 class MemoryMap {
  public:
   //----------------------------------------------------------------------------
@@ -67,12 +70,20 @@ class MemoryMap {
   // pages.
   virtual void Write(int address, const uint16_t* data, int size);
 
+  // Reads `size` words into `data` from the map's own `address`, as Read does,
+  // but with no effect on the map or its owner, and returns true. This is
+  // called by the bank without a lock, only while the processor is stopped
+  // between calls to Processor::Execute, and never reads past the end of the
+  // map's pages. By default, the map has nothing to show, and this returns
+  // false.
+  virtual bool Peek(int address, uint16_t* data, int size) const;
+
  private:
   //----------------------------------------------------------------------------
   // Implementation
   //----------------------------------------------------------------------------
 
-  // The bank attaches itself to the map, and calls Read and Write.
+  // The bank attaches itself to the map, and calls Read, Write, and Peek.
   friend class MemoryBank;
 
   // The bank this map is in, or null if it is not in one.

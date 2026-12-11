@@ -63,6 +63,26 @@ absl::Span<const uint16_t> MemoryBank::GetMem(int address, int size) const {
   return absl::MakeSpan(mem_.data() + (address - mem_range_.start), size);
 }
 
+MemorySource MemoryBank::Peek(int address, absl::Span<uint16_t> data) const {
+  const int size = static_cast<int>(data.size());
+  const int page = address / kMemoryBankPageSize;
+  DCHECK(address >= 0 && size > 0 &&
+         (address + size - 1) / kMemoryBankPageSize == page &&
+         page < kMemoryBankPageCount);
+  const PageMap& page_map = page_maps_[page];
+  if (page_map.map != nullptr) {
+    const bool shown =
+        page_map.map->Peek(address - page_map.start, data.data(), size);
+    return shown ? MemorySource::kMap : MemorySource::kNone;
+  }
+  const absl::Span<const uint16_t> mem = GetMem(address, size);
+  if (mem.empty()) {
+    return MemorySource::kNone;
+  }
+  std::copy(mem.begin(), mem.end(), data.begin());
+  return MemorySource::kPhysical;
+}
+
 void MemoryBank::ReadWrap(uint16_t* data, int size) {
   uint16_t new_address = address_ + size;
   if (new_address > address_ || new_address == 0) {

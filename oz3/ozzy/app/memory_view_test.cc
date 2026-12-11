@@ -18,6 +18,7 @@
 #include "gtest/gtest.h"
 #include "oz3/asm/program_assembler.h"
 #include "oz3/core/core_types.h"
+#include "oz3/core/lockable.h"
 #include "oz3/core/memory_bank.h"
 #include "oz3/core/processor.h"
 #include "oz3/debugger/debug_location.h"
@@ -59,13 +60,13 @@ constexpr std::string_view kDataProgram = R"---(
 // The words kDataProgram writes, which fill its segment's first 12 words.
 constexpr int kDataWords = 12;
 
-// Tests of the memory view, of an Ozzy whose bank 0 has no memory in its first
+// Tests of the memory view, of an Ozzy whose bank 1 has no memory in its last
 // page, and whose debugger has a module, "TEST", for kDataProgram.
 class MemoryViewTest : public DebugViewTest {
  protected:
   void SetUp() override {
     OzzySettings settings;
-    settings.banks = {0x7FFE, 0xFFFF};
+    settings.banks = {0x7FFE, 0x7FFF};
     ASSERT_NO_FATAL_FAILURE(CreateOzzy(settings));
     start_ = AddModule(1, "TEST", kDataProgram);
     ASSERT_FALSE(HasFailure());
@@ -367,15 +368,65 @@ TEST_F(MemoryViewTest, LabelsCutOffAtTheLastRow) {
 }
 
 TEST_F(MemoryViewTest, WordsWithNoMemory) {
-  // Bank 0 has no memory in its last page.
+  // Bank 1 has no memory in its last page, and the bank wraps to its first.
   const uint16_t words[] = {0x4241, 0x4443, 0x4645, 0x4847};
-  absl::c_copy(words, GetMem(0, 0xEFFC, 4).begin());
+  absl::c_copy(words, GetMem(1, 0xEFFC, 4).begin());
+  absl::c_copy(words, GetMem(1, 0x0000, 4).begin());
+  MemoryView view(&target_);
+  ShowStopped(view);
+  view.MoveTo({.bank = 1, .address = 0xEFFC});
+  EXPECT_THAT(GetText(view, 1),
+              ElementsAre("1:EFFC  4241 4443 4645 4847 ---- ---- ---- ----  "
+                          "ABCDEFGH"));
+  view.MoveTo({.bank = 1, .address = 0xFFFC});
+  view.Update();
+  EXPECT_THAT(GetText(view, 1),
+              ElementsAre("1:FFFC  ---- ---- ---- ---- 4241 4443 4645 4847  "
+                          "        ABCDEFGH"));
+}
+
+TEST_F(MemoryViewTest, ScreenPageWordsAreFaint) {
+  // Bank 0's last page is the screen's, whose first cells the test writes as
+  // a program does, and the words before it are memory.
+  const uint16_t memory[] = {0x3231, 0x3433, 0x3635, 0x3837};
+  absl::c_copy(memory, GetMem(0, 0xEFFC, 4).begin());
+  MemoryBank* const bank = processor_->GetMemory(0);
+  {
+    const std::unique_ptr<Lock> lock = bank->RequestLock();
+    ASSERT_TRUE(lock->IsLocked());
+    const uint16_t cells[] = {0x4241, 0x4443, 0x4645, 0x4847};
+    bank->SetAddress(*lock, 0xF000);
+    bank->WriteWords(*lock, cells);
+  }
   MemoryView view(&target_);
   ShowStopped(view);
   view.MoveTo({.bank = 0, .address = 0xEFFC});
+  const TextContent& content = view.GetText({.columns = 80, .rows = 1});
+  EXPECT_THAT(GetTrimmedRows(content),
+              ElementsAre("0:EFFC  3231 3433 3635 3837 4241 4443 4645 4847  "
+                          "12345678ABCDEFGH"));
+
+  // The screen's words are faint, their digits and their characters.
+  const std::vector<uint8_t> attributes = GetRowAttributes(content, 0);
+  for (int word = 0; word < MemoryView::kRowWords; ++word) {
+    const uint8_t expected = word < 4 ? 0 : kTextFaint;
+    EXPECT_THAT(absl::MakeConstSpan(attributes).subspan(8 + word * 5, 4),
+                Each(expected))
+        << "Word " << word;
+    EXPECT_THAT(absl::MakeConstSpan(attributes).subspan(49 + word * 2, 2),
+                Each(expected))
+        << "Word " << word;
+  }
+}
+
+TEST_F(MemoryViewTest, ScreenPageShowsItsControlWords) {
+  // The screen's columns and rows, near the end of its page.
+  MemoryView view(&target_);
+  ShowStopped(view);
+  view.MoveTo({.bank = 0, .address = 0xFFEC});
   EXPECT_THAT(GetText(view, 1),
-              ElementsAre("0:EFFC  4241 4443 4645 4847 ---- ---- ---- ----  "
-                          "ABCDEFGH"));
+              ElementsAre("0:FFEC  0000 0000 0000 0000 0050 0018 0000 0000  "
+                          "........P......."));
 }
 
 TEST_F(MemoryViewTest, KeysScroll) {
