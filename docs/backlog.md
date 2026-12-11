@@ -86,25 +86,6 @@ back to taps elsewhere. Give it back when the console is destroyed (`CSI < u`).
 It adds no dependencies, only escape sequences, but needs trying in those
 terminals by hand.
 
-## Prompt editing
-
-- **Layers:** ozzy, manual
-- **Size:** small
-- **Feature workflow:** no
-- **Depends on:** nothing
-- **Background:** [panel.md](worklog/panel.md);
-  `oz3/ozzy/app/prompt_view.h`, `oz3/ozzy/ui/command_registry.h`
-
-The panel's prompt only adds characters to the end of its line, takes the last
-one off with Backspace, and clears it with Escape. Make it edit as a shell's
-does: Left, Right, Home, and End move the cursor within the line, a character
-is typed at the cursor, and Backspace and Delete take one off either side of
-it. Up and Down go back and forth through the lines entered before. Tab
-completes the word at the cursor: a command's name, from the registry, and
-what else it completes (a drive, or an image's path) is decided then. A line
-wider than the view shows the part around the cursor. The manual's panel
-section says so.
-
 ## Window app
 
 - **Layers:** ozzy, apps, manual
