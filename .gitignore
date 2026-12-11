@@ -8,6 +8,8 @@ out/
 
 # Output directories
 /bin/
+/configs/disks/
+/configs/files/
 
 # The active build's compile commands, which CMake Tools copies here for clangd
 /compile_commands.json
