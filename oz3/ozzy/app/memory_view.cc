@@ -19,6 +19,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/types/span.h"
 #include "oz3/core/core_types.h"
+#include "oz3/core/cpu_core.h"
 #include "oz3/core/memory_bank.h"
 #include "oz3/debugger/debug_text.h"
 #include "oz3/debugger/debugger.h"
@@ -101,6 +102,75 @@ uint16_t GetPreviousPageBoundary(uint16_t address) {
 // case (as Caps Lock types it), with no modifier, Shift included.
 bool IsLabelsKey(uint16_t key) { return key == 'L' || key == 'l'; }
 
+// The keys that go to where the current core's registers point, each to a
+// bank in its MB register.
+enum class RegisterKey {
+  kNone,
+  kCode,   // C: the CODE bank, at BC.
+  kData,   // D: the DATA bank, at BD.
+  kExtra,  // E: the EXTRA bank, at BE.
+  kStack,  // S: the STACK bank, at SP's row.
+  kFrame,  // F: the STACK bank, at FP's row.
+};
+
+// Returns the register key `key` is, a letter in either case with no modifier,
+// Shift included, as for IsLabelsKey, or kNone.
+RegisterKey GetRegisterKey(uint16_t key) {
+  switch (key) {
+    case 'C':
+    case 'c':
+      return RegisterKey::kCode;
+    case 'D':
+    case 'd':
+      return RegisterKey::kData;
+    case 'E':
+    case 'e':
+      return RegisterKey::kExtra;
+    case 'S':
+    case 's':
+      return RegisterKey::kStack;
+    case 'F':
+    case 'f':
+      return RegisterKey::kFrame;
+    default:
+      return RegisterKey::kNone;
+  }
+}
+
+// Returns the address of the row holding `offset` from `bs`, a stack offset,
+// wrapping in the bank.
+uint16_t GetStackRow(uint16_t bs, uint16_t offset) {
+  const uint16_t address = static_cast<uint16_t>(bs + offset);
+  return static_cast<uint16_t>(address - address % MemoryView::kRowWords);
+}
+
+// Returns where `key`, which isn't kNone, goes on `core`, which must be between
+// instructions.
+DebugAddress GetRegisterAddress(const CpuCore& core, RegisterKey key) {
+  CpuCore::Registers registers;
+  core.GetRegisters(registers);
+  const CpuCore::Banks banks = CpuCore::Banks::FromWord(registers[CpuCore::MB]);
+  switch (key) {
+    case RegisterKey::kCode:
+      return {.bank = banks.code, .address = registers[CpuCore::BC]};
+    case RegisterKey::kData:
+      return {.bank = banks.data, .address = registers[CpuCore::BD]};
+    case RegisterKey::kExtra:
+      return {.bank = banks.extra, .address = registers[CpuCore::BE]};
+    case RegisterKey::kStack:
+      return {.bank = banks.stack,
+              .address =
+                  GetStackRow(registers[CpuCore::BS], registers[CpuCore::SP])};
+    case RegisterKey::kFrame:
+      return {.bank = banks.stack,
+              .address =
+                  GetStackRow(registers[CpuCore::BS], registers[CpuCore::FP])};
+    case RegisterKey::kNone:
+      break;
+  }
+  return {};
+}
+
 }  // namespace
 
 MemoryView::MemoryView(const DebugTarget* target)
@@ -180,6 +250,17 @@ bool MemoryView::HandleKey(uint16_t key) {
   if (IsLabelsKey(key)) {
     show_labels_ = !show_labels_;
     Changed();
+    return true;
+  }
+  const RegisterKey register_key = GetRegisterKey(key);
+  if (register_key != RegisterKey::kNone) {
+    // A core that isn't between instructions has registers partway through a
+    // change, so there is nowhere to go.
+    const CpuCore* const core =
+        target_->GetProcessor()->GetCore(target_->GetCore());
+    if (IsBetweenInstructions(*core)) {
+      SetAddress(GetRegisterAddress(*core, register_key));
+    }
     return true;
   }
 

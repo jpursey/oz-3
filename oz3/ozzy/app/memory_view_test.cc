@@ -18,6 +18,8 @@
 #include "gtest/gtest.h"
 #include "oz3/asm/program_assembler.h"
 #include "oz3/core/core_types.h"
+#include "oz3/core/cpu_core.h"
+#include "oz3/core/lockable.h"
 #include "oz3/core/memory_bank.h"
 #include "oz3/core/processor.h"
 #include "oz3/debugger/debug_location.h"
@@ -59,12 +61,14 @@ constexpr std::string_view kDataProgram = R"---(
 // The words kDataProgram writes, which fill its segment's first 12 words.
 constexpr int kDataWords = 12;
 
-// Tests of the memory view, of an Ozzy whose bank 0 has no memory in its first
-// page, and whose debugger has a module, "TEST", for kDataProgram.
+// Tests of the memory view, of an Ozzy with two cores, whose bank 0 has no
+// memory in its first page, and whose debugger has a module, "TEST", for
+// kDataProgram.
 class MemoryViewTest : public ::testing::Test {
  protected:
   void SetUp() override {
     OzzySettings settings;
+    settings.cores = 2;
     settings.banks = {0x7FFE, 0xFFFF};
     ozzy_ = CreateTestOzzy(settings);
     ASSERT_NE(ozzy_, nullptr);
@@ -104,10 +108,32 @@ class MemoryViewTest : public ::testing::Test {
     return {.bank = segment.bank, .address = segment.address};
   }
 
-  // Sets the target stopped, as the processor is, and updates `view`.
-  void ShowStopped(MemoryView& view) {
-    target_.SetStopped(&debugger_, processor_, 0);
+  // Sets the target stopped, as the processor is, with `core` the current
+  // core, and updates `view`.
+  void ShowStopped(MemoryView& view, int core = 0) {
+    target_.SetStopped(&debugger_, processor_, core);
     view.Update();
+  }
+
+  // Resets core `core` before an instruction, with `mb`, `bc`, `bd`, `be`,
+  // and `bs`, and then sets its SP and FP to `sp` and `fp`.
+  void SetCoreRegisters(int core, uint16_t mb, uint16_t bc, uint16_t bd,
+                        uint16_t be, uint16_t bs, uint16_t sp, uint16_t fp) {
+    CpuCore* const cpu_core = processor_->GetCore(core);
+    const std::unique_ptr<Lock> lock = cpu_core->RequestLock();
+    ASSERT_TRUE(lock->IsLocked());
+    cpu_core->Reset(*lock, {.mb = mb, .bc = bc, .bs = bs, .bd = bd, .be = be});
+    cpu_core->SetWordRegister(*lock, CpuCore::SP, sp);
+    cpu_core->SetWordRegister(*lock, CpuCore::FP, fp);
+  }
+
+  // Sets core 0's registers to point into banks 1 to 4, a different one for
+  // each of MB's banks: CODE 1:1234, DATA 3:2345, EXTRA 4:3456, and STACK 2,
+  // from 4000, with SP 13 and FP F.
+  void SetCore0Registers() {
+    const CpuCore::Banks banks = {.code = 1, .stack = 2, .data = 3, .extra = 4};
+    SetCoreRegisters(0, banks.ToWord(), 0x1234, 0x2345, 0x3456, 0x4000, 0x13,
+                     0xF);
   }
 
   // Sets the target running, as it powers on, and updates `view`.
@@ -814,6 +840,146 @@ TEST_F(MemoryViewTest, LaidOutAtNoRowsReadsNothingMore) {
   view.GetText({.columns = 80, .rows = 0});
   view.Update();
   EXPECT_FALSE(in_set.Changed());
+}
+
+TEST_F(MemoryViewTest, RegisterKeysGoWhereTheCoresRegistersPoint) {
+  SetCore0Registers();
+  MemoryView view(&target_);
+  ShowStopped(view);
+
+  // C, D, and E go to their registers' addresses; S and F to the row of the
+  // stack's address, BS + SP or BS + FP, in the STACK bank.
+  EXPECT_TRUE(view.HandleKey('C'));
+  EXPECT_EQ(GetAddressText(view), "1:1234");
+  EXPECT_TRUE(view.HandleKey('D'));
+  EXPECT_EQ(GetAddressText(view), "3:2345");
+  EXPECT_TRUE(view.HandleKey('E'));
+  EXPECT_EQ(GetAddressText(view), "4:3456");
+  EXPECT_TRUE(view.HandleKey('S'));
+  EXPECT_EQ(GetAddressText(view), "2:4010");
+  EXPECT_TRUE(view.HandleKey('F'));
+  EXPECT_EQ(GetAddressText(view), "2:4008");
+
+  // Each in either case.
+  EXPECT_TRUE(view.HandleKey('c'));
+  EXPECT_EQ(GetAddressText(view), "1:1234");
+  EXPECT_TRUE(view.HandleKey('d'));
+  EXPECT_EQ(GetAddressText(view), "3:2345");
+  EXPECT_TRUE(view.HandleKey('e'));
+  EXPECT_EQ(GetAddressText(view), "4:3456");
+  EXPECT_TRUE(view.HandleKey('s'));
+  EXPECT_EQ(GetAddressText(view), "2:4010");
+  EXPECT_TRUE(view.HandleKey('f'));
+  EXPECT_EQ(GetAddressText(view), "2:4008");
+}
+
+TEST_F(MemoryViewTest, RegisterKeysShowTheMemoryThere) {
+  SetCore0Registers();
+  GetMem(1, 0x1234, 1)[0] = 0xABCD;
+  MemoryView view(&target_);
+  ShowStopped(view);
+  ASSERT_TRUE(view.HandleKey('C'));
+  view.Update();
+  EXPECT_THAT(GetText(view, 1)[0], StartsWith("1:1234  ABCD 0000"));
+}
+
+TEST_F(MemoryViewTest, StackKeysRoundDownToARowAndWrapInTheBank) {
+  MemoryView view(&target_);
+
+  // On a row, it is that row.
+  SetCoreRegisters(0, 0, 0, 0, 0, /*bs=*/0x4000, /*sp=*/0x10, /*fp=*/0x8);
+  ShowStopped(view);
+  ASSERT_TRUE(view.HandleKey('S'));
+  EXPECT_EQ(GetAddressText(view), "0:4010");
+  ASSERT_TRUE(view.HandleKey('F'));
+  EXPECT_EQ(GetAddressText(view), "0:4008");
+
+  // BS + SP and BS + FP wrap around the bank's end.
+  SetCoreRegisters(0, 0, 0, 0, 0, /*bs=*/0xFFF8, /*sp=*/0xB, /*fp=*/0x7);
+  ShowStopped(view);
+  ASSERT_TRUE(view.HandleKey('S'));
+  EXPECT_EQ(GetAddressText(view), "0:0000");
+  ASSERT_TRUE(view.HandleKey('F'));
+  EXPECT_EQ(GetAddressText(view), "0:FFF8");
+}
+
+TEST_F(MemoryViewTest, RegisterKeysGoByTheCurrentCore) {
+  SetCore0Registers();
+  const CpuCore::Banks banks = {.code = 5, .stack = 6, .data = 7, .extra = 8};
+  SetCoreRegisters(1, banks.ToWord(), 0x1111, 0x2222, 0x3333, 0x4440, 0x8, 0x0);
+  MemoryView view(&target_);
+  ShowStopped(view, 1);
+  ASSERT_TRUE(view.HandleKey('C'));
+  EXPECT_EQ(GetAddressText(view), "5:1111");
+  ASSERT_TRUE(view.HandleKey('S'));
+  EXPECT_EQ(GetAddressText(view), "6:4448");
+
+  // Core 0, once `core` makes it current.
+  target_.SetCore(0);
+  ASSERT_TRUE(view.HandleKey('C'));
+  EXPECT_EQ(GetAddressText(view), "1:1234");
+}
+
+TEST_F(MemoryViewTest, RegisterKeysTakeNoOtherModifier) {
+  SetCore0Registers();
+  MemoryView view(&target_);
+  ShowStopped(view);
+  for (const uint16_t letter : {'C', 'D', 'E', 'S', 'F'}) {
+    const uint16_t lower = letter - 'A' + 'a';
+    EXPECT_FALSE(view.HandleKey(letter | kKeyShift)) << letter;
+    EXPECT_FALSE(view.HandleKey(lower | kKeyShift)) << letter;
+    EXPECT_FALSE(view.HandleKey(letter | kKeyCtrl)) << letter;
+    EXPECT_FALSE(view.HandleKey(letter | kKeyAlt)) << letter;
+    EXPECT_FALSE(view.HandleKey(letter | kKeyCtrl | kKeyAlt)) << letter;
+  }
+  EXPECT_EQ(GetAddressText(view), "0:0000");
+}
+
+TEST_F(MemoryViewTest, HomeGoesBackToMemAfterARegisterKey) {
+  SetCore0Registers();
+  MemoryView view(&target_);
+  ShowStopped(view);
+  view.MoveTo(start_);
+  ASSERT_TRUE(view.HandleKey('D'));
+  ASSERT_EQ(GetAddressText(view), "3:2345");
+  ASSERT_TRUE(view.HandleKey('S'));
+  ASSERT_EQ(GetAddressText(view), "2:4010");
+  EXPECT_TRUE(view.HandleKey(kKeyHome));
+  EXPECT_EQ(view.GetAddress(), start_);
+}
+
+TEST_F(MemoryViewTest, RegisterKeysDoNothingUnlessStopped) {
+  SetCore0Registers();
+  MemoryView view(&target_);
+  for (const uint16_t key : {'C', 'D', 'E', 'S', 'F'}) {
+    EXPECT_FALSE(view.HandleKey(key)) << key;
+  }
+  ShowRunning(view);
+  for (const uint16_t key : {'C', 'D', 'E', 'S', 'F'}) {
+    EXPECT_FALSE(view.HandleKey(key)) << key;
+  }
+  EXPECT_EQ(GetAddressText(view), "0:0000");
+}
+
+TEST_F(MemoryViewTest, RegisterKeysGoNowhereFromACoreNotBetweenInstructions) {
+  // A core with an enabled interrupt pending starts it before its next
+  // instruction, so it isn't between instructions.
+  SetCore0Registers();
+  CpuCore* const core = processor_->GetCore(0);
+  {
+    const std::unique_ptr<Lock> lock = core->RequestLock();
+    ASSERT_TRUE(lock->IsLocked());
+    core->SetWordRegister(*lock, CpuCore::ST, CpuCore::I);
+  }
+  core->RaiseInterrupt(0);
+  ASSERT_FALSE(IsBetweenInstructions(*core));
+  MemoryView view(&target_);
+  ShowStopped(view);
+  view.MoveTo(start_);
+  for (const uint16_t key : {'C', 'D', 'E', 'S', 'F'}) {
+    EXPECT_TRUE(view.HandleKey(key)) << key;
+  }
+  EXPECT_EQ(view.GetAddress(), start_);
 }
 
 }  // namespace
