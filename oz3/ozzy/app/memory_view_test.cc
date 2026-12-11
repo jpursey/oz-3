@@ -980,7 +980,7 @@ TEST_F(MemoryViewTest, RegisterKeysGoNowhereFromACoreNotBetweenInstructions) {
   EXPECT_EQ(view.GetAddress(), start_);
 }
 
-TEST_F(MemoryViewTest, ShiftLeftAndRightMoveByAWordAndStopAtTheBanksEnds) {
+TEST_F(MemoryViewTest, ShiftLeftAndRightMoveByAWordAndWrapInTheBank) {
   MemoryView view(&target_);
   ShowStopped(view);
   view.MoveTo({.bank = 1, .address = 0x1000});
@@ -996,13 +996,12 @@ TEST_F(MemoryViewTest, ShiftLeftAndRightMoveByAWordAndStopAtTheBanksEnds) {
   EXPECT_THAT(GetText(view, 2),
               ElementsAre(StartsWith("1:1001 "), StartsWith("1:1009 ")));
 
-  // At the bank's start and end, they stop, in the same bank.
+  // At the bank's start and end, they wrap around it, in the same bank.
   view.MoveTo({.bank = 1, .address = 0x0000});
   EXPECT_TRUE(view.HandleKey(kKeyLeft | kKeyShift));
-  EXPECT_EQ(GetAddressText(view), "1:0000");
-  view.MoveTo({.bank = 1, .address = 0xFFFF});
-  EXPECT_TRUE(view.HandleKey(kKeyRight | kKeyShift));
   EXPECT_EQ(GetAddressText(view), "1:FFFF");
+  EXPECT_TRUE(view.HandleKey(kKeyRight | kKeyShift));
+  EXPECT_EQ(GetAddressText(view), "1:0000");
 
   // Home goes back to where `mem` last put it.
   view.MoveTo({.bank = 1, .address = 0x1000});

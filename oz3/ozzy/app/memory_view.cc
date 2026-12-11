@@ -279,11 +279,10 @@ bool MemoryView::HandleKey(uint16_t key) {
       address.bank = std::min(address.bank + 1, kMaxMemoryBanks - 1);
       break;
     case kKeyLeft | kKeyShift:
-      address.address = static_cast<uint16_t>(std::max(address.address - 1, 0));
+      --address.address;
       break;
     case kKeyRight | kKeyShift:
-      address.address =
-          static_cast<uint16_t>(std::min(address.address + 1, 0xFFFF));
+      ++address.address;
       break;
     default:
       if (!MoveAddress(GetMovement(key), address)) {
