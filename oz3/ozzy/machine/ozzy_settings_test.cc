@@ -18,7 +18,6 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/configs/console_config.h"
-#include "oz3/configs/console_disks_config.h"
 #include "oz3/configs/teletype_config.h"
 #include "oz3/core/core_types.h"
 #include "oz3/core/processor_config.h"
@@ -819,21 +818,13 @@ TEST(OzzySettingsTest, ValidateTimerTickHzAgainstClockHz) {
 // The configs in configs/
 //==============================================================================
 
-TEST(OzzySettingsTest, ConsoleConfigIsTheDefaultOzzy) {
+TEST(OzzySettingsTest, ConsoleConfig) {
   absl::StatusOr<OzzySettings> settings = ReadOzzySettings(
       std::string(kConsoleConfig.GetText()), "configs/console.ozzy");
   ASSERT_TRUE(settings.ok()) << settings.status();
-  EXPECT_EQ(*settings, OzzySettings());
-}
-
-TEST(OzzySettingsTest, ConsoleDisksConfig) {
-  absl::StatusOr<OzzySettings> settings = ReadOzzySettings(
-      std::string(kConsoleDisksConfig.GetText()), "configs/console-disks.ozzy");
-  ASSERT_TRUE(settings.ok()) << settings.status();
   OzzySettings expected;
   expected.drives = {
-      {.hardware = GetDiskDrivePreset(DiskDrivePreset::kFloppy1440k),
-       .image = "configs/disks/system.ozd"},
+      {.hardware = GetDiskDrivePreset(DiskDrivePreset::kFloppy1440k)},
       {.hardware = GetDiskDrivePreset(DiskDrivePreset::kFloppy1440k)},
   };
   EXPECT_EQ(*settings, expected);

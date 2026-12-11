@@ -346,7 +346,7 @@ The boot ROM waits for the debug port to take the record's last word before it s
 ozzyterm [--stats] [config file]
 ```
 
-The repository's [configs](../../configs) folder has configs to start from: `console.ozzy`, the default Ozzy written out, `console-disks.ozzy`, the same Ozzy with two floppy drives and a system disk in A: (which must be made before it starts, as the config says how), and `teletype.ozzy`, an Ozzy with a teletype in place of its screen.
+The repository's [configs](../../configs) folder has configs to start from: `console.ozzy`, the default Ozzy written out with two empty floppy drives, and `teletype.ozzy`, an Ozzy with a teletype in place of its screen.
 
 Paths are written the operating system's way, absolute or relative to the current directory, or start with a protocol, as `file:/home/me/a.ozzy` does. The config file's folder is also the `config:` protocol, or the current directory without a config file, so `config:/disks/a.ozd` is `disks/a.ozd` in the config's folder wherever `ozzyterm` runs from. A relative path in it is from that folder too: `config:disks/a.ozd` is `config:/disks/a.ozd`.
 

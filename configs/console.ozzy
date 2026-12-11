@@ -1,6 +1,8 @@
 // An Ozzy for a text console, as ozzyterm runs it: a screen of 80 by 24
-// characters, which fits a standard console window, a keyboard, and a timer.
-// This is the default Ozzy, written out to start from.
+// characters, which fits a standard console window, a keyboard, a timer, and
+// two floppy drives.
+// This is the default Ozzy with two empty floppy drives, written out to start
+// from.
 
 clock_hz: 1000000  // 1 Hz to 100 MHz
 cores: 1           // 1 to 8
@@ -15,8 +17,16 @@ devices: [
 ]
 
 // Drives A: to D:, in order, each with its timing preset and the disk image in
-// it at power on (relative to this file's folder), or none for an empty drive.
-// console-disks.ozzy is this Ozzy with drives.
-// drives: [
-//   { preset: "floppy-1440k", image: "disks/system.ozd" }  // A:
-// ]
+// it at power on (relative to this file's folder), or none for an empty drive,
+// as these are. ozzyterm's `insert` command puts a disk in a drive. Make one
+// with oz3dsk, in this file's folder (on Windows, make-disks.bat does, with
+// the default loader as its boot program):
+//   oz3dsk disks/system.ozd new 720K
+//   oz3dsk disks/system.ozd format --label NAME
+//   oz3dsk disks/system.ozd boot files/loader.sys
+// To have it in A: at power on:
+//   { preset: "floppy-1440k", image: "disks/system.ozd" }
+drives: [
+  { preset: "floppy-1440k" }  // A:
+  { preset: "floppy-1440k" }  // B:
+]
