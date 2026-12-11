@@ -274,8 +274,8 @@ change the set.
   are at the bottom, wrapped at its width, scrolled back by the lines from the
   bottom it keeps, which its keys change and an added line clears.
 - **`PromptView`** (`kBelow`, one row): the line being typed, with a focus
-  cursor in it, which the editing keys move, and a faint hint while it is empty. `TakeLine()` returns a
-  line entered with Enter, which the app runs.
+  cursor in it, which the editing keys move, and a faint hint while it is
+  empty. `TakeLine()` returns a line entered with Enter, which the app runs.
 - **`ErrorView`** (`kFloating`, bold border, modal): `SetMessage`. It prefers
   the message's size wrapped at 60 columns, each line centered, and closes
   itself on Enter or Escape.
