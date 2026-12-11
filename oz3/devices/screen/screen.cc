@@ -267,11 +267,19 @@ Cycles Screen::GetRefreshCycle() const {
   return (frame_count_ + 1) * GetClockHz() / refresh_hz_;
 }
 
+void Screen::TakePicture() {
+  DoTakePicture(memory_.PeekMem(), memory_.PeekCharacters());
+}
+
 void Screen::Refresh(const Lock& lock) {
   ++frame_count_;
   memory_.SetFrameCount(lock, static_cast<uint16_t>(frame_count_));
+  DoTakePicture(memory_.GetMem(lock), memory_.GetCharacters(lock));
+}
 
-  const absl::Span<const uint16_t> mem = memory_.GetMem(lock);
+void Screen::DoTakePicture(absl::Span<const uint16_t> mem,
+                           absl::Span<const uint16_t> characters) {
+  ++picture_count_;
   const int columns = picture_.columns;
   const int rows = picture_.rows;
 
@@ -296,8 +304,7 @@ void Screen::Refresh(const Lock& lock) {
       static_cast<ScreenCursorStyle>(cursor & kScreenCursorStyleMask);
 
   if (draw_pixels_) {
-    DrawPixels(memory_.GetCharacters(lock),
-               mem[ScreenMemory::kCompactRowAddress],
+    DrawPixels(characters, mem[ScreenMemory::kCompactRowAddress],
                mem[ScreenMemory::kCompactRowCountAddress]);
   }
 }

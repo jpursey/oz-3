@@ -25,6 +25,8 @@ jobs:
   build-windows:
     name: build-windows-${{ matrix.config }}
     runs-on: windows-latest
+    # A step that hangs fails the job here, rather than at GitHub's six hours.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -78,6 +80,8 @@ jobs:
   build-linux:
     name: build-linux-${{ matrix.config }}
     runs-on: ubuntu-24.04
+    # A step that hangs fails the job here, rather than at GitHub's six hours.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

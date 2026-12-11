@@ -20,6 +20,7 @@
 #include "oz3/debugger/debug_text.h"
 #include "oz3/debugger/debugger.h"
 #include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/ui/movement.h"
 
 namespace oz3 {
 
@@ -158,28 +159,16 @@ bool RegistersView::HandleKey(uint16_t key) {
       }
       core_ = std::min(core_ + 1, target_->GetProcessor()->GetNumCores() - 1);
       break;
-    case kKeyUp:
-      --scroll;
+    default: {
+      const Movement movement = GetMovement(key);
+      if (movement == Movement::kNone) {
+        return false;
+      }
+      scroll = ApplyMovement(scroll, movement, page, max_scroll);
       break;
-    case kKeyDown:
-      ++scroll;
-      break;
-    case kKeyPageUp:
-      scroll -= page;
-      break;
-    case kKeyPageDown:
-      scroll += page;
-      break;
-    case kKeyHome:
-      scroll = 0;
-      break;
-    case kKeyEnd:
-      scroll = max_scroll;
-      break;
-    default:
-      return false;
+    }
   }
-  SetScroll(std::clamp(scroll, 0, max_scroll));
+  SetScroll(scroll);
   if (stopped) {
     ShowStop();
   }

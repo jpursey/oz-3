@@ -18,6 +18,7 @@
 #include "gtest/gtest.h"
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/devices/screen/screen.h"
+#include "oz3/ozzy/app/debug_target.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
@@ -104,14 +105,16 @@ const std::vector<std::string>& GetWrittenRows() {
 //==============================================================================
 
 TEST(MachineViewTest, Properties) {
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   EXPECT_EQ(view.GetName(), "machine");
   EXPECT_EQ(view.GetBorder(), ViewBorder::kNone);
   EXPECT_FALSE(view.IsModal());
 }
 
 TEST(MachineViewTest, OffWithNoOzzy) {
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   EXPECT_THAT(GetRows(view.GetText({.columns = 29, .rows = 4})),
               ElementsAre("                             ",
                           "      The Ozzy is off.       ",
@@ -126,7 +129,8 @@ TEST(MachineViewTest, OffWithNoOzzy) {
 TEST(MachineViewTest, ScreenCellsAfterARefresh) {
   std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(GetScreenSettings());
   ASSERT_NE(ozzy, nullptr);
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   view.Attach(ozzy.get());
 
   // Nothing is shown before the first refresh.
@@ -163,7 +167,8 @@ TEST(MachineViewTest, SteadyCursor) {
   )---"));
   ASSERT_TRUE(RunUntilCore0Halts(*ozzy));
   ozzy->Run(kRefreshTime);
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   view.Attach(ozzy.get());
   view.Update();
   const TextContent& content = view.GetText(kScreenSize);
@@ -201,7 +206,8 @@ TEST(MachineViewTest, CursorBlinksAsTheScreenDrawsIt) {
   std::unique_ptr<Ozzy> ozzy = CreateCursorOzzy(0x0003);
   ASSERT_NE(ozzy, nullptr);
   Screen* const screen = ozzy->GetScreen();
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   view.Attach(ozzy.get());
   std::string modes;
   for (int frame = 0; frame < 30; ++frame) {
@@ -224,7 +230,8 @@ TEST(MachineViewTest, CursorOffIsNone) {
   std::unique_ptr<Ozzy> ozzy = CreateCursorOzzy(0x0000);
   ASSERT_NE(ozzy, nullptr);
   ozzy->Run(kRefreshTime);
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   view.Attach(ozzy.get());
   view.Update();
   EXPECT_EQ(view.GetText(kScreenSize).cursor_mode, TextCursorMode::kNone);
@@ -236,7 +243,8 @@ TEST(MachineViewTest, CursorWithoutAKeyboard) {
   std::unique_ptr<Ozzy> ozzy = CreateCursorOzzy(0x0001, settings);
   ASSERT_NE(ozzy, nullptr);
   ozzy->Run(kRefreshTime);
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   view.Attach(ozzy.get());
   view.Update();
   EXPECT_FALSE(view.TakesKeys());
@@ -253,7 +261,8 @@ std::string Surround(int count) {
 TEST(MachineViewTest, ScreenCenteredInItsSurround) {
   std::unique_ptr<Ozzy> ozzy = CreateWrittenOzzy();
   ASSERT_NE(ozzy, nullptr);
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   view.Attach(ozzy.get());
   view.Update();
 
@@ -275,7 +284,8 @@ TEST(MachineViewTest, ScreenCenteredInItsSurround) {
 TEST(MachineViewTest, ScreenCenteredAcrossOrDown) {
   std::unique_ptr<Ozzy> ozzy = CreateWrittenOzzy();
   ASSERT_NE(ozzy, nullptr);
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   view.Attach(ozzy.get());
   view.Update();
 
@@ -303,7 +313,8 @@ TEST(MachineViewTest, MessageWhereTheScreenDoesNotFit) {
   std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(settings);
   ASSERT_NE(ozzy, nullptr);
   ozzy->Run(kRefreshTime);
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   view.Attach(ozzy.get());
   view.Update();
 
@@ -344,7 +355,8 @@ TEST(MachineViewTest, TeletypeLines) {
   )---"));
   ASSERT_TRUE(RunUntilCore0Halts(*ozzy));
   ozzy->Run(absl::Milliseconds(100));
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   view.Attach(ozzy.get());
   view.Update();
 
@@ -366,7 +378,8 @@ TEST(MachineViewTest, NeitherScreenNorTeletype) {
   settings.screen.reset();
   std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(settings);
   ASSERT_NE(ozzy, nullptr);
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   view.Attach(ozzy.get());
   view.Update();
   EXPECT_THAT(GetRows(view.GetText({.columns = 48, .rows = 1})),
@@ -376,7 +389,8 @@ TEST(MachineViewTest, NeitherScreenNorTeletype) {
 TEST(MachineViewTest, DetachShowsOff) {
   std::unique_ptr<Ozzy> ozzy = CreateWrittenOzzy();
   ASSERT_NE(ozzy, nullptr);
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   view.Attach(ozzy.get());
   view.Update();
   view.Detach();
@@ -396,13 +410,15 @@ TEST(MachineViewTest, DetachShowsOff) {
 TEST(MachineViewDeathTest, AttachWhileAttached) {
   std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(GetScreenSettings());
   ASSERT_NE(ozzy, nullptr);
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   view.Attach(ozzy.get());
   EXPECT_DEATH_IF_SUPPORTED(view.Attach(ozzy.get()), "already attached");
 }
 
 TEST(MachineViewDeathTest, DetachWithNoneAttached) {
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   EXPECT_DEATH_IF_SUPPORTED(view.Detach(), "No Ozzy is attached");
 }
 
@@ -418,7 +434,8 @@ TEST(MachineViewTest, PrefersTheScreensSize) {
   // move when it comes.
   std::unique_ptr<Ozzy> ozzy = CreateTestOzzy();
   ASSERT_NE(ozzy, nullptr);
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   view.Attach(ozzy.get());
   const ScreenSettings screen;
   EXPECT_EQ(view.GetPreferredTextSize(kLargeMax),
@@ -438,7 +455,8 @@ TEST(MachineViewTest, PrefersTheScreensSize) {
 }
 
 TEST(MachineViewTest, PrefersAllWithoutAScreen) {
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   EXPECT_EQ(view.GetPreferredTextSize(kLargeMax), kLargeMax);
 
   std::unique_ptr<Ozzy> teletype_ozzy =
@@ -461,7 +479,8 @@ TEST(MachineViewTest, PreferredSizeKeptWhileDetached) {
   // the next Ozzy attached sets its own.
   std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(GetScreenSettings());
   ASSERT_NE(ozzy, nullptr);
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   view.Attach(ozzy.get());
   view.Detach();
   EXPECT_EQ(view.GetPreferredTextSize(kLargeMax), kScreenSize);
@@ -479,7 +498,8 @@ TEST(MachineViewTest, PreferredSizeKeptWhileDetached) {
 //==============================================================================
 
 TEST(MachineViewTest, RefreshesAndOutputStampAChange) {
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   ViewInSet in_set(&view);
   std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(GetScreenSettings());
   ASSERT_NE(ozzy, nullptr);
@@ -528,7 +548,8 @@ TEST(MachineViewTest, TeletypeBell) {
       OUTS.IW 2, 7
       HALT
   )---"));
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   view.Attach(ozzy.get());
   EXPECT_FALSE(view.TakeBell());
   ASSERT_TRUE(RunUntilCore0Halts(*ozzy));
@@ -548,7 +569,8 @@ TEST(MachineViewTest, TeletypeBellAtDetach) {
       OUTS.IW 2, 7
       HALT
   )---"));
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   view.Attach(ozzy.get());
   ASSERT_TRUE(RunUntilCore0Halts(*ozzy));
   ozzy->Run(absl::Milliseconds(10));
@@ -580,7 +602,8 @@ TEST(MachineViewTest, KeysGoToTheKeyboard) {
   std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(GetScreenSettings());
   ASSERT_NE(ozzy, nullptr);
   ASSERT_TRUE(LoadOnCore0(*ozzy, kReadKeysProgram));
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   view.Attach(ozzy.get());
   EXPECT_TRUE(view.TakesKeys());
   EXPECT_TRUE(view.HandleKey('x'));
@@ -598,7 +621,8 @@ TEST(MachineViewTest, NoKeysWithoutAKeyboard) {
   settings.keyboard = false;
   std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(settings);
   ASSERT_NE(ozzy, nullptr);
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   view.Attach(ozzy.get());
   EXPECT_FALSE(view.TakesKeys());
   EXPECT_FALSE(view.HandleKey('x'));
@@ -609,7 +633,8 @@ TEST(MachineViewTest, KeysReleasedWhenNoLongerTheInputView) {
   std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(GetScreenSettings());
   ASSERT_NE(ozzy, nullptr);
   ASSERT_TRUE(LoadOnCore0(*ozzy, kReadKeysProgram));
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   ViewSet set;
   ViewRegistration registration = set.Add(&view, {.area = ViewArea::kMain});
   set.SetShown(&view, true);
@@ -632,7 +657,8 @@ TEST(MachineViewTest, PausedTakesNoKeysAndReleasesThem) {
   std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(GetScreenSettings());
   ASSERT_NE(ozzy, nullptr);
   ASSERT_TRUE(LoadOnCore0(*ozzy, kReadKeysProgram));
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   view.Attach(ozzy.get());
   EXPECT_TRUE(view.HandleKeyChange({.key = 2, .held = true}));
   view.SetPaused(true);
@@ -661,7 +687,8 @@ TEST(MachineViewTest, PausedTakesNoKeysAndReleasesThem) {
 TEST(MachineViewTest, ImageIsTheScreensPixels) {
   std::unique_ptr<Ozzy> ozzy = CreateTestOzzy(GetScreenSettings(true));
   ASSERT_NE(ozzy, nullptr);
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   view.Attach(ozzy.get());
   view.Update();
   EXPECT_EQ(view.GetImage(), nullptr);
@@ -700,7 +727,8 @@ TEST(MachineViewTest, ImageIsTheScreensPixels) {
 TEST(MachineViewTest, NoImageWithoutPixels) {
   std::unique_ptr<Ozzy> ozzy = CreateWrittenOzzy();
   ASSERT_NE(ozzy, nullptr);
-  MachineView view;
+  DebugTarget target;
+  MachineView view(&target);
   view.Attach(ozzy.get());
   view.Update();
   EXPECT_EQ(view.GetImage(), nullptr);
