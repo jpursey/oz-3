@@ -34,6 +34,7 @@
 #include "oz3/debugger/debugger.h"
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/debug_target.h"
+#include "oz3/ozzy/app/debug_view_testing.h"
 #include "oz3/ozzy/machine/boot_rom.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
@@ -74,9 +75,6 @@ constexpr std::string_view kLibSource =
     "\tMOV R1, 1234h ; a\t\xC3\xA9\tb\n"
     "    RET\n";
 
-// What the view says with nothing to show.
-constexpr std::string_view kNothing = "The Ozzy isn't stopped.";
-
 // Returns the marks the view writes before a line's address: `breakpoint`
 // and `next`, each a mark or a space, and a space.
 std::string Marks(char32_t breakpoint, char32_t next) {
@@ -85,7 +83,7 @@ std::string Marks(char32_t breakpoint, char32_t next) {
 
 // Tests of the code view, of an Ozzy whose debugger has a module, "TEST", for
 // a program of kMainSource and kLibSource, on core 0.
-class CodeViewTest : public ::testing::Test {
+class CodeViewTest : public DebugViewTest {
  protected:
   CodeViewTest() {
     file_system_.Register(std::make_unique<gb::MemoryFileProtocol>());
@@ -111,27 +109,11 @@ class CodeViewTest : public ::testing::Test {
     ASSERT_NE(program_, nullptr)
         << (errors.empty() ? "" : errors.front().FormatMessage());
 
-    ozzy_ = CreateTestOzzy();
-    ASSERT_NE(ozzy_, nullptr);
-    processor_ = ozzy_->GetProcessor();
-    debugger_.Attach(processor_,
-                     {{.cores = kAllCores, .syntax = &GetDefaultSyntax()}});
-    loader_ = std::make_unique<ProgramLoader>(processor_);
-    const ProgramLoader::Handle handle = loader_->Load(program_->GetProgram());
+    ASSERT_NO_FATAL_FAILURE(CreateOzzy());
+    const ProgramLoader::Handle handle =
+        AddModule(1, "TEST", *program_, with_map);
     ASSERT_NE(handle, ProgramLoader::kInvalidHandle);
-    std::shared_ptr<const ProgramMap> map;
-    if (with_map) {
-      map = std::make_shared<ProgramMap>(program_->GetMap());
-    }
-    ASSERT_TRUE(
-        debugger_
-            .AddModule(1, MakeDebugModule("TEST", program_->GetProgram(),
-                                          *loader_->GetProgram(handle), map))
-            .ok());
-    CpuCore* const core = processor_->GetCore(0);
-    std::unique_ptr<Lock> lock = core->RequestLock();
-    ASSERT_TRUE(lock->IsLocked());
-    core->Reset(*lock, loader_->GetResetParams(handle));
+    StartCore(0, handle);
   }
 
   // Runs the processor until it stops at `location`, failing the test if it
@@ -155,23 +137,11 @@ class CodeViewTest : public ::testing::Test {
     view_->Update();
   }
 
-  // Sets the target running, as it powers on, and updates the view.
-  void ShowRunning() {
-    target_.SetRunning();
-    view_->Update();
-  }
-
-  // Ends the target's stop, as the processor runs on, and updates the view.
-  void ShowEndStop() {
-    target_.EndStop();
-    view_->Update();
-  }
-
-  // Sets the target off, and updates the view.
-  void ShowOff() {
-    target_.SetOff();
-    view_->Update();
-  }
+  // Each sets the target as DebugViewTest's of the same name do, and updates
+  // the view.
+  void ShowRunning() { DebugViewTest::ShowRunning(*view_); }
+  void ShowEndStop() { DebugViewTest::ShowEndStop(*view_); }
+  void ShowOff() { DebugViewTest::ShowOff(*view_); }
 
   // Returns the address of `location`, which must be in one place.
   DebugAddress GetAddress(std::string_view location) {
@@ -234,25 +204,20 @@ class CodeViewTest : public ::testing::Test {
 
   gb::FileSystem file_system_;
   SourceFiles source_files_{&file_system_, {}};
-  Debugger debugger_;
-  std::unique_ptr<Ozzy> ozzy_;
-  Processor* processor_ = nullptr;
   std::unique_ptr<AsmProgram> program_;
-  std::unique_ptr<ProgramLoader> loader_;
-  DebugTarget target_;
   std::unique_ptr<CodeView> view_;
   std::unique_ptr<ViewInSet> in_set_;
 };
 
 TEST_F(CodeViewTest, NothingToShowBeforeAStop) {
   Start();
-  EXPECT_THAT(GetText(), ElementsAre(kNothing, "", "", "", "", "", ""));
+  EXPECT_THAT(GetText(), ElementsAre(kNotStoppedText, "", "", "", "", "", ""));
   EXPECT_EQ(GetAttributes()[0], kTextFaint);
 
   // The next instruction needs a stop.
   ShowRunning();
   view_->ShowNextInstruction();
-  EXPECT_THAT(GetText(), ElementsAre(kNothing, "", "", "", "", "", ""));
+  EXPECT_THAT(GetText(), ElementsAre(kNotStoppedText, "", "", "", "", "", ""));
 }
 
 TEST_F(CodeViewTest, SourceAtAStop) {
@@ -412,7 +377,7 @@ TEST_F(CodeViewTest, SourceWhileTheOzzyRuns) {
 
   // Off, nothing of the Ozzy stays, though its module is still there.
   ShowOff();
-  EXPECT_THAT(GetText(), ElementsAre(kNothing, "", "", "", "", "", ""));
+  EXPECT_THAT(GetText(), ElementsAre(kNotStoppedText, "", "", "", "", "", ""));
 }
 
 TEST_F(CodeViewTest, SourceBeforeAStop) {
@@ -432,7 +397,7 @@ TEST_F(CodeViewTest, RestartDropsTheOldOzzy) {
   GetText();
   ShowOff();
   ShowRunning();
-  EXPECT_THAT(GetText(), ElementsAre(kNothing, "", "", "", "", "", ""));
+  EXPECT_THAT(GetText(), ElementsAre(kNotStoppedText, "", "", "", "", "", ""));
 }
 
 TEST_F(CodeViewTest, DisassemblyWhileTheOzzyRuns) {
@@ -453,7 +418,7 @@ TEST_F(CodeViewTest, DisassemblyWhileTheOzzyRuns) {
   EXPECT_EQ(GetText(), stopped);
   EXPECT_EQ(GetAttributes()[3], kTextInverse);
   ShowOff();
-  EXPECT_THAT(GetText(), ElementsAre(kNothing, "", "", "", "", "", ""));
+  EXPECT_THAT(GetText(), ElementsAre(kNotStoppedText, "", "", "", "", "", ""));
 }
 
 TEST_F(CodeViewTest, NoDisassemblyBeforeAStop) {
@@ -470,7 +435,7 @@ TEST_F(CodeViewTest, RestartDropsTheDisassembly) {
   GetText();
   ShowOff();
   ShowRunning();
-  EXPECT_THAT(GetText(), ElementsAre(kNothing, "", "", "", "", "", ""));
+  EXPECT_THAT(GetText(), ElementsAre(kNotStoppedText, "", "", "", "", "", ""));
 }
 
 TEST_F(CodeViewTest, ModuleWithANewMapOrGone) {
@@ -574,7 +539,7 @@ TEST_F(CodeViewTest, NoSourceWhileTheOzzyRuns) {
   view_->ShowAddress({.bank = 0, .address = 0x2000});
   EXPECT_THAT(GetText(), Contains("No source at 0:2000."));
   ShowOff();
-  EXPECT_THAT(GetText(), ElementsAre(kNothing, "", "", "", "", "", ""));
+  EXPECT_THAT(GetText(), ElementsAre(kNotStoppedText, "", "", "", "", "", ""));
 }
 
 TEST_F(CodeViewTest, SourceReadAgainWhenTheModulesChange) {

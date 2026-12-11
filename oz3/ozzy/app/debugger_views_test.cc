@@ -22,6 +22,7 @@
 #include "oz3/debugger/debug_text.h"
 #include "oz3/debugger/debugger.h"
 #include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/app/debug_view_testing.h"
 #include "oz3/ozzy/app/modules_view.h"
 #include "oz3/ozzy/machine/boot_rom.h"
 #include "oz3/ozzy/machine/ozzy.h"
@@ -369,7 +370,7 @@ TEST_F(DebuggerViewsTest, OffDropsTheStopBeforeTheNextUpdate) {
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
   EXPECT_EQ(GetFirstRow(), "Core 0: at 0:0000");
   EXPECT_NE(GetRowText(GetCode()->GetText({.columns = 23, .rows = 1}), 0),
-            "The Ozzy isn't stopped.");
+            kNotStoppedText);
   debugger_views.EndStop();
   debugger_views.SetOff();
   debugger_views.SetRunning();
@@ -377,7 +378,7 @@ TEST_F(DebuggerViewsTest, OffDropsTheStopBeforeTheNextUpdate) {
 
   // The code view keeps nothing of the old stop.
   EXPECT_EQ(GetRowText(GetCode()->GetText({.columns = 23, .rows = 1}), 0),
-            "The Ozzy isn't stopped.");
+            kNotStoppedText);
 
   // The memory view too, though `mem` had moved it.
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
@@ -386,7 +387,7 @@ TEST_F(DebuggerViewsTest, OffDropsTheStopBeforeTheNextUpdate) {
   debugger_views.SetOff();
   debugger_views.SetRunning();
   EXPECT_EQ(GetRowText(GetMemory()->GetText({.columns = 23, .rows = 1}), 0),
-            "The Ozzy isn't stopped.");
+            kNotStoppedText);
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
   views_.Update();
   EXPECT_EQ(GetRowText(GetMemory()->GetText({.columns = 8, .rows = 1}), 0),

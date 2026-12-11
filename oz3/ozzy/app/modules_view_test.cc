@@ -26,6 +26,7 @@
 #include "oz3/debugger/debugger.h"
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/debug_target.h"
+#include "oz3/ozzy/app/debug_view_testing.h"
 #include "oz3/ozzy/machine/boot_rom.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_testing.h"
@@ -85,7 +86,7 @@ struct ShownFile {
 // Tests of the modules view, of a debugger, attached to an Ozzy, to which
 // Start adds a module, "TEST", for a program of kMainSource and kLibSource,
 // with its map, and sets the target running.
-class ModulesViewTest : public ::testing::Test {
+class ModulesViewTest : public DebugViewTest {
  protected:
   ModulesViewTest() {
     file_system_.Register(std::make_unique<gb::MemoryFileProtocol>());
@@ -103,18 +104,10 @@ class ModulesViewTest : public ::testing::Test {
     ASSERT_NE(program_, nullptr)
         << (errors.empty() ? "" : errors.front().FormatMessage());
 
-    ozzy_ = CreateTestOzzy();
-    ASSERT_NE(ozzy_, nullptr);
-    processor_ = ozzy_->GetProcessor();
-    debugger_.Attach(processor_,
-                     {{.cores = kAllCores, .syntax = &GetDefaultSyntax()}});
-    loader_ = std::make_unique<ProgramLoader>(processor_);
-    const ProgramLoader::Handle handle = loader_->Load(program_->GetProgram());
-    ASSERT_NE(handle, ProgramLoader::kInvalidHandle);
-    module_ = MakeDebugModule("TEST", program_->GetProgram(),
-                              *loader_->GetProgram(handle),
-                              std::make_shared<ProgramMap>(program_->GetMap()));
-    ASSERT_TRUE(debugger_.AddModule(kTestId, module_).ok());
+    ASSERT_NO_FATAL_FAILURE(CreateOzzy());
+    ASSERT_NE(AddModule(kTestId, "TEST", *program_),
+              ProgramLoader::kInvalidHandle);
+    module_ = *debugger_.GetModule(kTestId);
   }
 
   // Adds a module without a map, of 10h words at `address` in bank 0.
@@ -170,18 +163,13 @@ class ModulesViewTest : public ::testing::Test {
 
   gb::FileSystem file_system_;
   SourceFiles source_files_{&file_system_, {}};
-  Debugger debugger_;
-  std::unique_ptr<Ozzy> ozzy_;
-  Processor* processor_ = nullptr;
   std::unique_ptr<AsmProgram> program_;
-  std::unique_ptr<ProgramLoader> loader_;
   DebugModule module_;
 
   // What Enter asked to show.
   std::vector<ShownFile> shown_files_;
   std::vector<DebugAddress> shown_addresses_;
 
-  DebugTarget target_;
   ModulesView view_{
       &target_, &debugger_, &source_files_,
       [this](int module, int file) { shown_files_.push_back({module, file}); },

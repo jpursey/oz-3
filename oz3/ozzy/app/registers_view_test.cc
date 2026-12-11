@@ -28,6 +28,7 @@
 #include "oz3/debugger/debugger.h"
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/debug_target.h"
+#include "oz3/ozzy/app/debug_view_testing.h"
 #include "oz3/ozzy/machine/boot_rom.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/machine/ozzy_settings.h"
@@ -92,7 +93,7 @@ std::vector<std::string> GetNoValueRows(std::string first) {
 
 // Tests of the registers view, of an Ozzy whose debugger has a module, "TEST",
 // for the program the test loads, on core 0.
-class RegistersViewTest : public ::testing::Test {
+class RegistersViewTest : public DebugViewTest {
  protected:
   // Creates an Ozzy of `cores` cores, with the debugger attached, and loads
   // `source` as the module, starting core 0 on it.
@@ -100,29 +101,13 @@ class RegistersViewTest : public ::testing::Test {
     OzzySettings settings;
     settings.cores = cores;
     settings.banks = {0x7FFE, 0xFFFF};
-    ozzy_ = CreateTestOzzy(settings);
-    ASSERT_NE(ozzy_, nullptr);
-    processor_ = ozzy_->GetProcessor();
-    debugger_.Attach(processor_,
-                     {{.cores = kAllCores, .syntax = &GetDefaultSyntax()}});
+    ASSERT_NO_FATAL_FAILURE(CreateOzzy(settings));
     program_ = AssembleTestProgram(source);
     ASSERT_NE(program_, nullptr);
-    loader_ = std::make_unique<ProgramLoader>(processor_);
-    const ProgramLoader::Handle handle = loader_->Load(program_->GetProgram());
-    ASSERT_NE(handle, ProgramLoader::kInvalidHandle);
-    ASSERT_TRUE(
-        debugger_
-            .AddModule(1, MakeDebugModule(
-                              "TEST", program_->GetProgram(),
-                              *loader_->GetProgram(handle),
-                              std::make_shared<ProgramMap>(program_->GetMap()),
-                              /*cores=*/0b01))
-            .ok());
-    handle_ = handle;
-    CpuCore* const core = processor_->GetCore(0);
-    std::unique_ptr<Lock> lock = core->RequestLock();
-    ASSERT_TRUE(lock->IsLocked());
-    core->Reset(*lock, loader_->GetResetParams(handle));
+    handle_ = AddModule(1, "TEST", *program_, /*with_map=*/true,
+                        /*cores=*/0b01);
+    ASSERT_NE(handle_, ProgramLoader::kInvalidHandle);
+    StartCore(0, handle_);
   }
 
   // Copies the program's code to the same address in bank 1, and starts
@@ -150,24 +135,6 @@ class RegistersViewTest : public ::testing::Test {
     ASSERT_TRUE(debugger_.AddBreakpoint(*location).ok());
     processor_->Execute(kMaxCycles);
     ASSERT_FALSE(debugger_.GetStops().empty());
-  }
-
-  // Sets the Ozzy stopped, with `core` the current core, and updates `view`.
-  void ShowStopped(RegistersView& view, int core) {
-    target_.SetStopped(&debugger_, processor_, core);
-    view.Update();
-  }
-
-  // Ends the stop, as the Ozzy runs on, and updates `view`.
-  void ShowEndStop(RegistersView& view) {
-    target_.EndStop();
-    view.Update();
-  }
-
-  // Sets the Ozzy off, and updates `view`.
-  void ShowOff(RegistersView& view) {
-    target_.SetOff();
-    view.Update();
   }
 
   // Steps core 0 with no stop for the target, as only the processor stops.
@@ -221,13 +188,8 @@ class RegistersViewTest : public ::testing::Test {
     return attributes;
   }
 
-  Debugger debugger_;
-  std::unique_ptr<Ozzy> ozzy_;
-  Processor* processor_ = nullptr;
   std::unique_ptr<AsmProgram> program_;
-  std::unique_ptr<ProgramLoader> loader_;
   ProgramLoader::Handle handle_ = ProgramLoader::kInvalidHandle;
-  DebugTarget target_;
 };
 
 TEST_F(RegistersViewTest, Properties) {
