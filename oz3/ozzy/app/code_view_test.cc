@@ -557,6 +557,25 @@ TEST_F(CodeViewTest, LabelLinesPushTheSelectedInstructionDownInAView) {
                                                "1000 MVQ.LW R0, 1"));
 }
 
+TEST_F(CodeViewTest, CodeShownBelowItsLabelsIsInViewWithCodeAfterIt) {
+  std::string source = ".STACK 16\n";
+  for (const char label : std::string_view("ABCDEFGH")) {
+    absl::StrAppend(&source, std::string(1, label), ":\n    NOP\n");
+  }
+  absl::StrAppend(&source, "    JP A\n");
+  Start(/*with_map=*/true, /*with_source=*/false, source);
+  RunTo("[A]");
+  GetText();
+
+  // Label lines would push E below the rows from the top shown, which reading
+  // counts, so E is a third of the way down, with what follows it in view, as
+  // at each stop of a step.
+  view_->ShowAddress(GetAddress("[E]"));
+  EXPECT_THAT(GetText(), ElementsAre(_, "   D:", "   1003 NOP", "   E:",
+                                     "   1004 NOP", "   F:", "   1005 NOP"));
+  EXPECT_EQ(GetAttributes()[4], kTextInverse);
+}
+
 TEST_F(CodeViewTest, LHidesAndShowsTheLabels) {
   Start(/*with_map=*/true, /*with_source=*/false);
   RunTo("[MAIN]");
@@ -778,11 +797,10 @@ TEST_F(CodeViewTest, TabSwitchesBetweenSourceAndDisassembly) {
   RunTo("[MAIN]");
   Type({kKeyDown, kKeyTab});
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[MAIN+1]");
-  EXPECT_THAT(
-      GetText(),
-      ElementsAre("\"TEST\" disassembly", "   0FFF NOP", "   MAIN:",
-                  Marks(U' ', CodeView::kNextMark) + "1000 MVQ.LW R0, 1",
-                  "   1001 CALL 0005h", _, _));
+  EXPECT_THAT(GetText(), ElementsAre("\"TEST\" disassembly", "   MAIN:",
+                                     Marks(U' ', CodeView::kNextMark) +
+                                         "1000 MVQ.LW R0, 1",
+                                     "   1001 CALL 0005h", _, _, _));
   Type({kKeyTab});
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[\"main.oza\":4]");
 
@@ -896,23 +914,25 @@ TEST_F(CodeViewTest, KeysMoveThroughDisassembly) {
   Type({kKeyDown, kKeyDown});
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[STOP]");
 
-  // Down past the bottom scrolls as far as it must to keep the selected line
-  // in view, at the bottom, cutting the top instruction's label.
+  // Down past the bottom scrolls an instruction at a time, with its labels,
+  // keeping the selected line in view.
   Type({kKeyDown, kKeyDown, kKeyDown, kKeyDown});
   EXPECT_EQ(GetSelectedText(), "\"TEST\"[FUNC+4]");
   EXPECT_THAT(GetText(),
-              ElementsAre(_, "   1003 JP 0003h", "   FUNC:", _, "   1007 RET",
-                          "   1008 NOP", "   1009 NOP"));
-  EXPECT_EQ(GetAttributes()[6], kTextInverse);
+              ElementsAre(_, "   FUNC:", _, "   1007 RET", "   1008 NOP",
+                          "   1009 NOP", "   100A NOP"));
+  EXPECT_EQ(GetAttributes()[5], kTextInverse);
 
-  // A page moves the selected line and the view.
+  // A page moves the selected line and the view by the instructions shown, as
+  // label lines take rows too.
   Type({kKeyPageUp});
-  EXPECT_EQ(GetSelectedText(), "\"TEST\"[MAIN+1]");
-  EXPECT_THAT(GetText(), ElementsAre(_, "   0FFD NOP", _, _,
-                                     "   MAIN:", "   1000 MVQ.LW R0, 1",
-                                     "   1001 CALL 0005h"));
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[STOP]");
+  EXPECT_THAT(
+      GetText(),
+      ElementsAre(_, "   0FFF NOP", "   MAIN:", "   1000 MVQ.LW R0, 1",
+                  "   1001 CALL 0005h", "   STOP:", "   1003 JP 0003h"));
   Type({kKeyPageDown});
-  EXPECT_EQ(GetSelectedText(), "\"TEST\"[FUNC+4]");
+  EXPECT_EQ(GetSelectedText(), "\"TEST\"[FUNC+3]");
 
   // The start and end of the segment.
   Type({kKeyEnd | kKeyCtrl});

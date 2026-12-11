@@ -190,7 +190,6 @@ void CodeView::SetContent(Content content) {
   line_code_ = {};
   line_code_stamp_ = -1;
   instructions_.clear();
-  first_shown_ = 0;
   label_lines_.clear();
   label_starts_.clear();
   disassembly_module_.clear();
@@ -426,20 +425,11 @@ void CodeView::ReadDisassembly() {
     selected_address_ = selected->address;
     read_->selected = selected_address_;
   }
+  read_->top = top_address_;
   instructions_ = std::move(instructions);
 
   // The labels and the title's module are held, so a layout only writes them.
   ReadLabels();
-
-  // Label lines push the selected instruction down, so the top moves on as far
-  // as it must for the selected one's line to be in view. It is never past the
-  // selected instruction, so the instructions read from it reach it, and
-  // reading again from it finds it already in place.
-  first_shown_ = FindTop(0, read.rows, read.rows).instruction;
-  if (!instructions_.empty()) {
-    top_address_ = instructions_[first_shown_].address;
-  }
-  read_->top = top_address_;
 }
 
 void CodeView::ReadLabelsAgain() {
@@ -453,16 +443,23 @@ void CodeView::ReadLabelsAgain() {
 }
 
 std::vector<DebugInstruction> CodeView::ReadInstructions(int rows) {
-  // The top is kept while decoding from it reaches the selected instruction,
-  // and otherwise steps back from it, a third of the rows at most, and less
-  // where decoding from there doesn't, which is found from the instructions'
-  // sizes alone, so only the rows shown are disassembled. The steps back are
-  // found once, and tried from the farthest.
+  // The top is kept while decoding from it reaches the selected instruction
+  // within the rows, label lines included, and otherwise steps back from it,
+  // a third of the rows of lines above the selected one's labels at most, and
+  // less where decoding from there doesn't, which is found from the
+  // instructions' sizes alone, so only the rows shown are disassembled. The
+  // steps back are found once, and tried from the farthest.
   const bool starts = SelectedStarts();
   if (!Reaches(top_address_, rows, starts)) {
     std::vector<DebugAddress> tops = {selected_address_};
-    for (int step = 0; step < rows / 3; ++step) {
-      tops.push_back(GetPreviousAddress(tops.back()));
+    int above = 0;
+    while (true) {
+      const DebugAddress top = GetPreviousAddress(tops.back());
+      above += CountLabelLines(top) + 1;
+      if (above > rows / 3) {
+        break;
+      }
+      tops.push_back(top);
     }
     top_address_ = selected_address_;
     for (int step = static_cast<int>(tops.size()) - 1; step > 0; --step) {
@@ -476,6 +473,13 @@ std::vector<DebugInstruction> CodeView::ReadInstructions(int rows) {
                                              rows);
 }
 
+int CodeView::CountLabelLines(DebugAddress address) const {
+  if (!show_labels_) {
+    return 0;
+  }
+  return static_cast<int>(debugger_->FindLabels(address).size());
+}
+
 bool CodeView::SelectedStarts() const {
   return (next_.has_value() && *next_ == selected_address_) ||
          debugger_->FindStatementStart(selected_address_) == selected_address_;
@@ -487,12 +491,20 @@ bool CodeView::Reaches(DebugAddress top, int rows, bool starts) const {
   }
   const Debugger* const debugger = target_->GetDebugger();
   const int core = target_->GetCore();
-  for (int row = 0; row < rows; ++row) {
+
+  // Each instruction takes a row, and each of its labels another, except that
+  // the selected one at the top fits whatever its labels, as the layout cuts
+  // those that don't.
+  int row = 0;
+  while (row < rows) {
     const DebugAddress next = debugger->StepInstructions(core, top, 1);
+    const int lines = CountLabelLines(top) + 1;
     if (Holds(top, static_cast<uint16_t>(next.address - top.address),
               selected_address_)) {
-      return !starts || top == selected_address_;
+      return (!starts || top == selected_address_) &&
+             (row == 0 || row + lines <= rows);
     }
+    row += lines;
     top = next;
   }
   return false;
@@ -549,7 +561,7 @@ bool CodeView::HandleKey(uint16_t key) {
 bool CodeView::HandleMovement(Movement movement) {
   // Movements move through the code as it was last laid out, below its title.
   const int rows = GetShownRows();
-  const int page = std::max(rows - 1, 1);
+  const int page = std::max(GetPageLines(rows) - 1, 1);
   int lines = 0;
   int scroll = 0;
   switch (movement) {
@@ -618,12 +630,17 @@ void CodeView::MoveDisassembly(int lines, int scroll, int rows) {
   selected_address_ = StepAddress(selected_address_, lines);
 
   // The selected instruction is kept in view, at the top if it moved above it,
-  // or at the bottom if below, the top moving on from where it was, so it stays
+  // or at the bottom if below, the top moving on from where it was, an
+  // instruction at a time past the rows its label lines take, so it stays
   // where instructions start. It is kept as reading keeps it, so the read finds
   // it already in place.
-  if (!Reaches(top, rows, SelectedStarts())) {
+  const bool starts = SelectedStarts();
+  if (!Reaches(top, rows, starts)) {
     if (lines > 0) {
       top = StepAddress(top, lines - scroll);
+      for (int step = 0; step < rows && !Reaches(top, rows, starts); ++step) {
+        top = StepAddress(top, 1);
+      }
     } else {
       top = selected_address_;
     }
@@ -722,6 +739,25 @@ DebugAddress CodeView::StepAddress(DebugAddress address, int count) const {
 //------------------------------------------------------------------------------
 // Scrolling
 //------------------------------------------------------------------------------
+
+int CodeView::GetPageLines(int rows) const {
+  if (content_ != Content::kDisassembly) {
+    return rows;
+  }
+
+  // In disassembly, a line is an instruction, and label lines take rows too.
+  const int count = static_cast<int>(instructions_.size());
+  int shown = 0;
+  int row = 0;
+  while (shown < count) {
+    row += GetLabelCount(shown) + 1;
+    if (row > rows) {
+      break;
+    }
+    ++shown;
+  }
+  return shown;
+}
 
 int CodeView::GetShownRows() const {
   const int rows = GetLaidOutSize().rows - 1;
@@ -880,12 +916,11 @@ int CodeView::GetLabelCount(int instruction) const {
   return label_starts_[instruction + 1] - label_starts_[instruction];
 }
 
-CodeView::DisassemblyTop CodeView::FindTop(int from, int above,
-                                           int rows) const {
+CodeView::DisassemblyTop CodeView::FindTop(int above, int rows) const {
   const DebugInstruction* const selected =
       FindInstruction(instructions_, selected_address_);
   if (selected == nullptr) {
-    return {.instruction = from};
+    return {};
   }
 
   // The selected instruction's line, and as many of its labels as fit.
@@ -897,7 +932,7 @@ CodeView::DisassemblyTop CodeView::FindTop(int from, int above,
 
   // Then the lines before them, an instruction's line and then its labels.
   const int limit = std::min(taken + above, rows);
-  while (taken < limit && top.instruction > from) {
+  while (taken < limit && top.instruction > 0) {
     --top.instruction;
     const int count = GetLabelCount(top.instruction);
     const int labels = std::min(count, limit - taken - 1);
@@ -910,11 +945,11 @@ CodeView::DisassemblyTop CodeView::FindTop(int from, int above,
 void CodeView::LayOutDisassembly(TextContent& content) const {
   // The instructions were read for the size last laid out, so at another size,
   // or with the labels shown since while the Ozzy runs, the selected one may
-  // not be in view from the top, and is shown a third of the way down.
+  // not be in view from the first, and is shown a third of the way down.
   const int rows = content.size.rows - 1;
-  DisassemblyTop top = FindTop(first_shown_, rows, rows);
-  if (top.instruction != first_shown_) {
-    top = FindTop(0, rows / 3, rows);
+  DisassemblyTop top = FindTop(rows, rows);
+  if (top.instruction != 0) {
+    top = FindTop(rows / 3, rows);
   }
 
   // While the Ozzy runs, the rows last read are faint, title too.

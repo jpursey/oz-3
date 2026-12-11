@@ -175,14 +175,18 @@ class CodeView final : public View {
   // Returns how many label lines instruction `instruction` of those read has.
   int GetLabelCount(int instruction) const;
 
-  // Returns the top line to show in `rows` rows, from instruction `from` of
-  // those read on: the selected instruction's line, as many of its label lines
-  // as fit, and then at most `above` lines before them.
-  DisassemblyTop FindTop(int from, int above, int rows) const;
+  // Returns the top line to show in `rows` rows: the selected instruction's
+  // line, as many of its label lines as fit, and then at most `above` lines of
+  // those read before them.
+  DisassemblyTop FindTop(int above, int rows) const;
 
   // Reads `rows` instructions from a top that keeps the selected one in view,
   // and sets the top.
   std::vector<DebugInstruction> ReadInstructions(int rows);
+
+  // Returns the label lines the instruction at `address` has, none while the
+  // labels are hidden.
+  int CountLabelLines(DebugAddress address) const;
 
   // Returns whether the selected address is known to start an instruction (the
   // next one, or a statement's), so decoding must reach that start, as data
@@ -191,9 +195,14 @@ class CodeView final : public View {
   // it.
   bool SelectedStarts() const;
 
-  // Returns whether `rows` instructions from `top` hold the selected word, and
-  // if `starts`, have an instruction that starts there.
+  // Returns whether the instructions from `top` that `rows` rows show, with
+  // their label lines, hold the selected word, and if `starts`, have an
+  // instruction that starts there.
   bool Reaches(DebugAddress top, int rows, bool starts) const;
+
+  // Returns how many lines a page of `rows` rows shows: rows of source, or the
+  // instructions read that fit with their label lines.
+  int GetPageLines(int rows) const;
 
   // Returns the rows the view's lines have below its title, as last laid
   // out, or a default before it is.
@@ -285,7 +294,6 @@ class CodeView final : public View {
   DebugAddress selected_address_;
   DebugAddress top_address_;
   std::vector<DebugInstruction> instructions_;
-  int first_shown_ = 0;             // The top's, of instructions_.
   std::string disassembly_module_;  // The selected one's, or empty.
   std::optional<DisassemblyRead> read_;
   bool faint_ = false;
