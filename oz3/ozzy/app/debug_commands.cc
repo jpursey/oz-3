@@ -119,10 +119,12 @@ std::optional<DebugBreakpoint> FindBreakpoint(const Debugger& debugger,
 //==============================================================================
 
 DebugCommands::DebugCommands(OzzyHost* host, DebuggerViews* debugger_views,
-                             CommandRegistry* commands)
+                             Panel* panel)
     : host_(host),
       debugger_views_(debugger_views),
+      panel_(panel),
       debugger_(host->GetDebugger()) {
+  CommandRegistry* const commands = panel->GetCommands();
   registrations_.push_back(commands->Register(std::make_unique<CommandDef>(
       CommandDef{.name = "bp",
                  .args = std::string(kBpArgs),
@@ -172,7 +174,8 @@ DebugCommands::DebugCommands(OzzyHost* host, DebuggerViews* debugger_views,
                      "It needs a stop. A label alone, as the views write it "
                      "(LOOP or LOOP+2), is the label in any module. A "
                      "location that names no module is taken in the code "
-                     "view's module where it is there. While the view has "
+                     "view's module where it is there, and one still in "
+                     "several places asks which to show. While the view has "
                      "focus, Up and Down "
                      "scroll it a row, PageUp and PageDown a page, Ctrl+Up "
                      "and Ctrl+Down a memory page (1000h words), Ctrl+PageUp "
@@ -263,6 +266,13 @@ absl::StatusOr<std::vector<DebugAddress>> DebugCommands::ResolvePreferringCode(
     return addresses;
   }
   return in_module;
+}
+
+void DebugCommands::ShowChosenMemory(DebugAddress address) {
+  if (absl::Status status = debugger_views_->ShowMemory(address);
+      !status.ok()) {
+    panel_->ShowError(status.message());
+  }
 }
 
 absl::StatusOr<DebugLocation> DebugCommands::GetLocationOrSelected(
@@ -574,7 +584,20 @@ absl::StatusOr<std::string> DebugCommands::RunMem(const CommandArgs& args) {
     return NoModuleError(*location);
   }
   if (addresses->size() > 1) {
-    return SeveralPlacesError(*location, *addresses);
+    // The user chooses which place to show.
+    std::vector<std::string> options;
+    options.reserve(addresses->size());
+    for (const DebugAddress address : *addresses) {
+      options.push_back(DescribeAddress(*debugger_, address));
+    }
+    mem_choice_ = panel_->Choose(
+        absl::StrCat(FormatLocation(*location),
+                     " is in several places. Show memory from:"),
+        std::move(options),
+        [this, addresses = *std::move(addresses)](int index, std::string_view) {
+          ShowChosenMemory(addresses[index]);
+        });
+    return std::string();
   }
   if (absl::Status status = debugger_views_->ShowMemory(addresses->front());
       !status.ok()) {
