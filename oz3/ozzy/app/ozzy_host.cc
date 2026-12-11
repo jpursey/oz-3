@@ -287,8 +287,8 @@ absl::Status OzzyHost::SetModuleMap(std::string_view name,
     const absl::Status status = debugger_.AddModule(id, std::move(module));
     CHECK(status.ok()) << status;
   }
+  source_files_.ForgetFiles(*map);
   module_maps_[absl::AsciiStrToUpper(name)] = std::move(map);
-  source_files_.ForgetFiles();
   return absl::OkStatus();
 }
 
@@ -323,7 +323,7 @@ void OzzyHost::AddDebugPortModule(const DebugPortModule& record) {
   }
   module.map = FindModuleMap(module, record.drive);
   if (module.map != nullptr) {
-    source_files_.ForgetFiles();
+    source_files_.ForgetFiles(*module.map);
   }
 
   // The debug port checks each field's range, and FindModuleMap gives only a

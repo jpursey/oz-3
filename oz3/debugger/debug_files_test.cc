@@ -8,8 +8,10 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/types/span.h"
 #include "gb/file/file_system.h"
@@ -37,6 +39,14 @@ class DebugFilesTest : public ::testing::Test {
         ProgramMap::Create({std::string(file)}, {""}, {}, {}, {});
     ASSERT_TRUE(map.ok()) << map.status();
     ASSERT_TRUE(WriteProgramMapFile(file_system_, path, *map).ok());
+  }
+
+  // Returns a map whose source files are `files`.
+  static ProgramMap MakeMap(std::vector<std::string> files) {
+    absl::StatusOr<ProgramMap> map =
+        ProgramMap::Create(std::move(files), {""}, {}, {}, {});
+    EXPECT_TRUE(map.ok()) << map.status();
+    return map.value_or(ProgramMap());
   }
 
   // Returns the first source file of the map FindMap finds, or the error's
@@ -199,6 +209,29 @@ TEST_F(DebugFilesTest, ForgetFilesReadsThemAgain) {
   files.ForgetFiles();
   EXPECT_THAT(files.GetLines("mem:/main.oza"), ElementsAre("NEW"));
   EXPECT_THAT(files.GetLines("mem:/new.oza"), ElementsAre("NEW"));
+}
+
+TEST_F(DebugFilesTest, ForgetFilesOfAMapReadsOnlyThemAgain) {
+  ASSERT_TRUE(file_system_.WriteFile("mem:/main.oza", "OLD\n"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/other.oza", "OLD\n"));
+  SourceFiles files(&file_system_, {});
+  EXPECT_THAT(files.GetLines("mem:/main.oza"), ElementsAre("OLD"));
+  EXPECT_THAT(files.GetLines("mem:/other.oza"), ElementsAre("OLD"));
+  EXPECT_THAT(files.GetLines("mem:/new.oza"), IsEmpty());
+  ASSERT_TRUE(file_system_.WriteFile("mem:/main.oza", "NEW\n"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/other.oza", "NEW\n"));
+  ASSERT_TRUE(file_system_.WriteFile("mem:/new.oza", "NEW\n"));
+
+  // The files the map names are read again, and the others kept. A map that
+  // names only files not read changes nothing.
+  const int64_t stamp = files.GetStamp();
+  files.ForgetFiles(MakeMap({"mem:/unread.oza"}));
+  EXPECT_EQ(files.GetStamp(), stamp);
+  files.ForgetFiles(MakeMap({"mem:/main.oza", "mem:/new.oza"}));
+  EXPECT_NE(files.GetStamp(), stamp);
+  EXPECT_THAT(files.GetLines("mem:/main.oza"), ElementsAre("NEW"));
+  EXPECT_THAT(files.GetLines("mem:/new.oza"), ElementsAre("NEW"));
+  EXPECT_THAT(files.GetLines("mem:/other.oza"), ElementsAre("OLD"));
 }
 
 TEST_F(DebugFilesTest, StampChangesWhenLinesMayBeInvalid) {

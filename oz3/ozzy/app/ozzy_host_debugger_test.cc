@@ -22,6 +22,7 @@
 #include "gb/file/file_system.h"
 #include "gb/file/local_file_protocol.h"
 #include "gb/file/memory_file_protocol.h"
+#include "gb/parse/parse_error.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/asm/program_assembler.h"
@@ -688,23 +689,32 @@ TEST_F(OzzyHostDebuggerTest, SourceFilesFoundInTheSettingsMapsFolders) {
 
 TEST_F(OzzyHostDebuggerTest, SourceFilesReadAgainForANewMapAndAtPowerOn) {
   MakeTestImage(&file_system_, kImagePath);
-  std::unique_ptr<AsmProgram> os = AssembleTestProgram(kOsSource);
+  std::vector<gb::ParseError> errors;
+  std::unique_ptr<AsmProgram> os = AssembleProgram(
+      GetDefaultSyntax(), "temp:/main.oza", std::string(kOsSource), &errors);
   ASSERT_NE(os, nullptr);
   WriteMap(kOsMapPath, os->GetMap());
   std::unique_ptr<OzzyHost> host = CreateHost();
   ASSERT_NE(host, nullptr);
   SourceFiles* const files = host->GetSourceFiles();
 
+  // A new map reads its own files again, and no others.
   ASSERT_TRUE(file_system_.WriteFile("temp:/main.oza", "1\n"));
+  ASSERT_TRUE(file_system_.WriteFile("temp:/other.oza", "1\n"));
   EXPECT_THAT(files->GetLines("temp:/main.oza"), ElementsAre("1"));
+  EXPECT_THAT(files->GetLines("temp:/other.oza"), ElementsAre("1"));
   ASSERT_TRUE(file_system_.WriteFile("temp:/main.oza", "2\n"));
+  ASSERT_TRUE(file_system_.WriteFile("temp:/other.oza", "2\n"));
   EXPECT_THAT(files->GetLines("temp:/main.oza"), ElementsAre("1"));
   ASSERT_TRUE(host->SetModuleMap("OZOS.SYS", kOsMapPath).ok());
   EXPECT_THAT(files->GetLines("temp:/main.oza"), ElementsAre("2"));
+  EXPECT_THAT(files->GetLines("temp:/other.oza"), ElementsAre("1"));
 
+  // Power on reads every file again.
   ASSERT_TRUE(file_system_.WriteFile("temp:/main.oza", "3\n"));
   ASSERT_TRUE(host->PowerOn().ok());
   EXPECT_THAT(files->GetLines("temp:/main.oza"), ElementsAre("3"));
+  EXPECT_THAT(files->GetLines("temp:/other.oza"), ElementsAre("2"));
 }
 
 TEST_F(OzzyHostDebuggerTest, BootRomAndLoaderSourceWithoutAFileSystem) {

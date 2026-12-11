@@ -120,6 +120,18 @@ void SourceFiles::ForgetFiles() {
   }
 }
 
+void SourceFiles::ForgetFiles(const ProgramMap& map) {
+  bool forgot = false;
+  for (const std::string& path : map.GetFiles()) {
+    if (files_.erase(path) > 0) {
+      forgot = true;
+    }
+  }
+  if (forgot) {
+    ++stamp_;
+  }
+}
+
 std::vector<std::string> SourceFiles::FindLines(std::string_view path) {
   if (std::optional<std::vector<std::string>> lines = ReadLines(path);
       lines.has_value()) {
