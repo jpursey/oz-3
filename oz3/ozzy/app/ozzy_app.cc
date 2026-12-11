@@ -290,8 +290,8 @@ bool OzzyApp::Start(const gb::CliCommandLine& command_line) {
   }
   host_ = *std::move(host);
   debugger_views_ = std::make_unique<DebuggerViews>(
-      panel_.GetViews(), panel_.GetCommands(), host_->GetDebugger(),
-      host_->GetSourceFiles());
+      panel_.GetViews(), panel_.GetCommands(), &debug_target_,
+      host_->GetDebugger(), host_->GetSourceFiles());
   disk_commands_ =
       std::make_unique<DiskCommands>(host_.get(), panel_.GetCommands());
 
