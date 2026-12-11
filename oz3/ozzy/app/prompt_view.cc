@@ -76,7 +76,6 @@ bool PromptView::HandleKey(uint16_t key) {
   if (TypesCharacter(key)) {
     if (size < kMaxLineSize) {
       line_.insert(line_.begin() + cursor_, static_cast<char>(GetKeyCode(key)));
-      Changed();
       MoveCursor(cursor_ + 1);
     }
     return true;
@@ -85,7 +84,6 @@ bool PromptView::HandleKey(uint16_t key) {
     case kKeyBackspace:
       if (cursor_ > 0) {
         line_.erase(cursor_ - 1, 1);
-        Changed();
         MoveCursor(cursor_ - 1);
       }
       return true;
