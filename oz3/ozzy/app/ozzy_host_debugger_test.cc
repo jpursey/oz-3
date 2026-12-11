@@ -709,6 +709,21 @@ TEST_F(OzzyHostDebuggerTest, DroppedRecordLinesOfARunAreLimited) {
   EXPECT_THAT(host->Run(kRunStep).log_lines, IsEmpty());
 }
 
+TEST_F(OzzyHostDebuggerTest, OneMoreDroppedRecordIsOneRecord) {
+  MakeTestImage(&file_system_, kImagePath);
+  std::unique_ptr<OzzyHost> host = CreateHost();
+  ASSERT_NE(host, nullptr);
+  ASSERT_TRUE(host->PowerOn().ok());
+  ASSERT_TRUE(LoadOnCore0(
+      *host->GetOzzy(),
+      absl::StrFormat(kBreakProgram, 2, OzzyHost::kMaxDroppedRecordLines + 1)));
+
+  const OzzyHost::RunResult result = host->Run(absl::Seconds(1));
+  ASSERT_TRUE(IsHalted(*host->GetOzzy()));
+  ASSERT_EQ(result.log_lines.size(), OzzyHost::kMaxDroppedRecordLines + 1);
+  EXPECT_EQ(result.log_lines.back(), "Debug port: 1 more record dropped.");
+}
+
 //------------------------------------------------------------------------------
 // Source files
 //------------------------------------------------------------------------------

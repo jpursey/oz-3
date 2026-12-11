@@ -165,8 +165,14 @@ OzzyHost::RunResult OzzyHost::Run(absl::Duration time) {
   result.power_request = power_request_;
   result.stopped = ozzy_->GetProcessor()->GetStoppedCores() != 0;
   if (more_dropped_records_ > 0) {
-    dropped_record_lines_.push_back(absl::StrCat(
-        "Debug port: ", more_dropped_records_, " more records dropped."));
+    std::string line =
+        absl::StrCat("Debug port: ", more_dropped_records_, " more record");
+    if (more_dropped_records_ == 1) {
+      absl::StrAppend(&line, " dropped.");
+    } else {
+      absl::StrAppend(&line, "s dropped.");
+    }
+    dropped_record_lines_.push_back(std::move(line));
   }
   result.log_lines = std::exchange(dropped_record_lines_, {});
   return result;
