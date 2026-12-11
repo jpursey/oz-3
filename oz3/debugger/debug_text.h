@@ -6,6 +6,7 @@
 #ifndef OZ3_DEBUGGER_DEBUG_TEXT_H_
 #define OZ3_DEBUGGER_DEBUG_TEXT_H_
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -65,6 +66,19 @@ std::string DescribeAddress(const Debugger& debugger, DebugAddress address);
 // Returns a module's name as a location writes it: in double quotes, with ""
 // for a '"' ("\"OZOS.SYS\"").
 std::string FormatModuleName(std::string_view name);
+
+// Returns `cores`, a bit for each core index, for the user: "all cores",
+// "core 2", "cores 0, 2", or "no cores".
+std::string DescribeCores(uint8_t cores);
+
+// Returns `segment`, whose size must be at least 1, as a module's segments
+// are, for the user, as the words it covers ("2:1000-101F").
+std::string DescribeSegment(const DebugSegment& segment);
+
+// Returns `breakpoint` for the user: its id, where it was set, its cores if it
+// was given them, and whether it is set, pending, or disabled
+// ("3: [\"main.oza\":12], core 1, set at 2:1012").
+std::string DescribeBreakpoint(const DebugBreakpoint& breakpoint);
 
 // Returns why each core in `stops` stopped ("core 0 at breakpoint 2, core 2
 // stepped, core 3 at a break"), or empty if there are none.

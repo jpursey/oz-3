@@ -6,6 +6,8 @@
 #ifndef OZ3_OZZY_APP_DEBUG_TARGET_H_
 #define OZ3_OZZY_APP_DEBUG_TARGET_H_
 
+#include <string_view>
+
 #include "absl/log/check.h"
 #include "oz3/core/processor.h"
 #include "oz3/debugger/debugger.h"
@@ -24,6 +26,9 @@ class DebugTarget final {
     kRunning,  // The Ozzy is on and running.
     kStopped,  // The Ozzy is stopped in the debugger.
   };
+
+  // What a view that shows only a stop says while the Ozzy isn't stopped.
+  static constexpr std::string_view kNotStoppedText = "The Ozzy isn't stopped.";
 
   DebugTarget() = default;
 

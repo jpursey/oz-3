@@ -38,8 +38,8 @@ class RegistersView final : public View {
   // The fewest columns in which the registers are four to a row.
   static constexpr int kWideColumns = 34;
 
-  // The columns the view prefers, which the code view, beside it in the Debug
-  // tab, will prefer too. A longer line is cut at the view's edge.
+  // The columns the view prefers. Below the code view in the Debug tab, it is
+  // as wide as the code view. A longer line is cut at the view's edge.
   static constexpr int kPreferredColumns = 60;
 
   // Creates the view of `target`, which must outlive this.

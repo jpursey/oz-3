@@ -9,8 +9,10 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
@@ -370,6 +372,53 @@ std::string DescribeAddress(const Debugger& debugger, DebugAddress address) {
 std::string FormatModuleName(std::string_view name) {
   std::string text;
   AppendString(name, text);
+  return text;
+}
+
+std::string DescribeCores(uint8_t cores) {
+  if (cores == kAllCores) {
+    return "all cores";
+  }
+  if (cores == 0) {
+    return "no cores";
+  }
+  std::vector<int> indexes;
+  indexes.reserve(kMaxCores);
+  for (int core = 0; core < kMaxCores; ++core) {
+    if ((cores & (1 << core)) != 0) {
+      indexes.push_back(core);
+    }
+  }
+  if (indexes.size() == 1) {
+    return absl::StrCat("core ", indexes.front());
+  }
+  return absl::StrCat("cores ", absl::StrJoin(indexes, ", "));
+}
+
+std::string DescribeSegment(const DebugSegment& segment) {
+  return absl::StrFormat("%X:%04X-%04X", segment.bank, segment.address,
+                         segment.address + segment.size - 1);
+}
+
+std::string DescribeBreakpoint(const DebugBreakpoint& breakpoint) {
+  std::string text =
+      absl::StrCat(breakpoint.id, ": ", FormatLocation(breakpoint.location));
+  if (breakpoint.cores.has_value()) {
+    absl::StrAppend(&text, ", ", DescribeCores(*breakpoint.cores));
+  }
+  if (breakpoint.addresses.empty()) {
+    absl::StrAppend(&text, ", pending");
+    if (!breakpoint.enabled) {
+      absl::StrAppend(&text, ", disabled");
+    }
+    return text;
+  }
+  const std::string_view state = breakpoint.enabled ? "set" : "disabled";
+  absl::StrAppend(&text, ", ", state, " at ",
+                  absl::StrJoin(breakpoint.addresses, ", ",
+                                [](std::string* out, DebugAddress address) {
+                                  absl::StrAppend(out, FormatLocation(address));
+                                }));
   return text;
 }
 

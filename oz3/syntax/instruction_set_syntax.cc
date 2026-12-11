@@ -61,9 +61,11 @@ bool IsWrittenTheSameWay(const Part& a, const Part& b) {
   if (a.literal_type != b.literal_type) {
     return false;
   }
-  if (a.literal_type == gb::kTokenIdentifier) {
-    return absl::EqualsIgnoreCase(std::get<std::string>(a.literal),
-                                  std::get<std::string>(b.literal));
+  const std::string* const a_name = std::get_if<std::string>(&a.literal);
+  const std::string* const b_name = std::get_if<std::string>(&b.literal);
+  if (a.literal_type == gb::kTokenIdentifier && a_name != nullptr &&
+      b_name != nullptr) {
+    return absl::EqualsIgnoreCase(*a_name, *b_name);
   }
   return a.literal == b.literal;
 }

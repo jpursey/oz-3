@@ -138,6 +138,10 @@ class ProgramMap final {
   // in its scope.
   const Label* FindLabel(int segment, int offset) const;
 
+  // Returns the labels at `offset` in `segment`, by name, or none if there are
+  // none there.
+  absl::Span<const Label> FindLabels(int segment, int offset) const;
+
  private:
   std::vector<std::string> files_;
   std::vector<std::string> segments_;

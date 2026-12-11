@@ -508,6 +508,19 @@ std::optional<DebugAddress> Debugger::FindStatementStart(
                       static_cast<uint16_t>(entry->begin + statement->offset)};
 }
 
+absl::Span<const ProgramMap::Label> Debugger::FindLabels(
+    DebugAddress address) const {
+  const SegmentEntry* const entry = FindSegment(address);
+  if (entry == nullptr) {
+    return {};
+  }
+  const ProgramMap* const map = modules_.find(entry->module)->second.map.get();
+  if (map == nullptr) {
+    return {};
+  }
+  return map->FindLabels(entry->segment, address.address - entry->begin);
+}
+
 DebugFileCode Debugger::GetLineRanges(int module, int file) const {
   DebugFileCode file_code;
   auto it = modules_.find(module);
@@ -574,8 +587,9 @@ absl::StatusOr<std::vector<DebugAddress>> Debugger::Resolve(
       !status.ok()) {
     return status;
   }
-  if (std::holds_alternative<DebugAddress>(location)) {
-    return std::vector<DebugAddress>{std::get<DebugAddress>(location)};
+  const DebugAddress* const address = std::get_if<DebugAddress>(&location);
+  if (address != nullptr) {
+    return std::vector<DebugAddress>{*address};
   }
   std::vector<DebugAddress> addresses;
   for (const auto& [id, module] : modules_) {

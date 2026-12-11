@@ -72,6 +72,7 @@ set(oz3_ozzy_app_TEST_SOURCE
   code_view_test.cc
   debug_commands_test.cc
   debug_target_test.cc
+  debug_view_testing.h
   debugger_views_test.cc
   disk_commands_test.cc
   error_view_test.cc

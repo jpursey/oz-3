@@ -70,58 +70,12 @@ absl::Status CommandError(std::string_view message) {
   return absl::FailedPreconditionError(message);
 }
 
-// Returns `cores`, a bit for each core index, for the user: "all cores",
-// "core 2", "cores 0, 2", or "no cores".
-std::string DescribeCores(uint8_t cores) {
-  if (cores == kAllCores) {
-    return "all cores";
-  }
-  if (cores == 0) {
-    return "no cores";
-  }
-  std::vector<int> indexes;
-  for (int core = 0; core < kMaxCores; ++core) {
-    if ((cores & (1 << core)) != 0) {
-      indexes.push_back(core);
-    }
-  }
-  if (indexes.size() == 1) {
-    return absl::StrCat("core ", indexes.front());
-  }
-  return absl::StrCat("cores ", absl::StrJoin(indexes, ", "));
-}
-
 // Returns `ids` for the user: "breakpoint 2", or "breakpoints 1, 2".
 std::string NameBreakpoints(const std::vector<int>& ids) {
   if (ids.size() == 1) {
     return absl::StrCat("breakpoint ", ids.front());
   }
   return absl::StrCat("breakpoints ", absl::StrJoin(ids, ", "));
-}
-
-// Returns `breakpoint` for the user, as `bp list` writes it: its id, where it
-// was set, its cores if it was given them, and whether it is set, pending, or
-// disabled (`3: ["main.oza":12], core 1, set at 2:1012`).
-std::string DescribeBreakpoint(const DebugBreakpoint& breakpoint) {
-  std::string text =
-      absl::StrCat(breakpoint.id, ": ", FormatLocation(breakpoint.location));
-  if (breakpoint.cores.has_value()) {
-    absl::StrAppend(&text, ", ", DescribeCores(*breakpoint.cores));
-  }
-  if (breakpoint.addresses.empty()) {
-    absl::StrAppend(&text, ", pending");
-    if (!breakpoint.enabled) {
-      absl::StrAppend(&text, ", disabled");
-    }
-    return text;
-  }
-  const std::string_view state = breakpoint.enabled ? "set" : "disabled";
-  absl::StrAppend(&text, ", ", state, " at ",
-                  absl::StrJoin(breakpoint.addresses, ", ",
-                                [](std::string* out, DebugAddress address) {
-                                  absl::StrAppend(out, FormatLocation(address));
-                                }));
-  return text;
 }
 
 // Returns breakpoint `id` of `debugger`, or nullopt if there is none.
@@ -133,12 +87,6 @@ std::optional<DebugBreakpoint> FindBreakpoint(const Debugger& debugger,
     }
   }
   return std::nullopt;
-}
-
-// Returns `segment` for the user, as the words it covers ("2:1000-101F").
-std::string DescribeSegment(const DebugSegment& segment) {
-  return absl::StrFormat("%X:%04X-%04X", segment.bank, segment.address,
-                         segment.address + segment.size - 1);
 }
 
 }  // namespace
