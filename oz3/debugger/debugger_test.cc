@@ -83,6 +83,15 @@ class DebuggerTest : public DebuggerTestBase {
     return addresses.value_or(std::vector<DebugAddress>{});
   }
 
+  // Returns the names of the labels at `address`.
+  std::vector<std::string> GetLabelNames(DebugAddress address) const {
+    std::vector<std::string> names;
+    for (const ProgramMap::Label& label : debugger_.FindLabels(address)) {
+      names.push_back(label.name);
+    }
+    return names;
+  }
+
   int64_t modules_stamp_ = 0;
   int64_t breakpoints_stamp_ = 0;
 };
@@ -411,6 +420,34 @@ TEST_F(DebuggerTest, FindStatementStart) {
   EXPECT_EQ(debugger_.FindStatementStart(At(segment, 6)), std::nullopt);
   EXPECT_EQ(debugger_.FindStatementStart({2, segment.address}), std::nullopt);
   EXPECT_EQ(debugger_.FindStatementStart({3, 0}), std::nullopt);
+}
+
+TEST_F(DebuggerTest, FindLabels) {
+  Attach();
+  std::unique_ptr<AsmProgram> program = Assemble(
+      ".STACK 1\n"
+      "MAIN: NOP\n"
+      "OTHER:\n"
+      "ALIAS:\n"
+      "@LOOP: NOP\n"
+      "  NOP\n");
+  ASSERT_NE(program, nullptr);
+  DebugModule module = Load(*program, "A");
+  const DebugSegment segment = module.segments[0];
+  DebugModule no_map = Load(*program, "B");
+  no_map.segments[0].bank = 2;
+  no_map.map.reset();
+  ASSERT_TRUE(debugger_.AddModule(1, std::move(module)).ok());
+  ASSERT_TRUE(debugger_.AddModule(2, std::move(no_map)).ok());
+
+  // Every label at the word, in the map's order, and none at a word after a
+  // label, in a module with no map, or in no module.
+  EXPECT_THAT(GetLabelNames(At(segment, 0)), ElementsAre("MAIN"));
+  EXPECT_THAT(GetLabelNames(At(segment, 1)),
+              ElementsAre("ALIAS", "ALIAS@LOOP", "OTHER"));
+  EXPECT_THAT(GetLabelNames(At(segment, 2)), IsEmpty());
+  EXPECT_THAT(GetLabelNames({2, segment.address}), IsEmpty());
+  EXPECT_THAT(GetLabelNames({3, 0}), IsEmpty());
 }
 
 TEST_F(DebuggerTest, GetLineRanges) {

@@ -834,12 +834,12 @@ void CodeView::ReadLabels() {
   labels_.clear();
   labels_.reserve(instructions_.size());
   for (const DebugInstruction& instruction : instructions_) {
+    // Only the first of several labels at an instruction is shown.
     std::string& label = labels_.emplace_back();
-    const std::optional<DebugAddressInfo> info =
-        debugger_->FindAddress(instruction.address);
-    if (info.has_value() && info->label != nullptr &&
-        info->label->offset == info->offset) {
-      label = absl::StrCat(info->label->name, ":");
+    const absl::Span<const ProgramMap::Label> labels =
+        debugger_->FindLabels(instruction.address);
+    if (!labels.empty()) {
+      label = absl::StrCat(labels.front().name, ":");
     }
   }
   const std::optional<DebugAddressInfo> info =
