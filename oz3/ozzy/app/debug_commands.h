@@ -47,6 +47,34 @@ class DebugCommands final {
   // for the user.
   absl::StatusOr<DebugLocation> GetLocation(const CommandArgs& args) const;
 
+  // Returns every address `location` is at (see Debugger::Resolve), or the
+  // error for the user if it isn't valid.
+  absl::StatusOr<std::vector<DebugAddress>> Resolve(
+      const DebugLocation& location) const;
+
+  // Returns the error for the user for `location`, which is at `addresses`,
+  // several places, listing them.
+  absl::Status SeveralPlacesError(
+      const DebugLocation& location,
+      const std::vector<DebugAddress>& addresses) const;
+
+  // Returns the location the command's `where` argument writes, where a label
+  // alone, as the views write it (LOOP or LOOP+2), is that label in any module
+  // ([LOOP]), or the error for the user.
+  absl::StatusOr<DebugLocation> GetLabelOrLocation(
+      const CommandArgs& args) const;
+
+  // Returns every address `location` is at, as Debugger::Resolve does, but for
+  // a relative location that names no module and is in the module of the code
+  // view's selected line, which is at its places in that module only. Returns
+  // the error for the user if it isn't valid.
+  absl::StatusOr<std::vector<DebugAddress>> ResolvePreferringCode(
+      const DebugLocation& location) const;
+
+  // Shows memory from `address` in the memory view, as `mem` does, and returns
+  // what `mem` says.
+  absl::StatusOr<std::string> ShowMemory(DebugAddress address);
+
   // Returns the location the command's `where` argument writes, or without
   // one, the code view's selected line, or the error for the user.
   absl::StatusOr<DebugLocation> GetLocationOrSelected(

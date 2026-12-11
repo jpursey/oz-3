@@ -256,6 +256,28 @@ absl::StatusOr<DebugLocation> CodeView::GetSelectedLocation() const {
   return *address;
 }
 
+std::optional<int> CodeView::GetSelectedModule() const {
+  switch (content_) {
+    case Content::kNothing:
+      return std::nullopt;
+    case Content::kSource:
+      // The module may be gone, until Update reads the modules.
+      if (debugger_->GetModule(module_) == nullptr) {
+        return std::nullopt;
+      }
+      return module_;
+    case Content::kNoSource:
+    case Content::kDisassembly:
+      break;
+  }
+  const std::optional<DebugAddressInfo> info =
+      debugger_->FindAddress(selected_address_);
+  if (!info.has_value()) {
+    return std::nullopt;
+  }
+  return info->module;
+}
+
 bool CodeView::ResolvesTo(const DebugLocation& location,
                           DebugAddress address) const {
   const absl::StatusOr<std::vector<DebugAddress>> addresses =
