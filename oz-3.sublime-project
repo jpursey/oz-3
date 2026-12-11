@@ -6,6 +6,10 @@
 			"path": "oz3",
 		},
 		{
+			"name": "configs",
+			"path": "configs",
+		},
+		{
 			"name": "docs",
 			"path": "docs",
 		},
