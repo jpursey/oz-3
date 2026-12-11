@@ -72,7 +72,7 @@ constexpr int kAreaCount = static_cast<int>(ViewArea::kFloating) + 1;
 
 // Returns whether `view`, placed in `area`, is given keys while it has focus:
 // it is in a tabbed area, or takes keys now.
-bool IsGivenKeysIn(const View& view, ViewArea area) {
+bool IsGivenKeys(const View& view, ViewArea area) {
   return IsTabbedArea(area) || view.TakesKeys();
 }
 
@@ -293,18 +293,12 @@ bool ViewSet::IsDrawn(const Entry& entry) const {
 bool ViewSet::IsFocusable(const Entry& entry, bool any_tab) const {
   return IsDrawnInAnyTab(entry) && (any_tab || IsInSelectedTab(entry)) &&
          !entry.view->IsModal() &&
-         IsGivenKeysIn(*entry.view, entry.placement.area);
+         IsGivenKeys(*entry.view, entry.placement.area);
 }
 
 bool ViewSet::IsDrawn(const View* view) const {
   const int index = FindIndex(view);
   return index >= 0 && IsDrawn(entries_[index]);
-}
-
-bool ViewSet::IsGivenKeys(const View* view) const {
-  const int index = FindIndex(view);
-  CHECK(index >= 0) << "View is not in this ViewSet";
-  return IsGivenKeysIn(*view, entries_[index].placement.area);
 }
 
 void ViewSet::UpdateFocus() {
@@ -400,11 +394,17 @@ std::optional<ViewArea> ViewSet::GetFocusArea() const {
   return entries_[FindIndex(focus_)].placement.area;
 }
 
+bool ViewSet::AcceptsFocus(const View* view) const {
+  const int index = FindIndex(view);
+  CHECK(index >= 0) << "View is not in this ViewSet";
+  return IsGivenKeys(*view, entries_[index].placement.area);
+}
+
 const View* ViewSet::GetKeyFocus() const { return FindKeyFocus(); }
 
 View* ViewSet::FindKeyFocus() const {
   const std::optional<ViewArea> area = GetFocusArea();
-  if (!area.has_value() || !IsGivenKeysIn(*focus_, *area)) {
+  if (!area.has_value() || !IsGivenKeys(*focus_, *area)) {
     return nullptr;
   }
   return focus_;

@@ -440,10 +440,8 @@ absl::StatusOr<std::string> Panel::RunFocus(const CommandArgs& args) {
 }
 
 absl::StatusOr<std::string> Panel::FocusView(View* view) {
-  // A view that wouldn't be given keys is focused only by the view set (see
-  // HandleKeys), as the main view is while it takes no keys. It fails before
-  // enabling, so a failure changes nothing.
-  if (!views_.IsGivenKeys(view)) {
+  // It fails before enabling, so a failure changes nothing.
+  if (!views_.AcceptsFocus(view)) {
     return CommandError(
         absl::StrFormat("The %s view takes no keys now.", view->GetName()));
   }

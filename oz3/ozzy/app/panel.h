@@ -180,8 +180,8 @@ class Panel final {
 
   // Enables `view` if it can be (see ViewSet::TryEnable), opens the panel,
   // shows `view` (see ViewSet::Reveal), and gives it focus, as `focus` does.
-  // It fails, changing nothing, for a view that wouldn't be given keys (see
-  // ViewSet::IsGivenKeys), as the main view isn't while it takes no keys.
+  // It fails, changing nothing, for a view that doesn't accept focus (see
+  // ViewSet::AcceptsFocus), as the main view doesn't while it takes no keys.
   absl::StatusOr<std::string> FocusView(View* view);
 
   View* const main_view_;
