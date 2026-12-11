@@ -64,6 +64,7 @@ constexpr uint16_t kPanelKey = CtrlKey('P') | kKeyAlt;
 constexpr uint16_t kLogViewKey = CtrlKey('L') | kKeyAlt;
 constexpr uint16_t kLogFocusKey = CtrlKey('L');
 constexpr uint16_t kPromptFocusKey = CtrlKey('P');
+constexpr uint16_t kMachineFocusKey = CtrlKey('O');
 constexpr uint16_t kHelpKey = CtrlKey('H');
 constexpr uint16_t kLeftAreaKey = kKeyLeft | kKeyCtrl | kKeyAlt;
 constexpr uint16_t kRightAreaKey = kKeyRight | kKeyCtrl | kKeyAlt;
@@ -1312,6 +1313,38 @@ TEST_F(OzzyAppTest, AreaWithFocus) {
   EXPECT_EQ(GetFrame(1).focus_area, ViewArea::kMain);
   EXPECT_EQ(GetFrame(2).focus_area, ViewArea::kBottom);
   EXPECT_EQ(GetFrame(3).focus_area, ViewArea::kMain);
+}
+
+TEST_F(OzzyAppTest, FocusMachine) {
+  // Ctrl+O and focus machine each focus the machine while it takes keys, and
+  // fail while it is off.
+  AddFrame({kPanelKey, kHelpKey});
+  AddFrame({kMachineFocusKey});
+  AddFrame({kLogFocusKey});
+  AddLine("focus machine", {kPromptFocusKey});
+  AddLine("off", {kPromptFocusKey});
+  AddFrame({kMachineFocusKey});
+  AddFrame({kKeyEscape});
+  AddLine("focus machine");
+  AddFrame({kKeyEscape});
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_EQ(GetFrame(0).focus, "prompt");
+  EXPECT_EQ(GetFrame(1).focus, "machine");
+  EXPECT_EQ(GetFrame(2).focus, "log");
+  EXPECT_EQ(GetFrame(3).focus, "machine");
+  EXPECT_EQ(GetFrame(-1).focus, "prompt");
+  EXPECT_EQ(absl::c_count(GetLogLines(), "The machine view takes no keys now."),
+            2);
+}
+
+TEST_F(OzzyAppTest, MachineFocusKeyReachesTheMachineWhileThePanelIsClosed) {
+  LoadAtFirstPowerOn(kShutDownWithTypedKey);
+  AddFrame({kMachineFocusKey});
+  AddFrame({kLogViewKey});
+  EXPECT_EQ(RunAppForFrames({}), 0);
+  EXPECT_THAT(GetLogLines(),
+              Contains(absl::StrCat("The Ozzy shut down, exit code ",
+                                    kMachineFocusKey, ".")));
 }
 
 TEST_F(OzzyAppTest, CtrlPageUpAndPageDownGoToTheFocusedView) {

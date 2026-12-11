@@ -40,7 +40,8 @@ class Panel final {
   // Construction / Destruction
   //----------------------------------------------------------------------------
 
-  // Creates the panel, closed, around `main_view`, which has focus.
+  // Creates the panel, closed, around `main_view`, which has focus, and which
+  // Ctrl+O focuses while the panel's hot keys are its own (see HandleKeys).
   // `main_view` must outlive the panel.
   explicit Panel(View* main_view);
   Panel(const Panel&) = delete;
@@ -163,7 +164,7 @@ class Panel final {
   // The commands that name views, and so which views each names.
   enum class ViewCommand {
     kView,   // A view in the header, left, right, or bottom.
-    kFocus,  // The prompt, or a view in the left, right, or bottom.
+    kFocus,  // The main view, the prompt, or one in the left, right, or bottom.
   };
 
   // Returns whether `command` names `view`.
@@ -180,6 +181,7 @@ class Panel final {
 
   // Enables `view` if it can be (see ViewSet::TryEnable), opens the panel,
   // shows `view` (see ViewSet::Reveal), and gives it focus, as `focus` does.
+  // The main view fails while it takes no keys.
   absl::StatusOr<std::string> FocusView(View* view);
 
   View* const main_view_;
