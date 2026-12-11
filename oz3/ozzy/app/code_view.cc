@@ -331,7 +331,8 @@ void CodeView::ReadModules() {
   // Code with no source may have it now. Disassembly is kept otherwise, with
   // the labels of the modules there now.
   if (content_ == Content::kDisassembly) {
-    if (!ShowSourceAt(selected_address_)) {
+    const std::optional<SourceLine> line = FindSourceLine(selected_address_);
+    if (!line.has_value() || !ShowFile(line->module, line->file, line->line)) {
       ReadLabels();
     }
     return;
