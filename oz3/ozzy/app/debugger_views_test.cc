@@ -130,7 +130,8 @@ class DebuggerViewsTest : public DebugViewTest {
 
 TEST_F(DebuggerViewsTest, ClosedAtFirst) {
   {
-    DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
+    DebuggerViews debugger_views(&views_, &commands_, &target_, &debugger_,
+                                 nullptr);
     View* const registers = GetRegisters();
     ASSERT_NE(registers, nullptr);
     EXPECT_FALSE(debugger_views.IsOpen());
@@ -149,7 +150,8 @@ TEST_F(DebuggerViewsTest, ClosedAtFirst) {
 }
 
 TEST_F(DebuggerViewsTest, ViewsHaveTheirKeys) {
-  DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
+  DebuggerViews debugger_views(&views_, &commands_, &target_, &debugger_,
+                               nullptr);
   for (const auto& [view, letter] :
        {std::pair{GetModules(), 'U'}, std::pair{GetCode(), 'D'},
         std::pair{GetRegisters(), 'R'}, std::pair{GetMemory(), 'E'}}) {
@@ -160,7 +162,8 @@ TEST_F(DebuggerViewsTest, ViewsHaveTheirKeys) {
 }
 
 TEST_F(DebuggerViewsTest, EnablingAViewOpensTheGroup) {
-  DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
+  DebuggerViews debugger_views(&views_, &commands_, &target_, &debugger_,
+                               nullptr);
   View* const memory = GetMemory();
   EXPECT_TRUE(views_.TryEnable(memory));
   EXPECT_TRUE(debugger_views.IsOpen());
@@ -169,7 +172,8 @@ TEST_F(DebuggerViewsTest, EnablingAViewOpensTheGroup) {
 }
 
 TEST_F(DebuggerViewsTest, DebugOpensAndCloses) {
-  DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
+  DebuggerViews debugger_views(&views_, &commands_, &target_, &debugger_,
+                               nullptr);
   View* const registers = GetRegisters();
   EXPECT_TRUE(commands_.Run("debug").ok());
   EXPECT_TRUE(debugger_views.IsOpen());
@@ -189,7 +193,8 @@ TEST_F(DebuggerViewsTest, DebugOpensAndCloses) {
 }
 
 TEST_F(DebuggerViewsTest, StopOpensAndStaysThroughRunningOnAndTheOzzyGoing) {
-  DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
+  DebuggerViews debugger_views(&views_, &commands_, &target_, &debugger_,
+                               nullptr);
   View* const registers = GetRegisters();
   debugger_views.SetRunning();
   EXPECT_EQ(GetFirstRow(), "Core 0: running");
@@ -224,7 +229,8 @@ TEST_F(DebuggerViewsTest, StopOpensAndStaysThroughRunningOnAndTheOzzyGoing) {
 }
 
 TEST_F(DebuggerViewsTest, StopShowsTheCodeViewAndSelectsItsTab) {
-  DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
+  DebuggerViews debugger_views(&views_, &commands_, &target_, &debugger_,
+                               nullptr);
   View* const code = GetCode();
   FakeView other("other");
   ViewRegistration other_registration =
@@ -240,7 +246,8 @@ TEST_F(DebuggerViewsTest, StopShowsTheCodeViewAndSelectsItsTab) {
 }
 
 TEST_F(DebuggerViewsTest, MemoryOnTheBottomShownAtFirst) {
-  DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
+  DebuggerViews debugger_views(&views_, &commands_, &target_, &debugger_,
+                               nullptr);
   View* const memory = GetMemory();
   ASSERT_NE(memory, nullptr);
   EXPECT_EQ(views_.GetPlacement(memory),
@@ -264,7 +271,8 @@ TEST_F(DebuggerViewsTest, MemoryOnTheBottomShownAtFirst) {
 }
 
 TEST_F(DebuggerViewsTest, ShowMemoryNeedsAStop) {
-  DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
+  DebuggerViews debugger_views(&views_, &commands_, &target_, &debugger_,
+                               nullptr);
   View* const memory = GetMemory();
   EXPECT_EQ(debugger_views.ShowMemory({.bank = 0, .address = 0x1000}).message(),
             "The memory view needs a stop: the Ozzy isn't stopped.");
@@ -275,7 +283,8 @@ TEST_F(DebuggerViewsTest, ShowMemoryNeedsAStop) {
 }
 
 TEST_F(DebuggerViewsTest, ShowMemoryOpensAndShowsItsTab) {
-  DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
+  DebuggerViews debugger_views(&views_, &commands_, &target_, &debugger_,
+                               nullptr);
   View* const memory = GetMemory();
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
   debugger_views.SetOpen(false);
@@ -296,7 +305,8 @@ TEST_F(DebuggerViewsTest, ShowMemoryOpensAndShowsItsTab) {
 }
 
 TEST_F(DebuggerViewsTest, ModulesOnTheLeftShownAtFirst) {
-  DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
+  DebuggerViews debugger_views(&views_, &commands_, &target_, &debugger_,
+                               nullptr);
   View* const modules = GetModules();
   ASSERT_NE(modules, nullptr);
   EXPECT_EQ(views_.GetPlacement(modules),
@@ -320,7 +330,8 @@ TEST_F(DebuggerViewsTest, ModulesOnTheLeftShownAtFirst) {
 TEST_F(DebuggerViewsTest, ShowFileShowsTheCodeViewAndItsTab) {
   SourceFiles source_files(nullptr, {});
   AddRomModule(&source_files);
-  DebuggerViews debugger_views(&views_, &commands_, &debugger_, &source_files);
+  DebuggerViews debugger_views(&views_, &commands_, &target_, &debugger_,
+                               &source_files);
   View* const code = GetCode();
   FakeView other("other");
   ViewRegistration other_registration =
@@ -363,7 +374,8 @@ TEST_F(DebuggerViewsTest, ShowFileShowsTheCodeViewAndItsTab) {
 TEST_F(DebuggerViewsTest, OffDropsTheStopBeforeTheNextUpdate) {
   // A restart powers the Ozzy off and on again before the views next update,
   // so going off updates them.
-  DebuggerViews debugger_views(&views_, &commands_, &debugger_, nullptr);
+  DebuggerViews debugger_views(&views_, &commands_, &target_, &debugger_,
+                               nullptr);
   debugger_views.Show(&debugger_, ozzy_->GetProcessor(), 0);
   EXPECT_EQ(GetFirstRow(), "Core 0: at 0:0000");
   EXPECT_NE(GetRowText(GetCode()->GetText({.columns = 23, .rows = 1}), 0),
@@ -408,7 +420,8 @@ TEST_F(DebuggerViewsTest, OffDropsTheStopBeforeTheNextUpdate) {
 TEST_F(DebuggerViewsTest, EnterInTheModulesViewFocusesTheCodeView) {
   SourceFiles source_files(nullptr, {});
   AddRomModule(&source_files);
-  DebuggerViews debugger_views(&views_, &commands_, &debugger_, &source_files);
+  DebuggerViews debugger_views(&views_, &commands_, &target_, &debugger_,
+                               &source_files);
   debugger_views.SetRunning();
   debugger_views.SetOpen(true);
   View* const modules = GetModules();

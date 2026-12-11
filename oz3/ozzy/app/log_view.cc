@@ -11,7 +11,7 @@
 #include <string_view>
 
 #include "absl/strings/str_split.h"
-#include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/ui/movement.h"
 
 namespace oz3 {
 
@@ -42,34 +42,19 @@ void LogView::AddLines(std::string_view text) {
 }
 
 bool LogView::HandleKey(uint16_t key) {
-  // Keys scroll the log as it was last laid out, which is what was shown.
+  const Movement movement = GetMovement(key);
+  if (movement == Movement::kNone) {
+    return false;
+  }
+
+  // Keys scroll the log as it was last laid out, which is what was shown. The
+  // scroll counts back from the newest line, so it is moved as the line at the
+  // top, which counts forward from the oldest.
   const TextSize size = GetLaidOutSize();
   const int max_scroll = GetMaxScroll(size);
   const int page = std::max(size.rows - 1, 1);
-  int scroll = scroll_;
-  switch (key) {
-    case kKeyUp:
-      ++scroll;
-      break;
-    case kKeyDown:
-      --scroll;
-      break;
-    case kKeyPageUp:
-      scroll += page;
-      break;
-    case kKeyPageDown:
-      scroll -= page;
-      break;
-    case kKeyHome:
-      scroll = max_scroll;
-      break;
-    case kKeyEnd:
-      scroll = 0;
-      break;
-    default:
-      return false;
-  }
-  scroll = std::clamp(scroll, 0, max_scroll);
+  const int scroll = max_scroll - ApplyMovement(max_scroll - scroll_, movement,
+                                                page, max_scroll);
   if (scroll != scroll_) {
     scroll_ = scroll;
     Changed();

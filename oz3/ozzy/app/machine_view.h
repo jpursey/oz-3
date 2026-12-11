@@ -12,6 +12,7 @@
 #include <string_view>
 
 #include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/app/debug_target.h"
 #include "oz3/ozzy/app/teletype_view.h"
 #include "oz3/ozzy/machine/ozzy.h"
 #include "oz3/ozzy/ui/image_content.h"
@@ -25,12 +26,12 @@ namespace oz3 {
 // lines, and its keyboard. It shows an Ozzy while one is attached, and says
 // the Ozzy is off while none is.
 //
-// With a screen, the text is the screen's cells as of its last refresh, each
-// character as its code point (see GetCharacterCodePoint) with its attributes,
-// and the screen's cursor, centered in the view, with every cell around it
-// kSurround, faint. Where the screen doesn't fit, the text says so. Without a
-// screen, the text is the teletype's lines (see TeletypeView). With neither,
-// the text says so.
+// With a screen, the text is the screen's cells as of its last refresh, or as
+// they are at each stop in the debugger, each character as its code point (see
+// GetCharacterCodePoint) with its attributes, and the screen's cursor,
+// centered in the view, with every cell around it kSurround, faint. Where the
+// screen doesn't fit, the text says so. Without a screen, the text is the
+// teletype's lines (see TeletypeView). With neither, the text says so.
 class MachineView final : public View {
  public:
   // The view's name in its set.
@@ -43,8 +44,9 @@ class MachineView final : public View {
   // Construction / Destruction
   //----------------------------------------------------------------------------
 
-  // Creates the view with no Ozzy attached.
-  MachineView();
+  // Creates the view with no Ozzy attached, which shows the screen as it is
+  // at each of `target`'s stops. `target` must outlive this.
+  explicit MachineView(const DebugTarget* target);
   ~MachineView() override = default;
 
   //----------------------------------------------------------------------------
@@ -77,7 +79,8 @@ class MachineView final : public View {
   //----------------------------------------------------------------------------
 
   // Takes the teletype's output into its lines, and notes a screen's refresh,
-  // each a change, whether or not the view is shown.
+  // or takes the screen's picture at a stop (see Screen::TakePicture), each a
+  // change, whether or not the view is shown.
   void Update() override;
 
   // Keys are taken while an Ozzy with a keyboard is attached and the view isn't
@@ -93,8 +96,8 @@ class MachineView final : public View {
   TextSize GetPreferredTextSize(TextSize max) const override;
 
   // Returns the screen's pixels as gray levels (off 0, dim 128, and bright
-  // 255) as of its last refresh, each twice as tall as it is wide, or null if
-  // the screen draws none, or hasn't refreshed yet.
+  // 255) as of its last refresh or stop, each twice as tall as it is wide, or
+  // null if the screen draws none, or has neither refreshed nor stopped yet.
   const ImageContent* GetImage() const override;
 
  protected:
@@ -119,13 +122,16 @@ class MachineView final : public View {
   // Copies the screen's pixels into image_.
   void UpdateImage();
 
+  const DebugTarget* const target_;
   Ozzy* ozzy_ = nullptr;  // The Ozzy attached, or null for none.
 
   // The teletype's lines, while an Ozzy without a screen is attached.
   std::optional<TeletypeView> teletype_view_;
 
-  // The screen's frame count last shown, which is 0 until its first refresh.
-  int64_t frame_count_ = 0;
+  // The screen's picture count last shown, which is 0 until its first picture,
+  // and the target's stop count last seen.
+  int64_t picture_count_ = 0;
+  int stop_count_ = 0;
 
   // The screen's pixels, with no levels while there are none to show.
   ImageContent image_;

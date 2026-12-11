@@ -17,6 +17,7 @@
 #include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debugger.h"
 #include "oz3/ozzy/app/debug_target.h"
+#include "oz3/ozzy/ui/movement.h"
 #include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
 
@@ -91,6 +92,10 @@ class ModulesView final : public View {
   // at the top or bottom, whichever is nearer, leaving no rows empty that
   // lines above could fill.
   int GetTopLine(int rows) const;
+
+  // Moves the selection by `movement`, a page being the rows shown, and
+  // returns whether it was a movement.
+  bool HandleMovement(Movement movement);
 
   // Selects line `line`, keeping it in view.
   void Select(int line);

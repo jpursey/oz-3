@@ -490,32 +490,7 @@ bool CodeView::HandleKey(uint16_t key) {
     return false;
   }
 
-  // Keys move through the code as it was last laid out, below its title.
-  const int rows = GetShownRows();
-  const int page = std::max(rows - 1, 1);
-  int lines = 0;
-  int scroll = 0;
   switch (key) {
-    case kKeyUp:
-      lines = -1;
-      break;
-    case kKeyDown:
-      lines = 1;
-      break;
-    case kKeyPageUp:
-      lines = -page;
-      scroll = -page;
-      break;
-    case kKeyPageDown:
-      lines = page;
-      scroll = page;
-      break;
-    case kKeyHome:
-      if (target_->GetState() != DebugTarget::State::kStopped) {
-        return false;
-      }
-      ShowNextInstruction();
-      return true;
     case kKeyHome | kKeyCtrl:
     case kKeyEnd | kKeyCtrl:
       if (!ReadyToMove()) {
@@ -530,6 +505,39 @@ bool CodeView::HandleKey(uint16_t key) {
     case kKeyTab:
       return SwitchMode();
     default:
+      return HandleMovement(GetMovement(key));
+  }
+}
+
+bool CodeView::HandleMovement(Movement movement) {
+  // Movements move through the code as it was last laid out, below its title.
+  const int rows = GetShownRows();
+  const int page = std::max(rows - 1, 1);
+  int lines = 0;
+  int scroll = 0;
+  switch (movement) {
+    case Movement::kLineUp:
+      lines = -1;
+      break;
+    case Movement::kLineDown:
+      lines = 1;
+      break;
+    case Movement::kPageUp:
+      lines = -page;
+      scroll = -page;
+      break;
+    case Movement::kPageDown:
+      lines = page;
+      scroll = page;
+      break;
+    case Movement::kStart:
+      if (target_->GetState() != DebugTarget::State::kStopped) {
+        return false;
+      }
+      ShowNextInstruction();
+      return true;
+    case Movement::kNone:
+    case Movement::kEnd:
       return false;
   }
   if (!ReadyToMove()) {
@@ -564,12 +572,7 @@ void CodeView::MoveSource(int lines, int scroll, int rows) {
   const int count = static_cast<int>(GetLines().size());
   const int top = GetTopLine(rows);
   selected_line_ = std::clamp(selected_line_ + lines, 0, count - 1);
-  top_line_ = std::clamp(top + scroll, 0, std::max(count - rows, 0));
-  if (selected_line_ < top_line_) {
-    top_line_ = selected_line_;
-  } else if (selected_line_ >= top_line_ + rows) {
-    top_line_ = selected_line_ - rows + 1;
-  }
+  top_line_ = KeepInView(top + scroll, selected_line_, rows, count);
   Changed();
 }
 

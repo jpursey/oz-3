@@ -183,7 +183,8 @@ TEST_F(ModulesViewTest, NoModules) {
 
   // Keys do nothing.
   for (const uint16_t key :
-       {kKeyUp, kKeyDown, kKeyLeft, kKeyRight, kKeyEnter}) {
+       {kKeyUp, kKeyDown, kKeyPageUp, kKeyPageDown, kKeyHome, kKeyEnd, kKeyLeft,
+        kKeyRight, kKeyEnter}) {
     EXPECT_FALSE(view_.HandleKey(key)) << key;
   }
   EXPECT_THAT(shown_files_, IsEmpty());
@@ -296,7 +297,73 @@ TEST_F(ModulesViewTest, UpAndDownMoveTheSelection) {
   EXPECT_THAT(GetAttributes(), ElementsAre(0, 0, 0, kTextInverse, 0, 0));
   Type({kKeyUp});
   EXPECT_THAT(GetAttributes(), ElementsAre(0, 0, kTextInverse, 0, 0, 0));
-  EXPECT_FALSE(view_.HandleKey(kKeyPageDown));
+}
+
+TEST_F(ModulesViewTest, PageUpAndPageDownMoveTheSelectionAPage) {
+  Start();
+  AddData();
+  AddCopy();
+
+  // A page is a row less than the rows shown.
+  constexpr TextSize kShort = {.columns = 24, .rows = 3};
+  Type({kKeyPageDown}, kShort);
+  EXPECT_THAT(GetText(kShort),
+              ElementsAre(Open("TEST 1"), "    main.oza", "    lib.oza"));
+  EXPECT_THAT(GetAttributes(kShort), ElementsAre(0, 0, kTextInverse));
+  Type({kKeyPageDown}, kShort);
+  EXPECT_THAT(GetText(kShort),
+              ElementsAre("    lib.oza", "  DATA 2", Open("COPY 3")));
+  EXPECT_THAT(GetAttributes(kShort), ElementsAre(0, 0, kTextInverse));
+
+  // PageDown stops at the last line, and PageUp at the first.
+  Type({kKeyPageDown, kKeyPageDown}, kShort);
+  EXPECT_THAT(GetText(kShort),
+              ElementsAre(Open("COPY 3"), "    main.oza", "    lib.oza"));
+  EXPECT_THAT(GetAttributes(kShort), ElementsAre(0, 0, kTextInverse));
+  Type({kKeyPageUp}, kShort);
+  EXPECT_THAT(GetText(kShort),
+              ElementsAre(Open("COPY 3"), "    main.oza", "    lib.oza"));
+  EXPECT_THAT(GetAttributes(kShort), ElementsAre(kTextInverse, 0, 0));
+  Type({kKeyPageUp, kKeyPageUp, kKeyPageUp}, kShort);
+  EXPECT_THAT(GetText(kShort),
+              ElementsAre(Open("TEST 1"), "    main.oza", "    lib.oza"));
+  EXPECT_THAT(GetAttributes(kShort), ElementsAre(kTextInverse, 0, 0));
+}
+
+TEST_F(ModulesViewTest, HomeAndEndSelectTheFirstAndLastLines) {
+  Start();
+  AddData();
+  AddCopy();
+  constexpr TextSize kShort = {.columns = 24, .rows = 3};
+  Type({kKeyEnd}, kShort);
+  EXPECT_THAT(GetText(kShort),
+              ElementsAre(Open("COPY 3"), "    main.oza", "    lib.oza"));
+  EXPECT_THAT(GetAttributes(kShort), ElementsAre(0, 0, kTextInverse));
+  Type({kKeyEnd}, kShort);
+  EXPECT_THAT(GetAttributes(kShort), ElementsAre(0, 0, kTextInverse));
+  Type({kKeyHome}, kShort);
+  EXPECT_THAT(GetText(kShort),
+              ElementsAre(Open("TEST 1"), "    main.oza", "    lib.oza"));
+  EXPECT_THAT(GetAttributes(kShort), ElementsAre(kTextInverse, 0, 0));
+  Type({kKeyHome}, kShort);
+  EXPECT_THAT(GetAttributes(kShort), ElementsAre(kTextInverse, 0, 0));
+}
+
+TEST_F(ModulesViewTest, ModifiedKeysDoNothing) {
+  Start();
+  AddData();
+  Type({kKeyDown});
+  for (const uint16_t key :
+       {kKeyUp | kKeyShift, kKeyDown | kKeyCtrl, kKeyPageDown | kKeyAlt,
+        kKeyHome | kKeyCtrl, kKeyEnd | kKeyShift, kKeyLeft | kKeyCtrl,
+        kKeyRight | kKeyShift, kKeyEnter | kKeyCtrl}) {
+    EXPECT_FALSE(view_.HandleKey(key)) << key;
+  }
+  EXPECT_THAT(GetText(), ElementsAre(Open("TEST 1"), "    main.oza",
+                                     "    lib.oza", "  DATA 2", "", ""));
+  EXPECT_THAT(GetAttributes(), ElementsAre(0, kTextInverse, 0, 0, 0, 0));
+  EXPECT_THAT(shown_files_, IsEmpty());
+  EXPECT_THAT(shown_addresses_, IsEmpty());
 }
 
 TEST_F(ModulesViewTest, SelectionScrollsIntoView) {
