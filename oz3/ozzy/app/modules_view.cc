@@ -123,7 +123,7 @@ void ModulesView::ReadLines() {
   }
   lines_ = std::move(lines);
   selected_line_ = std::max(selected, 0);
-  top_line_ = GetTopLine(std::max(GetLaidOutSize().rows, 1));
+  top_line_ = GetTopLine(GetLaidOutSize().rows);
   Changed();
 }
 
@@ -178,7 +178,7 @@ void ModulesView::Select(int line) {
     return;
   }
   selected_line_ = line;
-  top_line_ = GetTopLine(std::max(GetLaidOutSize().rows, 1));
+  top_line_ = GetTopLine(GetLaidOutSize().rows);
   Changed();
 }
 
