@@ -21,6 +21,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/app/debug_target.h"
 #include "oz3/ozzy/app/debugger_views.h"
 #include "oz3/ozzy/app/error_view.h"
 #include "oz3/ozzy/app/frontend.h"
@@ -108,7 +109,8 @@ class TerminalFrontendTest : public ::testing::Test {
   FakeConsole* console_ = nullptr;  // Owned by `frontend_`.
   std::unique_ptr<TerminalFrontend> frontend_;
   std::unique_ptr<Ozzy> ozzy_;
-  MachineView machine_;
+  DebugTarget target_;
+  MachineView machine_{&target_};
   ViewSet set_;
   ViewRegistration machine_registration_ =
       set_.Add(&machine_, {.area = ViewArea::kMain});
@@ -375,7 +377,8 @@ class TerminalFrontendDebuggerTest : public TerminalFrontendPanelTest {
     if (host.ok()) {
       host_ = *std::move(host);
       debugger_views_ = std::make_unique<DebuggerViews>(
-          &set_, &commands_, host_->GetDebugger(), host_->GetSourceFiles());
+          &set_, &commands_, &target_, host_->GetDebugger(),
+          host_->GetSourceFiles());
     }
   }
 

@@ -36,13 +36,16 @@ constexpr ViewKeys kMemoryKeys = {.focus_key = CtrlKey('E'),
 }  // namespace
 
 DebuggerViews::DebuggerViews(ViewSet* views, CommandRegistry* commands,
-                             const Debugger* debugger,
+                             DebugTarget* target, const Debugger* debugger,
                              SourceFiles* source_files)
     : views_(views),
-      code_view_(&target_, debugger, source_files),
-      modules_view_(&target_, debugger, source_files,
+      target_(target),
+      code_view_(target, debugger, source_files),
+      modules_view_(target, debugger, source_files,
                     std::bind_front(&DebuggerViews::ShowFile, this),
-                    std::bind_front(&DebuggerViews::ShowModuleStart, this)) {
+                    std::bind_front(&DebuggerViews::ShowModuleStart, this)),
+      registers_view_(target),
+      memory_view_(target) {
   AddView(&modules_view_, {.area = ViewArea::kLeft, .tab = "Modules"},
           kModulesKeys);
   AddView(&code_view_, {.area = ViewArea::kRight, .tab = kDebugTab, .order = 0},
@@ -82,11 +85,11 @@ void DebuggerViews::SetOpen(bool open) {
   }
 }
 
-void DebuggerViews::SetRunning() { target_.SetRunning(); }
+void DebuggerViews::SetRunning() { target_->SetRunning(); }
 
 View* DebuggerViews::Show(const Debugger* debugger, const Processor* processor,
                           int core) {
-  target_.SetStopped(debugger, processor, core);
+  target_->SetStopped(debugger, processor, core);
   SetOpen(true);
   code_view_.ShowNextInstruction();
   views_->Reveal(&code_view_);
@@ -94,14 +97,14 @@ View* DebuggerViews::Show(const Debugger* debugger, const Processor* processor,
 }
 
 void DebuggerViews::SetCore(int core) {
-  target_.SetCore(core);
+  target_->SetCore(core);
   code_view_.ShowNextInstruction();
 }
 
-void DebuggerViews::EndStop() { target_.EndStop(); }
+void DebuggerViews::EndStop() { target_->EndStop(); }
 
 void DebuggerViews::SetOff() {
-  target_.SetOff();
+  target_->SetOff();
 
   // A restart powers the Ozzy on again before the view set next updates the
   // views.
@@ -111,7 +114,7 @@ void DebuggerViews::SetOff() {
 }
 
 absl::Status DebuggerViews::ValidateMemoryStop() const {
-  if (target_.GetState() != DebugTarget::State::kStopped) {
+  if (target_->GetState() != DebugTarget::State::kStopped) {
     return absl::FailedPreconditionError(
         "The memory view needs a stop: the Ozzy isn't stopped.");
   }

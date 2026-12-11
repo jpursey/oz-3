@@ -7,6 +7,7 @@ set(oz3_ozzy_ui_SOURCE
   command_registry.cc command_registry.h
   image_content.h
   keys.cc keys.h
+  movement.cc movement.h
   text_content.cc text_content.h
   view.cc view.h
   view_set.cc view_set.h
@@ -31,6 +32,7 @@ set(oz3_ozzy_ui_TEST_SOURCE
   command_registry_test.cc
   fake_view.h
   keys_test.cc
+  movement_test.cc
   text_content_test.cc
   view_set_test.cc
   view_test.cc

@@ -27,16 +27,17 @@
 namespace oz3 {
 
 // The debugger: a group of views in a view set, open or closed, closed at
-// first, which `debug` and each stop open (see Show). Its views show its
+// first, which `debug` and each stop open (see Show). Its views show a
 // DebugTarget, which only this changes, from the stops it is given.
 class DebuggerViews final {
  public:
   // Adds the views to `views`, each with its keys (see ViewKeys), and `debug`
   // to `commands`. Focusing a view while the group is closed opens it (see
-  // ViewSet::Add). The modules and code views read the modules and
+  // ViewSet::Add). The views show `target`, which only this changes, and which
+  // other views may read. The modules and code views read the modules and
   // breakpoints of `debugger`, the host's, and the source lines of
   // `source_files`, which may be null. Each must outlive this.
-  DebuggerViews(ViewSet* views, CommandRegistry* commands,
+  DebuggerViews(ViewSet* views, CommandRegistry* commands, DebugTarget* target,
                 const Debugger* debugger, SourceFiles* source_files);
   DebuggerViews(const DebuggerViews&) = delete;
   DebuggerViews& operator=(const DebuggerViews&) = delete;
@@ -110,11 +111,11 @@ class DebuggerViews final {
   void FocusCodeView();
 
   ViewSet* const views_;
-  DebugTarget target_;
+  DebugTarget* const target_;
   CodeView code_view_;
   ModulesView modules_view_;
-  RegistersView registers_view_{&target_};
-  MemoryView memory_view_{&target_};
+  RegistersView registers_view_;
+  MemoryView memory_view_;
   bool open_ = false;
 
   // The views, each in the set while this lives, and `debug`.

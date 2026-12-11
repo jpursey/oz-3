@@ -229,23 +229,8 @@ bool MemoryView::HandleKey(uint16_t key) {
     return true;
   }
 
-  // Keys scroll by the rows as they were last laid out, which is what was
-  // shown.
-  const int page = std::max(lines_.rows, 1) * kRowWords;
   DebugAddress address = address_;
   switch (key) {
-    case kKeyUp:
-      address.address -= kRowWords;
-      break;
-    case kKeyDown:
-      address.address += kRowWords;
-      break;
-    case kKeyPageUp:
-      address.address -= page;
-      break;
-    case kKeyPageDown:
-      address.address += page;
-      break;
     case kKeyUp | kKeyCtrl:
       address.address -= kMemoryBankPageSize;
       break;
@@ -264,14 +249,41 @@ bool MemoryView::HandleKey(uint16_t key) {
     case kKeyRight | kKeyCtrl:
       address.bank = std::min(address.bank + 1, kMaxMemoryBanks - 1);
       break;
-    case kKeyHome:
-      address = home_;
-      break;
     default:
-      return false;
+      if (!MoveAddress(GetMovement(key), address)) {
+        return false;
+      }
+      break;
   }
   SetAddress(address);
   return true;
+}
+
+bool MemoryView::MoveAddress(Movement movement, DebugAddress& address) const {
+  // Movements scroll by the rows as they were last laid out, which is what was
+  // shown, wrapping around the bank's end.
+  const int page = std::max(lines_.rows, 1) * kRowWords;
+  switch (movement) {
+    case Movement::kLineUp:
+      address.address -= kRowWords;
+      return true;
+    case Movement::kLineDown:
+      address.address += kRowWords;
+      return true;
+    case Movement::kPageUp:
+      address.address -= page;
+      return true;
+    case Movement::kPageDown:
+      address.address += page;
+      return true;
+    case Movement::kStart:
+      address = home_;
+      return true;
+    case Movement::kNone:
+    case Movement::kEnd:
+      return false;
+  }
+  return false;
 }
 
 TextSize MemoryView::GetPreferredTextSize(TextSize max) const {

@@ -24,6 +24,7 @@
 #include "oz3/disk/faulty_file_protocol.h"
 #include "oz3/ozzy/app/app_state_context.h"
 #include "oz3/ozzy/app/break_state.h"
+#include "oz3/ozzy/app/debug_target.h"
 #include "oz3/ozzy/app/machine_view.h"
 #include "oz3/ozzy/app/off_state.h"
 #include "oz3/ozzy/app/on_state.h"
@@ -106,8 +107,8 @@ class AppStateTest : public ::testing::Test {
     ASSERT_TRUE(host.ok()) << host.status();
     host_ = *std::move(host);
     debugger_views_ = std::make_unique<DebuggerViews>(
-        panel_.GetViews(), panel_.GetCommands(), host_->GetDebugger(),
-        host_->GetSourceFiles());
+        panel_.GetViews(), panel_.GetCommands(), &debug_target_,
+        host_->GetDebugger(), host_->GetSourceFiles());
     states_ = gb::GameStateMachine::Create(
         gb::ContextBuilder()
             .SetPtr<OzzyHost>(host_.get())
@@ -202,7 +203,8 @@ class AppStateTest : public ::testing::Test {
 
   gb::FileSystem file_system_;
   FaultyFileProtocol* protocol_ = nullptr;  // Owned by file_system_.
-  MachineView machine_view_;
+  DebugTarget debug_target_;
+  MachineView machine_view_{&debug_target_};
   Panel panel_{&machine_view_};
   OzzyAppStats stats_;
   OzzySpeed speed_;

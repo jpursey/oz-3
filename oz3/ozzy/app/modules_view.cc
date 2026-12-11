@@ -123,7 +123,7 @@ void ModulesView::ReadLines() {
   }
   lines_ = std::move(lines);
   selected_line_ = std::max(selected, 0);
-  top_line_ = GetTopLine(std::max(GetLaidOutSize().rows, 1));
+  top_line_ = GetTopLine(GetLaidOutSize().rows);
   Changed();
 }
 
@@ -149,12 +149,6 @@ bool ModulesView::HandleKey(uint16_t key) {
     return false;
   }
   switch (key) {
-    case kKeyUp:
-      Select(selected_line_ - 1);
-      return true;
-    case kKeyDown:
-      Select(selected_line_ + 1);
-      return true;
     case kKeyRight:
       SetOpen(true);
       return true;
@@ -165,7 +159,7 @@ bool ModulesView::HandleKey(uint16_t key) {
       ShowSelected();
       return true;
     default:
-      return false;
+      return HandleMovement(GetMovement(key));
   }
 }
 
@@ -184,8 +178,20 @@ void ModulesView::Select(int line) {
     return;
   }
   selected_line_ = line;
-  top_line_ = GetTopLine(std::max(GetLaidOutSize().rows, 1));
+  top_line_ = GetTopLine(GetLaidOutSize().rows);
   Changed();
+}
+
+bool ModulesView::HandleMovement(Movement movement) {
+  if (movement == Movement::kNone) {
+    return false;
+  }
+
+  // A page is the rows as they were last laid out, which is what was shown.
+  const int page = std::max(GetLaidOutSize().rows - 1, 1);
+  const int last = static_cast<int>(lines_.size()) - 1;
+  Select(ApplyMovement(selected_line_, movement, page, last));
+  return true;
 }
 
 void ModulesView::SetOpen(bool open) {
@@ -237,16 +243,8 @@ void ModulesView::ShowSelected() {
 //------------------------------------------------------------------------------
 
 int ModulesView::GetTopLine(int rows) const {
-  int top = top_line_;
-  if (selected_line_ < top) {
-    top = selected_line_;
-  } else if (selected_line_ >= top + rows) {
-    top = selected_line_ - rows + 1;
-  }
-
-  // No rows are left empty below the last line while lines above are hidden.
-  const int count = static_cast<int>(lines_.size());
-  return std::clamp(top, 0, std::max(count - rows, 0));
+  return KeepInView(top_line_, selected_line_, rows,
+                    static_cast<int>(lines_.size()));
 }
 
 void ModulesView::LayOutText(TextContent& content) const {

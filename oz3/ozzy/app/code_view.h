@@ -19,6 +19,7 @@
 #include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debugger.h"
 #include "oz3/ozzy/app/debug_target.h"
+#include "oz3/ozzy/ui/movement.h"
 #include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
 #include "oz3/program/program_map.h"
@@ -177,6 +178,10 @@ class CodeView final : public View {
   // selected line is in view, and otherwise the selected one a third of the way
   // down.
   int GetTopLine(int rows) const;
+
+  // Moves the selection by `movement`, or for kStart, shows the next
+  // instruction at a stop. Returns whether it was one the view takes now.
+  bool HandleMovement(Movement movement);
 
   // Returns whether the code shown moves, showing code with no source as
   // disassembly at a stop first: source always, and disassembly at a stop.
