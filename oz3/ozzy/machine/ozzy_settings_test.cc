@@ -818,11 +818,16 @@ TEST(OzzySettingsTest, ValidateTimerTickHzAgainstClockHz) {
 // The configs in configs/
 //==============================================================================
 
-TEST(OzzySettingsTest, ConsoleConfigIsTheDefaultOzzy) {
+TEST(OzzySettingsTest, ConsoleConfig) {
   absl::StatusOr<OzzySettings> settings = ReadOzzySettings(
       std::string(kConsoleConfig.GetText()), "configs/console.ozzy");
   ASSERT_TRUE(settings.ok()) << settings.status();
-  EXPECT_EQ(*settings, OzzySettings());
+  OzzySettings expected;
+  expected.drives = {
+      {.hardware = GetDiskDrivePreset(DiskDrivePreset::kFloppy1440k)},
+      {.hardware = GetDiskDrivePreset(DiskDrivePreset::kFloppy1440k)},
+  };
+  EXPECT_EQ(*settings, expected);
 }
 
 TEST(OzzySettingsTest, TeletypeConfig) {
