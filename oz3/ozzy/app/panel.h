@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "absl/status/statusor.h"
+#include "oz3/ozzy/app/choice_view.h"
 #include "oz3/ozzy/app/error_view.h"
 #include "oz3/ozzy/app/frontend_keys.h"
 #include "oz3/ozzy/app/log_view.h"
@@ -26,8 +27,9 @@ namespace oz3 {
 // The host's controls around an app's main view, which the panel key (see
 // IsPanelKey) opens and closes: the views in the areas of its layout (see
 // ViewArea), a status in the header, a log in the bottom, a command prompt in
-// the footer, and an error over them all until it is dismissed, and the
-// commands typed at the prompt or run by their hot keys.
+// the footer, and over them all, a choice until it is made or canceled, and an
+// error until it is dismissed, and the commands typed at the prompt or run by
+// their hot keys.
 //
 // It has commands of its own, which show, hide, and focus views, show and hide
 // areas, lay out the bottom, list the commands, and quit. Others add their own
@@ -69,14 +71,15 @@ class Panel final {
   //----------------------------------------------------------------------------
 
   // Gives `keys` to the first that takes each: the quit key, the panel key, a
-  // shown modal view, the panel's hot keys (its commands', those that move
-  // focus and select tabs, and its views' keys, which focus a view or show or
-  // hide it as `focus` and `view` do, see ViewKeys), then the focused view. Hot
-  // keys are the panel's while it is open or the main view takes no keys; while
-  // the main view has the keys, only those marked `always` are (see
-  // CommandHotKey). Key changes go to the focused view, unless the typed keys
-  // moved focus to another view, or, but for releases, ran a hot key while it
-  // had focus. A line entered at the prompt is run, and added to the log.
+  // shown modal view (the choice or the error), the panel's hot keys (its
+  // commands', those that move focus and select tabs, and its views' keys,
+  // which focus a view or show or hide it as `focus` and `view` do, see
+  // ViewKeys), then the focused view. Hot keys are the panel's while it is open
+  // or the main view takes no keys; while the main view has the keys, only
+  // those marked `always` are (see CommandHotKey). Key changes go to the
+  // focused view, unless the typed keys moved focus to another view, or, but
+  // for releases, ran a hot key while it had focus. A line entered at the
+  // prompt is run, and added to the log.
   void HandleKeys(const FrontendKeys& keys);
 
   // Returns whether the quit key or the quit command asked to quit, which
@@ -89,6 +92,19 @@ class Panel final {
 
   // Shows `message` in the error, and adds it to the log.
   void ShowError(std::string_view message);
+
+  //----------------------------------------------------------------------------
+  // Choices
+  //----------------------------------------------------------------------------
+
+  // Asks the user to choose one of `options`, which must not be empty, in the
+  // choice (see ChoiceView), in place of any choice still open. Once one is
+  // chosen, `on_choose` runs with its index, and what it says is added to the
+  // log, or its error shown, as a command's is. Canceling it, or destroying
+  // the handle first, which must not outlive the panel, runs nothing.
+  [[nodiscard]] ChoiceHandle Choose(std::string_view question,
+                                    std::vector<std::string> options,
+                                    ChoiceCallback on_choose);
 
   //----------------------------------------------------------------------------
   // Opening and closing
@@ -185,11 +201,13 @@ class Panel final {
   View* const main_view_;
 
   // The views, each registered in the set while the panel lives, in drawing
-  // order, so the log is between the main view and the prompt.
+  // order, so the log is between the main view and the prompt, and the error
+  // is over the choice.
   ViewSet views_;
   StatusView status_view_;
   LogView log_view_;
   PromptView prompt_view_;
+  ChoiceView choice_view_;
   ErrorView error_view_;
   std::vector<ViewRegistration> view_registrations_;
 
