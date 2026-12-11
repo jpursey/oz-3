@@ -63,6 +63,9 @@ gb_embed_data(oz3_ozzy_machine loader.oza oz3/ozzy/machine/loader_source.h
 # valid as the settings change.
 gb_embed_data(oz3_ozzy_machine_test ${PROJECT_SOURCE_DIR}/configs/console.ozzy
               oz3/configs/console_config.h oz3::kConsoleConfig)
+gb_embed_data(oz3_ozzy_machine_test
+              ${PROJECT_SOURCE_DIR}/configs/console-disks.ozzy
+              oz3/configs/console_disks_config.h oz3::kConsoleDisksConfig)
 gb_embed_data(oz3_ozzy_machine_test ${PROJECT_SOURCE_DIR}/configs/teletype.ozzy
               oz3/configs/teletype_config.h oz3::kTeletypeConfig)
 
