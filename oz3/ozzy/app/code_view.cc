@@ -451,7 +451,11 @@ std::vector<DebugInstruction> CodeView::ReadInstructions(int rows) {
   // steps back are found once, and tried from the farthest.
   const bool starts = SelectedStarts();
   if (!Reaches(top_address_, rows, starts)) {
-    std::vector<DebugAddress> tops = {selected_address_};
+    // Each step back takes at least a line, so the steps are at most a third
+    // of the rows.
+    std::vector<DebugAddress> tops;
+    tops.reserve(rows / 3 + 1);
+    tops.push_back(selected_address_);
     int above = 0;
     while (true) {
       const DebugAddress top = GetPreviousAddress(tops.back());
