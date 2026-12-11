@@ -124,7 +124,7 @@ void ScreenMemory::Read(int address, uint16_t* data, int size) {
 }
 
 bool ScreenMemory::Peek(int address, uint16_t* data, int size) const {
-  std::copy_n(mem_.begin() + address, size, data);
+  std::copy_n(PeekMem().begin() + address, size, data);
   return true;
 }
 
