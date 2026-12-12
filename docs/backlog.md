@@ -86,6 +86,35 @@ back to taps elsewhere. Give it back when the console is destroyed (`CSI < u`).
 It adds no dependencies, only escape sequences, but needs trying in those
 terminals by hand.
 
+## Path and location completion
+
+- **Layers:** ozzy, manual
+- **Size:** small
+- **Feature workflow:** no
+- **Depends on:** nothing
+- **Background:** [prompt-editing.md](worklog/prompt-editing.md);
+  `oz3/ozzy/ui/command_registry.h`, `oz3/ozzy/app/disk_commands.h`,
+  `oz3/ozzy/app/debug_commands.h`, `oz3/debugger/debugger.h`
+
+Tab at the panel's prompt completes commands' names and the fixed words their
+arguments take, but not paths, locations, or modules. Add a `Completer` for
+each, shared by the commands that take that kind of word, as the prompt editing
+plan describes:
+- **Paths,** for `insert`'s image (after the drive, with or without a space,
+  so `insert` asks for the end of `a:"disks/` as the prefix) and `module map`'s
+  map: the folders, then the files, of the folder typed up to its last slash,
+  or the current folder, through the host's `gb::FileSystem` (`ListFolders` and
+  `ListFiles`), in double quotes, a folder's path leaving its string open. The
+  host's other protocols (such as `config:/`) follow where no folder is typed.
+  Check by hand that an empty or relative folder lists the local protocol's
+  current folder.
+- **Locations,** for `bp set`, `bp toggle`, `bp switch`, `mem`, and `code`: a
+  module's name, then its labels, and a source file's name, from the
+  debugger's modules.
+- **Module names,** for `module map`.
+
+The manual's panel section lists what each completes.
+
 ## Window app
 
 - **Layers:** ozzy, apps, manual
