@@ -17,6 +17,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/devices/keyboard/keyboard.h"
@@ -41,6 +42,7 @@ using ::testing::Not;
 // The keys of the panel.
 constexpr uint16_t kQuitKey = CtrlKey('Q') | kKeyAlt;
 constexpr uint16_t kPanelKey = CtrlKey('P') | kKeyAlt;
+constexpr uint16_t kMainFocusKey = CtrlKey('O');
 constexpr uint16_t kLogFocusKey = CtrlKey('L');
 constexpr uint16_t kLogViewKey = CtrlKey('L') | kKeyAlt;
 constexpr uint16_t kPromptFocusKey = CtrlKey('P');
@@ -324,9 +326,9 @@ TEST_F(PanelTest, KeyChangesAreDroppedWhenFocusMoves) {
 }
 
 TEST_F(PanelTest, HotKeysAreTheMainViewsWhileItHasTheKeys) {
-  Press({kLogViewKey, kKeyF6, kLogFocusKey, kPromptFocusKey});
-  EXPECT_THAT(main_view_.keys,
-              ElementsAre(kLogViewKey, kKeyF6, kLogFocusKey, kPromptFocusKey));
+  Press({kLogViewKey, kKeyF6, kLogFocusKey, kPromptFocusKey, kMainFocusKey});
+  EXPECT_THAT(main_view_.keys, ElementsAre(kLogViewKey, kKeyF6, kLogFocusKey,
+                                           kPromptFocusKey, kMainFocusKey));
   EXPECT_FALSE(panel_.IsOpen());
   EXPECT_FALSE(panel_.GetViews()->IsShown(panel_.GetLog()));
   EXPECT_EQ(GetFocusName(), "main");
@@ -757,7 +759,7 @@ TEST_F(PanelTest, FocusOpensThePanelWhileTheMainViewTakesNoKeys) {
   EXPECT_THAT(main_view_.keys, IsEmpty());
 }
 
-TEST_F(PanelTest, FocusNamesThePromptAndTheViewsInTabbedAreas) {
+TEST_F(PanelTest, FocusNamesTheMainViewThePromptAndTheViewsInTabbedAreas) {
   ViewSet* const views = panel_.GetViews();
   FakeView right("right");
   ViewRegistration right_reg = views->Add(&right, {.area = ViewArea::kRight});
@@ -765,17 +767,42 @@ TEST_F(PanelTest, FocusNamesThePromptAndTheViewsInTabbedAreas) {
   Enter("focus");
   Enter("focus status");
   Press({kKeyEscape});
-  Enter("focus main");
-  Press({kKeyEscape});
-  EXPECT_THAT(GetLog(),
-              AllOf(Contains("The views are log (Ctrl+L, Ctrl+Alt+L), prompt "
-                             "(Ctrl+P), and right."),
-                    Contains("\"status\" isn't a view. The views are log, "
-                             "prompt, and right."),
-                    Contains("\"main\" isn't a view. The views are log, "
-                             "prompt, and right.")));
+  // The log wraps its lines, so they are read joined.
+  EXPECT_THAT(
+      absl::StrJoin(GetLog(), ""),
+      AllOf(HasSubstr("The views are main (Ctrl+O), log (Ctrl+L, Ctrl+Alt+L), "
+                      "prompt (Ctrl+P), and right."),
+            HasSubstr("\"status\" isn't a view. The views are main, log, "
+                      "prompt, and right.")));
   Enter("focus right");
   EXPECT_EQ(GetFocusName(), "right");
+  Press({kPromptFocusKey});
+  Enter("focus main");
+  EXPECT_EQ(GetFocusName(), "main");
+}
+
+TEST_F(PanelTest, MainFocusKeyFocusesTheMainViewWhileOpen) {
+  panel_.SetOpen(true);
+  Press({kMainFocusKey});
+  EXPECT_TRUE(panel_.IsOpen());
+  EXPECT_EQ(GetFocusName(), "main");
+  EXPECT_THAT(main_view_.keys, IsEmpty());
+}
+
+TEST_F(PanelTest, FocusingTheMainViewFailsWhileItTakesNoKeys) {
+  // With the panel closed, it stays closed.
+  main_view_.takes_keys = false;
+  Press({kMainFocusKey});
+  EXPECT_FALSE(panel_.IsOpen());
+  EXPECT_THAT(GetLog(), ElementsAre("The main view takes no keys now."));
+  EXPECT_TRUE(IsDrawn("error"));
+  Press({kKeyEscape});
+
+  panel_.SetOpen(true);
+  Enter("focus main");
+  EXPECT_THAT(GetLog(), Contains("The main view takes no keys now."));
+  Press({kKeyEscape});
+  EXPECT_EQ(GetFocusName(), "prompt");
 }
 
 TEST_F(PanelTest, FocusEnablesADisabledViewByItsEnabler) {

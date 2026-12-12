@@ -197,6 +197,12 @@ class ViewSet final {
   // Returns the area of the focused view, or none if no view has focus.
   std::optional<ViewArea> GetFocusArea() const;
 
+  // Returns whether `view`, which must be in the set, accepts focus now, as a
+  // view that is given keys (see SetFocus): in the left, right, or bottom
+  // whatever it does with keys, and elsewhere only while it takes them (see
+  // View::TakesKeys). Whether it is drawn doesn't matter.
+  bool AcceptsFocus(const View* view) const;
+
   // Returns the focused view if it is given keys (see SetFocus), which is where
   // keys go and where a frontend shows a focus cursor (see
   // TextCursorMode::kFocus), or null.

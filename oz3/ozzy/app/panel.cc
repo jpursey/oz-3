@@ -32,7 +32,8 @@ namespace {
 constexpr uint16_t kFocusNextKey = kKeyF6;
 constexpr uint16_t kFocusPreviousKey = kKeyF6 | kKeyShift;
 
-// The keys of the panel's own views (see ViewKeys).
+// The keys of the panel's own views, and the main view's (see ViewKeys).
+constexpr uint16_t kMainFocusKey = CtrlKey('O');
 constexpr uint16_t kLogFocusKey = CtrlKey('L');
 constexpr uint16_t kLogShowKey = CtrlKey('L') | kKeyAlt;
 constexpr uint16_t kPromptFocusKey = CtrlKey('P');
@@ -90,8 +91,8 @@ absl::Status CommandError(std::string_view message) {
 }  // namespace
 
 Panel::Panel(View* main_view) : main_view_(main_view) {
-  view_registrations_.push_back(
-      views_.Add(main_view_, {.area = ViewArea::kMain}));
+  view_registrations_.push_back(views_.Add(
+      main_view_, {.area = ViewArea::kMain}, {.focus_key = kMainFocusKey}));
   view_registrations_.push_back(
       views_.Add(&status_view_, {.area = ViewArea::kHeader}));
   view_registrations_.push_back(
@@ -366,7 +367,7 @@ absl::StatusOr<std::string> Panel::RunView(const CommandArgs& args) {
 bool Panel::IsNamedBy(const View* view, ViewCommand command) const {
   const ViewArea area = views_.GetPlacement(view).area;
   if (command == ViewCommand::kFocus) {
-    return view == &prompt_view_ || IsTabbedArea(area);
+    return view == main_view_ || view == &prompt_view_ || IsTabbedArea(area);
   }
   return area == ViewArea::kHeader || IsTabbedArea(area);
 }
@@ -439,6 +440,11 @@ absl::StatusOr<std::string> Panel::RunFocus(const CommandArgs& args) {
 }
 
 absl::StatusOr<std::string> Panel::FocusView(View* view) {
+  // It fails before enabling, so a failure changes nothing.
+  if (!views_.AcceptsFocus(view)) {
+    return CommandError(
+        absl::StrFormat("The %s view takes no keys now.", view->GetName()));
+  }
   if (!views_.TryEnable(view)) {
     return CommandError(
         absl::StrFormat("The %s view isn't available now.", view->GetName()));

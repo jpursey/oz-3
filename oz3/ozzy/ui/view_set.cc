@@ -394,6 +394,12 @@ std::optional<ViewArea> ViewSet::GetFocusArea() const {
   return entries_[FindIndex(focus_)].placement.area;
 }
 
+bool ViewSet::AcceptsFocus(const View* view) const {
+  const int index = FindIndex(view);
+  CHECK(index >= 0) << "View is not in this ViewSet";
+  return IsGivenKeys(*view, entries_[index].placement.area);
+}
+
 const View* ViewSet::GetKeyFocus() const { return FindKeyFocus(); }
 
 View* ViewSet::FindKeyFocus() const {
