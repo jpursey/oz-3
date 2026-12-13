@@ -11,9 +11,13 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/strings/ascii.h"
+#include "absl/strings/str_join.h"
+#include "absl/types/span.h"
 #include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/ui/command_registry.h"
 #include "oz3/ozzy/ui/movement.h"
 
 namespace oz3 {
@@ -64,9 +68,26 @@ int GetWordEnd(std::string_view line, int cursor) {
   return cursor;
 }
 
+// Returns the start that every word of `words` (at least one) has, ignoring
+// case, as the first has it.
+std::string_view GetCommonStart(absl::Span<const std::string> words) {
+  std::string_view start = words.front();
+  for (const std::string& word : words.subspan(1)) {
+    const auto end = std::mismatch(
+        start.begin(), start.end(), word.begin(), word.end(),
+        [](char a, char b) {
+          return absl::ascii_tolower(static_cast<unsigned char>(a)) ==
+                 absl::ascii_tolower(static_cast<unsigned char>(b));
+        });
+    start = std::string_view(start.begin(), end.first);
+  }
+  return start;
+}
+
 }  // namespace
 
-PromptView::PromptView() : View("prompt") {}
+PromptView::PromptView(CommandRegistry* commands, LogView* log)
+    : View("prompt"), commands_(commands), log_(log) {}
 
 std::optional<std::string> PromptView::TakeLine() {
   return std::exchange(entered_, std::nullopt);
@@ -117,6 +138,9 @@ bool PromptView::HandleKey(uint16_t key) {
     case kKeyEnd:
       MoveCursor(size);
       return true;
+    case kKeyTab:
+      CompleteWord();
+      return true;
     case kKeyUp:
       ShowHistory(history_index_ - 1);
       return true;
@@ -145,6 +169,61 @@ TextSize PromptView::GetPreferredTextSize(TextSize max) const {
 void PromptView::ClearLine() {
   history_index_ = static_cast<int>(history_.size());
   SetLine({});
+}
+
+void PromptView::CompleteWord() {
+  CommandCompletion completion =
+      commands_->Complete(std::string_view(line_).substr(0, cursor_));
+  if (completion.words.empty()) {
+    return;
+  }
+
+  // The word replaces what is typed of it, and the only word, which may close
+  // its string, its closing quote after the cursor too.
+  const int line_size = static_cast<int>(line_.size());
+  int end = cursor_;
+  std::string word;
+  if (completion.words.size() == 1) {
+    word = completion.words.front();
+    // The completer may complete only the end of a word, so whether the word
+    // leaves a string open is up to all of the line before it.
+    const bool open =
+        GetCompletionWords(line_.substr(0, completion.start) + word).last_open;
+    if (!open) {
+      if (word.ends_with('"') && end < line_size && line_[end] == '"') {
+        ++end;
+      }
+      // The word's space takes the place of one that follows already, so the
+      // cursor goes past it either way.
+      if (end < line_size && line_[end] == ' ') {
+        ++end;
+      }
+      word.push_back(' ');
+    }
+  } else {
+    word = GetCommonStart(completion.words);
+    if (static_cast<int>(word.size()) <= cursor_ - completion.start) {
+      ListWords(completion.words);
+      return;
+    }
+  }
+  const int replaced_size = end - completion.start;
+  const int size = static_cast<int>(word.size());
+  if (line_size - replaced_size + size > kMaxLineSize) {
+    // What doesn't fit is listed, so the Tab still shows what it may be.
+    ListWords(completion.words);
+    return;
+  }
+  if (std::string_view(line_).substr(completion.start, replaced_size) != word) {
+    line_.replace(completion.start, replaced_size, word);
+    Changed();
+  }
+  MoveCursor(completion.start + size);
+}
+
+void PromptView::ListWords(absl::Span<const std::string> words) {
+  log_->AddLines(absl::StrJoin(words, "  "));
+  log_->Reveal();
 }
 
 void PromptView::SetLine(std::string_view line) {

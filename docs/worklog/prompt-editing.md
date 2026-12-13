@@ -65,7 +65,7 @@ location completion*, which this plan adds.
 - `CompletionWords` and `GetCompletionWords`: a line's words as completion reads
   them.
 - `CommandDef::complete`: a command's completion, beside its `run` handler.
-- `PromptView::TakeListedWords`: the words a Tab listed, beside `TakeLine`.
+- `View::Reveal`: a view revealing itself in its set, as `ViewSet::Reveal` does.
 
 ### ozzy/ui: completers and the registry
 
@@ -164,11 +164,11 @@ class PromptView final : public View {
   static constexpr int kMaxLineSize = 1000;
   static constexpr int kMaxHistorySize = 100;
 
-  // Completes words from `commands`, which must outlive it.
-  explicit PromptView(CommandRegistry* commands);
+  // Completes words from `commands`, listing them in `log`, which must outlive
+  // it.
+  PromptView(CommandRegistry* commands, LogView* log);
 
   std::optional<std::string> TakeLine();
-  std::vector<std::string> TakeListedWords();
   ...
 };
 ```
@@ -182,9 +182,11 @@ class PromptView final : public View {
 - Tab calls `CommandRegistry::Complete` on the line up to the cursor. The prompt
   knows nothing of the syntax but what `GetCompletionWords` tells it (whether a
   word leaves a string open).
-- The words a Tab lists are handed to the panel as the line entered is, through
-  `TakeListedWords`, which the panel adds to its log, showing it.
-- The panel's `CommandRegistry` is declared before its prompt, which uses it.
+- The prompt lists the words a Tab may complete to in the log itself, and shows
+  it with `View::Reveal`, which a view asks of its set: listing is the prompt's
+  work, not the panel's.
+- The panel's `CommandRegistry` and log are declared before its prompt, which
+  uses them.
 - Cost: each key is constant work on the line, or a scan of it for a word;
   nothing runs per frame.
 
@@ -243,14 +245,14 @@ Depends on: nothing.
   word replacing only that; a command without a completion, a request without
   a completer, and no command.
 
-### CL3 [ ] ozzy/app: Tab completes at the prompt
+### CL3 [x] ozzy/app: Tab completes at the prompt
 
 Depends on: CL1, CL2.
 
-- `PromptView` takes the registry and completes on Tab, and `TakeListedWords`.
-- `Panel` declares its registry before the prompt, adds listed words to the log
-  and shows it, and completes `view`, `focus`, `area`, `layout`, and `help`
-  (`layout` runs from its new table).
+- `View::Reveal` in `ozzy/ui`, and `PromptView` takes the registry and the log,
+  completes on Tab, and lists words in the log, showing it.
+- `Panel` declares its registry before the prompt, and completes `view`,
+  `focus`, `area`, `layout`, and `help` (`layout` runs from its new table).
 - `help`'s description and the manual's panel section describe Tab.
 
 **Verify**

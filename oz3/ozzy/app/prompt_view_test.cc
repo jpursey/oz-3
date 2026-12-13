@@ -6,15 +6,22 @@
 #include "oz3/ozzy/app/prompt_view.h"
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
+#include "absl/types/span.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/app/log_view.h"
+#include "oz3/ozzy/ui/command_registry.h"
+#include "oz3/ozzy/ui/completer.h"
 #include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
 #include "oz3/ozzy/ui/view_testing.h"
@@ -24,6 +31,7 @@ namespace {
 
 using ::testing::Each;
 using ::testing::ElementsAre;
+using ::testing::IsEmpty;
 using ::testing::Optional;
 
 // Types each character of `text` at `prompt`.
@@ -58,7 +66,9 @@ Shown GetShown(const PromptView& prompt, int columns) {
 }
 
 TEST(PromptViewTest, Properties) {
-  PromptView prompt;
+  CommandRegistry commands;
+  LogView log;
+  PromptView prompt(&commands, &log);
   EXPECT_EQ(prompt.GetName(), "prompt");
   EXPECT_EQ(prompt.GetBorder(), ViewBorder::kNone);
   EXPECT_FALSE(prompt.IsModal());
@@ -70,7 +80,9 @@ TEST(PromptViewTest, Properties) {
 }
 
 TEST(PromptViewTest, HintWhileEmpty) {
-  PromptView prompt;
+  CommandRegistry commands;
+  LogView log;
+  PromptView prompt(&commands, &log);
   const int hint_columns = static_cast<int>(PromptView::kHint.size());
   const TextContent& text =
       prompt.GetText({.columns = hint_columns + 4, .rows = 1});
@@ -89,7 +101,9 @@ TEST(PromptViewTest, HintWhileEmpty) {
 }
 
 TEST(PromptViewTest, TypedCharacters) {
-  PromptView prompt;
+  CommandRegistry commands;
+  LogView log;
+  PromptView prompt(&commands, &log);
   ViewInSet in_set(&prompt);
   EXPECT_TRUE(prompt.HandleKey('a'));
   EXPECT_TRUE(in_set.Changed());
@@ -105,14 +119,15 @@ TEST(PromptViewTest, TypedCharacters) {
 }
 
 TEST(PromptViewTest, OtherKeysAreNotTaken) {
-  PromptView prompt;
+  CommandRegistry commands;
+  LogView log;
+  PromptView prompt(&commands, &log);
   ViewInSet in_set(&prompt);
   in_set.Changed();
   EXPECT_FALSE(prompt.HandleKey('a' | kKeyCtrl));
   EXPECT_FALSE(prompt.HandleKey('a' | kKeyAlt));
   EXPECT_FALSE(prompt.HandleKey(('L' - 'A' + 1) | kKeyCtrl));
   EXPECT_FALSE(prompt.HandleKey(kKeyBackspace | kKeyCtrl));  // Ctrl+H
-  EXPECT_FALSE(prompt.HandleKey(kKeyTab));
   EXPECT_FALSE(prompt.HandleKey(kKeyLeft | kKeyAlt));
   EXPECT_FALSE(prompt.HandleKey(kKeyLeft | kKeyCtrl | kKeyAlt));
   EXPECT_FALSE(prompt.HandleKey(kKeyUp | kKeyAlt));
@@ -125,7 +140,9 @@ TEST(PromptViewTest, OtherKeysAreNotTaken) {
 }
 
 TEST(PromptViewTest, BackspaceAndEscape) {
-  PromptView prompt;
+  CommandRegistry commands;
+  LogView log;
+  PromptView prompt(&commands, &log);
   ViewInSet in_set(&prompt);
   const TextSize size = {.columns = 6, .rows = 1};
   prompt.HandleKey('a');
@@ -146,7 +163,9 @@ TEST(PromptViewTest, BackspaceAndEscape) {
 }
 
 TEST(PromptViewTest, EnterTakesLine) {
-  PromptView prompt;
+  CommandRegistry commands;
+  LogView log;
+  PromptView prompt(&commands, &log);
   ViewInSet in_set(&prompt);
   EXPECT_EQ(prompt.TakeLine(), std::nullopt);
   Type(prompt, " on ");
@@ -160,7 +179,9 @@ TEST(PromptViewTest, EnterTakesLine) {
 }
 
 TEST(PromptViewTest, EnterWithBlankLineTakesNoLine) {
-  PromptView prompt;
+  CommandRegistry commands;
+  LogView log;
+  PromptView prompt(&commands, &log);
   EXPECT_TRUE(prompt.HandleKey(kKeyEnter));
   EXPECT_EQ(prompt.TakeLine(), std::nullopt);
   prompt.HandleKey(' ');
@@ -172,7 +193,9 @@ TEST(PromptViewTest, EnterWithBlankLineTakesNoLine) {
 }
 
 TEST(PromptViewTest, LineHasMaxSize) {
-  PromptView prompt;
+  CommandRegistry commands;
+  LogView log;
+  PromptView prompt(&commands, &log);
   for (int i = 0; i < PromptView::kMaxLineSize + 5; ++i) {
     EXPECT_TRUE(prompt.HandleKey('x'));
   }
@@ -182,7 +205,9 @@ TEST(PromptViewTest, LineHasMaxSize) {
 }
 
 TEST(PromptViewTest, ShowsEndOfWideLine) {
-  PromptView prompt;
+  CommandRegistry commands;
+  LogView log;
+  PromptView prompt(&commands, &log);
   Type(prompt, "abcdefgh");
   const TextContent* text = &prompt.GetText({.columns = 8, .rows = 1});
   EXPECT_THAT(GetRows(*text), ElementsAre("> defgh "));
@@ -214,7 +239,9 @@ TEST(PromptViewTest, ShowsEndOfWideLine) {
 }
 
 TEST(PromptViewTest, CursorMovesWithinLine) {
-  PromptView prompt;
+  CommandRegistry commands;
+  LogView log;
+  PromptView prompt(&commands, &log);
   ViewInSet in_set(&prompt);
   Type(prompt, "abc");
   EXPECT_EQ(GetShown(prompt, 10), (Shown{"> abc     ", 5}));
@@ -242,7 +269,9 @@ TEST(PromptViewTest, CursorMovesWithinLine) {
 }
 
 TEST(PromptViewTest, CtrlLeftAndRightMoveByWord) {
-  PromptView prompt;
+  CommandRegistry commands;
+  LogView log;
+  PromptView prompt(&commands, &log);
   ViewInSet in_set(&prompt);
   Type(prompt, "bp set \"a.oza\":12  x_1");
   // The line's words start and end at columns 2-4 (bp), 5-8 (set), 10-11 (a),
@@ -292,7 +321,9 @@ TEST(PromptViewTest, CtrlLeftAndRightMoveByWord) {
 }
 
 TEST(PromptViewTest, TypesAtCursor) {
-  PromptView prompt;
+  CommandRegistry commands;
+  LogView log;
+  PromptView prompt(&commands, &log);
   Type(prompt, "ac");
   prompt.HandleKey(kKeyLeft);
   Type(prompt, "b");
@@ -305,7 +336,9 @@ TEST(PromptViewTest, TypesAtCursor) {
 }
 
 TEST(PromptViewTest, BackspaceAndDeleteAtCursor) {
-  PromptView prompt;
+  CommandRegistry commands;
+  LogView log;
+  PromptView prompt(&commands, &log);
   ViewInSet in_set(&prompt);
   Type(prompt, "abcd");
   prompt.HandleKey(kKeyLeft);
@@ -332,7 +365,9 @@ TEST(PromptViewTest, BackspaceAndDeleteAtCursor) {
 }
 
 TEST(PromptViewTest, MaxSizeHoldsAtCursor) {
-  PromptView prompt;
+  CommandRegistry commands;
+  LogView log;
+  PromptView prompt(&commands, &log);
   for (int i = 0; i < PromptView::kMaxLineSize; ++i) {
     prompt.HandleKey('x');
   }
@@ -347,7 +382,9 @@ TEST(PromptViewTest, MaxSizeHoldsAtCursor) {
 }
 
 TEST(PromptViewTest, UpAndDownGoThroughHistory) {
-  PromptView prompt;
+  CommandRegistry commands;
+  LogView log;
+  PromptView prompt(&commands, &log);
   ViewInSet in_set(&prompt);
 
   // With nothing entered, there is nowhere to go.
@@ -384,7 +421,9 @@ TEST(PromptViewTest, UpAndDownGoThroughHistory) {
 }
 
 TEST(PromptViewTest, EnteringRecalledLineAddsItAgain) {
-  PromptView prompt;
+  CommandRegistry commands;
+  LogView log;
+  PromptView prompt(&commands, &log);
   Enter(prompt, "one");
   Enter(prompt, "two");
 
@@ -417,7 +456,9 @@ TEST(PromptViewTest, EnteringRecalledLineAddsItAgain) {
 }
 
 TEST(PromptViewTest, HistoryKeepsEachLineOnceInARow) {
-  PromptView prompt;
+  CommandRegistry commands;
+  LogView log;
+  PromptView prompt(&commands, &log);
   Enter(prompt, "one");
   Enter(prompt, "two");
   Enter(prompt, "two");
@@ -429,7 +470,9 @@ TEST(PromptViewTest, HistoryKeepsEachLineOnceInARow) {
 }
 
 TEST(PromptViewTest, HistoryHasMaxSize) {
-  PromptView prompt;
+  CommandRegistry commands;
+  LogView log;
+  PromptView prompt(&commands, &log);
   for (int i = 0; i <= PromptView::kMaxHistorySize; ++i) {
     Enter(prompt, absl::StrCat(i));
   }
@@ -440,7 +483,9 @@ TEST(PromptViewTest, HistoryHasMaxSize) {
 }
 
 TEST(PromptViewTest, ShowsPartAroundCursor) {
-  PromptView prompt;
+  CommandRegistry commands;
+  LogView log;
+  PromptView prompt(&commands, &log);
 
   // Eight columns show six cells of the line, the last of them the cursor's
   // while it is at the end.
@@ -473,6 +518,174 @@ TEST(PromptViewTest, ShowsPartAroundCursor) {
   // A wider view shows more, from where the cursor is.
   prompt.HandleKey(kKeyLeft);
   EXPECT_EQ(GetShown(prompt, 12), (Shown{"> abcdefgh  ", 9}));
+}
+
+// Tests of Tab, with commands to complete from.
+class PromptViewTabTest : public ::testing::Test {
+ protected:
+  // Registers a command named `name` that completes every argument, after its
+  // first `skip` characters, to those of `words` that begin with the rest.
+  CommandRegistration Register(std::string_view name,
+                               std::vector<std::string> words, int skip = 0) {
+    const Completer* const completer =
+        completers_.emplace_back(std::make_unique<WordCompleter>(words)).get();
+    auto def = std::make_unique<CommandDef>();
+    def->name = std::string(name);
+    def->args = "[$where=Text]";
+    def->run = [](const CommandArgs&) -> absl::StatusOr<std::string> {
+      return std::string();
+    };
+    def->complete = [completer, skip](
+                        absl::Span<const std::string_view>,
+                        std::string_view word) -> CompletionRequest {
+      return {.completer = completer,
+              .prefix = word.substr(std::min<int>(skip, word.size()))};
+    };
+    return commands_.Register(std::move(def));
+  }
+
+  // Returns the log's lines, oldest first.
+  std::vector<std::string> GetLog() {
+    std::vector<std::string> lines;
+    for (const std::string& row :
+         GetRows(log_.GetText({.columns = 80, .rows = 10}))) {
+      const std::string_view line = absl::StripTrailingAsciiWhitespace(row);
+      if (!line.empty()) {
+        lines.emplace_back(line);
+      }
+    }
+    return lines;
+  }
+
+  std::vector<std::unique_ptr<WordCompleter>> completers_;
+  CommandRegistry commands_;
+  LogView log_;
+  PromptView prompt_{&commands_, &log_};
+};
+
+TEST_F(PromptViewTabTest, TabCompletesOnlyWord) {
+  ViewInSet in_set(&prompt_);
+  CommandRegistration insert = Register("insert", {"A:", "B:"});
+
+  // The word is completed, with a space after it.
+  Type(prompt_, "ins");
+  in_set.Changed();
+  EXPECT_TRUE(prompt_.HandleKey(kKeyTab));
+  EXPECT_TRUE(in_set.Changed());
+  EXPECT_EQ(GetShown(prompt_, 16), (Shown{"> insert        ", 9}));
+  Type(prompt_, "b");
+  EXPECT_TRUE(prompt_.HandleKey(kKeyTab | kKeyShift));
+  EXPECT_EQ(GetShown(prompt_, 16), (Shown{"> insert B:     ", 12}));
+  EXPECT_THAT(GetLog(), IsEmpty());
+
+  // A word already whole gets its space, or where one follows, the cursor goes
+  // past it.
+  prompt_.HandleKey(kKeyBackspace);
+  prompt_.HandleKey(kKeyTab);
+  EXPECT_EQ(GetShown(prompt_, 16), (Shown{"> insert B:     ", 12}));
+  prompt_.HandleKey(kKeyHome);
+  for (int i = 0; i < 6; ++i) {
+    prompt_.HandleKey(kKeyRight);
+  }
+  EXPECT_TRUE(prompt_.HandleKey(kKeyTab));
+  EXPECT_EQ(GetShown(prompt_, 16), (Shown{"> insert B:     ", 9}));
+  prompt_.HandleKey(kKeyLeft);
+
+  // The word before the cursor is completed, in the middle of the line, where
+  // a space follows.
+  prompt_.HandleKey(kKeyBackspace);
+  prompt_.HandleKey(kKeyBackspace);
+  prompt_.HandleKey(kKeyTab);
+  EXPECT_EQ(GetShown(prompt_, 16), (Shown{"> insert B:     ", 9}));
+}
+
+TEST_F(PromptViewTabTest, TabCompletesCommonStartThenLists) {
+  ViewInSet in_set(&prompt_);
+  CommandRegistration insert =
+      Register("insert", {"\"Disks/", "\"disks/a\"", "\"dog\""});
+
+  // A Tab that can't complete further lists the words in the log, without
+  // changing the line.
+  Type(prompt_, "insert a: \"d");
+  in_set.Changed();
+  EXPECT_TRUE(prompt_.HandleKey(kKeyTab));
+  EXPECT_FALSE(in_set.Changed());
+  EXPECT_EQ(GetShown(prompt_, 24), (Shown{"> insert a: \"d          ", 14}));
+  EXPECT_THAT(GetLog(), ElementsAre(R"("Disks/  "disks/a"  "dog")"));
+
+  // Words that agree, ignoring case, complete as far as they do, as the first
+  // has it, and then list.
+  Type(prompt_, "i");
+  prompt_.HandleKey(kKeyTab);
+  EXPECT_EQ(GetShown(prompt_, 24), (Shown{"> insert a: \"Disks/     ", 19}));
+  EXPECT_THAT(GetLog(), ElementsAre(R"("Disks/  "disks/a"  "dog")"));
+  prompt_.HandleKey(kKeyTab);
+  EXPECT_THAT(GetLog(), ElementsAre(R"("Disks/  "disks/a"  "dog")",
+                                    R"("Disks/  "disks/a")"));
+
+  // The only word replaces what is typed, as it has it.
+  Type(prompt_, "a");
+  prompt_.HandleKey(kKeyTab);
+  EXPECT_EQ(GetShown(prompt_, 24), (Shown{"> insert a: \"disks/a\"   ", 22}));
+}
+
+TEST_F(PromptViewTabTest, TabLeavesStringOpen) {
+  CommandRegistration insert = Register("insert", {"\"disks/"});
+  Type(prompt_, "insert a: \"");
+  prompt_.HandleKey(kKeyTab);
+  EXPECT_EQ(GetShown(prompt_, 24), (Shown{"> insert a: \"disks/     ", 19}));
+}
+
+TEST_F(PromptViewTabTest, TabCompletesOverClosingQuote) {
+  CommandRegistration insert = Register("insert", {"\"a.ozd\""});
+  Type(prompt_, "insert a: \"\"");
+  prompt_.HandleKey(kKeyLeft);
+  prompt_.HandleKey(kKeyTab);
+  EXPECT_EQ(GetShown(prompt_, 24), (Shown{"> insert a: \"a.ozd\"     ", 20}));
+
+  // A space after the quote stays the only one.
+  prompt_.HandleKey(kKeyEscape);
+  Type(prompt_, "insert a: \"\" ");
+  prompt_.HandleKey(kKeyLeft);
+  prompt_.HandleKey(kKeyLeft);
+  prompt_.HandleKey(kKeyTab);
+  EXPECT_EQ(GetShown(prompt_, 24), (Shown{"> insert a: \"a.ozd\"     ", 20}));
+}
+
+TEST_F(PromptViewTabTest, TabClosesStringOfWordCompletedInPart) {
+  // Only the end of the word is completed, after its opening quote, and the
+  // line before it says the string is closed.
+  CommandRegistration insert = Register("insert", {"a.ozd\""}, 1);
+  Type(prompt_, "insert a: \"a");
+  prompt_.HandleKey(kKeyTab);
+  EXPECT_EQ(GetShown(prompt_, 24), (Shown{"> insert a: \"a.ozd\"     ", 20}));
+}
+
+TEST_F(PromptViewTabTest, TabWithNothingToCompleteIsTaken) {
+  ViewInSet in_set(&prompt_);
+  Type(prompt_, "x");
+  in_set.Changed();
+  EXPECT_TRUE(prompt_.HandleKey(kKeyTab));
+  EXPECT_FALSE(in_set.Changed());
+  EXPECT_THAT(GetLog(), IsEmpty());
+}
+
+TEST_F(PromptViewTabTest, TabCompletionHoldsMaxSize) {
+  CommandRegistration insert = Register("insert", {"long_word"});
+  Type(prompt_, "insert ");
+  for (int i = 7; i < PromptView::kMaxLineSize - 5; ++i) {
+    prompt_.HandleKey(' ');
+  }
+  Type(prompt_, "lo");
+
+  // A word too long for the line is listed instead.
+  prompt_.HandleKey(kKeyTab);
+  EXPECT_THAT(GetLog(), ElementsAre("long_word"));
+  prompt_.HandleKey(kKeyEnter);
+  EXPECT_THAT(
+      prompt_.TakeLine(),
+      Optional(absl::StrCat(
+          "insert ", std::string(PromptView::kMaxLineSize - 12, ' '), "lo")));
 }
 
 }  // namespace

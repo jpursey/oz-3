@@ -1051,6 +1051,19 @@ TEST(ViewSetTest, RevealShowsTheViewItsAreaAndItsTab) {
   EXPECT_THAT(views.GetDrawn(), ElementsAre(&log, &status));
 }
 
+TEST(ViewSetTest, ViewRevealsItselfInItsSet) {
+  TestView log("log");
+  log.Reveal();  // In no set, it does nothing.
+  ViewSet views;
+  ViewRegistration log_reg =
+      views.Add(&log, {.area = ViewArea::kBottom, .tab = "Log"});
+  views.SetToolViewsShown(true);
+  views.SetAreaShown(ViewArea::kBottom, false);
+  log.Reveal();
+  EXPECT_TRUE(views.IsAreaShown(ViewArea::kBottom));
+  EXPECT_THAT(views.GetDrawn(), ElementsAre(&log));
+}
+
 TEST(ViewSetTest, DisabledViewIsntDrawnAndKeepsItsShownState) {
   ViewSet views;
   TestView main("main");

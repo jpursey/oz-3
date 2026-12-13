@@ -257,7 +257,8 @@ class TerminalFrontendPanelTest : public TerminalFrontendTest {
 
   StatusView status_;
   LogView log_;
-  PromptView prompt_;
+  CommandRegistry commands_;
+  PromptView prompt_{&commands_, &log_};
   ErrorView error_;
   ViewRegistration status_registration_ =
       set_.Add(&status_, {.area = ViewArea::kHeader});

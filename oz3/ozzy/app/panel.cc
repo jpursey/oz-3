@@ -56,6 +56,16 @@ constexpr AreaName kAreaNames[] = {
     {"bottom", ViewArea::kBottom},
 };
 
+// The layouts `layout` names, by their names.
+struct LayoutName {
+  std::string_view name;
+  ViewBottomLayout layout;
+};
+constexpr LayoutName kLayoutNames[] = {
+    {"full", ViewBottomLayout::kFull},
+    {"between", ViewBottomLayout::kBetween},
+};
+
 // Returns `names` as a list for the user ("a, b, and c", or "a and b").
 std::string JoinNames(absl::Span<const std::string> names) {
   if (names.size() < 3) {
@@ -88,9 +98,35 @@ absl::Status CommandError(std::string_view message) {
   return absl::FailedPreconditionError(message);
 }
 
+// Returns the names of a table of names (`kAreaNames` or `kLayoutNames`), in
+// order.
+template <typename Table>
+std::vector<std::string> GetNames(const Table& table) {
+  std::vector<std::string> names;
+  for (const auto& entry : table) {
+    names.emplace_back(entry.name);
+  }
+  return names;
+}
+
+// A command's completion (see CommandDef) that asks `completer` to complete
+// its first argument, and nothing after it.
+CompletionRequest CompleteFirstArgument(const Completer* completer,
+                                        absl::Span<const std::string_view> args,
+                                        std::string_view word) {
+  if (!args.empty()) {
+    return {};
+  }
+  return {.completer = completer, .prefix = word};
+}
+
 }  // namespace
 
-Panel::Panel(View* main_view) : main_view_(main_view) {
+Panel::Panel(View* main_view)
+    : main_view_(main_view),
+      prompt_view_(&commands_, &log_view_),
+      area_names_(GetNames(kAreaNames)),
+      layout_names_(GetNames(kLayoutNames)) {
   view_registrations_.push_back(views_.Add(
       main_view_, {.area = ViewArea::kMain}, {.focus_key = kMainFocusKey}));
   view_registrations_.push_back(
@@ -316,38 +352,43 @@ void Panel::RegisterCommands() {
            "with a letter), which view with no name lists. While the log "
            "has focus, Up, Down, PageUp, PageDown, Home, and End "
            "scroll it.",
-       .run = std::bind_front(&Panel::RunView, this)});
-  AddCommand({.name = "focus",
-              .args = "[$view=%ident]",
-              .usage = "focus [<name>]",
-              .summary = "Focuses a view, showing it, or lists the views.",
-              .description =
-                  "It opens the panel, and shows the view's area and selects "
-                  "its tab too. A view that isn't available now is made "
-                  "available where it can be, as the debugger's are by "
-                  "opening the debugger. Each view has a key that focuses it "
-                  "(Ctrl with a letter), which focus with no name lists.",
-              .run = std::bind_front(&Panel::RunFocus, this)});
-  AddCommand({.name = "area",
-              .args = "$area=%ident",
-              .usage = "area left | right | bottom",
-              .summary = "Shows or hides an area of the panel.",
-              .description =
-                  "Each area keeps what it was set to while the panel "
-                  "is closed.",
-              .hot_keys = {{kLeftAreaKey, "left"},
-                           {kRightAreaKey, "right"},
-                           {kBottomAreaKey, "bottom"}},
-              .run = std::bind_front(&Panel::RunArea, this)});
-  AddCommand({.name = "layout",
-              .args = "[$layout=%ident]",
-              .usage = "layout [full | between]",
-              .summary = "Lays out the bottom area, or switches its layout.",
-              .description =
-                  "The bottom area is full across the whole width, or "
-                  "between the left and right areas.",
-              .hot_keys = {{kLayoutKey}},
-              .run = std::bind_front(&Panel::RunLayout, this)});
+       .run = std::bind_front(&Panel::RunView, this),
+       .complete = std::bind_front(&CompleteFirstArgument, &view_names_)});
+  AddCommand(
+      {.name = "focus",
+       .args = "[$view=%ident]",
+       .usage = "focus [<name>]",
+       .summary = "Focuses a view, showing it, or lists the views.",
+       .description =
+           "It opens the panel, and shows the view's area and selects "
+           "its tab too. A view that isn't available now is made "
+           "available where it can be, as the debugger's are by "
+           "opening the debugger. Each view has a key that focuses it "
+           "(Ctrl with a letter), which focus with no name lists.",
+       .run = std::bind_front(&Panel::RunFocus, this),
+       .complete = std::bind_front(&CompleteFirstArgument, &focus_names_)});
+  AddCommand(
+      {.name = "area",
+       .args = "$area=%ident",
+       .usage = "area left | right | bottom",
+       .summary = "Shows or hides an area of the panel.",
+       .description = "Each area keeps what it was set to while the panel "
+                      "is closed.",
+       .hot_keys = {{kLeftAreaKey, "left"},
+                    {kRightAreaKey, "right"},
+                    {kBottomAreaKey, "bottom"}},
+       .run = std::bind_front(&Panel::RunArea, this),
+       .complete = std::bind_front(&CompleteFirstArgument, &area_names_)});
+  AddCommand(
+      {.name = "layout",
+       .args = "[$layout=%ident]",
+       .usage = "layout [full | between]",
+       .summary = "Lays out the bottom area, or switches its layout.",
+       .description = "The bottom area is full across the whole width, or "
+                      "between the left and right areas.",
+       .hot_keys = {{kLayoutKey}},
+       .run = std::bind_front(&Panel::RunLayout, this),
+       .complete = std::bind_front(&CompleteFirstArgument, &layout_names_)});
   AddCommand(
       {.name = "help",
        .args = "[$command=%ident]",
@@ -360,9 +401,14 @@ void Panel::RegisterCommands() {
            "Left, Right, Home, and End move the cursor, Ctrl+Left and "
            "Ctrl+Right move it by word, Backspace and Delete take off the "
            "character before and after it, and Up and Down go back and forth "
-           "through the lines entered before.",
+           "through the lines entered before. Tab completes the word before "
+           "the cursor: a command's name, or some commands' arguments, "
+           "listing the words it may be in the log where it can't complete "
+           "further.",
        .hot_keys = {{kHelpKey}, {kKeyF1}},
-       .run = std::bind_front(&Panel::RunHelp, this)});
+       .run = std::bind_front(&Panel::RunHelp, this),
+       .complete = std::bind_front(&CompleteFirstArgument,
+                                   commands_.GetNameCompleter())});
   AddCommand({.name = "quit",
               .usage = "quit",
               .summary = "Powers the Ozzy off, and quits.",
@@ -478,6 +524,16 @@ absl::StatusOr<std::string> Panel::FocusView(View* view) {
   return std::string();
 }
 
+std::vector<std::string> Panel::GetViewNames(ViewCommand command) const {
+  std::vector<std::string> names;
+  for (const View* const view : views_.GetViews()) {
+    if (IsNamedBy(view, command)) {
+      names.emplace_back(view->GetName());
+    }
+  }
+  return names;
+}
+
 absl::StatusOr<std::string> Panel::RunArea(const CommandArgs& args) {
   const std::string_view name = args.GetString("area");
   for (const AreaName& area : kAreaNames) {
@@ -486,25 +542,27 @@ absl::StatusOr<std::string> Panel::RunArea(const CommandArgs& args) {
       return std::string();
     }
   }
-  return CommandError(absl::StrFormat(
-      "\"%s\" isn't an area. The areas are left, right, and bottom.", name));
+  return CommandError(absl::StrFormat("\"%s\" isn't an area. The areas are %s.",
+                                      name, JoinNames(GetNames(kAreaNames))));
 }
 
 absl::StatusOr<std::string> Panel::RunLayout(const CommandArgs& args) {
   const std::string_view name = args.GetString("layout");
-  ViewBottomLayout layout = ViewBottomLayout::kFull;
   if (name.empty()) {
-    if (views_.GetBottomLayout() == ViewBottomLayout::kFull) {
-      layout = ViewBottomLayout::kBetween;
-    }
-  } else if (name == "between") {
-    layout = ViewBottomLayout::kBetween;
-  } else if (name != "full") {
-    return CommandError(absl::StrFormat(
-        "\"%s\" isn't a layout. The layouts are full and between.", name));
+    views_.SetBottomLayout(views_.GetBottomLayout() == ViewBottomLayout::kFull
+                               ? ViewBottomLayout::kBetween
+                               : ViewBottomLayout::kFull);
+    return std::string();
   }
-  views_.SetBottomLayout(layout);
-  return std::string();
+  for (const LayoutName& layout : kLayoutNames) {
+    if (layout.name == name) {
+      views_.SetBottomLayout(layout.layout);
+      return std::string();
+    }
+  }
+  return CommandError(
+      absl::StrFormat("\"%s\" isn't a layout. The layouts are %s.", name,
+                      JoinNames(GetNames(kLayoutNames))));
 }
 
 absl::StatusOr<std::string> Panel::RunHelp(const CommandArgs& args) {

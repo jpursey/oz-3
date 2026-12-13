@@ -102,6 +102,9 @@ class View {
   // if it has never been in a set.
   int64_t GetStamp() const { return stamp_; }
 
+  // Reveals the view in its set (see ViewSet::Reveal), if it is in one.
+  void Reveal();
+
   //----------------------------------------------------------------------------
   // Overrides
   //----------------------------------------------------------------------------

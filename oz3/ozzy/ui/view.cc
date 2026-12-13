@@ -58,6 +58,12 @@ void View::Changed() {
   }
 }
 
+void View::Reveal() {
+  if (set_ != nullptr) {
+    set_->Reveal(this);
+  }
+}
+
 void View::Close() {
   if (set_ != nullptr) {
     set_->SetShown(this, false);
