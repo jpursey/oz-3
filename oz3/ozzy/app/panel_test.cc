@@ -21,6 +21,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/app/choice_view.h"
 #include "oz3/ozzy/app/frontend_keys.h"
 #include "oz3/ozzy/ui/command_registry.h"
 #include "oz3/ozzy/ui/fake_view.h"
@@ -545,6 +546,76 @@ TEST_F(PanelTest, ShowErrorShowsAndLogsWhileClosed) {
   EXPECT_THAT(GetLog(), ElementsAre("Something failed."));
   EXPECT_TRUE(IsDrawn("error"));
   EXPECT_FALSE(panel_.IsOpen());
+}
+
+//------------------------------------------------------------------------------
+// Choices
+//------------------------------------------------------------------------------
+
+TEST_F(PanelTest, ChoiceRunsTheChosenOption) {
+  panel_.SetOpen(true);
+  std::vector<std::string> chosen;
+  ChoiceHandle handle = panel_.Choose(
+      "Which?", {"one", "two"}, [&chosen](int index, std::string_view option) {
+        chosen.push_back(absl::StrCat(index, " ", option));
+      });
+  EXPECT_TRUE(IsDrawn("choice"));
+  EXPECT_EQ(GetFocusName(), "choice");
+
+  // It takes every key, the panel's hot keys included, and logs nothing.
+  Press({kLogFocusKey, kKeyDown, kKeyEnter});
+  EXPECT_FALSE(IsDrawn("choice"));
+  EXPECT_EQ(GetFocusName(), "prompt");
+  EXPECT_THAT(chosen, ElementsAre("1 two"));
+  EXPECT_THAT(GetLog(), IsEmpty());
+}
+
+TEST_F(PanelTest, ChoiceMayShowAnError) {
+  panel_.SetOpen(true);
+  ChoiceHandle handle = panel_.Choose(
+      "Which?", {"one"},
+      [this](int, std::string_view) { panel_.ShowError("It failed."); });
+  Press({kKeyEnter});
+  EXPECT_FALSE(IsDrawn("choice"));
+  EXPECT_TRUE(IsDrawn("error"));
+  EXPECT_EQ(GetFocusName(), "error");
+  Press({kKeyEnter});
+  EXPECT_EQ(GetFocusName(), "prompt");
+}
+
+TEST_F(PanelTest, ChoiceCanceledRunsNothing) {
+  panel_.SetOpen(true);
+  bool ran = false;
+  auto choose = [this, &ran] {
+    return panel_.Choose("Which?", {"one"},
+                         [&ran](int, std::string_view) { ran = true; });
+  };
+  ChoiceHandle handle = choose();
+  Press({kKeyEscape});
+  EXPECT_FALSE(IsDrawn("choice"));
+  EXPECT_EQ(GetFocusName(), "prompt");
+
+  // Nor does one whose handle is gone.
+  handle = choose();
+  handle = ChoiceHandle();
+  EXPECT_FALSE(IsDrawn("choice"));
+  EXPECT_EQ(GetFocusName(), "prompt");
+  Press({kKeyEnter});
+  EXPECT_FALSE(ran);
+}
+
+TEST_F(PanelTest, ErrorIsOverTheChoice) {
+  panel_.SetOpen(true);
+  bool ran = false;
+  ChoiceHandle handle = panel_.Choose(
+      "Which?", {"one"}, [&ran](int, std::string_view) { ran = true; });
+  panel_.ShowError("Something failed.");
+  EXPECT_EQ(GetFocusName(), "error");
+  Press({kKeyEnter});
+  EXPECT_EQ(GetFocusName(), "choice");
+  EXPECT_FALSE(ran);
+  Press({kKeyEnter});
+  EXPECT_TRUE(ran);
 }
 
 //------------------------------------------------------------------------------

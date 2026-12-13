@@ -98,8 +98,11 @@ Beyond the panel itself, what the app does changed in these ways:
   places a view it doesn't know by name, its frame, and whether it is modal.
 - **Shown** and **drawn**: a view is shown by its own flag, and drawn when the
   set's rules allow it as well (see Views).
-- **`MachineView`**, **`StatusView`**, **`LogView`**, **`PromptView`**, and
-  **`ErrorView`**: the app's views.
+- **`MachineView`**, **`StatusView`**, **`LogView`**, **`PromptView`**,
+  **`ChoiceView`**, and **`ErrorView`**: the app's views. The choice is modal,
+  as the error is, and `Panel::Choose` sets one, returning a `ChoiceHandle`
+  that cancels it as it is destroyed, so its callback never outlives what it
+  calls.
 - **`CommandRegistry`**, **`CommandDef`**, and **`CommandRegistration`**: the
   commands, what defines one, and the handle that keeps one registered.
 - **`config:`**, the protocol, as ozzy_design.md names it.
