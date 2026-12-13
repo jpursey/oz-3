@@ -12,6 +12,7 @@
 #include <string_view>
 #include <vector>
 
+#include "oz3/ozzy/ui/command_registry.h"
 #include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
 
@@ -19,7 +20,9 @@ namespace oz3 {
 
 // The prompt ("prompt"): one row where commands are typed, edited as in a
 // shell, with a history of the lines entered (the keys are in the manual's
-// panel section and help). TakeLine returns each line entered.
+// panel section and help), and Tab completes the word before the cursor from
+// its commands. TakeLine returns each line entered, and TakeListedWords the
+// words a Tab lists.
 class PromptView final : public View {
  public:
   // The most characters a line holds.
@@ -32,12 +35,18 @@ class PromptView final : public View {
   // The hint shown while the line is empty.
   static constexpr std::string_view kHint = "help (Ctrl+H) lists the commands";
 
-  PromptView();
+  // Creates the prompt, which completes words from `commands`, which must
+  // outlive it.
+  explicit PromptView(CommandRegistry* commands);
 
   // Returns the line last entered with Enter, if one was since the last call,
   // and forgets it. A blank line isn't entered, nor kept for Up, and a line
   // the same as the one entered before it is kept for Up only once.
   std::optional<std::string> TakeLine();
+
+  // Returns the words that Tab last listed, if it did since the last call, and
+  // forgets them, or none.
+  std::vector<std::string> TakeListedWords();
 
   bool TakesKeys() const override;
   bool HandleKey(uint16_t key) override;
@@ -51,6 +60,14 @@ class PromptView final : public View {
  private:
   // Clears the line, going back to the line being typed from the history.
   void ClearLine();
+
+  // Completes the word before the cursor (see CommandRegistry::Complete): to
+  // the only word it may be, taking the place of its string's closing quote if
+  // one follows, followed by a space unless it leaves a string open or a space
+  // follows already (the cursor then going past it); or else as far as the
+  // words it may be agree, ignoring case. Where that completes nothing more, or
+  // would make the line too long, it lists the words instead.
+  void CompleteWord();
 
   // Sets the line to `line`, with the cursor at its end.
   void SetLine(std::string_view line);
@@ -71,6 +88,8 @@ class PromptView final : public View {
   // does, scrolled the least that does otherwise.
   int GetFirstColumn(int columns) const;
 
+  CommandRegistry* const commands_;
+
   std::string line_;
   int cursor_ = 0;
 
@@ -90,6 +109,7 @@ class PromptView final : public View {
   std::string typed_line_;
 
   std::optional<std::string> entered_;
+  std::vector<std::string> listed_words_;
 };
 
 }  // namespace oz3

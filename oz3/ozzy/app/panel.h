@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "absl/status/statusor.h"
+#include "absl/types/span.h"
 #include "oz3/ozzy/app/choice_view.h"
 #include "oz3/ozzy/app/error_view.h"
 #include "oz3/ozzy/app/frontend_keys.h"
@@ -19,6 +20,7 @@
 #include "oz3/ozzy/app/prompt_view.h"
 #include "oz3/ozzy/app/status_view.h"
 #include "oz3/ozzy/ui/command_registry.h"
+#include "oz3/ozzy/ui/completer.h"
 #include "oz3/ozzy/ui/view.h"
 #include "oz3/ozzy/ui/view_set.h"
 
@@ -200,7 +202,17 @@ class Panel final {
   // ViewSet::AcceptsFocus), as the main view doesn't while it takes no keys.
   absl::StatusOr<std::string> FocusView(View* view);
 
+  // Returns the views `command` names, in the set's order.
+  std::vector<const View*> GetNamedViews(ViewCommand command) const;
+
+  // Returns the names of the views `command` names, in the set's order.
+  std::vector<std::string> GetViewNames(ViewCommand command) const;
+
   View* const main_view_;
+
+  // The commands, which the prompt completes words from, so it is declared
+  // before it.
+  CommandRegistry commands_;
 
   // The views, each registered in the set while the panel lives, in drawing
   // order, so the log is between the main view and the prompt, and the error
@@ -213,8 +225,16 @@ class Panel final {
   ErrorView error_view_;
   std::vector<ViewRegistration> view_registrations_;
 
+  // What the panel's commands complete their argument with: the views each of
+  // view and focus names, read as they change, and the areas and layouts.
+  WordCompleter view_names_{
+      [this] { return GetViewNames(ViewCommand::kView); }};
+  WordCompleter focus_names_{
+      [this] { return GetViewNames(ViewCommand::kFocus); }};
+  WordCompleter area_names_;
+  WordCompleter layout_names_;
+
   // The panel's commands, registered while the panel lives.
-  CommandRegistry commands_;
   std::vector<CommandRegistration> command_registrations_;
 
   // Set by the quit key and the quit command, which end the app once the

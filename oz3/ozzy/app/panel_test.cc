@@ -513,6 +513,46 @@ TEST_F(PanelTest, LineIsRunAndLogged) {
   EXPECT_FALSE(IsDrawn("error"));
 }
 
+TEST_F(PanelTest, TabCompletesAtThePrompt) {
+  panel_.SetOpen(true);
+  Press({'l', kKeyTab, 'b', kKeyTab, kKeyEnter});
+  EXPECT_THAT(GetLog(), ElementsAre("> layout between"));
+  EXPECT_FALSE(IsDrawn("log"));
+}
+
+TEST_F(PanelTest, TabListsWordsInTheLogAndShowsIt) {
+  CommandRegistration said = RegisterCommand("said", "It said.");
+  panel_.SetOpen(true);
+  Press({kKeyTab});
+  EXPECT_THAT(GetLog(),
+              ElementsAre("area  focus  help  layout  quit  said  view"));
+  EXPECT_TRUE(IsDrawn("log"));
+  EXPECT_EQ(GetFocusName(), "prompt");
+}
+
+TEST_F(PanelTest, CommandsCompleteTheirArguments) {
+  ViewSet* const views = panel_.GetViews();
+  FakeView left("left");
+  FakeView footer("footer");
+  ViewRegistration left_reg = views->Add(&left, {.area = ViewArea::kLeft});
+  ViewRegistration footer_reg =
+      views->Add(&footer, {.area = ViewArea::kFooter});
+  CommandRegistry* const commands = panel_.GetCommands();
+  EXPECT_THAT(commands->Complete("view ").words,
+              ElementsAre("status", "log", "left"));
+  EXPECT_THAT(commands->Complete("focus ").words,
+              ElementsAre("main", "log", "prompt", "left"));
+  EXPECT_THAT(commands->Complete("view log ").words, IsEmpty());
+  EXPECT_THAT(commands->Complete("area ").words,
+              ElementsAre("left", "right", "bottom"));
+  EXPECT_THAT(commands->Complete("area left ").words, IsEmpty());
+  EXPECT_THAT(commands->Complete("layout ").words,
+              ElementsAre("full", "between"));
+  EXPECT_THAT(commands->Complete("help l").words, ElementsAre("layout"));
+  EXPECT_THAT(commands->Complete("help layout ").words, IsEmpty());
+  EXPECT_THAT(commands->Complete("quit ").words, IsEmpty());
+}
+
 TEST_F(PanelTest, CommandErrorIsShownAndLogged) {
   CommandRegistration fails =
       RegisterCommand("fails", absl::FailedPreconditionError("It failed."));
