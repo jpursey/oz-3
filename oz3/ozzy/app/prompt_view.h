@@ -17,19 +17,9 @@
 
 namespace oz3 {
 
-// The prompt ("prompt"), in one row: `> ` and the line being typed, with its
-// cursor, or a faint hint while it is empty. A line wider than the view shows
-// the part around the cursor, scrolling only as far as the cursor needs.
-//
-// While it has focus, it edits its line as a shell does: a printable
-// character (20h to 7Eh) is inserted at the cursor, Backspace and Delete take
-// off the character before and after it, Left, Right, Home, and End move it,
-// Ctrl+Left and Ctrl+Right move it to the start of the word before it and the
-// end of the word after it (a word being letters, digits, and `_`), and Escape
-// clears the line. Enter enters the line and clears it, and Up and Down
-// go back and forth through the lines entered before, Down past the last
-// giving back the line that was being typed. Shift with any of these keys is
-// the same key.
+// The prompt ("prompt"): one row where commands are typed, edited as in a
+// shell, with a history of the lines entered (the keys are in the manual's
+// panel section and help). TakeLine returns each line entered.
 class PromptView final : public View {
  public:
   // The most characters a line holds.
