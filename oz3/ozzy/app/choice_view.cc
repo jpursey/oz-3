@@ -7,13 +7,11 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "absl/status/statusor.h"
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/ui/movement.h"
 #include "oz3/ozzy/ui/text_content.h"
@@ -58,32 +56,17 @@ ChoiceHandle ChoiceView::SetChoice(std::string_view question,
   question_ = question;
   options_ = std::move(options);
   on_choose_ = std::move(on_choose);
-  chosen_.reset();
   selected_ = 0;
   top_ = 0;
   Changed();
   return ChoiceHandle(this, ++id_);
 }
 
-std::optional<absl::StatusOr<std::string>> ChoiceView::RunChosen() {
-  if (!chosen_.has_value()) {
-    return std::nullopt;
-  }
-  const int chosen = *std::exchange(chosen_, std::nullopt);
-  ChoiceCallback on_choose = std::exchange(on_choose_, nullptr);
-  return on_choose(chosen);
-}
-
 void ChoiceView::Cancel(int id) {
   if (id == id_ && on_choose_ != nullptr) {
-    DropChoice();
+    on_choose_ = nullptr;
+    Close();
   }
-}
-
-void ChoiceView::DropChoice() {
-  on_choose_ = nullptr;
-  chosen_.reset();
-  Close();
 }
 
 bool ChoiceView::TakesKeys() const { return true; }
@@ -93,12 +76,15 @@ bool ChoiceView::HandleKey(uint16_t key) {
     return true;
   }
   if (key == kKeyEnter) {
-    chosen_ = selected_;
+    // The callback is taken first, as it may set another choice.
+    ChoiceCallback on_choose = std::exchange(on_choose_, nullptr);
     Close();
+    on_choose(selected_, options_[selected_]);
     return true;
   }
   if (key == kKeyEscape) {
-    DropChoice();
+    on_choose_ = nullptr;
+    Close();
     return true;
   }
   const Movement movement = GetMovement(key);
@@ -106,7 +92,8 @@ bool ChoiceView::HandleKey(uint16_t key) {
     return true;
   }
   const int count = static_cast<int>(options_.size());
-  const int rows = GetOptionRows(GetLaidOutSize().rows);
+  // The options are below the question.
+  const int rows = std::max(GetLaidOutSize().rows - 1, 1);
   const int selected = ApplyMovement(selected_, movement, rows, count - 1);
   if (selected != selected_) {
     selected_ = selected;
@@ -126,12 +113,10 @@ TextSize ChoiceView::GetPreferredTextSize(TextSize max) const {
           .rows = std::min(static_cast<int>(options_.size()) + 1, max.rows)};
 }
 
-int ChoiceView::GetOptionRows(int rows) { return std::max(rows - 1, 1); }
-
 void ChoiceView::LayOutText(TextContent& content) const {
   WriteText(content, {.column = 0, .row = 0}, question_);
   const int count = static_cast<int>(options_.size());
-  const int rows = GetOptionRows(content.size.rows);
+  const int rows = std::max(content.size.rows - 1, 1);
   const int top = KeepInView(top_, selected_, rows, count);
   for (int row = 1; row < content.size.rows && top + row - 1 < count; ++row) {
     const int option = top + row - 1;

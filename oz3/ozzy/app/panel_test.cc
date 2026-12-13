@@ -552,35 +552,35 @@ TEST_F(PanelTest, ShowErrorShowsAndLogsWhileClosed) {
 // Choices
 //------------------------------------------------------------------------------
 
-TEST_F(PanelTest, ChoiceRunsAndLogsTheChosenOption) {
+TEST_F(PanelTest, ChoiceRunsTheChosenOption) {
   panel_.SetOpen(true);
-  std::vector<int> chosen;
-  ChoiceHandle handle =
-      panel_.Choose("Which?", {"one", "two"},
-                    [&chosen](int index) -> absl::StatusOr<std::string> {
-                      chosen.push_back(index);
-                      return absl::StrCat("Chose ", index, ".");
-                    });
+  std::vector<std::string> chosen;
+  ChoiceHandle handle = panel_.Choose(
+      "Which?", {"one", "two"}, [&chosen](int index, std::string_view option) {
+        chosen.push_back(absl::StrCat(index, " ", option));
+      });
   EXPECT_TRUE(IsDrawn("choice"));
   EXPECT_EQ(GetFocusName(), "choice");
 
-  // It takes every key, the panel's hot keys included.
+  // It takes every key, the panel's hot keys included, and logs nothing.
   Press({kLogFocusKey, kKeyDown, kKeyEnter});
   EXPECT_FALSE(IsDrawn("choice"));
   EXPECT_EQ(GetFocusName(), "prompt");
-  EXPECT_THAT(chosen, ElementsAre(1));
-  EXPECT_THAT(GetLog(), ElementsAre("Chose 1."));
+  EXPECT_THAT(chosen, ElementsAre("1 two"));
+  EXPECT_THAT(GetLog(), IsEmpty());
 }
 
-TEST_F(PanelTest, ChoiceErrorIsShown) {
+TEST_F(PanelTest, ChoiceMayShowAnError) {
   panel_.SetOpen(true);
-  ChoiceHandle handle =
-      panel_.Choose("Which?", {"one"}, [](int) -> absl::StatusOr<std::string> {
-        return absl::FailedPreconditionError("It failed.");
-      });
+  ChoiceHandle handle = panel_.Choose(
+      "Which?", {"one"},
+      [this](int, std::string_view) { panel_.ShowError("It failed."); });
   Press({kKeyEnter});
-  EXPECT_THAT(GetLog(), ElementsAre("It failed."));
+  EXPECT_FALSE(IsDrawn("choice"));
   EXPECT_TRUE(IsDrawn("error"));
+  EXPECT_EQ(GetFocusName(), "error");
+  Press({kKeyEnter});
+  EXPECT_EQ(GetFocusName(), "prompt");
 }
 
 TEST_F(PanelTest, ChoiceCanceledRunsNothing) {
@@ -588,10 +588,7 @@ TEST_F(PanelTest, ChoiceCanceledRunsNothing) {
   bool ran = false;
   auto choose = [this, &ran] {
     return panel_.Choose("Which?", {"one"},
-                         [&ran](int) -> absl::StatusOr<std::string> {
-                           ran = true;
-                           return std::string();
-                         });
+                         [&ran](int, std::string_view) { ran = true; });
   };
   ChoiceHandle handle = choose();
   Press({kKeyEscape});
@@ -605,20 +602,20 @@ TEST_F(PanelTest, ChoiceCanceledRunsNothing) {
   EXPECT_EQ(GetFocusName(), "prompt");
   Press({kKeyEnter});
   EXPECT_FALSE(ran);
-  EXPECT_THAT(GetLog(), IsEmpty());
 }
 
 TEST_F(PanelTest, ErrorIsOverTheChoice) {
   panel_.SetOpen(true);
+  bool ran = false;
   ChoiceHandle handle = panel_.Choose(
-      "Which?", {"one"},
-      [](int) -> absl::StatusOr<std::string> { return std::string("Chose."); });
+      "Which?", {"one"}, [&ran](int, std::string_view) { ran = true; });
   panel_.ShowError("Something failed.");
   EXPECT_EQ(GetFocusName(), "error");
   Press({kKeyEnter});
   EXPECT_EQ(GetFocusName(), "choice");
+  EXPECT_FALSE(ran);
   Press({kKeyEnter});
-  EXPECT_THAT(GetLog(), ElementsAre("Something failed.", "Chose."));
+  EXPECT_TRUE(ran);
 }
 
 //------------------------------------------------------------------------------

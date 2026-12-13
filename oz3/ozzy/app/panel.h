@@ -99,9 +99,9 @@ class Panel final {
 
   // Asks the user to choose one of `options`, which must not be empty, in the
   // choice (see ChoiceView), in place of any choice still open. Once one is
-  // chosen, `on_choose` runs with its index, and what it says is added to the
-  // log, or its error shown, as a command's is. Canceling it, or destroying
-  // the handle first, which must not outlive the panel, runs nothing.
+  // chosen, the choice closes and `on_choose` runs with it. Canceling it, or
+  // destroying the handle first, which must not outlive the panel, runs
+  // nothing.
   [[nodiscard]] ChoiceHandle Choose(std::string_view question,
                                     std::vector<std::string> options,
                                     ChoiceCallback on_choose);

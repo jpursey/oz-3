@@ -178,11 +178,6 @@ bool Panel::HandleKey(uint16_t key) {
   const View* const focus = views_.GetFocus();
   if (focus != nullptr && focus->IsModal()) {
     views_.HandleKey(key);
-    if (std::optional<absl::StatusOr<std::string>> result =
-            choice_view_.RunChosen();
-        result.has_value()) {
-      ShowResult(*std::move(result));
-    }
     return false;
   }
   // A hot key run while the main view has focus, open panel or not, is one

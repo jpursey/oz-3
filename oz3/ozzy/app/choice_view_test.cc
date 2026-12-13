@@ -6,12 +6,11 @@
 #include "oz3/ozzy/app/choice_view.h"
 
 #include <cstdint>
-#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
-#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -33,30 +32,17 @@ using ::testing::IsEmpty;
 class ChoiceViewTest : public ::testing::Test {
  protected:
   // Sets a choice of `options`, keeping its handle, whose callback keeps the
-  // chosen index and says which it was, and shows the view.
+  // chosen option, as "<index> <text>", and shows the view.
   void SetChoice(std::vector<std::string> options) {
-    handle_ =
-        choice_.SetChoice("Which?", std::move(options),
-                          [this](int index) -> absl::StatusOr<std::string> {
-                            chosen_.push_back(index);
-                            return absl::StrCat("Chose ", index, ".");
-                          });
+    handle_ = choice_.SetChoice(
+        "Which?", std::move(options), [this](int index, std::string_view text) {
+          chosen_.push_back(absl::StrCat(index, " ", text));
+        });
     set_.SetShown(&choice_, true);
   }
 
   // Gives the set `key`, which the choice must take.
   void Press(uint16_t key) { EXPECT_TRUE(set_.HandleKey(key)); }
-
-  // Runs the chosen option's callback, and returns what it says, or "<none>"
-  // if none was chosen.
-  std::string RunChosen() {
-    std::optional<absl::StatusOr<std::string>> result = choice_.RunChosen();
-    if (!result.has_value()) {
-      return "<none>";
-    }
-    EXPECT_TRUE(result->ok()) << result->status();
-    return result->ok() ? **std::move(result) : std::string();
-  }
 
   // Returns the choice's rows at `size`.
   std::vector<std::string> GetRowsAt(TextSize size) {
@@ -68,7 +54,7 @@ class ChoiceViewTest : public ::testing::Test {
   ViewRegistration registration_ =
       set_.Add(&choice_, {.area = ViewArea::kFloating});
   ChoiceHandle handle_;
-  std::vector<int> chosen_;
+  std::vector<std::string> chosen_;
 };
 
 TEST_F(ChoiceViewTest, Properties) {
@@ -115,16 +101,27 @@ TEST_F(ChoiceViewTest, EnterChoosesTheSelectedOption) {
   Press(kKeyDown);
   Press(kKeyDown);
   Press(kKeyUp);
-  EXPECT_EQ(RunChosen(), "<none>");
+  EXPECT_THAT(chosen_, IsEmpty());
   Press(kKeyEnter);
   EXPECT_THAT(set_.GetDrawn(), IsEmpty());
   EXPECT_FALSE(choice_.IsOpen());
-  EXPECT_THAT(chosen_, IsEmpty());
+  EXPECT_THAT(chosen_, ElementsAre("1 two"));
 
-  // It runs once, at RunChosen.
-  EXPECT_EQ(RunChosen(), "Chose 1.");
-  EXPECT_THAT(chosen_, ElementsAre(1));
-  EXPECT_EQ(RunChosen(), "<none>");
+  // It runs once.
+  set_.SetShown(&choice_, true);
+  Press(kKeyEnter);
+  EXPECT_THAT(chosen_, ElementsAre("1 two"));
+}
+
+TEST_F(ChoiceViewTest, CallbackMaySetAnotherChoice) {
+  handle_ = choice_.SetChoice(
+      "Which?", {"one"}, [this](int, std::string_view) { SetChoice({"two"}); });
+  set_.SetShown(&choice_, true);
+  Press(kKeyEnter);
+  EXPECT_TRUE(choice_.IsOpen());
+  EXPECT_THAT(set_.GetDrawn(), ElementsAre(&choice_));
+  Press(kKeyEnter);
+  EXPECT_THAT(chosen_, ElementsAre("0 two"));
 }
 
 TEST_F(ChoiceViewTest, MovesWithinTheOptions) {
@@ -146,7 +143,7 @@ TEST_F(ChoiceViewTest, MovesWithinTheOptions) {
   Press(kKeyEnd);
   Press(kKeyPageUp);
   Press(kKeyEnter);
-  EXPECT_EQ(RunChosen(), "Chose 3.");
+  EXPECT_THAT(chosen_, ElementsAre("3 3"));
 }
 
 TEST_F(ChoiceViewTest, TakesEveryKeyAndEscapeCancels) {
@@ -159,7 +156,6 @@ TEST_F(ChoiceViewTest, TakesEveryKeyAndEscapeCancels) {
   Press(kKeyEscape);
   EXPECT_THAT(set_.GetDrawn(), IsEmpty());
   EXPECT_FALSE(choice_.IsOpen());
-  EXPECT_EQ(RunChosen(), "<none>");
   EXPECT_THAT(chosen_, IsEmpty());
 }
 
@@ -175,7 +171,7 @@ TEST_F(ChoiceViewTest, AnotherChoiceReplacesIt) {
   first = ChoiceHandle();
   EXPECT_TRUE(choice_.IsOpen());
   Press(kKeyEnter);
-  EXPECT_EQ(RunChosen(), "Chose 0.");
+  EXPECT_THAT(chosen_, ElementsAre("0 three"));
 }
 
 TEST_F(ChoiceViewTest, DestroyingTheHandleCancels) {
@@ -184,11 +180,9 @@ TEST_F(ChoiceViewTest, DestroyingTheHandleCancels) {
   EXPECT_FALSE(choice_.IsOpen());
   EXPECT_THAT(set_.GetDrawn(), IsEmpty());
 
-  // Even once chosen, before it runs.
-  SetChoice({"one", "two"});
+  // Its keys then do nothing.
+  set_.SetShown(&choice_, true);
   Press(kKeyEnter);
-  handle_ = ChoiceHandle();
-  EXPECT_EQ(RunChosen(), "<none>");
   EXPECT_THAT(chosen_, IsEmpty());
 
   // A moved handle cancels it once, from where it was moved to.
