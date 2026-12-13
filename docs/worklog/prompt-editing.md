@@ -1,54 +1,48 @@
 # Prompt editing
 
-The panel's prompt only adds characters to the end of its line, takes the last
-one off with Backspace, and clears it with Escape. This makes it edit as a
+The panel's prompt used to only add characters to the end of its line, take the
+last one off with Backspace, and clear it with Escape. Now it edits as a
 shell's does: a cursor that moves within the line, by character or by word,
 typing and deleting at it, a history of the lines entered, and Tab completion
 of the word before the cursor, of commands' names and of the fixed words their
-arguments take. Completion is built so that a command says what kind of thing a
-word is and what of it is typed, and a completer for that kind, shared by every
-command that takes one, finds the words. Paths, debugger locations, and module
-names are kinds left for a backlog item. Nothing an OZ-3 program sees changes:
-this is the host's panel only.
+arguments take.
+
+Completion is built so that a command says what kind of thing a word is and
+what of it is typed, and a completer for that kind, shared by every command
+that takes one, finds the words. Paths, debugger locations, and module names
+are kinds still to add, in the backlog item *Path and location completion*.
+Nothing an OZ-3 program sees changed: this is the host's panel only.
+
+The manual is the specification of what the prompt does (see Behavior). This
+summary covers how it is built, and the decisions behind it. It was built in
+four CLs after the plan (jpursey/oz-3 #196, #199, #200, #201, and #203).
 
 ## Behavior
 
-The prompt, while it has focus:
-- **Editing:** Left, Right, Home, and End move the cursor within the line (at
-  most 1000 characters), and Ctrl+Left and Ctrl+Right move it to the start of
-  the word before it and the end of the word after it, a word being letters,
-  digits, and `_`, as in an editor. A typed character is inserted at the
-  cursor, moving what follows it to the right (or added, at the end of the
-  line), and Backspace and Delete take off the character before and after the
-  cursor. Escape clears the line. Shift with any of these keys is the same key.
-- **History:** Enter runs the line, as it does now, and keeps it. Up and Down go
-  back and forth through the last 100 lines entered, a blank line left out and
-  a line entered twice in a row kept once. Down past the last gives back the
-  line that was being typed, as Up first left it.
+The manual's panel section ([Ozzy Computer](../manual/4-Ozzy-Computer.md)), and
+`help`'s description, say what the prompt's keys do and what each command
+completes. In short:
+- **Editing:** Left, Right, Home, and End move the cursor, and Ctrl+Left and
+  Ctrl+Right move it by word (letters, digits, and `_`). A typed character is
+  inserted at the cursor, Backspace and Delete take off the character before
+  and after it, and Escape clears the line, of at most 1000 characters. Shift
+  with any of these keys is the same key.
+- **History:** Up and Down go through the last 100 lines entered, blank lines
+  left out and a line entered twice in a row kept once, and Down past the last
+  gives back the line that was being typed.
 - **A wide line** shows the part around the cursor, scrolling only as far as the
-  cursor needs, as the code view keeps its selected line in view.
+  cursor needs.
 - **Tab** completes the word before the cursor: to the only word it may be,
-  taking the place of its string's closing quote if one follows, and followed
-  by a space unless it leaves a string open or a space follows already; or else
-  as far as the words it may be agree, ignoring case. A Tab that can't complete
-  further lists those words in the log, showing it.
-
-What a word completes to:
-- **The first word, and `help`'s:** a command's name.
-- **`view` and `focus`:** the views each names, in the order they list them.
-- **`area` and `layout`:** their names.
-- **`insert` and `eject`:** a drive (`A:` and on).
-- **`bp`:** its actions, then the breakpoints' ids and `all` after `clear`,
-  `enable`, and `disable`, or `core` and `all` after `set`'s location.
-- **`module`:** its actions.
-
-Anything else completes to nothing yet: `insert`'s image and `module map`'s map
-(paths), a debugger location (`bp set`, `bp toggle`, `bp switch`, `mem`, and
-`code`), and `module map`'s module name. They are the backlog item *Path and
-location completion*, which this plan adds.
-
-`help`'s description and the manual's panel section
-([Ozzy Computer](../manual/4-Ozzy-Computer.md)) describe the keys.
+  taking the place of its string's closing quote if one follows, then a space
+  unless it leaves a string open (where a space follows already, the cursor
+  goes past it); or else as far as the words it may be agree, ignoring case. A
+  Tab that can't complete further, or would make the line too long, lists those
+  words in the log, showing it.
+- **What completes:** the first word and `help` to a command's name, `view` and
+  `focus` to the views each names, `area` and `layout` to their names, `insert`
+  and `eject` to a drive, `bp` to its action, then a breakpoint's id or `all`
+  after `clear`, `enable`, and `disable`, or `core` or `all` after `set`'s
+  location, and `module` to its action.
 
 ## Design
 
@@ -64,91 +58,80 @@ location completion*, which this plan adds.
   Not to be confused with a command's `CommandArgs` (what its grammar parsed).
 - `CompletionWords` and `GetCompletionWords`: a line's words as completion reads
   them.
-- `CommandDef::complete`: a command's completion, beside its `run` handler.
+- `CommandDef::complete`: a command's completion, beside its `run` handler, and
+  `CompleteFirstArgument`, the completion of a command that completes only its
+  first argument.
 - `View::Reveal`: a view revealing itself in its set, as `ViewSet::Reveal` does.
 
-### ozzy/ui: completers and the registry
+### Completers and the registry (ozzy/ui)
+
+`completer.h` holds `Completer`, `WordCompleter`, and `CompletionRequest`, and
+`command_registry.h` the rest:
 
 ```
-// A kind of completion, which every command that takes that kind of word
-// shares. Given what is typed of the word, returns the words that may replace
-// it, each beginning with it (ignoring case), in the order they are listed.
 class Completer {
  public:
   virtual ~Completer() = default;
+  // The words that may replace `prefix`, each beginning with it (ignoring
+  // case), in the form they are typed, in the order they are listed.
   virtual std::vector<std::string> Complete(std::string_view prefix) const = 0;
 };
 
-// Completes to the given words that begin with the prefix, ignoring case, in
-// their order. The words are fixed, or read from `get_words` on each Tab.
 class WordCompleter final : public Completer {
  public:
   explicit WordCompleter(std::vector<std::string> words);
   explicit WordCompleter(
       absl::AnyInvocable<std::vector<std::string>() const> get_words);
-  std::vector<std::string> Complete(std::string_view prefix) const override;
+  ...
 };
 
-// What a command asks for to complete the word at the cursor.
 struct CompletionRequest {
   const Completer* completer = nullptr;  // Nothing completes the word if null.
   std::string_view prefix;  // The end of the word, which the words replace.
 };
 
-struct CommandCompletion {
-  int start = 0;                   // Where the text being replaced starts.
-  std::vector<std::string> words;  // What may replace it.
-};
-
-// The words of a line typed up to its cursor, split at spaces outside
-// strings, in which "" is a quote. The last is the word being completed.
-struct CompletionWords {
-  std::vector<std::string_view> words;
-  int last_start = 0;
-  bool last_open = false;  // The last word leaves a string open.
-};
-CompletionWords GetCompletionWords(std::string_view text);
-
 struct CommandDef {
   ...
-  // Given the arguments typed before the word, already split, and what is
-  // typed of the word, says what completes it.
   absl::AnyInvocable<CompletionRequest(
       absl::Span<const std::string_view> args, std::string_view word)>
       complete;
 };
 
+CompletionRequest CompleteFirstArgument(const Completer* completer,
+                                        absl::Span<const std::string_view> args,
+                                        std::string_view word);
+
 class CommandRegistry {
   ...
-  // The first word completes to the commands' names, a later one with what its
-  // command's completion asks for.
   CommandCompletion Complete(std::string_view text);
   const Completer* GetNameCompleter() const;  // The commands' names, sorted.
 };
 ```
 
 - **The command says what kind, the completer finds the words.** A command's
-  `complete` decides from how many arguments there are and what they are which
-  completer the word needs, and what of the word it completes: the whole word,
-  or its end where the word starts with something else (such as a drive's
-  `A:` before an image's path, in the backlog item). It never lists words
-  itself. A completer knows nothing of commands, so one completer serves every
-  command that takes its kind of word: `view` and `focus` share the views'
-  names, `insert` and `eject` the drives, and the first word and `help` the
-  commands' names. The backlog item's completers (paths, locations, module
-  names) are more `Completer`s, asked for the same way.
+  `complete` decides, from how many arguments there are and what they are,
+  which completer the word needs, and what of the word it completes: the whole
+  word, or its end, where the word starts with something else (as an image's
+  path will after a drive's `A:`). It never lists words itself. A completer
+  knows nothing of commands, so one serves every command that takes its kind
+  of word: `view` and `focus` share the views' names, `insert` and `eject` the
+  drives, and the first word and `help` the commands' names.
 - **Completers live with what they read.** The registry keeps the commands'
-  names; the panel the views' and the areas' and layouts' names; `DiskCommands`
-  the drives; `DebugCommands` the breakpoints' ids and its commands' actions. A
-  command reaches a completer it doesn't keep through whoever makes it, as it
-  reaches anything else it uses. A `WordCompleter` with `get_words` reads its
-  words on each Tab, so words that change (the breakpoints' ids) need nothing
-  kept up to date.
-- The registry owns the command line's syntax, so it splits the line, once, by
-  the lexer's rules for strings, and completions get the arguments already
-  split. A location such as `["main.oza":12]` is one word.
-- The registry replaces from the start of the prefix, so the prefix is a view
-  into the word that ends where the word does (checked).
+  names, the panel the views', areas', and layouts' names, `DiskCommands` the
+  drives, and `DebugCommands` its commands' actions and the breakpoints' ids. A
+  `WordCompleter` with `get_words` reads its words on each Tab, so words that
+  change (the views, the breakpoints' ids) need nothing kept up to date. Each
+  owner declares its completers before the registrations of the commands that
+  point at them, so the commands go first.
+- **The registry owns the line's syntax.** `GetCompletionWords` splits the line,
+  once, at spaces outside strings, by the lexer's rules for strings (a comment
+  at the lexer's config points to it), so a location such as
+  `"A"["main.oza":12]` is one word, and says whether the last word leaves a
+  string open. Completions get the arguments already split.
+- `Complete` gives the first word to the name completer, and a later one to its
+  command's completion, matching the command's name in any case. It replaces
+  from the start of the prefix, so the prefix must be a view into the word that
+  ends where the word does, which it checks.
 - Cost: only on Tab, a scan of the line and the completer's work.
 
 **Brittleness:** a completer must return words in the form they are typed (a
@@ -156,7 +139,7 @@ string with its quotes), as the prompt reads quotes from them, and each must
 begin with the prefix, as the prompt completes as far as they agree. Its order
 is the order listed, so it sorts where its source doesn't.
 
-### ozzy/app: the prompt
+### The prompt (ozzy/app)
 
 ```
 class PromptView final : public View {
@@ -174,107 +157,73 @@ class PromptView final : public View {
 ```
 
 - It keeps the line, the cursor, the first column shown, the history, which
-  line of it is shown, and the line being typed while Up shows another. The
-  first column is kept in view of the cursor at each change, with
-  `KeepInView` from `movement.h`, measured at the size last laid out, so the
-  view scrolls only as far as the cursor needs. Layout clamps it again at the
-  size it is given, so a resize needs nothing more.
-- Tab calls `CommandRegistry::Complete` on the line up to the cursor. The prompt
-  knows nothing of the syntax but what `GetCompletionWords` tells it (whether a
-  word leaves a string open).
-- The prompt lists the words a Tab may complete to in the log itself, and shows
-  it with `View::Reveal`, which a view asks of its set: listing is the prompt's
-  work, not the panel's.
-- The panel's `CommandRegistry` and log are declared before its prompt, which
-  uses them.
+  line of it is shown, and the line being typed while Up shows another (an
+  earlier line changed after Up goes back to how it was entered when Up or Down
+  moves off it). The first column is kept in view of the cursor at each change,
+  with `KeepInView` from `movement.h`, measured at the size last laid out, so
+  the view scrolls only as far as the cursor needs. Layout clamps it again at
+  the size it is given, so a resize needs nothing more.
+- Tab asks `CommandRegistry::Complete` about the line up to the cursor, and
+  replaces what is typed of the word. The prompt knows nothing of the syntax
+  but what `GetCompletionWords` tells it: whether the only word leaves a string
+  open, worked out from the line before the word and the word, as a completer
+  may complete only the word's end. The common start of several words is found
+  ignoring case, as the first word has it.
+- Listing is the prompt's work: it adds the words to the log and shows it, with
+  `View::Reveal`. The panel's `CommandRegistry` and log are declared before its
+  prompt, which uses them.
+- The panel still takes the line entered (`TakeLine`) and runs it, as running a
+  line shows its error in the panel's error view. The backlog item *Views log
+  and show errors* moves it into the prompt.
 - Cost: each key is constant work on the line, or a scan of it for a word;
   nothing runs per frame.
 
-**Brittleness:** the panel must take the listed words after each key, as it
-takes the line. It does both in one place, `Panel::HandleKey`.
+### The commands' completions (ozzy/app)
 
-### ozzy/app: the commands' completions
+- The panel keeps a `WordCompleter` for the views that `view` names and one for
+  those that `focus` names, read from the view set on each Tab, and one each
+  for `area`'s and `layout`'s names, from the tables `kAreaNames` and
+  `kLayoutNames`, which the commands also run from and build their errors
+  from. `help` asks for the registry's names.
+- `DiskCommands` keeps one for the drives the host has, which never change.
+- `DebugCommands` keeps one for each command's actions and one for the words
+  after `set`'s location, built from constants beside the grammars `kBpArgs`
+  and `kModuleArgs`, and one reading the breakpoints' ids. `CompleteBp` picks
+  between them from the arguments before the word.
+- `view`, `focus`, `area`, `layout`, `help`, `insert`, `eject`, and `module`
+  complete only their first argument, with `CompleteFirstArgument`.
 
-- The panel keeps a `WordCompleter` for the views' names, read from the views
-  each command names (shared with the list `view` and `focus` give with no
-  name), and one each for `area`'s and `layout`'s names, from a table each,
-  which `layout` also runs from, as `area` does now. `help` asks for the
-  registry's names.
-- `DiskCommands` keeps one for the drives, and `DebugCommands` one for each
-  command's actions (kept beside their grammars) and one reading the
-  breakpoints' ids.
+## Building blocks
 
-## CLs
+What later work can build on:
+- **`Completer`**, for any new kind of word: a command asks for it with a
+  `CompletionRequest`, and every command that takes the kind shares it. The
+  paths, locations, and module names of the backlog item are more of them.
+- **`WordCompleter`**, for any fixed set of words, or words read when asked.
+- **`CompleteFirstArgument`**, for any command that completes only its first
+  argument.
+- **`GetCompletionWords`**, for anything that reads a command line's words as
+  the registry does.
+- **`View::Reveal`**, for any view that shows itself, or another it holds.
 
-CL1 and CL2 don't depend on each other, so both open once the plan merges. Each
-later CL opens once its dependencies merge.
+## Testing
 
-### CL1 [x] ozzy/app: The prompt edits its line as a shell does
-
-Depends on: nothing.
-
-- `PromptView`: the cursor, moving it by word, inserting and deleting at it,
-  the history (Up and Down), and showing the part of a wide line around the
-  cursor.
-- `help`'s description and the manual's panel section describe the keys.
-
-**Verify**
-- Standard checks (see CLAUDE.md).
-- Unit tests: moving the cursor, by character and by word (across spaces and
-  punctuation, and at either end), and inserting and deleting at it, with
-  nothing to change taken; history through Up and Down, back to the line being
-  typed, its size, and lines kept once in a row; scrolling only as far as the
-  cursor needs, and at other widths; the line's size at the cursor.
-- Manual updated.
-
-### CL2 [x] ozzy/ui: Completers, and the registry completes a line's last word
-
-Depends on: nothing.
-
-- `Completer`, `WordCompleter`, `CompletionRequest`, `CommandCompletion`,
-  `CompletionWords`, `GetCompletionWords`, `CommandDef::complete`,
-  `CommandRegistry::Complete` and `GetNameCompleter`.
-- Unused, so no visible change.
-
-**Verify**
-- Standard checks.
-- Unit tests: a `WordCompleter`'s words, fixed and read, kept in order and
-  filtered ignoring case; splitting words at spaces and strings, `""` included,
-  a location one word, and a string left open; completing names; a command's
-  completion given the arguments split, and a prefix that is the end of the
-  word replacing only that; a command without a completion, a request without
-  a completer, and no command.
-
-### CL3 [x] ozzy/app: Tab completes at the prompt
-
-Depends on: CL1, CL2.
-
-- `View::Reveal` in `ozzy/ui`, and `PromptView` takes the registry and the log,
-  completes on Tab, and lists words in the log, showing it.
-- `Panel` declares its registry before the prompt, and completes `view`,
-  `focus`, `area`, `layout`, and `help` (`layout` runs from its new table).
-- `help`'s description and the manual's panel section describe Tab.
-
-**Verify**
-- Standard checks.
-- Unit tests: the only word with its space, or none where a space follows or a
-  string is left open; over a closing quote; the common start ignoring case;
-  listing where it can't complete further; the line's size; Tab through the
-  panel, and the listing in the log; each panel command's words.
-- Manual updated.
-
-### CL4 [x] ozzy/app: Drives and the debugger's commands complete
-
-Depends on: CL3.
-
-- `DiskCommands` completes `insert`'s and `eject`'s drive, and `DebugCommands`
-  completes `bp` and `module`.
-- The manual's panel section lists what each completes.
-
-**Verify**
-- Standard checks.
-- Unit tests: drives for both commands, and nothing after `insert`'s drive;
-  `bp`'s actions, ids (read as they change), and `core` and `all` after a
-  location, a source line's included; `module`'s actions.
-- Manual updated.
-- By hand, in `ozzyterm` (left for the user): editing and Tab at the prompt.
+No mocks: each test runs the real registry and views.
+- **ozzy/ui:** `completer_test.cc` covers `WordCompleter`'s prefixes, case,
+  words read on each completion, and strings with their quotes.
+  `command_registry_test.cc` covers `GetCompletionWords` (spaces, strings, and
+  an open string), `Complete` for names and a command's completion,
+  `CompleteFirstArgument`, a command with no completion or none for the word,
+  and the death of a prefix that isn't the end of the word. `view_set_test.cc`
+  covers `View::Reveal`.
+- **ozzy/app:** `prompt_view_test.cc` covers moving the cursor by character and
+  by word, inserting and deleting at it, the history, scrolling a wide line,
+  the line's size, and Tab: the only word with its space or none, over a
+  closing quote, a word completed in part, the common start, listing in the
+  log, and a completion too long for the line. `panel_test.cc` covers Tab at
+  the panel's prompt, listing in the log and showing it, and the panel's
+  commands' completions. `disk_commands_test.cc` and `debug_commands_test.cc`
+  cover the drives, `bp`'s actions, ids as they change, and the words after a
+  location, a source line's included, and `module`'s actions.
+- **ozzy/term:** `terminal_frontend_test.cc` draws the prompt as before.
+- **By hand,** in `ozzyterm`: editing and Tab at the prompt.
