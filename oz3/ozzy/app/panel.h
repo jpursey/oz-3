@@ -202,9 +202,6 @@ class Panel final {
   // ViewSet::AcceptsFocus), as the main view doesn't while it takes no keys.
   absl::StatusOr<std::string> FocusView(View* view);
 
-  // Returns the views `command` names, in the set's order.
-  std::vector<const View*> GetNamedViews(ViewCommand command) const;
-
   // Returns the names of the views `command` names, in the set's order.
   std::vector<std::string> GetViewNames(ViewCommand command) const;
 

@@ -124,7 +124,7 @@ CompletionRequest CompleteFirstArgument(const Completer* completer,
 
 Panel::Panel(View* main_view)
     : main_view_(main_view),
-      prompt_view_(&commands_),
+      prompt_view_(&commands_, &log_view_),
       area_names_(GetNames(kAreaNames)),
       layout_names_(GetNames(kLayoutNames)) {
   view_registrations_.push_back(views_.Add(
@@ -226,11 +226,6 @@ bool Panel::HandleKey(uint16_t key) {
   if (std::optional<std::string> line = prompt_view_.TakeLine();
       line.has_value()) {
     RunLine(*line);
-  }
-  if (const std::vector<std::string> words = prompt_view_.TakeListedWords();
-      !words.empty()) {
-    log_view_.AddLines(absl::StrJoin(words, "  "));
-    views_.Reveal(&log_view_);
   }
   return false;
 }
@@ -455,7 +450,10 @@ absl::StatusOr<std::string> Panel::ListViews(std::string_view name,
                                              ViewCommand command) const {
   // With no name, each view is listed with its keys.
   std::vector<std::string> names;
-  for (const View* const view : GetNamedViews(command)) {
+  for (const View* const view : views_.GetViews()) {
+    if (!IsNamedBy(view, command)) {
+      continue;
+    }
     std::string entry(view->GetName());
     if (name.empty()) {
       AppendKeys(views_.GetKeys(view), &entry);
@@ -526,20 +524,12 @@ absl::StatusOr<std::string> Panel::FocusView(View* view) {
   return std::string();
 }
 
-std::vector<const View*> Panel::GetNamedViews(ViewCommand command) const {
-  std::vector<const View*> views;
-  for (const View* const view : views_.GetViews()) {
-    if (IsNamedBy(view, command)) {
-      views.push_back(view);
-    }
-  }
-  return views;
-}
-
 std::vector<std::string> Panel::GetViewNames(ViewCommand command) const {
   std::vector<std::string> names;
-  for (const View* const view : GetNamedViews(command)) {
-    names.emplace_back(view->GetName());
+  for (const View* const view : views_.GetViews()) {
+    if (IsNamedBy(view, command)) {
+      names.emplace_back(view->GetName());
+    }
   }
   return names;
 }

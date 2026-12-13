@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "absl/strings/ascii.h"
+#include "absl/strings/str_join.h"
 #include "absl/types/span.h"
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/ui/command_registry.h"
@@ -85,15 +86,11 @@ std::string_view GetCommonStart(absl::Span<const std::string> words) {
 
 }  // namespace
 
-PromptView::PromptView(CommandRegistry* commands)
-    : View("prompt"), commands_(commands) {}
+PromptView::PromptView(CommandRegistry* commands, LogView* log)
+    : View("prompt"), commands_(commands), log_(log) {}
 
 std::optional<std::string> PromptView::TakeLine() {
   return std::exchange(entered_, std::nullopt);
-}
-
-std::vector<std::string> PromptView::TakeListedWords() {
-  return std::exchange(listed_words_, {});
 }
 
 bool PromptView::TakesKeys() const { return true; }
@@ -206,7 +203,7 @@ void PromptView::CompleteWord() {
   } else {
     word = GetCommonStart(completion.words);
     if (static_cast<int>(word.size()) <= cursor_ - completion.start) {
-      listed_words_ = std::move(completion.words);
+      ListWords(completion.words);
       return;
     }
   }
@@ -214,7 +211,7 @@ void PromptView::CompleteWord() {
   const int size = static_cast<int>(word.size());
   if (line_size - replaced_size + size > kMaxLineSize) {
     // What doesn't fit is listed, so the Tab still shows what it may be.
-    listed_words_ = std::move(completion.words);
+    ListWords(completion.words);
     return;
   }
   if (std::string_view(line_).substr(completion.start, replaced_size) != word) {
@@ -222,6 +219,11 @@ void PromptView::CompleteWord() {
     Changed();
   }
   MoveCursor(completion.start + size);
+}
+
+void PromptView::ListWords(absl::Span<const std::string> words) {
+  log_->AddLines(absl::StrJoin(words, "  "));
+  log_->Reveal();
 }
 
 void PromptView::SetLine(std::string_view line) {

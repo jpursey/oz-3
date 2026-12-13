@@ -12,6 +12,8 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/types/span.h"
+#include "oz3/ozzy/app/log_view.h"
 #include "oz3/ozzy/ui/command_registry.h"
 #include "oz3/ozzy/ui/text_content.h"
 #include "oz3/ozzy/ui/view.h"
@@ -21,8 +23,8 @@ namespace oz3 {
 // The prompt ("prompt"): one row where commands are typed, edited as in a
 // shell, with a history of the lines entered (the keys are in the manual's
 // panel section and help), and Tab completes the word before the cursor from
-// its commands. TakeLine returns each line entered, and TakeListedWords the
-// words a Tab lists.
+// its commands, listing the words it may be in the log. TakeLine returns each
+// line entered.
 class PromptView final : public View {
  public:
   // The most characters a line holds.
@@ -35,18 +37,14 @@ class PromptView final : public View {
   // The hint shown while the line is empty.
   static constexpr std::string_view kHint = "help (Ctrl+H) lists the commands";
 
-  // Creates the prompt, which completes words from `commands`, which must
-  // outlive it.
-  explicit PromptView(CommandRegistry* commands);
+  // Creates the prompt, which completes words from `commands`, listing them in
+  // `log`, which must outlive it.
+  PromptView(CommandRegistry* commands, LogView* log);
 
   // Returns the line last entered with Enter, if one was since the last call,
   // and forgets it. A blank line isn't entered, nor kept for Up, and a line
   // the same as the one entered before it is kept for Up only once.
   std::optional<std::string> TakeLine();
-
-  // Returns the words that Tab last listed, if it did since the last call, and
-  // forgets them, or none.
-  std::vector<std::string> TakeListedWords();
 
   bool TakesKeys() const override;
   bool HandleKey(uint16_t key) override;
@@ -69,6 +67,9 @@ class PromptView final : public View {
   // would make the line too long, it lists the words instead.
   void CompleteWord();
 
+  // Lists `words`, which Tab may complete to, in the log, showing it.
+  void ListWords(absl::Span<const std::string> words);
+
   // Sets the line to `line`, with the cursor at its end.
   void SetLine(std::string_view line);
 
@@ -89,6 +90,7 @@ class PromptView final : public View {
   int GetFirstColumn(int columns) const;
 
   CommandRegistry* const commands_;
+  LogView* const log_;
 
   std::string line_;
   int cursor_ = 0;
@@ -109,7 +111,6 @@ class PromptView final : public View {
   std::string typed_line_;
 
   std::optional<std::string> entered_;
-  std::vector<std::string> listed_words_;
 };
 
 }  // namespace oz3
