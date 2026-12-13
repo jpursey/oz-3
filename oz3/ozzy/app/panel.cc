@@ -109,17 +109,6 @@ std::vector<std::string> GetNames(const Table& table) {
   return names;
 }
 
-// A command's completion (see CommandDef) that asks `completer` to complete
-// its first argument, and nothing after it.
-CompletionRequest CompleteFirstArgument(const Completer* completer,
-                                        absl::Span<const std::string_view> args,
-                                        std::string_view word) {
-  if (!args.empty()) {
-    return {};
-  }
-  return {.completer = completer, .prefix = word};
-}
-
 }  // namespace
 
 Panel::Panel(View* main_view)

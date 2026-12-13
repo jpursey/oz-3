@@ -39,6 +39,7 @@
 namespace oz3 {
 namespace {
 
+using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::StartsWith;
@@ -162,6 +163,40 @@ TEST_F(DebugCommandsTest, BpWithoutWhatToDo) {
   EXPECT_THAT(RunError("bp set"), HasSubstr("Expected a location"));
   EXPECT_THAT(RunError("bp clear"), HasSubstr("Expected a breakpoint's id"));
   EXPECT_THAT(RunError("bp list 1"), HasSubstr("Unexpected text"));
+}
+
+TEST_F(DebugCommandsTest, BpCompletesItsActions) {
+  CommandRegistry* const commands = panel_.GetCommands();
+  EXPECT_THAT(commands->Complete("bp ").words,
+              ElementsAre("set", "clear", "toggle", "enable", "disable",
+                          "switch", "list"));
+  EXPECT_THAT(commands->Complete("bp s").words, ElementsAre("set", "switch"));
+  EXPECT_THAT(commands->Complete("BP L").words, ElementsAre("list"));
+  EXPECT_THAT(commands->Complete("bp list ").words, IsEmpty());
+  EXPECT_THAT(commands->Complete("bp toggle ").words, IsEmpty());
+}
+
+TEST_F(DebugCommandsTest, BpCompletesIdsAsTheyChange) {
+  CommandRegistry* const commands = panel_.GetCommands();
+  EXPECT_THAT(commands->Complete("bp clear ").words, ElementsAre("all"));
+  Run("bp set [MAIN]");
+  Run("bp set [LOOP]");
+  EXPECT_THAT(commands->Complete("bp clear ").words,
+              ElementsAre("1", "2", "all"));
+  EXPECT_THAT(commands->Complete("bp enable 2").words, ElementsAre("2"));
+  Run("bp clear 1");
+  EXPECT_THAT(commands->Complete("BP DISABLE ").words, ElementsAre("2", "all"));
+  EXPECT_THAT(commands->Complete("bp clear 2 ").words, IsEmpty());
+}
+
+TEST_F(DebugCommandsTest, BpSetCompletesCoresAfterItsLocation) {
+  CommandRegistry* const commands = panel_.GetCommands();
+  EXPECT_THAT(commands->Complete("bp set ").words, IsEmpty());
+  EXPECT_THAT(commands->Complete("bp set [MAIN] ").words,
+              ElementsAre("core", "all"));
+  EXPECT_THAT(commands->Complete("bp set \"A\"[\"my program\":5] c").words,
+              ElementsAre("core"));
+  EXPECT_THAT(commands->Complete("bp set [MAIN] core ").words, IsEmpty());
 }
 
 TEST_F(DebugCommandsTest, BpSetInAModule) {
@@ -339,6 +374,13 @@ TEST_F(DebugCommandsTest, ModuleWithoutWhatToDo) {
   EXPECT_THAT(RunError("module map \"A\""), HasSubstr("Expected the map's"));
   EXPECT_THAT(RunError("module map A \"a.oz3m\""),
               HasSubstr("Expected the module's name"));
+}
+
+TEST_F(DebugCommandsTest, ModuleCompletesItsActions) {
+  CommandRegistry* const commands = panel_.GetCommands();
+  EXPECT_THAT(commands->Complete("module ").words, ElementsAre("list", "map"));
+  EXPECT_THAT(commands->Complete("module m").words, ElementsAre("map"));
+  EXPECT_THAT(commands->Complete("module map ").words, IsEmpty());
 }
 
 TEST_F(DebugCommandsTest, ModuleList) {

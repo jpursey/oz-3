@@ -263,7 +263,7 @@ Depends on: CL1, CL2.
   panel, and the listing in the log; each panel command's words.
 - Manual updated.
 
-### CL4 [ ] ozzy/app: Drives and the debugger's commands complete
+### CL4 [x] ozzy/app: Drives and the debugger's commands complete
 
 Depends on: CL3.
 

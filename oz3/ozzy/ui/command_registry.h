@@ -154,6 +154,13 @@ struct CommandDef {
       complete;
 };
 
+// A CommandDef's completion that asks `completer` to complete the command's
+// first argument, all of what is typed of it, and nothing after it. A command
+// binds it to its completer: std::bind_front(&CompleteFirstArgument, &names).
+CompletionRequest CompleteFirstArgument(const Completer* completer,
+                                        absl::Span<const std::string_view> args,
+                                        std::string_view word);
+
 //==============================================================================
 // CommandRegistration
 //==============================================================================

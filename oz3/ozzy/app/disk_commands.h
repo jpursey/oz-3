@@ -12,12 +12,13 @@
 #include "absl/status/statusor.h"
 #include "oz3/ozzy/app/ozzy_host.h"
 #include "oz3/ozzy/ui/command_registry.h"
+#include "oz3/ozzy/ui/completer.h"
 
 namespace oz3 {
 
 // The commands that change and list a host's disks, `insert`, `eject`, and
 // `drives`, which apply whether the Ozzy is on or off. They are registered
-// while this lives.
+// while this lives. `insert` and `eject` complete their drive.
 class DiskCommands final {
  public:
   // Registers the commands in `commands`, on `host`. `host` and `commands`
@@ -42,6 +43,7 @@ class DiskCommands final {
 
   OzzyHost* const host_;
   CommandRegistry* const commands_;
+  const WordCompleter drive_names_;  // "A:" and on, as the host has them.
   std::vector<CommandRegistration> registrations_;
 };
 

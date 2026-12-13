@@ -6,6 +6,7 @@
 #include "oz3/ozzy/ui/command_registry.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -31,6 +32,7 @@ namespace {
 
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
+using ::testing::IsEmpty;
 
 // A typed Ctrl with a letter, as a terminal reads it (see keyboard.h).
 // Returns what a command said, or its error's message after "Error: ".
@@ -586,6 +588,26 @@ TEST_F(CommandRegistryTest, CompletesNothingWithoutCompleter) {
   EXPECT_EQ(registry_.Complete("drive a"), (CommandCompletion{.start = 6}));
   EXPECT_THAT(completes_, ElementsAre("[] [a]"));
   EXPECT_EQ(registry_.Complete("nope a"), (CommandCompletion{.start = 5}));
+}
+
+TEST(CompleteFirstArgumentTest, CompletesOnlyTheFirst) {
+  const WordCompleter words({"apple", "avocado"});
+  CommandRegistry registry;
+  auto def = std::make_unique<CommandDef>();
+  def->name = "eat";
+  def->args = "[$what=Text]";
+  def->run = [](const CommandArgs&) -> absl::StatusOr<std::string> {
+    return std::string();
+  };
+  def->complete = std::bind_front(&CompleteFirstArgument, &words);
+  CommandRegistration eat = registry.Register(std::move(def));
+
+  CommandCompletion completion = registry.Complete("eat a");
+  EXPECT_EQ(completion.start, 4);
+  EXPECT_THAT(completion.words, ElementsAre("apple", "avocado"));
+  completion = registry.Complete("eat apple a");
+  EXPECT_EQ(completion.start, 10);
+  EXPECT_THAT(completion.words, IsEmpty());
 }
 
 // Completes a line of a command whose completion asks to complete a prefix
