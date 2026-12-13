@@ -115,6 +115,24 @@ plan describes:
 
 The manual's panel section lists what each completes.
 
+## Views log and show errors
+
+- **Layers:** ozzy
+- **Size:** small
+- **Feature workflow:** no
+- **Depends on:** nothing
+- **Background:** [prompt-editing.md](worklog/prompt-editing.md);
+  `oz3/ozzy/app/panel.h`, `oz3/ozzy/app/prompt_view.h`,
+  `oz3/ozzy/app/log_view.h`, `oz3/ozzy/app/error_view.h`
+
+Any of the panel's views should be able to add to the log and bring up an error
+itself, rather than handing what it has to the panel. The prompt is the first:
+the panel still takes the line entered (`PromptView::TakeLine`), adds it to the
+log, runs it, and shows what it says or its error (`Panel::RunLine` and
+`ShowResult`). Give views a shared way to log and show an error, which the
+panel provides, and move running the entered line into the prompt, so the
+panel only manages the views, as listing Tab's words moved in Prompt editing.
+
 ## Window app
 
 - **Layers:** ozzy, apps, manual
