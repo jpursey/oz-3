@@ -243,7 +243,7 @@ Depends on: nothing.
   word replacing only that; a command without a completion, a request without
   a completer, and no command.
 
-### CL3 [ ] ozzy/app: Tab completes at the prompt
+### CL3 [x] ozzy/app: Tab completes at the prompt
 
 Depends on: CL1, CL2.
 
