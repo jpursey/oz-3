@@ -76,7 +76,7 @@ void OnState::OnEnter() {
   // The debugger's commands only read and change the debugger, so they are
   // there while the Ozzy runs, as well as while it is stopped.
   debug_commands_ =
-      std::make_unique<DebugCommands>(host_, debugger_views_, commands);
+      std::make_unique<DebugCommands>(host_, debugger_views_, panel_);
   ChangeChildState<RunState>();
 }
 
