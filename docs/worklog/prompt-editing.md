@@ -207,7 +207,7 @@ takes the line. It does both in one place, `Panel::HandleKey`.
 CL1 and CL2 don't depend on each other, so both open once the plan merges. Each
 later CL opens once its dependencies merge.
 
-### CL1 [ ] ozzy/app: The prompt edits its line as a shell does
+### CL1 [x] ozzy/app: The prompt edits its line as a shell does
 
 Depends on: nothing.
 
