@@ -20,12 +20,14 @@
 #include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
 #include "oz3/core/core_types.h"
+#include "oz3/core/cpu_core.h"
 #include "oz3/core/processor.h"
 #include "oz3/debugger/debug_text.h"
 #include "oz3/devices/keyboard/keyboard.h"
@@ -168,11 +170,14 @@ DebugCommands::DebugCommands(OzzyHost* host, DebuggerViews* debugger_views,
   registrations_.push_back(commands->Register(std::make_unique<CommandDef>(
       CommandDef{.name = "mem",
                  .args = "$where=Text",
-                 .usage = "mem <location> | <label>",
+                 .usage = "mem <location> | <label> | <register>",
                  .summary = "Shows memory from a location in the memory view.",
                  .description =
                      "It needs a stop. A label alone, as the views write it "
-                     "(LOOP or LOOP+2), is the label in any module. A "
+                     "(LOOP or LOOP+2), is the label in any module. A 16-bit "
+                     "register is where it points on the current core, in "
+                     "the bank its MB gives the register (R0 is BD+R0 in its "
+                     "DATA bank, R4 BE+R4 in its EXTRA bank). A "
                      "location that names no module is taken in the code "
                      "view's module where it is there, and one still in "
                      "several places asks which to show. While the view has "
@@ -571,6 +576,26 @@ absl::StatusOr<std::string> DebugCommands::RunMem(const CommandArgs& args) {
       !status.ok()) {
     return status;
   }
+
+  // A register a program names (R0 to R7 and BC to SP), in any case, is where
+  // it points on the current core. No label is named as one, as the assembler
+  // reserves them, but the registers only microcode names (C0 to C2 and ST)
+  // may be labels.
+  const int reg =
+      CpuCore::GetWordRegFromName(absl::AsciiStrToUpper(args.GetText("where")));
+  if (reg >= CpuCore::R0 && reg <= CpuCore::SP) {
+    absl::StatusOr<DebugAddress> address =
+        debugger_views_->GetRegisterAddress(reg);
+    if (!address.ok()) {
+      return address.status();
+    }
+    if (absl::Status status = debugger_views_->ShowMemory(*address);
+        !status.ok()) {
+      return status;
+    }
+    return std::string();
+  }
+
   absl::StatusOr<DebugLocation> location = GetLabelOrLocation(args);
   if (!location.ok()) {
     return location.status();

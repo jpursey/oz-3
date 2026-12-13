@@ -1650,12 +1650,11 @@ TEST_F(OzzyAppTest, BreakModeCommandsOnlyWhileStopped) {
       absl::StrReplaceAll(GetViewText("log", 1), {{"\n", ""}});
   EXPECT_THAT(running_help,
               AllOf(HasSubstr("(Ctrl+Alt+B)"), Not(HasSubstr("(F5)"))));
-  EXPECT_THAT(
-      absl::StrJoin(GetLogLines(), ""),
-      AllOf(HasSubstr("from where it stopped. (F5)"),
-            HasSubstr("next instruction. (Ctrl+F11)"),
-            HasSubstr("interrupts. (F10)"),
-            HasSubstr("function returns. (Shift+F11)"), HasSubstr("core <n>")));
+  EXPECT_THAT(absl::StrJoin(GetLogLines(), ""),
+              AllOf(HasSubstr("from where it stopped. (F5)"),
+                    HasSubstr("next instruction. (Ctrl+F11)"),
+                    HasSubstr("interrupts. (F10)"),
+                    HasSubstr("returns. (Shift+F11)"), HasSubstr("core <n>")));
 }
 
 //------------------------------------------------------------------------------

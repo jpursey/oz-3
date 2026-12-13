@@ -453,5 +453,77 @@ TEST_F(FormatCoreStateTest, Waiting) {
   EXPECT_TRUE(IsBetweenInstructions(*processor_->GetCore(1)));
 }
 
+//==============================================================================
+// GetRegisterAddress
+//==============================================================================
+
+TEST_F(FormatCoreStateTest, GetRegisterAddress) {
+  // CODE and EXTRA are bank 0, and STACK and DATA bank 1, each from its own
+  // base, and each register's value is different.
+  const CpuCore::Banks banks = {.code = 0, .stack = 1, .data = 1, .extra = 0};
+  Start(0, {.mb = banks.ToWord(),
+            .bc = 0x1000,
+            .bs = 0x2000,
+            .bd = 0x3000,
+            .be = 0x4000});
+  CpuCore* const core = processor_->GetCore(0);
+  {
+    const std::unique_ptr<Lock> lock = core->RequestLock();
+    ASSERT_TRUE(lock->IsLocked());
+    for (int reg = CpuCore::R0; reg <= CpuCore::R7; ++reg) {
+      core->SetWordRegister(*lock, reg, static_cast<uint16_t>(0x10 + reg));
+    }
+    core->SetWordRegister(*lock, CpuCore::IP, 0x20);
+    core->SetWordRegister(*lock, CpuCore::FP, 0x30);
+    core->SetWordRegister(*lock, CpuCore::SP, 0x40);
+  }
+  ASSERT_TRUE(IsBetweenInstructions(*core));
+
+  struct Expected {
+    int reg;
+    DebugAddress address;
+  };
+  for (const Expected& expected : {
+           Expected{CpuCore::R0, {.bank = 1, .address = 0x3010}},
+           Expected{CpuCore::R1, {.bank = 1, .address = 0x3011}},
+           Expected{CpuCore::R2, {.bank = 1, .address = 0x3012}},
+           Expected{CpuCore::R3, {.bank = 1, .address = 0x3013}},
+           Expected{CpuCore::R4, {.bank = 0, .address = 0x4014}},
+           Expected{CpuCore::R5, {.bank = 0, .address = 0x4015}},
+           Expected{CpuCore::R6, {.bank = 1, .address = 0x2016}},
+           Expected{CpuCore::R7, {.bank = 1, .address = 0x2017}},
+           Expected{CpuCore::IP, {.bank = 0, .address = 0x1020}},
+           Expected{CpuCore::FP, {.bank = 1, .address = 0x2030}},
+           Expected{CpuCore::SP, {.bank = 1, .address = 0x2040}},
+           Expected{CpuCore::BC, {.bank = 0, .address = 0x1000}},
+           Expected{CpuCore::BS, {.bank = 1, .address = 0x2000}},
+           Expected{CpuCore::BD, {.bank = 1, .address = 0x3000}},
+           Expected{CpuCore::BE, {.bank = 0, .address = 0x4000}},
+       }) {
+    EXPECT_EQ(GetRegisterAddress(*core, expected.reg), expected.address)
+        << CpuCore::GetWordRegName(expected.reg);
+  }
+
+  // MB points nowhere, and nothing that isn't a 16-bit register does.
+  EXPECT_EQ(GetRegisterAddress(*core, CpuCore::MB), std::nullopt);
+  EXPECT_EQ(GetRegisterAddress(*core, CpuCore::ST), std::nullopt);
+  EXPECT_EQ(GetRegisterAddress(*core, CpuCore::kInvalidReg), std::nullopt);
+}
+
+TEST_F(FormatCoreStateTest, GetRegisterAddressWrapsInTheBank) {
+  Start(0, {.bs = 0xFFF0, .bd = 0xFFFF});
+  CpuCore* const core = processor_->GetCore(0);
+  {
+    const std::unique_ptr<Lock> lock = core->RequestLock();
+    ASSERT_TRUE(lock->IsLocked());
+    core->SetWordRegister(*lock, CpuCore::R0, 2);
+    core->SetWordRegister(*lock, CpuCore::SP, 0x13);
+  }
+  EXPECT_EQ(GetRegisterAddress(*core, CpuCore::R0),
+            (DebugAddress{.bank = 0, .address = 0x0001}));
+  EXPECT_EQ(GetRegisterAddress(*core, CpuCore::SP),
+            (DebugAddress{.bank = 0, .address = 0x0003}));
+}
+
 }  // namespace
 }  // namespace oz3

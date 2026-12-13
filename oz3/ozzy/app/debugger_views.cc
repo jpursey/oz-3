@@ -10,8 +10,12 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
+#include "absl/strings/str_cat.h"
+#include "oz3/core/cpu_core.h"
+#include "oz3/debugger/debug_text.h"
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/ui/keys.h"
 
@@ -130,6 +134,28 @@ absl::Status DebuggerViews::ShowMemory(DebugAddress address) {
   SetOpen(true);
   views_->Reveal(&memory_view_);
   return absl::OkStatus();
+}
+
+absl::StatusOr<DebugAddress> DebuggerViews::GetRegisterAddress(int reg) const {
+  if (absl::Status status = ValidateMemoryStop(); !status.ok()) {
+    return status;
+  }
+  const std::string_view name = CpuCore::GetWordRegName(reg);
+  const int core_index = target_->GetCore();
+  const CpuCore& core = *target_->GetProcessor()->GetCore(core_index);
+  if (!IsBetweenInstructions(core)) {
+    return absl::FailedPreconditionError(
+        absl::StrCat(name, " points nowhere: core ", core_index,
+                     " isn't between instructions, so its registers are "
+                     "partway through a change."));
+  }
+  const std::optional<DebugAddress> address =
+      oz3::GetRegisterAddress(core, reg);
+  if (!address.has_value()) {
+    return absl::InvalidArgumentError(
+        absl::StrCat(name, " doesn't point into memory."));
+  }
+  return *address;
 }
 
 void DebuggerViews::ShowCode(DebugAddress address) {

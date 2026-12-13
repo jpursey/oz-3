@@ -7,6 +7,7 @@
 #define OZ3_DEBUGGER_DEBUG_TEXT_H_
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -97,6 +98,17 @@ std::string FormatCoreState(const Debugger& debugger, const CpuCore& core);
 // instruction, idle, or waiting, as FormatCoreState says. It isn't partway
 // through an instruction, starting an interrupt, or returning from one.
 bool IsBetweenInstructions(const CpuCore& core);
+
+// Returns where 16-bit register `reg` of `core` points, in the memory bank its
+// MB register gives the bank the register is associated with (see Registers in
+// the manual's specification): `BD` plus R0 to R3 in its DATA bank, `BE` plus
+// R4 and R5 in its EXTRA bank, `BS` plus R6, R7, SP, and FP in its STACK bank,
+// and `BC` plus IP in its CODE bank, each wrapping in the bank. A base register
+// (BC, BS, BD, or BE) points to itself, the start of its bank's memory. Returns
+// nullopt for MB, which points nowhere, and for anything that isn't a 16-bit
+// register. `core` should be between instructions (see IsBetweenInstructions),
+// or its registers are partway through a change.
+std::optional<DebugAddress> GetRegisterAddress(const CpuCore& core, int reg);
 
 }  // namespace oz3
 

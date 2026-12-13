@@ -144,67 +144,30 @@ uint16_t GetPreviousPageBoundary(uint16_t address) {
                                kMemoryBankPageSize);
 }
 
-// The keys that go to where the current core's registers point, each to a
-// bank in its MB register.
-enum class RegisterKey {
-  kNone,
-  kCode,   // C: the CODE bank, at BC.
-  kData,   // D: the DATA bank, at BD.
-  kExtra,  // E: the EXTRA bank, at BE.
-  kStack,  // S: the STACK bank, at BS + SP.
-  kFrame,  // F: the STACK bank, at BS + FP.
-};
-
-// Returns the register key `key` is, a letter in either case with no modifier,
-// Shift included, as for IsLabelsKey, or kNone.
-RegisterKey GetRegisterKey(uint16_t key) {
+// Returns the register whose address the register key `key` goes to, a
+// letter in either case with no modifier, Shift included, as for IsLabelsKey:
+// C for BC, D for BD, E for BE, S for SP, and F for FP. Returns
+// CpuCore::kInvalidReg if `key` isn't one.
+int GetRegisterKey(uint16_t key) {
   switch (key) {
     case 'C':
     case 'c':
-      return RegisterKey::kCode;
+      return CpuCore::BC;
     case 'D':
     case 'd':
-      return RegisterKey::kData;
+      return CpuCore::BD;
     case 'E':
     case 'e':
-      return RegisterKey::kExtra;
+      return CpuCore::BE;
     case 'S':
     case 's':
-      return RegisterKey::kStack;
+      return CpuCore::SP;
     case 'F':
     case 'f':
-      return RegisterKey::kFrame;
+      return CpuCore::FP;
     default:
-      return RegisterKey::kNone;
+      return CpuCore::kInvalidReg;
   }
-}
-
-// Returns where `key`, which isn't kNone, goes on `core`, which must be between
-// instructions.
-DebugAddress GetRegisterAddress(const CpuCore& core, RegisterKey key) {
-  CpuCore::Registers registers;
-  core.GetRegisters(registers);
-  const CpuCore::Banks banks = CpuCore::Banks::FromWord(registers[CpuCore::MB]);
-  switch (key) {
-    case RegisterKey::kCode:
-      return {.bank = banks.code, .address = registers[CpuCore::BC]};
-    case RegisterKey::kData:
-      return {.bank = banks.data, .address = registers[CpuCore::BD]};
-    case RegisterKey::kExtra:
-      return {.bank = banks.extra, .address = registers[CpuCore::BE]};
-    case RegisterKey::kStack:
-    case RegisterKey::kFrame: {
-      const int pointer =
-          key == RegisterKey::kStack ? CpuCore::SP : CpuCore::FP;
-      return {.bank = banks.stack,
-              .address = static_cast<uint16_t>(registers[CpuCore::BS] +
-                                               registers[pointer])};
-    }
-    case RegisterKey::kNone:
-      // HandleKey never asks where kNone goes.
-      break;
-  }
-  return {};
 }
 
 }  // namespace
@@ -288,14 +251,14 @@ bool MemoryView::HandleKey(uint16_t key) {
     Changed();
     return true;
   }
-  const RegisterKey register_key = GetRegisterKey(key);
-  if (register_key != RegisterKey::kNone) {
+  const int key_register = GetRegisterKey(key);
+  if (key_register != CpuCore::kInvalidReg) {
     // A core that isn't between instructions has registers partway through a
     // change, so there is nowhere to go.
     const CpuCore* const core =
         target_->GetProcessor()->GetCore(target_->GetCore());
     if (IsBetweenInstructions(*core)) {
-      SetAddress(GetRegisterAddress(*core, register_key));
+      SetAddress(*GetRegisterAddress(*core, key_register));
     }
     return true;
   }
