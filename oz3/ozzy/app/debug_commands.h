@@ -9,9 +9,11 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/status/statusor.h"
+#include "absl/types/span.h"
 #include "oz3/debugger/debug_location.h"
 #include "oz3/debugger/debugger.h"
 #include "oz3/ozzy/app/choice_view.h"
@@ -19,6 +21,7 @@
 #include "oz3/ozzy/app/ozzy_host.h"
 #include "oz3/ozzy/app/panel.h"
 #include "oz3/ozzy/ui/command_registry.h"
+#include "oz3/ozzy/ui/completer.h"
 
 namespace oz3 {
 
@@ -30,6 +33,8 @@ namespace oz3 {
 // its modules, `mem` for the memory view, and `code` for the code view,
 // registered while this lives, with any choice `mem` asks for open until it is
 // made or this is destroyed. Its owner keeps it while the host's Ozzy is on.
+// `bp` completes its actions, the breakpoints' ids, and the cores after `set`'s
+// location, and `module` its actions.
 class DebugCommands final {
  public:
   // Registers the commands in the panel's commands. The host's Ozzy must be
@@ -118,6 +123,12 @@ class DebugCommands final {
   // of it, which says there are none if `ids` is empty.
   std::string EnableBreakpoints(const std::vector<int>& ids, bool enabled);
 
+  // `bp`'s completion (see CommandDef): its actions, then the breakpoints' ids
+  // after `clear`, `enable`, and `disable`, or the cores after `set`'s
+  // location.
+  CompletionRequest CompleteBp(absl::Span<const std::string_view> args,
+                               std::string_view word) const;
+
   //----------------------------------------------------------------------------
   // Commands
   //----------------------------------------------------------------------------
@@ -140,6 +151,13 @@ class DebugCommands final {
   DebuggerViews* const debugger_views_;
   Panel* const panel_;
   Debugger* const debugger_;
+
+  // What the commands complete to (see CompleteBp).
+  const WordCompleter bp_actions_;
+  const WordCompleter breakpoint_ids_;
+  const WordCompleter bp_set_words_;
+  const WordCompleter module_actions_;
+
   std::vector<CommandRegistration> registrations_;
 
   // The choice of where `mem` shows memory from, while it is open.

@@ -25,6 +25,7 @@
 namespace oz3 {
 namespace {
 
+using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
@@ -93,6 +94,18 @@ TEST_F(DiskCommandsTest, InsertAndEject) {
   EXPECT_EQ(Run("eject a"), "Ejected mem:/a.ozd from A:.");
   EXPECT_THAT(host_->GetDiskImage(0), IsEmpty());
   EXPECT_EQ(Run("drives"), "A: empty\nB: mem:/b.ozd");
+}
+
+TEST_F(DiskCommandsTest, InsertAndEjectCompleteTheirDrive) {
+  CreateCommands();
+  EXPECT_THAT(commands_.Complete("insert ").words, ElementsAre("A:", "B:"));
+  EXPECT_THAT(commands_.Complete("insert b").words, ElementsAre("B:"));
+  EXPECT_THAT(commands_.Complete("eject ").words, ElementsAre("A:", "B:"));
+  EXPECT_THAT(commands_.Complete("eject a:").words, ElementsAre("A:"));
+
+  // Nothing completes after the drive.
+  EXPECT_THAT(commands_.Complete(R"(insert a: ")").words, IsEmpty());
+  EXPECT_THAT(commands_.Complete("eject a: ").words, IsEmpty());
 }
 
 TEST_F(DiskCommandsTest, InsertAndEjectWhileOn) {

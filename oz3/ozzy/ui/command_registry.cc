@@ -420,6 +420,15 @@ absl::StatusOr<std::string> CommandRegistry::GetHelp(
 // Completion words
 //==============================================================================
 
+CompletionRequest CompleteFirstArgument(const Completer* completer,
+                                        absl::Span<const std::string_view> args,
+                                        std::string_view word) {
+  if (!args.empty()) {
+    return {};
+  }
+  return {.completer = completer, .prefix = word};
+}
+
 CompletionWords GetCompletionWords(std::string_view text) {
   CompletionWords result;
   int start = 0;

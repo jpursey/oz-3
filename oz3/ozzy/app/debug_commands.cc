@@ -26,6 +26,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
+#include "absl/types/span.h"
 #include "oz3/core/core_types.h"
 #include "oz3/core/cpu_core.h"
 #include "oz3/core/processor.h"
@@ -56,6 +57,13 @@ constexpr std::string_view kBpArgs = R"(
   ):"Expected set, clear, toggle, enable, disable, switch, or list"
 )";
 
+// What `bp` completes, as kBpArgs takes it: its actions, and the words after
+// `set`'s location. The actions that take a breakpoint's id complete the ids.
+constexpr std::string_view kBpActions[] = {
+    "set", "clear", "toggle", "enable", "disable", "switch", "list"};
+constexpr std::string_view kBpSetWords[] = {"core", "all"};
+constexpr std::string_view kBpIdActions[] = {"clear", "enable", "disable"};
+
 // The arguments of `module`: what to do, then its arguments.
 constexpr std::string_view kModuleArgs = R"(
   ($action="list" |
@@ -64,6 +72,25 @@ constexpr std::string_view kModuleArgs = R"(
        $map=%string:"Expected the map's path, in double quotes"
   ):"Expected list or map"
 )";
+
+// The actions of `module`, as kModuleArgs takes them, which it completes.
+constexpr std::string_view kModuleActions[] = {"list", "map"};
+
+// Returns `words` as a WordCompleter's words.
+std::vector<std::string> GetWords(absl::Span<const std::string_view> words) {
+  return std::vector<std::string>(words.begin(), words.end());
+}
+
+// Returns the ids of `debugger`'s breakpoints, and "all", as `bp` completes
+// them.
+std::vector<std::string> GetBreakpointIdWords(const Debugger& debugger) {
+  std::vector<std::string> words;
+  for (const DebugBreakpoint& breakpoint : debugger.GetBreakpoints()) {
+    words.push_back(absl::StrCat(breakpoint.id));
+  }
+  words.emplace_back("all");
+  return words;
+}
 
 //==============================================================================
 // Text
@@ -125,35 +152,42 @@ DebugCommands::DebugCommands(OzzyHost* host, DebuggerViews* debugger_views,
     : host_(host),
       debugger_views_(debugger_views),
       panel_(panel),
-      debugger_(host->GetDebugger()) {
+      debugger_(host->GetDebugger()),
+      bp_actions_(GetWords(kBpActions)),
+      breakpoint_ids_(
+          [debugger = debugger_] { return GetBreakpointIdWords(*debugger); }),
+      bp_set_words_(GetWords(kBpSetWords)),
+      module_actions_(GetWords(kModuleActions)) {
   CommandRegistry* const commands = panel->GetCommands();
-  registrations_.push_back(commands->Register(std::make_unique<CommandDef>(
-      CommandDef{.name = "bp",
-                 .args = std::string(kBpArgs),
-                 .usage = "bp <action> ...",
-                 .summary = "Breakpoints: set, clear, toggle, enable, "
-                            "disable, switch, or list.",
-                 .description =
-                     "bp set <location> [core <n> | all]: Sets a breakpoint, "
-                     "on its module's cores, one core, or all.\n"
-                     "bp clear <id> | all: Clears a breakpoint, or all of "
-                     "them.\n"
-                     "bp toggle [<location>]: Sets a breakpoint, or clears "
-                     "those at the location's address, or at the code view's "
-                     "selected line without one.\n"
-                     "bp enable <id> | all: Enables a breakpoint, or all of "
-                     "them.\n"
-                     "bp disable <id> | all: Disables a breakpoint, or all of "
-                     "them, keeping it to enable again.\n"
-                     "bp switch [<location>]: Disables the breakpoints at the "
-                     "location's address, or at the code view's selected "
-                     "line without one, or enables them if all are "
-                     "disabled.\n"
-                     "bp list: Lists the breakpoints, and whether each is "
-                     "set, pending, or disabled.",
-                 .hot_keys = {{.key = kBpToggleKey, .args = "toggle"},
-                              {.key = kBpSwitchKey, .args = "switch"}},
-                 .run = std::bind_front(&DebugCommands::RunBp, this)})));
+  registrations_.push_back(
+      commands->Register(std::make_unique<CommandDef>(CommandDef{
+          .name = "bp",
+          .args = std::string(kBpArgs),
+          .usage = "bp <action> ...",
+          .summary = "Breakpoints: set, clear, toggle, enable, "
+                     "disable, switch, or list.",
+          .description =
+              "bp set <location> [core <n> | all]: Sets a breakpoint, "
+              "on its module's cores, one core, or all.\n"
+              "bp clear <id> | all: Clears a breakpoint, or all of "
+              "them.\n"
+              "bp toggle [<location>]: Sets a breakpoint, or clears "
+              "those at the location's address, or at the code view's "
+              "selected line without one.\n"
+              "bp enable <id> | all: Enables a breakpoint, or all of "
+              "them.\n"
+              "bp disable <id> | all: Disables a breakpoint, or all of "
+              "them, keeping it to enable again.\n"
+              "bp switch [<location>]: Disables the breakpoints at the "
+              "location's address, or at the code view's selected "
+              "line without one, or enables them if all are "
+              "disabled.\n"
+              "bp list: Lists the breakpoints, and whether each is "
+              "set, pending, or disabled.",
+          .hot_keys = {{.key = kBpToggleKey, .args = "toggle"},
+                       {.key = kBpSwitchKey, .args = "switch"}},
+          .run = std::bind_front(&DebugCommands::RunBp, this),
+          .complete = std::bind_front(&DebugCommands::CompleteBp, this)})));
   registrations_.push_back(commands->Register(std::make_unique<CommandDef>(
       CommandDef{.name = "module",
                  .args = std::string(kModuleArgs),
@@ -166,7 +200,9 @@ DebugCommands::DebugCommands(OzzyHost* host, DebuggerViews* debugger_views,
                      "that name the map file on the host, now and whenever "
                      "one loads. The name is written as in a location, and "
                      "the map as an image is.",
-                 .run = std::bind_front(&DebugCommands::RunModule, this)})));
+                 .run = std::bind_front(&DebugCommands::RunModule, this),
+                 .complete = std::bind_front(&CompleteFirstArgument,
+                                             &module_actions_)})));
   registrations_.push_back(commands->Register(std::make_unique<CommandDef>(
       CommandDef{.name = "mem",
                  .args = "$where=Text",
@@ -404,6 +440,22 @@ std::string DebugCommands::EnableBreakpoints(const std::vector<int>& ids,
   }
   const std::string_view verb = enabled ? "Enabled " : "Disabled ";
   return absl::StrCat(verb, NameBreakpoints(ids), ".");
+}
+
+CompletionRequest DebugCommands::CompleteBp(
+    absl::Span<const std::string_view> args, std::string_view word) const {
+  const Completer* completer = nullptr;
+  if (args.empty()) {
+    completer = &bp_actions_;
+  } else if (args.size() == 1 &&
+             absl::c_any_of(kBpIdActions, [&](std::string_view action) {
+               return absl::EqualsIgnoreCase(args[0], action);
+             })) {
+    completer = &breakpoint_ids_;
+  } else if (args.size() == 2 && absl::EqualsIgnoreCase(args[0], "set")) {
+    completer = &bp_set_words_;
+  }
+  return {.completer = completer, .prefix = word};
 }
 
 //------------------------------------------------------------------------------

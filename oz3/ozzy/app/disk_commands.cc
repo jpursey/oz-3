@@ -29,10 +29,19 @@ absl::Status CommandError(std::string_view message) {
   return absl::FailedPreconditionError(message);
 }
 
+// Returns the names of `host`'s drives, "A:" and on.
+std::vector<std::string> GetDriveNames(const OzzyHost& host) {
+  std::vector<std::string> names;
+  for (int drive = 0; drive < host.GetDriveCount(); ++drive) {
+    names.emplace_back(Ozzy::kDriveNames[drive]);
+  }
+  return names;
+}
+
 }  // namespace
 
 DiskCommands::DiskCommands(OzzyHost* host, CommandRegistry* commands)
-    : host_(host), commands_(commands) {
+    : host_(host), commands_(commands), drive_names_(GetDriveNames(*host)) {
   AddCommand(
       {.name = "insert",
        .args = R"($drive=%ident [^":"] $image=%string)",
@@ -43,7 +52,8 @@ DiskCommands::DiskCommands(OzzyHost* host, CommandRegistry* commands)
            "escapes: absolute, relative to the current directory, or from the "
            "config file's folder as config:/. The disk stays in its drive "
            "through restarts until it is ejected.",
-       .run = std::bind_front(&DiskCommands::RunInsert, this)});
+       .run = std::bind_front(&DiskCommands::RunInsert, this),
+       .complete = std::bind_front(&CompleteFirstArgument, &drive_names_)});
   AddCommand(
       {.name = "eject",
        .args = R"($drive=%ident [^":"])",
@@ -51,7 +61,8 @@ DiskCommands::DiskCommands(OzzyHost* host, CommandRegistry* commands)
        .summary = "Takes the disk out of a drive, as a floppy pulled.",
        .description =
            "What the Ozzy's file system hadn't written to the disk is lost.",
-       .run = std::bind_front(&DiskCommands::RunEject, this)});
+       .run = std::bind_front(&DiskCommands::RunEject, this),
+       .complete = std::bind_front(&CompleteFirstArgument, &drive_names_)});
   AddCommand({.name = "drives",
               .usage = "drives",
               .summary = "Lists each drive and the path of its disk image.",
