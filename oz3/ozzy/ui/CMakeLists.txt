@@ -5,6 +5,7 @@
 
 set(oz3_ozzy_ui_SOURCE
   command_registry.cc command_registry.h
+  completer.cc completer.h
   image_content.h
   keys.cc keys.h
   movement.cc movement.h
@@ -16,6 +17,7 @@ set(oz3_ozzy_ui_DEPS
   absl::algorithm_container
   absl::any_invocable
   absl::no_destructor
+  absl::span
   absl::status
   absl::statusor
   absl::str_format
@@ -30,6 +32,7 @@ set(oz3_ozzy_ui_LIBS
 )
 set(oz3_ozzy_ui_TEST_SOURCE
   command_registry_test.cc
+  completer_test.cc
   fake_view.h
   keys_test.cc
   movement_test.cc

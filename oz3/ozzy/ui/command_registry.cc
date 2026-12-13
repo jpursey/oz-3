@@ -8,7 +8,9 @@
 #include <algorithm>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
@@ -44,6 +46,8 @@ constexpr gb::LexerConfig::UserToken kUserTokens[] = {
     {.name = "number", .type = kTokenDigitWord, .regex = "([0-9][0-9A-Za-z]*)"},
 };
 
+// GetCompletionWords reads strings by these rules too, by hand, as it reads a
+// string left open, which the lexer doesn't.
 constexpr gb::LexerConfig kLexerConfig = {
     .flags = {gb::LexerFlag::kInt64, gb::LexerFlag::kDecimalIntegers,
               gb::LexerFlag::kIdentForceLower,
@@ -336,6 +340,45 @@ absl::StatusOr<std::string> CommandRegistry::RunCommand(
   return result;
 }
 
+CommandCompletion CommandRegistry::Complete(std::string_view text) {
+  const CompletionWords line = GetCompletionWords(text);
+  const std::string_view word = line.words.back();
+  if (line.words.size() == 1) {
+    return {.start = line.last_start, .words = name_completer_.Complete(word)};
+  }
+  Command* const command =
+      FindCommand(absl::AsciiStrToLower(line.words.front()));
+  if (command == nullptr || command->def->complete == nullptr) {
+    return {.start = line.last_start};
+  }
+  const absl::Span<const std::string_view> args =
+      absl::MakeConstSpan(line.words).subspan(1, line.words.size() - 2);
+  const CompletionRequest request = command->def->complete(args, word);
+  if (request.completer == nullptr) {
+    return {.start = line.last_start};
+  }
+
+  CHECK(request.prefix.data() + request.prefix.size() ==
+            word.data() + word.size() &&
+        request.prefix.size() <= word.size())
+      << "Command \"" << command->def->name
+      << "\" asked to complete a prefix that isn't the end of \"" << word
+      << "\"";
+  return {.start = line.last_start +
+                   static_cast<int>(word.size() - request.prefix.size()),
+          .words = request.completer->Complete(request.prefix)};
+}
+
+std::vector<std::string> CommandRegistry::GetNames() const {
+  std::vector<std::string> names;
+  names.reserve(commands_.size());
+  for (const auto& command : commands_) {
+    names.push_back(command->def->name);
+  }
+  absl::c_sort(names);
+  return names;
+}
+
 std::string CommandRegistry::GetHelp() const {
   int usage_width = 0;
   for (const auto& command : commands_) {
@@ -371,6 +414,34 @@ absl::StatusOr<std::string> CommandRegistry::GetHelp(
     absl::StrAppend(&help, "\nHot keys: ", GetHotKeyNames(*def));
   }
   return help;
+}
+
+//==============================================================================
+// Completion words
+//==============================================================================
+
+CompletionWords GetCompletionWords(std::string_view text) {
+  CompletionWords result;
+  int start = 0;
+  bool in_string = false;
+  const int size = static_cast<int>(text.size());
+  for (int i = 0; i < size; ++i) {
+    const char c = text[i];
+    // A "" in a string, a quote, ends the string and starts it again.
+    if (c == '"') {
+      in_string = !in_string;
+    } else if (!in_string &&
+               absl::ascii_isspace(static_cast<unsigned char>(c))) {
+      if (i > start) {
+        result.words.push_back(text.substr(start, i - start));
+      }
+      start = i + 1;
+    }
+  }
+  result.words.push_back(text.substr(start));
+  result.last_start = start;
+  result.last_open = in_string;
+  return result;
 }
 
 }  // namespace oz3

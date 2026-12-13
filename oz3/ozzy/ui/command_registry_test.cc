@@ -17,10 +17,13 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
+#include "absl/types/span.h"
 #include "gb/parse/parse_result.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/devices/keyboard/keyboard.h"
+#include "oz3/ozzy/ui/completer.h"
 #include "oz3/ozzy/ui/keys.h"
 
 namespace oz3 {
@@ -75,8 +78,33 @@ class CommandRegistryTest : public ::testing::Test {
     return registry_.Register(std::move(def));
   }
 
+  // Registers a command named `name`, whose completion records what it is
+  // given in `completes_`, and asks `completer` to complete the word after its
+  // first `skip` characters, or asks for nothing if `completer` is null.
+  CommandRegistration RegisterCompleted(std::string_view name,
+                                        const Completer* completer,
+                                        int skip = 0) {
+    auto def = std::make_unique<CommandDef>();
+    def->name = std::string(name);
+    def->run = [](const CommandArgs&) -> absl::StatusOr<std::string> {
+      return std::string();
+    };
+    def->complete = [this, completer, skip](
+                        absl::Span<const std::string_view> args,
+                        std::string_view word) -> CompletionRequest {
+      completes_.push_back(
+          absl::StrCat("[", absl::StrJoin(args, "|"), "] [", word, "]"));
+      if (completer == nullptr) {
+        return {};
+      }
+      return {.completer = completer, .prefix = word.substr(skip)};
+    };
+    return registry_.Register(std::move(def));
+  }
+
   CommandRegistry registry_;
   std::vector<std::string> runs_;
+  std::vector<std::string> completes_;
 };
 
 TEST_F(CommandRegistryTest, CommandWithNoArguments) {
@@ -482,6 +510,130 @@ TEST_F(CommandRegistryTest, HelpForOneCommand) {
   EXPECT_EQ(result.status().code(), absl::StatusCode::kNotFound);
   EXPECT_EQ(result.status().message(),
             "Unknown command \"Nope\". Type help to list the commands.");
+}
+
+TEST_F(CommandRegistryTest, CompletesCommandNames) {
+  CommandRegistration on = Register("on", "");
+  CommandRegistration off = Register("off", "");
+  CommandRegistration help = Register("help", "");
+  EXPECT_EQ(registry_.Complete(""),
+            (CommandCompletion{.start = 0, .words = {"help", "off", "on"}}));
+  EXPECT_EQ(registry_.Complete("o"),
+            (CommandCompletion{.start = 0, .words = {"off", "on"}}));
+  EXPECT_EQ(registry_.Complete("  OF"),
+            (CommandCompletion{.start = 2, .words = {"off"}}));
+  EXPECT_EQ(registry_.Complete("on"),
+            (CommandCompletion{.start = 0, .words = {"on"}}));
+  EXPECT_EQ(registry_.Complete("x"), (CommandCompletion{.start = 0}));
+
+  // The names' completer, which commands share, reads them as they change.
+  const Completer* names = registry_.GetNameCompleter();
+  EXPECT_THAT(names->Complete(""), ElementsAre("help", "off", "on"));
+  off.Reset();
+  CommandRegistration eject = Register("eject", "");
+  EXPECT_THAT(names->Complete(""), ElementsAre("eject", "help", "on"));
+  EXPECT_THAT(names->Complete("E"), ElementsAre("eject"));
+}
+
+TEST_F(CommandRegistryTest, CompletesArguments) {
+  const WordCompleter words({"B:", "A:", "\"a b/", "\"a\""});
+  CommandRegistration insert = RegisterCompleted("insert", &words);
+
+  // The completer's words for the word, in its order.
+  EXPECT_EQ(registry_.Complete("insert "),
+            (CommandCompletion{.start = 7,
+                               .words = {"B:", "A:", "\"a b/", "\"a\""}}));
+  EXPECT_EQ(registry_.Complete("INSERT  a"),
+            (CommandCompletion{.start = 8, .words = {"A:"}}));
+  EXPECT_THAT(completes_, ElementsAre("[] []", "[] [a]"));
+
+  // The word is after the last space outside a string, in which "" is a
+  // quote.
+  completes_.clear();
+  EXPECT_EQ(registry_.Complete(" insert a: \"a"),
+            (CommandCompletion{.start = 11, .words = {"\"a b/", "\"a\""}}));
+  EXPECT_EQ(registry_.Complete("insert a: \"a b"),
+            (CommandCompletion{.start = 10, .words = {"\"a b/"}}));
+  EXPECT_EQ(registry_.Complete("insert \"x\" \"a\"\" \""),
+            (CommandCompletion{.start = 11}));
+  EXPECT_EQ(registry_.Complete("insert a:\"a"),
+            (CommandCompletion{.start = 7}));
+  EXPECT_THAT(completes_, ElementsAre("[a:] [\"a]", "[a:] [\"a b]",
+                                      "[\"x\"] [\"a\"\" \"]", "[] [a:\"a]"));
+
+  // The arguments before it are split the same way.
+  completes_.clear();
+  registry_.Complete("insert  \"a \"\"b\"\"\" c:\"x\" y");
+  EXPECT_THAT(completes_, ElementsAre("[\"a \"\"b\"\"\"|c:\"x\"] [y]"));
+}
+
+TEST_F(CommandRegistryTest, CompletesEndOfWord) {
+  const WordCompleter words({"\"a b/", "\"a\""});
+  CommandRegistration image = RegisterCompleted("image", &words, /*skip=*/2);
+
+  // The completer is given the end of the word the command asks for, and its
+  // words replace only that.
+  EXPECT_EQ(registry_.Complete("image a:\"a"),
+            (CommandCompletion{.start = 8, .words = {"\"a b/", "\"a\""}}));
+  EXPECT_EQ(registry_.Complete("image b:"),
+            (CommandCompletion{.start = 8, .words = {"\"a b/", "\"a\""}}));
+}
+
+TEST_F(CommandRegistryTest, CompletesNothingWithoutCompleter) {
+  CommandRegistration eject = Register("eject", "");
+  CommandRegistration drive = RegisterCompleted("drive", nullptr);
+  EXPECT_EQ(registry_.Complete("eject "), (CommandCompletion{.start = 6}));
+  EXPECT_EQ(registry_.Complete("drive a"), (CommandCompletion{.start = 6}));
+  EXPECT_THAT(completes_, ElementsAre("[] [a]"));
+  EXPECT_EQ(registry_.Complete("nope a"), (CommandCompletion{.start = 5}));
+}
+
+// Completes a line of a command whose completion asks to complete a prefix
+// that isn't the end of the word.
+void CompleteWithBadPrefix() {
+  const WordCompleter words({"a"});
+  CommandRegistry registry;
+  auto def = std::make_unique<CommandDef>();
+  def->name = "bad";
+  def->run = [](const CommandArgs&) -> absl::StatusOr<std::string> {
+    return std::string();
+  };
+  def->complete = [&words](absl::Span<const std::string_view>,
+                           std::string_view word) -> CompletionRequest {
+    return {.completer = &words, .prefix = word.substr(0, 1)};
+  };
+  CommandRegistration bad = registry.Register(std::move(def));
+  registry.Complete("bad ab");
+}
+
+TEST(CommandRegistryDeathTest, CompletionPrefixIsEndOfWord) {
+  EXPECT_DEATH_IF_SUPPORTED(
+      CompleteWithBadPrefix(),
+      "asked to complete a prefix that isn't the end of \"ab\"");
+}
+
+TEST(CompletionWordsTest, SplitsAtSpacesAndStrings) {
+  CompletionWords words = GetCompletionWords("");
+  EXPECT_THAT(words.words, ElementsAre(""));
+  EXPECT_EQ(words.last_start, 0);
+  EXPECT_FALSE(words.last_open);
+
+  words = GetCompletionWords(" bp  set\t\"a\"[x] ");
+  EXPECT_THAT(words.words, ElementsAre("bp", "set", "\"a\"[x]", ""));
+  EXPECT_EQ(words.last_start, 16);
+  EXPECT_FALSE(words.last_open);
+
+  words = GetCompletionWords("insert a:\"my \"\"disks/");
+  EXPECT_THAT(words.words, ElementsAre("insert", "a:\"my \"\"disks/"));
+  EXPECT_EQ(words.last_start, 7);
+  EXPECT_TRUE(words.last_open);
+
+  words = GetCompletionWords("bp set [\"l.oza\":4] ");
+  EXPECT_THAT(words.words, ElementsAre("bp", "set", "[\"l.oza\":4]", ""));
+
+  words = GetCompletionWords("\"a\"");
+  EXPECT_THAT(words.words, ElementsAre("\"a\""));
+  EXPECT_FALSE(words.last_open);
 }
 
 }  // namespace

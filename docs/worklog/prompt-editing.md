@@ -225,7 +225,7 @@ Depends on: nothing.
   cursor needs, and at other widths; the line's size at the cursor.
 - Manual updated.
 
-### CL2 [ ] ozzy/ui: Completers, and the registry completes a line's last word
+### CL2 [x] ozzy/ui: Completers, and the registry completes a line's last word
 
 Depends on: nothing.
 

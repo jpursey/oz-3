@@ -15,9 +15,11 @@
 
 #include "absl/functional/any_invocable.h"
 #include "absl/status/statusor.h"
+#include "absl/types/span.h"
 #include "gb/parse/lexer.h"
 #include "gb/parse/parse_result.h"
 #include "gb/parse/parser_program.h"
+#include "oz3/ozzy/ui/completer.h"
 
 namespace oz3 {
 
@@ -58,6 +60,32 @@ class CommandArgs final {
   const gb::ParsedItem* item_ = nullptr;
   const gb::Lexer* lexer_ = nullptr;
 };
+
+//==============================================================================
+// CommandCompletion
+//==============================================================================
+
+// What a line's text before its cursor may be completed with (see
+// CommandRegistry::Complete): where the text being replaced starts in it, and
+// the words that may replace it.
+struct CommandCompletion {
+  int start = 0;
+  std::vector<std::string> words;
+
+  bool operator==(const CommandCompletion&) const = default;
+};
+
+// The words of a line typed up to its cursor, as completion reads them: split
+// at spaces outside strings, in which "" is a quote. The last is the word
+// being completed, which may be empty.
+struct CompletionWords {
+  std::vector<std::string_view> words;
+  int last_start = 0;      // Where the last word starts in the line.
+  bool last_open = false;  // Whether the last word leaves a string open.
+};
+
+// Returns the words of `text`, which they view.
+CompletionWords GetCompletionWords(std::string_view text);
 
 //==============================================================================
 // CommandHotKey
@@ -106,6 +134,13 @@ struct CommandHotKey {
 //
 // The hot keys each run the command with their arguments, which must parse,
 // or with no arguments if they have none.
+//
+// The completion, if it has one, says what completes the argument being typed
+// (see CommandRegistry::Complete), given `args`, the words of the arguments
+// typed before it (see GetCompletionWords), and `word`, what is typed of it
+// so far: the completer for its kind of word, which it decides from how many
+// arguments there are and what they are, and the part of `word` to give it
+// (see CompletionRequest). It lists no words itself.
 struct CommandDef {
   std::string name;
   std::string args;         // Program text; empty for none.
@@ -114,6 +149,9 @@ struct CommandDef {
   std::string description;  // More, for help on the command; may be empty.
   std::vector<CommandHotKey> hot_keys;
   absl::AnyInvocable<absl::StatusOr<std::string>(const CommandArgs& args)> run;
+  absl::AnyInvocable<CompletionRequest(absl::Span<const std::string_view> args,
+                                       std::string_view word)>
+      complete;
 };
 
 //==============================================================================
@@ -199,6 +237,22 @@ class CommandRegistry final {
   bool IsAlwaysHotKey(uint16_t hot_key) const;
 
   //----------------------------------------------------------------------------
+  // Completion
+  //----------------------------------------------------------------------------
+
+  // Returns what `text`, a line typed up to its cursor, may be completed with:
+  // the words that may replace its last word (see GetCompletionWords), or the
+  // end of it. The first word completes to the commands' names, and a later
+  // one with what its command's completion asks for (see CommandDef), or to
+  // nothing if it has none. A completion's prefix must be the end of the word,
+  // or this fails a CHECK.
+  CommandCompletion Complete(std::string_view text);
+
+  // Returns the completer of the commands' names, sorted, for commands that
+  // take one (as help does).
+  const Completer* GetNameCompleter() const { return &name_completer_; }
+
+  //----------------------------------------------------------------------------
   // Help
   //----------------------------------------------------------------------------
 
@@ -222,6 +276,7 @@ class CommandRegistry final {
   };
 
   Command* FindCommand(std::string_view name) const;
+  std::vector<std::string> GetNames() const;  // Sorted.
   // Returns the command with `hot_key`, and sets `found` to the hot key, or
   // returns null if no command has it.
   Command* FindHotKey(uint16_t hot_key,
@@ -236,6 +291,9 @@ class CommandRegistry final {
   // Each command is kept in its own allocation, so one that runs stays where
   // it is while its handler registers or unregisters others.
   std::vector<std::unique_ptr<Command>> commands_;
+
+  // Reads the names from `commands_`, on each completion.
+  WordCompleter name_completer_{[this] { return GetNames(); }};
 
   // Built from the commands when a command is next run after they change.
   std::shared_ptr<const gb::ParserProgram> program_;
