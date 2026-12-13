@@ -6,6 +6,7 @@
 #ifndef OZ3_OZZY_APP_DEBUGGER_VIEWS_H_
 #define OZ3_OZZY_APP_DEBUGGER_VIEWS_H_
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -94,6 +95,11 @@ class DebuggerViews final {
   // Returns an error for the user if the group is closed, or the view has no
   // location to give.
   absl::StatusOr<DebugLocation> GetSelectedCode() const;
+
+  // Returns the id of the module of the code view's selected line (see
+  // CodeView::GetSelectedModule), or nullopt if the group is closed, or the
+  // view has none.
+  std::optional<int> GetSelectedCodeModule() const;
 
  private:
   // Adds `view` to the view set at `placement`, with `keys`, shown and

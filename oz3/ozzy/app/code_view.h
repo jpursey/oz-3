@@ -77,6 +77,11 @@ class CodeView final : public View {
   // file.
   absl::StatusOr<DebugLocation> GetSelectedLocation() const;
 
+  // Returns the id of the module the selected line is in: the one whose source
+  // it shows, or the one that holds its address in disassembly or without
+  // source. Returns nullopt if the view shows nothing, or no module holds it.
+  std::optional<int> GetSelectedModule() const;
+
   // Reads the target, the modules, and the breakpoints, a change only if what
   // the view shows differs.
   void Update() override;

@@ -466,10 +466,53 @@ TEST_F(MemCommandTest, Errors) {
   EXPECT_THAT(RunError("mem 10:0"), HasSubstr("bank"));
   EXPECT_THAT(RunError("mem ["), HasSubstr("[ isn't a location: "));
 
-  // A location in several places fails as `bp toggle`'s does.
-  const std::string several = RunError("mem [LOOP]");
+  // Text that is no label alone fails as written.
+  EXPECT_EQ(RunError("mem NOWHERE"), "No module has [NOWHERE].");
+  EXPECT_THAT(RunError("mem 12"), StartsWith("12 isn't a location: "));
+  EXPECT_THAT(RunError("mem \"a\":1"),
+              StartsWith("\"a\":1 isn't a location: "));
+}
+
+TEST_F(MemCommandTest, LabelAlone) {
+  ShowStop();
+  AddModule(3, "C", 0x3000);
+  debugger()->RemoveModule(1);
+  debugger()->RemoveModule(2);
+  EXPECT_EQ(Run("mem loop"), "");
+  EXPECT_THAT(GetMemoryRow(), StartsWith("1:3001"));
+  EXPECT_EQ(Run("mem MAIN+2"), "");
+  EXPECT_THAT(GetMemoryRow(), StartsWith("1:3002"));
+}
+
+TEST_F(MemCommandTest, PrefersTheCodeViewsModule) {
+  ShowStop();
+  EXPECT_EQ(Run("code \"B\"[MAIN]"), "");
+  EXPECT_EQ(Run("mem LOOP"), "");
+  EXPECT_THAT(GetMemoryRow(), StartsWith("1:2001"));
+  EXPECT_EQ(Run("mem [MAIN+1]"), "");
+  EXPECT_THAT(GetMemoryRow(), StartsWith("1:2001"));
+  EXPECT_EQ(Run("mem [0:2]"), "");
+  EXPECT_THAT(GetMemoryRow(), StartsWith("1:2002"));
+
+  // A module it names is still its own.
+  EXPECT_EQ(Run("mem \"a\"[LOOP]"), "");
+  EXPECT_THAT(GetMemoryRow(), StartsWith("1:1001"));
+
+  // Not while the debugger is closed.
+  Run("debug");
+  ASSERT_FALSE(debugger_views_->IsOpen());
+  EXPECT_THAT(RunError("mem LOOP"),
+              StartsWith("[LOOP] is in several places: "));
+}
+
+TEST_F(MemCommandTest, SeveralPlacesFails) {
+  // The code view shows the boot ROM, which has no LOOP, so it fails as
+  // `bp toggle` does.
+  ShowStop();
+  const std::string several = RunError("mem LOOP");
   EXPECT_THAT(several, StartsWith("[LOOP] is in several places: "));
   EXPECT_EQ(several, RunError("bp toggle [LOOP]"));
+  EXPECT_EQ(several, RunError("mem [LOOP]"));
 }
 
 //==============================================================================
