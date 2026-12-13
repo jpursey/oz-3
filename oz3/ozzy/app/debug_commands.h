@@ -71,10 +71,6 @@ class DebugCommands final {
   absl::StatusOr<std::vector<DebugAddress>> ResolvePreferringCode(
       const DebugLocation& location) const;
 
-  // Shows memory from `address` in the memory view, as `mem` does, and returns
-  // what `mem` says.
-  absl::StatusOr<std::string> ShowMemory(DebugAddress address);
-
   // Returns the location the command's `where` argument writes, or without
   // one, the code view's selected line, or the error for the user.
   absl::StatusOr<DebugLocation> GetLocationOrSelected(

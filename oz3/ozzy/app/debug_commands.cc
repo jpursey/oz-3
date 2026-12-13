@@ -265,14 +265,6 @@ absl::StatusOr<std::vector<DebugAddress>> DebugCommands::ResolvePreferringCode(
   return in_module;
 }
 
-absl::StatusOr<std::string> DebugCommands::ShowMemory(DebugAddress address) {
-  if (absl::Status status = debugger_views_->ShowMemory(address);
-      !status.ok()) {
-    return status;
-  }
-  return std::string();
-}
-
 absl::StatusOr<DebugLocation> DebugCommands::GetLocationOrSelected(
     const CommandArgs& args) const {
   if (args.GetItem("where") == nullptr) {
@@ -584,7 +576,11 @@ absl::StatusOr<std::string> DebugCommands::RunMem(const CommandArgs& args) {
   if (addresses->size() > 1) {
     return SeveralPlacesError(*location, *addresses);
   }
-  return ShowMemory(addresses->front());
+  if (absl::Status status = debugger_views_->ShowMemory(addresses->front());
+      !status.ok()) {
+    return status;
+  }
+  return std::string();
 }
 
 absl::StatusOr<std::string> DebugCommands::RunCode(const CommandArgs& args) {
