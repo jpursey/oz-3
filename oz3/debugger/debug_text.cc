@@ -467,4 +467,49 @@ bool IsBetweenInstructions(const CpuCore& core) {
          phase == CorePhase::kBeforeInstruction;
 }
 
+std::optional<DebugAddress> GetRegisterAddress(const CpuCore& core, int reg) {
+  CpuCore::Registers registers;
+  core.GetRegisters(registers);
+  const CpuCore::Banks banks = CpuCore::Banks::FromWord(registers[CpuCore::MB]);
+
+  // The bank's index, and its base register.
+  int bank = 0;
+  int base = 0;
+  switch (reg) {
+    case CpuCore::R0:
+    case CpuCore::R1:
+    case CpuCore::R2:
+    case CpuCore::R3:
+    case CpuCore::BD:
+      bank = banks.data;
+      base = CpuCore::BD;
+      break;
+    case CpuCore::R4:
+    case CpuCore::R5:
+    case CpuCore::BE:
+      bank = banks.extra;
+      base = CpuCore::BE;
+      break;
+    case CpuCore::BC:
+    case CpuCore::IP:
+      bank = banks.code;
+      base = CpuCore::BC;
+      break;
+    case CpuCore::R6:
+    case CpuCore::R7:
+    case CpuCore::BS:
+    case CpuCore::SP:
+    case CpuCore::FP:
+      bank = banks.stack;
+      base = CpuCore::BS;
+      break;
+    default:
+      // MB, and anything that isn't a 16-bit register.
+      return std::nullopt;
+  }
+  const uint16_t offset = reg == base ? 0 : registers[reg];
+  return DebugAddress{
+      .bank = bank, .address = static_cast<uint16_t>(registers[base] + offset)};
+}
+
 }  // namespace oz3

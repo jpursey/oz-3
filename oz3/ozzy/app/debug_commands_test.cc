@@ -18,6 +18,8 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "oz3/asm/program_assembler.h"
+#include "oz3/core/cpu_core.h"
+#include "oz3/core/lockable.h"
 #include "oz3/debugger/debugger.h"
 #include "oz3/devices/keyboard/keyboard.h"
 #include "oz3/ozzy/app/app_state_testing.h"
@@ -471,6 +473,68 @@ TEST_F(MemCommandTest, Errors) {
   EXPECT_THAT(RunError("mem 12"), StartsWith("12 isn't a location: "));
   EXPECT_THAT(RunError("mem \"a\":1"),
               StartsWith("\"a\":1 isn't a location: "));
+}
+
+TEST_F(MemCommandTest, Registers) {
+  // Core 0's DATA bank is 1 and its other banks 0, each from its own base.
+  CpuCore* const core = host_->GetOzzy()->GetProcessor()->GetCore(0);
+  {
+    const std::unique_ptr<Lock> lock = core->RequestLock();
+    ASSERT_TRUE(lock->IsLocked());
+    core->Reset(*lock, {.mb = CpuCore::Banks{.data = 1}.ToWord(),
+                        .bc = 0x1000,
+                        .bs = 0x2000,
+                        .bd = 0x3000,
+                        .be = 0x4000});
+    core->SetWordRegister(*lock, CpuCore::R0, 0x10);
+    core->SetWordRegister(*lock, CpuCore::R4, 0x14);
+    core->SetWordRegister(*lock, CpuCore::R6, 0x16);
+    core->SetWordRegister(*lock, CpuCore::IP, 0x20);
+    core->SetWordRegister(*lock, CpuCore::SP, 0x40);
+  }
+  ShowStop();
+
+  // Each in any case, from the bank its MB gives it.
+  struct Expected {
+    std::string_view command;
+    std::string_view row;
+  };
+  for (const Expected& expected : {
+           Expected{"mem R0", "1:3010"},
+           Expected{"mem r4", "0:4014"},
+           Expected{"mem R6", "0:2016"},
+           Expected{"mem IP", "0:1020"},
+           Expected{"mem sp", "0:2040"},
+           Expected{"mem BC", "0:1000"},
+           Expected{"mem BS", "0:2000"},
+           Expected{"mem Bd", "1:3000"},
+           Expected{"mem BE", "0:4000"},
+       }) {
+    EXPECT_EQ(Run(expected.command), "") << expected.command;
+    EXPECT_EQ(GetMemoryRow().substr(0, 6), expected.row) << expected.command;
+  }
+  EXPECT_EQ(RunError("mem MB"), "MB doesn't point into memory.");
+
+  // The registers only microcode names are read as labels.
+  EXPECT_EQ(RunError("mem C0"), "No module has [C0].");
+  EXPECT_EQ(RunError("mem ST"), "No module has [ST].");
+
+  // A core with an enabled interrupt pending starts it before its next
+  // instruction, so it isn't between instructions.
+  {
+    const std::unique_ptr<Lock> lock = core->RequestLock();
+    ASSERT_TRUE(lock->IsLocked());
+    core->SetWordRegister(*lock, CpuCore::ST, CpuCore::I);
+  }
+  core->RaiseInterrupt(0);
+  EXPECT_EQ(RunError("mem R0"),
+            "R0 points nowhere: core 0 isn't between instructions, so its "
+            "registers are partway through a change.");
+}
+
+TEST_F(MemCommandTest, RegistersNeedAStop) {
+  EXPECT_EQ(RunError("mem R0"),
+            "The memory view needs a stop: the Ozzy isn't stopped.");
 }
 
 TEST_F(MemCommandTest, LabelAlone) {

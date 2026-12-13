@@ -80,6 +80,12 @@ class DebuggerViews final {
   // views show a stop (see ValidateMemoryStop).
   absl::Status ShowMemory(DebugAddress address);
 
+  // Returns where 16-bit register `reg` of the current core points (see
+  // GetRegisterAddress in debug_text.h), for `mem`. Returns an error for the
+  // user unless the views show a stop (see ValidateMemoryStop), the core is
+  // between instructions, and the register points into memory (it isn't MB).
+  absl::StatusOr<DebugAddress> GetRegisterAddress(int reg) const;
+
   // Shows the code at `address` in the code view, selecting it, opening the
   // group and showing the view and its tab, whether or not the views show a
   // stop.

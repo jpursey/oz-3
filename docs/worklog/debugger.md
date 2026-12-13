@@ -485,7 +485,11 @@ What follows from it:
   that names no module in the code view's module
   (`CodeView::GetSelectedModule`) where it is there, and asks which place to
   show of one still in several, with `Panel::Choose`, keeping the
-  `ChoiceHandle` so the choice ends with the commands.
+  `ChoiceHandle` so the choice ends with the commands. A 16-bit register is
+  where it points on the current core (`DebuggerViews::GetRegisterAddress`),
+  from the library's `GetRegisterAddress`, which the memory view's register
+  keys use too. A register is read before a label, as the assembler reserves
+  registers, so no label is named as one.
 - **The machine view** takes its screen's picture at each stop
   (`Screen::TakePicture`, which reads the screen's page with no lock and
   changes nothing a program sees), when the target's stop count moves.
