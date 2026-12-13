@@ -192,6 +192,36 @@ with `●` or `○` as the code view marks it, that takes focus: Enter shows the
 selected one in the code view, Delete clears it, and Space disables or
 enables it.
 
+## Register offsets in mem
+
+- **Layers:** ozzy/app, manual
+- **Size:** small
+- **Feature workflow:** no
+- **Depends on:** nothing
+- **Background:** [debugger.md](worklog/debugger.md) (`DebugCommands`), and
+  the review of `mem` with registers (#202)
+
+`mem R0+4` and `mem SP-2`: an offset in words from where a register points on
+the current core, as a label's location takes one, wrapping in the register's
+bank. `mem` reads a register only when it is the whole argument today, so a
+register with an offset fails as a location.
+
+## Negative label offsets
+
+- **Layers:** debugger, ozzy/app, manual
+- **Size:** small
+- **Feature workflow:** no
+- **Depends on:** nothing
+- **Background:** [debugger.md](worklog/debugger.md); `ParseLocation` and
+  `DebugLabel` in `oz3/debugger`
+
+A label's location with an offset before it (`[LOOP-2]`, and `mem LOOP-2`),
+as it takes one after it (`[LOOP+2]`), for the words just before a label, such
+as a table's length. Locations take only `+` today, from 0 to FFFF. Every
+command that takes a location would take it, and `FormatLocation` would still
+write the nearest label at or before an address, so only what is typed
+changes.
+
 ## Area sizes
 
 - **Layers:** ozzy/app, ozzy/term, manual
