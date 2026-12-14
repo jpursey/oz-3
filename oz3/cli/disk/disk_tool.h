@@ -7,6 +7,7 @@
 #define OZ3_CLI_DISK_DISK_TOOL_H_
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -99,6 +100,17 @@ class DiskTool final {
   // file it matches: one with a *.
   static bool IsPattern(std::string_view name);
 
+  // A pattern of host files, which Put takes: a folder, and a pattern of the
+  // names of files in it.
+  struct HostPattern {
+    std::string folder;  // As written, or empty for the current folder.
+    std::string pattern;
+  };
+
+  // Returns the pattern of host files `host_path` holds, or nullopt if its
+  // file name isn't a pattern. Only the file name can be one.
+  static std::optional<HostPattern> GetHostPattern(std::string_view host_path);
+
   //----------------------------------------------------------------------------
   // Image commands
   //----------------------------------------------------------------------------
@@ -161,12 +173,11 @@ class DiskTool final {
   // under its own name, and `name` must be empty. One whose name isn't a disk
   // name is a failure, and the rest are still copied.
   //
-  // As
-  // `text`, each CRLF and lone CR becomes LF (see DiskTextFromHost). The copy
-  // keeps the attributes both the host and the disk support, and fails if they
-  // can't be set, leaving the file it wrote. Fails if the name isn't a valid
-  // disk name, such as one too long. A copy that fails to write can leave part
-  // of the file, such as on a full disk.
+  // As `text`, each CRLF and lone CR becomes LF (see DiskTextFromHost). The
+  // copy keeps the attributes both the host and the disk support, and fails if
+  // they can't be set, leaving the file it wrote. Fails if the name isn't a
+  // valid disk name, such as one too long. A copy that fails to write can leave
+  // part of the file, such as on a full disk.
   absl::Status Put(std::string_view image_path, std::string_view host_path,
                    std::string_view name, bool text);
 
@@ -248,8 +259,9 @@ class DiskTool final {
   // Sets `text` to the lines Dir returns, from the mounted disk.
   absl::Status DoDir(std::string_view pattern, bool all, std::string* text);
 
-  // Returns the host files the pattern in `host_path` matches, for Put.
-  std::vector<std::string> ListHostFiles(std::string_view host_path) const;
+  // Returns the host files `host_pattern` matches, in the order of their
+  // paths, for Put.
+  std::vector<std::string> ListHostFiles(const HostPattern& host_pattern) const;
 
   // Reads the host file at `host_path` into `copy`, to be put as `name`, or
   // its own name if `name` is empty, for Put.
@@ -265,12 +277,21 @@ class DiskTool final {
   // Get.
   absl::Status DoGet(std::string_view name, std::vector<FileCopy>* copies);
 
-  // Writes `copy` to the host file at `host_path`, for Get.
+  // Reads the file `name`, at `path` on the mounted disk, into `copies`, for
+  // DoGet.
+  absl::Status DoGetFile(const std::string& name, const std::string& path,
+                         std::vector<FileCopy>* copies);
+
+  // Writes `copy` to the host file at `host_path`, and sets its attributes in
+  // `mask`, for Get.
   absl::Status WriteHostFile(const FileCopy& copy, std::string_view host_path,
-                             bool text) const;
+                             bool text, gb::FileAttributes mask) const;
 
   // Deletes the files `pattern` matches on the mounted disk, for Delete.
   absl::Status DoDelete(std::string_view pattern);
+
+  // Deletes the file at `path` on the mounted disk, for DoDelete.
+  absl::Status DoDeleteFile(const std::string& path);
 
   // Renames a file on the mounted disk, for Rename.
   absl::Status DoRename(std::string_view from, std::string_view to);
@@ -279,6 +300,22 @@ class DiskTool final {
   // mounted disk, for Attrib.
   absl::Status DoAttrib(std::string_view name, gb::FileAttributes set,
                         gb::FileAttributes clear, std::string* text);
+
+  // Changes and shows the attributes of the file `name`, at `path` on the
+  // mounted disk, appending its line to `text`, for DoAttrib.
+  absl::Status DoAttribFile(const std::string& name, const std::string& path,
+                            gb::FileAttributes set, gb::FileAttributes clear,
+                            std::string* text);
+
+  // Runs `action` on each file `pattern` matches on the mounted disk, as
+  // ListDiskFiles matches them, with its name as the disk has it and its
+  // path. Fails if none matches, and otherwise returns the failures of
+  // `action`, each named for its file, joined as the class comment says.
+  absl::Status ForEachDiskFile(
+      std::string_view pattern,
+      absl::FunctionRef<absl::Status(const std::string& name,
+                                     const std::string& path)>
+          action);
 
   // Returns the names, as the disk has them, of the files on the mounted disk
   // that `pattern` matches, as Dir matches it, in directory order. A name

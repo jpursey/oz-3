@@ -21,7 +21,6 @@
 #include "gb/cli/cli_path.h"
 #include "gb/cli/cli_validators.h"
 #include "gb/cli/cli_writer.h"
-#include "gb/file/path.h"
 #include "oz3/cli/disk/disk_tool.h"
 #include "oz3/disk/disk_label.h"
 #include "oz3/disk/disk_layout.h"
@@ -61,16 +60,15 @@ absl::Status ValidateLabel(const gb::ValidatedContext& context,
 // A host file to put is one that exists, or a pattern in a folder that exists.
 absl::Status ValidateHostFiles(const gb::ValidatedContext& context,
                                const std::string_view& value) {
-  const std::string path = gb::NormalizePath(value);
-  std::string_view pattern;
-  const std::string_view folder = gb::RemoveFilename(path, &pattern);
-  if (!DiskTool::IsPattern(pattern)) {
+  const std::optional<DiskTool::HostPattern> host_pattern =
+      DiskTool::GetHostPattern(value);
+  if (!host_pattern.has_value()) {
     return gb::kCliFileExists.validate(context, value);
   }
-  if (folder.empty()) {
+  if (host_pattern->folder.empty()) {
     return absl::OkStatus();
   }
-  return gb::kCliFolderExists.validate(context, folder);
+  return gb::kCliFolderExists.validate(context, host_pattern->folder);
 }
 
 absl::Status ValidateAttributes(const gb::ValidatedContext& context,

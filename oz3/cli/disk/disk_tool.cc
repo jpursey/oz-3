@@ -299,6 +299,18 @@ bool DiskTool::IsPattern(std::string_view name) {
   return absl::StrContains(name, '*');
 }
 
+std::optional<DiskTool::HostPattern> DiskTool::GetHostPattern(
+    std::string_view host_path) {
+  const std::string path = gb::NormalizePath(host_path);
+  std::string_view pattern;
+  const std::string_view folder = gb::RemoveFilename(path, &pattern);
+  if (!IsPattern(pattern)) {
+    return std::nullopt;
+  }
+  return HostPattern{.folder = std::string(folder),
+                     .pattern = std::string(pattern)};
+}
+
 absl::StatusOr<DiskLabel> DiskTool::ParseLabel(std::string_view text) {
   std::optional<DiskLabel> label = DiskLabel::Parse(text);
   if (!label.has_value()) {
@@ -424,33 +436,32 @@ absl::StatusOr<std::string> DiskTool::Dir(std::string_view image_path,
 absl::Status DiskTool::Put(std::string_view image_path,
                            std::string_view host_path, std::string_view name,
                            bool text) {
-  std::vector<FileCopy> copies;
-  std::vector<absl::Status> failures;
-  if (IsPattern(gb::RemoveFolder(gb::NormalizePath(host_path)))) {
+  std::vector<std::string> paths;
+  if (const std::optional<HostPattern> host_pattern = GetHostPattern(host_path);
+      host_pattern.has_value()) {
     if (!name.empty()) {
       return absl::InvalidArgumentError(
           absl::StrCat(host_path, ": a pattern can't be given a name"));
     }
-    const std::vector<std::string> paths = ListHostFiles(host_path);
+    paths = ListHostFiles(*host_pattern);
     if (paths.empty()) {
       return absl::NotFoundError(absl::StrCat(host_path, ": not found"));
     }
-    for (const std::string& path : paths) {
-      FileCopy copy;
-      failures.push_back(ReadHostFile(path, "", text, &copy));
-      if (failures.back().ok()) {
-        copies.push_back(std::move(copy));
-      }
-    }
   } else {
-    FileCopy copy;
-    if (absl::Status status = ReadHostFile(host_path, name, text, &copy);
-        !status.ok()) {
-      return status;
-    }
-    copies.push_back(std::move(copy));
+    paths.emplace_back(host_path);
   }
 
+  std::vector<FileCopy> copies;
+  std::vector<absl::Status> failures;
+  for (const std::string& path : paths) {
+    FileCopy copy;
+    if (absl::Status status = ReadHostFile(path, name, text, &copy);
+        !status.ok()) {
+      failures.push_back(std::move(status));
+    } else {
+      copies.push_back(std::move(copy));
+    }
+  }
   if (!copies.empty()) {
     const gb::FileAttributes mask = GetCopiedAttributes(host_path);
     failures.push_back(RunMounted(image_path, Access::kFiles,
@@ -464,8 +475,7 @@ absl::Status DiskTool::Get(std::string_view image_path, std::string_view name,
   // Without a host path, or with a folder, each host file is named as the
   // disk names it.
   const bool into_folder =
-      host_path.empty() ||
-      file_system_->GetPathInfo(host_path).type == gb::PathType::kFolder;
+      host_path.empty() || file_system_->IsValidFolder(host_path);
   if (IsPattern(name) && !into_folder) {
     return absl::InvalidArgumentError(
         absl::StrCat(host_path, ": not a folder, so it can't hold the files ",
@@ -477,9 +487,11 @@ absl::Status DiskTool::Get(std::string_view image_path, std::string_view name,
   failures.push_back(RunMounted(image_path, Access::kFiles,
                                 [&] { return DoGet(name, &copies); }));
   const std::string folder = gb::NormalizePath(host_path);
+  const gb::FileAttributes mask = GetCopiedAttributes(host_path);
   for (const FileCopy& copy : copies) {
     failures.push_back(WriteHostFile(
-        copy, into_folder ? gb::JoinPath(folder, copy.name) : host_path, text));
+        copy, into_folder ? gb::JoinPath(folder, copy.name) : host_path, text,
+        mask));
   }
   return JoinFailures(failures);
 }
@@ -613,15 +625,10 @@ absl::Status DiskTool::DoDir(std::string_view pattern, bool all,
 }
 
 std::vector<std::string> DiskTool::ListHostFiles(
-    std::string_view host_path) const {
-  // A pattern alone is in the current folder.
-  std::string_view pattern;
-  std::string folder(
-      gb::RemoveFilename(gb::NormalizePath(host_path), &pattern));
-  if (folder.empty()) {
-    folder = ".";
-  }
-  std::vector<std::string> paths = file_system_->ListFiles(folder, pattern);
+    const HostPattern& host_pattern) const {
+  std::vector<std::string> paths = file_system_->ListFiles(
+      host_pattern.folder.empty() ? "." : host_pattern.folder,
+      host_pattern.pattern);
   absl::c_sort(paths);
   return paths;
 }
@@ -637,23 +644,18 @@ absl::Status DiskTool::ReadHostFile(std::string_view host_path,
     return absl::InvalidArgumentError(absl::StrCat(host_path, ": not a file"));
   }
   // The file is named as the disk has the name, in its case.
-  if (name.empty()) {
-    const std::string host_name =
-        gb::RemoveFolder(gb::NormalizePath(host_path));
-    const std::optional<DiskFilename> filename = DiskFilename::Parse(host_name);
-    if (!filename.has_value()) {
-      return absl::InvalidArgumentError(
-          absl::StrCat(host_path, ": \"", host_name,
-                       "\" isn't a valid disk name, so it needs one given"));
-    }
-    copy->name = filename->ToString();
-  } else {
-    const std::optional<DiskFilename> filename = DiskFilename::Parse(name);
-    if (!filename.has_value()) {
+  const std::string host_name = gb::RemoveFolder(gb::NormalizePath(host_path));
+  const std::optional<DiskFilename> filename =
+      DiskFilename::Parse(name.empty() ? std::string_view(host_name) : name);
+  if (!filename.has_value()) {
+    if (!name.empty()) {
       return Named(name, ToStatus(DiskStatus::kBadName));
     }
-    copy->name = filename->ToString();
+    return absl::InvalidArgumentError(
+        absl::StrCat(host_path, ": \"", host_name,
+                     "\" isn't a valid disk name, so it needs one given"));
   }
+  copy->name = filename->ToString();
 
   if (!file_system_->ReadFile(host_path, &copy->bytes)) {
     return Named(host_path, absl::UnknownError("can't be read"));
@@ -684,32 +686,31 @@ absl::Status DiskTool::DoPut(absl::Span<const FileCopy> copies,
 
 absl::Status DiskTool::DoGet(std::string_view name,
                              std::vector<FileCopy>* copies) {
-  const std::vector<std::string> names = ListDiskFiles(name);
-  if (names.empty()) {
-    return Named(name, ToStatus(DiskStatus::kNotFound));
+  return ForEachDiskFile(
+      name, [&](const std::string& file_name, const std::string& path) {
+        return DoGetFile(file_name, path, copies);
+      });
+}
+
+absl::Status DiskTool::DoGetFile(const std::string& name,
+                                 const std::string& path,
+                                 std::vector<FileCopy>* copies) {
+  FileCopy copy = {.name = name};
+  if (!file_system_->ReadFile(path, &copy.bytes)) {
+    return absl::UnknownError("can't be read");
   }
-  std::vector<absl::Status> failures;
-  for (const std::string& file_name : names) {
-    const std::string path = GetDiskPath(file_name);
-    FileCopy copy = {.name = file_name};
-    if (!file_system_->ReadFile(path, &copy.bytes)) {
-      failures.push_back(Named(file_name, absl::UnknownError("can't be read")));
-      continue;
-    }
-    copy.attributes = file_system_->GetPathInfo(path).attributes;
-    copies->push_back(std::move(copy));
-  }
-  return JoinFailures(failures);
+  copy.attributes = file_system_->GetPathInfo(path).attributes;
+  copies->push_back(std::move(copy));
+  return absl::OkStatus();
 }
 
 absl::Status DiskTool::WriteHostFile(const FileCopy& copy,
-                                     std::string_view host_path,
-                                     bool text) const {
+                                     std::string_view host_path, bool text,
+                                     gb::FileAttributes mask) const {
   if (!file_system_->WriteFile(
           host_path, text ? HostTextFromDisk(copy.bytes) : copy.bytes)) {
     return Named(host_path, absl::UnknownError("can't be written"));
   }
-  const gb::FileAttributes mask = GetCopiedAttributes(host_path);
   if (!mask.IsEmpty() &&
       !file_system_->SetAttributes(host_path, copy.attributes, mask)) {
     return Named(host_path, absl::UnknownError("its attributes can't be set"));
@@ -718,19 +719,17 @@ absl::Status DiskTool::WriteHostFile(const FileCopy& copy,
 }
 
 absl::Status DiskTool::DoDelete(std::string_view pattern) {
-  const std::vector<std::string> names = ListDiskFiles(pattern);
-  if (names.empty()) {
-    return Named(pattern, ToStatus(DiskStatus::kNotFound));
-  }
+  return ForEachDiskFile(pattern,
+                         [&](const std::string& name, const std::string& path) {
+                           return DoDeleteFile(path);
+                         });
+}
 
-  // Each failure is named, and the rest are still deleted.
-  std::vector<absl::Status> failures;
-  for (const std::string& name : names) {
-    if (!file_system_->DeleteFile(GetDiskPath(name))) {
-      failures.push_back(Named(name, absl::UnknownError("can't be deleted")));
-    }
+absl::Status DiskTool::DoDeleteFile(const std::string& path) {
+  if (!file_system_->DeleteFile(path)) {
+    return absl::UnknownError("can't be deleted");
   }
-  return JoinFailures(failures);
+  return absl::OkStatus();
 }
 
 absl::Status DiskTool::DoRename(std::string_view from, std::string_view to) {
@@ -759,22 +758,41 @@ absl::Status DiskTool::DoRename(std::string_view from, std::string_view to) {
 
 absl::Status DiskTool::DoAttrib(std::string_view name, gb::FileAttributes set,
                                 gb::FileAttributes clear, std::string* text) {
-  const std::vector<std::string> names = ListDiskFiles(name);
-  if (names.empty()) {
-    return Named(name, ToStatus(DiskStatus::kNotFound));
-  }
+  return ForEachDiskFile(
+      name, [&](const std::string& file_name, const std::string& path) {
+        return DoAttribFile(file_name, path, set, clear, text);
+      });
+}
+
+absl::Status DiskTool::DoAttribFile(const std::string& name,
+                                    const std::string& path,
+                                    gb::FileAttributes set,
+                                    gb::FileAttributes clear,
+                                    std::string* text) {
   const gb::FileAttributes mask = gb::Union(set, clear);
+  if (!mask.IsEmpty() && !file_system_->SetAttributes(path, set, mask)) {
+    return absl::UnknownError("its attributes can't be set");
+  }
+  absl::StrAppend(text, name, " ",
+                  FormatAttributes(file_system_->GetPathInfo(path).attributes),
+                  "\n");
+  return absl::OkStatus();
+}
+
+absl::Status DiskTool::ForEachDiskFile(
+    std::string_view pattern,
+    absl::FunctionRef<absl::Status(const std::string& name,
+                                   const std::string& path)>
+        action) {
+  const std::vector<std::string> names = ListDiskFiles(pattern);
+  if (names.empty()) {
+    return Named(pattern, ToStatus(DiskStatus::kNotFound));
+  }
+
+  // Each failure is named, and the rest are still acted on.
   std::vector<absl::Status> failures;
-  for (const std::string& file_name : names) {
-    const std::string path = GetDiskPath(file_name);
-    if (!mask.IsEmpty() && !file_system_->SetAttributes(path, set, mask)) {
-      failures.push_back(
-          Named(file_name, absl::UnknownError("its attributes can't be set")));
-      continue;
-    }
-    absl::StrAppend(
-        text, file_name, " ",
-        FormatAttributes(file_system_->GetPathInfo(path).attributes), "\n");
+  for (const std::string& name : names) {
+    failures.push_back(Named(name, action(name, GetDiskPath(name))));
   }
   return JoinFailures(failures);
 }
