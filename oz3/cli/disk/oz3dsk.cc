@@ -21,6 +21,7 @@
 #include "gb/cli/cli_path.h"
 #include "gb/cli/cli_validators.h"
 #include "gb/cli/cli_writer.h"
+#include "gb/file/path.h"
 #include "oz3/cli/disk/disk_tool.h"
 #include "oz3/disk/disk_label.h"
 #include "oz3/disk/disk_layout.h"
@@ -57,6 +58,16 @@ absl::Status ValidateLabel(const gb::ValidatedContext& context,
   return DiskTool::ParseLabel(value).status();
 }
 
+// A host file to put is a file, or a folder, which put leaves out of a list as
+// a shell expands a pattern to, or a pattern in a folder.
+absl::Status ValidateHostFile(const gb::ValidatedContext& context,
+                              const std::string_view& value) {
+  if (gb::IsPathPattern(value)) {
+    return gb::kCliFileOrPatternExists.validate(context, value);
+  }
+  return gb::kCliPathExists.validate(context, value);
+}
+
 absl::Status ValidateAttributes(const gb::ValidatedContext& context,
                                 const std::string_view& value) {
   return DiskTool::ParseAttributes(value).status();
@@ -70,6 +81,11 @@ const gb::CliValidator<int64_t> kClusterValidator = {
 };
 const gb::CliValidator<std::string_view> kLabelValidator = {
     .validate = ValidateLabel,
+};
+const gb::CliValidator<std::string_view> kHostFileValidator = {
+    .validate = ValidateHostFile,
+    .constraints = {&gb::kConstraintCliFileSystem,
+                    &gb::kConstraintCliFileProtocol},
 };
 const gb::CliValidator<std::string_view> kAttributesValidator = {
     .validate = ValidateAttributes,
@@ -137,27 +153,38 @@ const gb::CliFlag<bool> kText = {
         "Copies the file as text. Going in, each CRLF and CR becomes LF. "
         "Coming out, zero bytes are dropped.",
 };
-const gb::CliArg<std::string_view> kPutHostFile = {
+const gb::CliArg<std::string_view> kPutHostFiles = {
     .name = "host file",
-    .help = "The host file to copy onto the disk.",
-    .validators = {&gb::kCliFileExists},
-};
-const gb::CliArg<std::string_view> kPutName = {
-    .name = "name",
     .help =
-        "The file's name on the disk, such as HELLO.OZ3. Defaults to the "
-        "host file's name.",
-    .optional = true,
+        "The host files to copy onto the disk, each a file or a pattern of "
+        "files in a folder, where * matches any characters, such as "
+        "src/*.oz3.",
+    .repeated = true,
+    .validators = {&kHostFileValidator},
+};
+const gb::CliFlag<std::string_view> kPutName = {
+    .name = "name",
+    .short_name = 'n',
+    .help =
+        "The file's name on the disk, such as HELLO.OZ3, for a single host "
+        "file. Defaults to each host file's name.",
 };
 const gb::CliArg<std::string_view> kName = {
     .name = "name",
     .help = "The file's name on the disk, such as HELLO.OZ3.",
 };
+const gb::CliArg<std::string_view> kNameOrPattern = {
+    .name = "name",
+    .help =
+        "The file's name on the disk, such as HELLO.OZ3, or a pattern of "
+        "files, where * matches any characters, in any case, such as *.OZ3.",
+};
 const gb::CliArg<std::string_view> kGetHostFile = {
     .name = "host file",
     .help =
         "Where to copy the file, or a folder to copy it into under its name "
-        "on the disk. Defaults to the current directory.",
+        "on the disk, which a pattern needs. Defaults to the current "
+        "directory.",
     .optional = true,
     .validators = {&gb::kCliFileWritableOrFolder},
 };
@@ -280,7 +307,7 @@ bool RunPut(gb::ValidatedContext& context,
   std::unique_ptr<DiskTool> tool = CreateTool(context);
   return tool != nullptr &&
          Report(context, tool->Put(GetImage(command_line),
-                                   *command_line.Get(kPutHostFile),
+                                   command_line.GetAll(kPutHostFiles),
                                    command_line.Get(kPutName).value_or(""),
                                    command_line.Get(kText)));
 }
@@ -289,10 +316,10 @@ bool RunGet(gb::ValidatedContext& context,
             const gb::CliCommandLine& command_line) {
   std::unique_ptr<DiskTool> tool = CreateTool(context);
   return tool != nullptr &&
-         Report(context,
-                tool->Get(GetImage(command_line), *command_line.Get(kName),
-                          command_line.Get(kGetHostFile).value_or(""),
-                          command_line.Get(kText)));
+         Report(context, tool->Get(GetImage(command_line),
+                                   *command_line.Get(kNameOrPattern),
+                                   command_line.Get(kGetHostFile).value_or(""),
+                                   command_line.Get(kText)));
 }
 
 bool RunDel(gb::ValidatedContext& context,
@@ -317,7 +344,8 @@ bool RunAttrib(gb::ValidatedContext& context,
   std::unique_ptr<DiskTool> tool = CreateTool(context);
   return tool != nullptr &&
          Report(context,
-                tool->Attrib(GetImage(command_line), *command_line.Get(kName),
+                tool->Attrib(GetImage(command_line),
+                             *command_line.Get(kNameOrPattern),
                              *DiskTool::ParseAttributes(
                                  command_line.Get(kSet).value_or("")),
                              *DiskTool::ParseAttributes(
@@ -392,19 +420,21 @@ const gb::CliCommand kDir = {
 const gb::CliCommand kPut = {
     .name = "put",
     .help =
-        "Copies a host file onto the disk, replacing any file of that name. "
-        "The copy keeps read-only and hidden, where the host has them.",
-    .flags = {&kText},
-    .args = {&kPutHostFile, &kPutName},
+        "Copies host files, and every one each pattern matches, onto the "
+        "disk, replacing any file of that name. The copies keep read-only "
+        "and hidden, where the host has them.",
+    .flags = {&kText, &kPutName},
+    .args = {&kPutHostFiles},
     .run = RunPut,
 };
 const gb::CliCommand kGet = {
     .name = "get",
     .help =
-        "Copies a file from the disk to the host. The copy keeps read-only "
-        "and hidden, where the host has them.",
+        "Copies a file, or every one a pattern matches, hidden ones "
+        "included, from the disk to the host. The copy keeps read-only and "
+        "hidden, where the host has them.",
     .flags = {&kText},
-    .args = {&kName, &kGetHostFile},
+    .args = {&kNameOrPattern, &kGetHostFile},
     .run = RunGet,
 };
 const gb::CliCommand kDel = {
@@ -424,10 +454,11 @@ const gb::CliCommand kRen = {
 const gb::CliCommand kAttrib = {
     .name = "attrib",
     .help =
-        "Sets or clears a file's attributes, then shows them. With neither "
-        "flag, only shows them.",
+        "Sets or clears the attributes of a file, or every one a pattern "
+        "matches, hidden ones included, then shows them. With neither flag, "
+        "only shows them.",
     .flags = {&kSet, &kClear},
-    .args = {&kName},
+    .args = {&kNameOrPattern},
     .run = RunAttrib,
 };
 const gb::CliCommand kLabelCommand = {

@@ -10,6 +10,7 @@ set(oz3_cli_disk_SOURCE
 set(oz3_cli_disk_DEPS
   absl::algorithm_container
   absl::function_ref
+  absl::span
   absl::status
   absl::statusor
   absl::str_format

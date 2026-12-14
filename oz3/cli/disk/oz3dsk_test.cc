@@ -254,7 +254,7 @@ TEST_F(Oz3dskTest, PutAndGetCopyAFile) {
 TEST_F(Oz3dskTest, PutTakesAName) {
   NewFormatted();
   WriteHost("mem:/hello.txt", "hello!");
-  RunOk({"put", "mem:/hello.txt", "OTHER.TXT"});
+  RunOk({"put", "-n", "OTHER.TXT", "mem:/hello.txt"});
   EXPECT_THAT(RunOk({"dir"}), StartsWith("OTHER.TXT"));
 }
 
@@ -277,8 +277,9 @@ TEST_F(Oz3dskTest, PutRejectsAMissingHostFile) {
 TEST_F(Oz3dskTest, PutFailsForABadName) {
   NewFormatted();
   WriteHost("mem:/hello.txt", "hello!");
-  EXPECT_EQ(RunError(kExitFailure, {"put", "mem:/hello.txt", "bad name"}),
-            "bad name: bad name");
+  EXPECT_EQ(
+      RunError(kExitFailure, {"put", "--name", "bad name", "mem:/hello.txt"}),
+      "bad name: bad name");
 }
 
 TEST_F(Oz3dskTest, GetIntoAFolder) {
@@ -301,12 +302,82 @@ TEST_F(Oz3dskTest, GetFailsForAMissingFile) {
               HasSubstr("HELLO.TXT"));
 }
 
+TEST_F(Oz3dskTest, PutAndGetAPattern) {
+  NewFormatted();
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/src"));
+  WriteHost("mem:/src/a.txt", "a");
+  WriteHost("mem:/src/b.txt", "b");
+  WriteHost("mem:/src/c.oz3", "c");
+  EXPECT_THAT(RunOk({"put", "mem:/src/*.txt"}), IsEmpty());
+  EXPECT_EQ(RunOk({"dir"}),
+            "A.TXT                    1  --  2026-11-17 10:30\n"
+            "B.TXT                    1  --  2026-11-17 10:30\n");
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/out"));
+  EXPECT_THAT(RunOk({"get", "-t", "*", "mem:/out"}), IsEmpty());
+  EXPECT_EQ(ReadHost("mem:/out/A.TXT"), "a");
+  EXPECT_EQ(ReadHost("mem:/out/B.TXT"), "b");
+}
+
+TEST_F(Oz3dskTest, PutTakesManyHostFilesAsAShellExpandsThem) {
+  NewFormatted();
+  WriteHost("mem:/a.txt", "a");
+  WriteHost("mem:/b.oz3", "b");
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/src"));
+  WriteHost("mem:/src/c.txt", "c");
+  EXPECT_THAT(RunOk({"put", "mem:/a.txt", "mem:/b.oz3", "mem:/src/*.txt"}),
+              IsEmpty());
+  EXPECT_EQ(RunOk({"dir"}),
+            "A.TXT                    1  --  2026-11-17 10:30\n"
+            "B.OZ3                    1  --  2026-11-17 10:30\n"
+            "C.TXT                    1  --  2026-11-17 10:30\n");
+}
+
+TEST_F(Oz3dskTest, PutLeavesFoldersOutOfManyHostFiles) {
+  NewFormatted();
+  WriteHost("mem:/a.txt", "a");
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/src"));
+  EXPECT_THAT(RunOk({"put", "mem:/a.txt", "mem:/src"}), IsEmpty());
+  EXPECT_THAT(RunOk({"dir"}), StartsWith("A.TXT"));
+  EXPECT_EQ(RunError(kExitFailure, {"put", "mem:/src"}),
+            "mem:/src: not a file");
+}
+
+TEST_F(Oz3dskTest, PutFailsForANameGivenToManyHostFiles) {
+  NewFormatted();
+  WriteHost("mem:/a.txt", "a");
+  WriteHost("mem:/b.txt", "b");
+  EXPECT_EQ(RunError(kExitFailure,
+                     {"put", "-n", "C.TXT", "mem:/a.txt", "mem:/b.txt"}),
+            "Name C.TXT can only be given to one host file");
+  EXPECT_EQ(RunOk({"dir"}), "no files\n");
+}
+
+TEST_F(Oz3dskTest, PutRejectsAPatternInAMissingFolder) {
+  NewFormatted();
+  RunError(kExitInvalidCommandLine, {"put", "mem:/none/*.txt"});
+}
+
+TEST_F(Oz3dskTest, PutFailsForAPatternMatchingNothing) {
+  NewFormatted();
+  EXPECT_EQ(RunError(kExitFailure, {"put", "mem:/*.txt"}),
+            "mem:/*.txt: not found");
+}
+
+TEST_F(Oz3dskTest, GetFailsForAPatternWithoutAFolder) {
+  NewFormatted();
+  WriteHost("mem:/a.txt", "a");
+  RunOk({"put", "mem:/a.txt"});
+  EXPECT_EQ(RunError(kExitFailure, {"get", "*.TXT", "mem:/copy.txt"}),
+            "mem:/copy.txt: not a folder, so it can't hold the files *.TXT "
+            "matches");
+}
+
 TEST_F(Oz3dskTest, DelDeletesWhatMatches) {
   NewFormatted();
   WriteHost("mem:/a.txt", "a");
   RunOk({"put", "mem:/a.txt"});
-  RunOk({"put", "mem:/a.txt", "B.TXT"});
-  RunOk({"put", "mem:/a.txt", "C.OZ3"});
+  RunOk({"put", "-n", "B.TXT", "mem:/a.txt"});
+  RunOk({"put", "-n", "C.OZ3", "mem:/a.txt"});
   EXPECT_THAT(RunOk({"del", "*.TXT"}), IsEmpty());
   EXPECT_THAT(RunOk({"dir"}), StartsWith("C.OZ3"));
 }
@@ -340,6 +411,14 @@ TEST_F(Oz3dskTest, AttribSetsClearsAndShows) {
   EXPECT_EQ(RunOk({"dir"}), "no files\n");
   EXPECT_THAT(RunOk({"dir", "--all"}), StartsWith("A.TXT"));
   EXPECT_EQ(RunOk({"attrib", "-c", "H", "A.TXT"}), "A.TXT r-\n");
+}
+
+TEST_F(Oz3dskTest, AttribTakesAPattern) {
+  NewFormatted();
+  WriteHost("mem:/a.txt", "a");
+  RunOk({"put", "mem:/a.txt"});
+  RunOk({"put", "-n", "B.TXT", "mem:/a.txt"});
+  EXPECT_EQ(RunOk({"attrib", "-s", "r", "*.txt"}), "A.TXT r-\nB.TXT r-\n");
 }
 
 TEST_F(Oz3dskTest, AttribRejectsBadLetters) {
