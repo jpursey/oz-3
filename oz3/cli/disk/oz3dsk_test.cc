@@ -301,6 +301,42 @@ TEST_F(Oz3dskTest, GetFailsForAMissingFile) {
               HasSubstr("HELLO.TXT"));
 }
 
+TEST_F(Oz3dskTest, PutAndGetAPattern) {
+  NewFormatted();
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/src"));
+  WriteHost("mem:/src/a.txt", "a");
+  WriteHost("mem:/src/b.txt", "b");
+  WriteHost("mem:/src/c.oz3", "c");
+  EXPECT_THAT(RunOk({"put", "mem:/src/*.txt"}), IsEmpty());
+  EXPECT_EQ(RunOk({"dir"}),
+            "A.TXT                    1  --  2026-11-17 10:30\n"
+            "B.TXT                    1  --  2026-11-17 10:30\n");
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/out"));
+  EXPECT_THAT(RunOk({"get", "-t", "*", "mem:/out"}), IsEmpty());
+  EXPECT_EQ(ReadHost("mem:/out/A.TXT"), "a");
+  EXPECT_EQ(ReadHost("mem:/out/B.TXT"), "b");
+}
+
+TEST_F(Oz3dskTest, PutRejectsAPatternInAMissingFolder) {
+  NewFormatted();
+  RunError(kExitInvalidCommandLine, {"put", "mem:/none/*.txt"});
+}
+
+TEST_F(Oz3dskTest, PutFailsForAPatternMatchingNothing) {
+  NewFormatted();
+  EXPECT_EQ(RunError(kExitFailure, {"put", "mem:/*.txt"}),
+            "mem:/*.txt: not found");
+}
+
+TEST_F(Oz3dskTest, GetFailsForAPatternWithoutAFolder) {
+  NewFormatted();
+  WriteHost("mem:/a.txt", "a");
+  RunOk({"put", "mem:/a.txt"});
+  EXPECT_EQ(RunError(kExitFailure, {"get", "*.TXT", "mem:/copy.txt"}),
+            "mem:/copy.txt: not a folder, so it can't hold the files *.TXT "
+            "matches");
+}
+
 TEST_F(Oz3dskTest, DelDeletesWhatMatches) {
   NewFormatted();
   WriteHost("mem:/a.txt", "a");
@@ -340,6 +376,14 @@ TEST_F(Oz3dskTest, AttribSetsClearsAndShows) {
   EXPECT_EQ(RunOk({"dir"}), "no files\n");
   EXPECT_THAT(RunOk({"dir", "--all"}), StartsWith("A.TXT"));
   EXPECT_EQ(RunOk({"attrib", "-c", "H", "A.TXT"}), "A.TXT r-\n");
+}
+
+TEST_F(Oz3dskTest, AttribTakesAPattern) {
+  NewFormatted();
+  WriteHost("mem:/a.txt", "a");
+  RunOk({"put", "mem:/a.txt"});
+  RunOk({"put", "mem:/a.txt", "B.TXT"});
+  EXPECT_EQ(RunOk({"attrib", "-s", "r", "*.txt"}), "A.TXT r-\nB.TXT r-\n");
 }
 
 TEST_F(Oz3dskTest, AttribRejectsBadLetters) {

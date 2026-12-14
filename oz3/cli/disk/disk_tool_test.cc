@@ -47,6 +47,7 @@ namespace {
 using ::testing::Each;
 using ::testing::ElementsAreArray;
 using ::testing::HasSubstr;
+using ::testing::IsEmpty;
 
 constexpr char kImagePath[] = "mem:/work.ozd";
 constexpr char kBootPath[] = "mem:/boot.oz3";
@@ -1012,7 +1013,7 @@ TEST_F(DiskToolTest, GetFailsWithNoFile) {
   PutFile("A.TXT", "a");
   ASSERT_TRUE(file_system_.CreateFolder("mem:/out"));
   for (std::string_view name :
-       {"NOPE", "*.TXT", "bad name", "./A.TXT", "/A.TXT", "X/../A.TXT"}) {
+       {"NOPE", "", "bad name", "./A.TXT", "/A.TXT", "X/../A.TXT"}) {
     for (std::string_view host_path : {"mem:/out.bin", "", "mem:/out"}) {
       absl::Status status = tool_->Get(kImagePath, name, host_path, false);
       EXPECT_EQ(status.code(), absl::StatusCode::kNotFound) << name;
@@ -1021,6 +1022,7 @@ TEST_F(DiskToolTest, GetFailsWithNoFile) {
     }
   }
   EXPECT_FALSE(file_system_.IsValidPath("mem:/out.bin"));
+  EXPECT_THAT(file_system_.ListFiles("mem:/out"), IsEmpty());
 }
 
 TEST_F(DiskToolTest, GetWithoutAHostPathUsesTheDisksName) {
@@ -1103,6 +1105,178 @@ TEST_F(DiskToolTest, GetIntoAHostFolderFailsOntoAFolderOfTheName) {
   ASSERT_TRUE(file_system_.CreateFolder("mem:/out/HELLO.TXT"));
   EXPECT_EQ(tool_->Get(kImagePath, "HELLO.TXT", "mem:/out", false).message(),
             "mem:/out/HELLO.TXT: can't be written");
+}
+
+//==============================================================================
+// Put and Get with patterns
+//==============================================================================
+
+TEST_F(DiskToolTest, PutAPatternCopiesEveryMatchUnderItsOwnName) {
+  NewFormatted();
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/src"));
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/src/sub.txt"));
+  WriteHost("mem:/src/b.txt", "b\r\n");
+  WriteHost("mem:/src/a.txt", "a");
+  WriteHost("mem:/src/c.oz3", "c");
+  ASSERT_TRUE(
+      file_system_.SetAttributes("mem:/src/b.txt", gb::FileAttribute::kHidden));
+  absl::Status status = tool_->Put(kImagePath, "mem:/src/*.txt", "", true);
+  ASSERT_TRUE(status.ok()) << status;
+  EXPECT_EQ(AllNames(), "A.TXT B.TXT");
+  EXPECT_EQ(GetFile("B.TXT"), "b\n");
+  EXPECT_EQ(Text(tool_->Attrib(kImagePath, "*", {}, {})),
+            "A.TXT --\nB.TXT -h\n");
+
+  // As Windows writes paths. Host names are matched as the host's file
+  // system matches them, which for these is in their case.
+  status = tool_->Put(kImagePath, "mem:\\src\\*.OZ3", "", false);
+  EXPECT_EQ(status.code(), absl::StatusCode::kNotFound);
+  status = tool_->Put(kImagePath, "mem:\\src\\*.oz3", "", false);
+  ASSERT_TRUE(status.ok()) << status;
+  EXPECT_EQ(AllNames(), "A.TXT B.TXT C.OZ3");
+  EXPECT_TRUE(CheckImage() == DiskCheckReport());
+}
+
+TEST_F(DiskToolTest, PutAPatternInTheCurrentFolder) {
+  NewFormatted();
+  ASSERT_TRUE(
+      file_system_.Register(std::make_unique<CurrentFolderProtocol>(), "cur"));
+  ASSERT_TRUE(file_system_.SetDefaultProtocol("cur"));
+  ASSERT_TRUE(file_system_.CreateFolder("cur:/here"));
+  ASSERT_TRUE(file_system_.WriteFile("cur:/here/a.txt", "a"));
+  ASSERT_TRUE(file_system_.WriteFile("cur:/b.txt", "b"));
+  absl::Status status = tool_->Put(kImagePath, "*.txt", "", false);
+  ASSERT_TRUE(status.ok()) << status;
+  EXPECT_EQ(AllNames(), "A.TXT");
+}
+
+TEST_F(DiskToolTest, PutAPatternCantBeGivenAName) {
+  NewFormatted();
+  WriteHost("mem:/a.txt", "a");
+  absl::Status status = tool_->Put(kImagePath, "mem:/*.txt", "A.TXT", false);
+  EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
+  EXPECT_EQ(status.message(), "mem:/*.txt: a pattern can't be given a name");
+  EXPECT_EQ(AllNames(), "");
+}
+
+TEST_F(DiskToolTest, PutAPatternMatchingNothingFails) {
+  NewFormatted();
+  WriteHost("mem:/a.txt", "a");
+  for (std::string_view pattern : {"mem:/*.oz3", "mem:/none/*.txt"}) {
+    absl::Status status = tool_->Put(kImagePath, pattern, "", false);
+    EXPECT_EQ(status.code(), absl::StatusCode::kNotFound) << pattern;
+    EXPECT_EQ(status.message(), absl::StrCat(pattern, ": not found"));
+  }
+  EXPECT_EQ(AllNames(), "");
+}
+
+TEST_F(DiskToolTest, PutAPatternNamesEachFailureAndCopiesTheRest) {
+  NewFormatted();
+  PutFile("A.TXT", "old");
+  PutFile("C.TXT", "old");
+  SetDiskAttributes("A.TXT", gb::FileAttribute::kReadOnly);
+  SetDiskAttributes("C.TXT", gb::FileAttribute::kReadOnly);
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/src"));
+  for (std::string_view name :
+       {"a.txt", "a_very_long_name.txt", "b.txt", "c.txt", "d.txt"}) {
+    WriteHost(absl::StrCat("mem:/src/", name), "new");
+  }
+  absl::Status status = tool_->Put(kImagePath, "mem:/src/*.txt", "", false);
+  EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
+  EXPECT_EQ(status.message(),
+            "mem:/src/a_very_long_name.txt: \"a_very_long_name.txt\" isn't a "
+            "valid disk name, so it needs one given; mem:/work.ozd: A.TXT: "
+            "can't be written; C.TXT: can't be written");
+  EXPECT_EQ(AllNames(), "A.TXT C.TXT B.TXT D.TXT");
+  EXPECT_EQ(GetFile("A.TXT"), std::string("old\0", 4));
+  EXPECT_EQ(GetFile("B.TXT"), std::string("new\0", 4));
+  EXPECT_EQ(GetFile("D.TXT"), std::string("new\0", 4));
+}
+
+TEST_F(DiskToolTest, PutAPatternOnAWriteProtectedDisk) {
+  NewFormatted();
+  SetProtected(true);
+  WriteHost("mem:/a.txt", "a");
+  WriteHost("mem:/b.txt", "b");
+  EXPECT_EQ(tool_->Put(kImagePath, "mem:/*.txt", "", false).message(),
+            "mem:/work.ozd: A.TXT: can't be written; B.TXT: can't be written");
+  SetProtected(false);
+  EXPECT_EQ(AllNames(), "");
+}
+
+TEST_F(DiskToolTest, GetAPatternCopiesEveryMatchHiddenOnesIncluded) {
+  NewFormatted();
+  PutFile("A.TXT", "a");
+  PutFile("B.TXT", "b");
+  PutFile("C.OZ3", "c");
+  SetDiskAttributes("B.TXT", gb::FileAttribute::kHidden);
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/out"));
+  absl::Status status = tool_->Get(kImagePath, "*.txt", "mem:/out", true);
+  ASSERT_TRUE(status.ok()) << status;
+  EXPECT_THAT(file_system_.ListFiles("mem:/out"),
+              ElementsAreArray({"mem:/out/A.TXT", "mem:/out/B.TXT"}));
+  EXPECT_EQ(ReadHost("mem:/out/A.TXT"), "a");
+  EXPECT_EQ(file_system_.GetPathInfo("mem:/out/B.TXT").attributes,
+            gb::FileAttributes(gb::FileAttribute::kHidden));
+}
+
+TEST_F(DiskToolTest, GetAPatternWithoutAHostPathUsesTheCurrentFolder) {
+  NewFormatted();
+  PutFile("A.TXT", "a");
+  PutFile("B.TXT", "b");
+  ASSERT_TRUE(
+      file_system_.Register(std::make_unique<CurrentFolderProtocol>(), "cur"));
+  ASSERT_TRUE(file_system_.SetDefaultProtocol("cur"));
+  ASSERT_TRUE(file_system_.CreateFolder("cur:/here"));
+  absl::Status status = tool_->Get(kImagePath, "*", "", false);
+  ASSERT_TRUE(status.ok()) << status;
+  EXPECT_EQ(ReadHost("cur:/here/A.TXT"), std::string("a\0", 2));
+  EXPECT_EQ(ReadHost("cur:/here/B.TXT"), std::string("b\0", 2));
+}
+
+TEST_F(DiskToolTest, GetAPatternNeedsAFolder) {
+  NewFormatted();
+  PutFile("A.TXT", "a");
+  WriteHost("mem:/file.txt", "old");
+  for (std::string_view host_path : {"mem:/file.txt", "mem:/new.txt"}) {
+    absl::Status status = tool_->Get(kImagePath, "*.TXT", host_path, false);
+    EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
+    EXPECT_EQ(status.message(),
+              absl::StrCat(host_path,
+                           ": not a folder, so it can't hold the files *.TXT "
+                           "matches"));
+  }
+  EXPECT_EQ(ReadHost("mem:/file.txt"), "old");
+  EXPECT_FALSE(file_system_.IsValidPath("mem:/new.txt"));
+}
+
+TEST_F(DiskToolTest, GetAPatternMatchingNothingFails) {
+  NewFormatted();
+  PutFile("A.TXT", "a");
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/out"));
+  absl::Status status = tool_->Get(kImagePath, "*.OZ3", "mem:/out", false);
+  EXPECT_EQ(status.code(), absl::StatusCode::kNotFound);
+  EXPECT_EQ(status.message(), "mem:/work.ozd: *.OZ3: not found");
+}
+
+TEST_F(DiskToolTest, GetAPatternNamesEachFailureAndCopiesTheRest) {
+  NewFormatted();
+  PutFile("A.TXT", "a");
+  PutFile("B.TXT", "b");
+  PutFile("C.TXT", "c");
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/out"));
+  for (std::string_view name : {"A.TXT", "C.TXT"}) {
+    const std::string path = absl::StrCat("mem:/out/", name);
+    WriteHost(path, "old");
+    ASSERT_TRUE(file_system_.SetAttributes(path, gb::FileAttribute::kReadOnly));
+  }
+  absl::Status status = tool_->Get(kImagePath, "*.TXT", "mem:/out", true);
+  EXPECT_EQ(status.code(), absl::StatusCode::kUnknown);
+  EXPECT_EQ(status.message(),
+            "mem:/out/A.TXT: can't be written; mem:/out/C.TXT: can't be "
+            "written");
+  EXPECT_EQ(ReadHost("mem:/out/A.TXT"), "old");
+  EXPECT_EQ(ReadHost("mem:/out/B.TXT"), "b");
 }
 
 //==============================================================================
@@ -1259,7 +1433,7 @@ TEST_F(DiskToolTest, AttribCantSetAndClearOneAttribute) {
 TEST_F(DiskToolTest, AttribOfNoFileFails) {
   NewFormatted();
   PutFile("A.TXT", "a");
-  for (std::string_view name : {"B.TXT", "*.TXT", "bad name"}) {
+  for (std::string_view name : {"B.TXT", "*.OZ3", "", "bad name"}) {
     absl::StatusOr<std::string> text = tool_->Attrib(kImagePath, name, {}, {});
     ASSERT_FALSE(text.ok()) << name;
     EXPECT_EQ(text.status().code(), absl::StatusCode::kNotFound);
@@ -1279,6 +1453,33 @@ TEST_F(DiskToolTest, AttribShowsButCantChangeOnAWriteProtectedDisk) {
   EXPECT_EQ(text.status().code(), absl::StatusCode::kUnknown);
   EXPECT_EQ(text.status().message(),
             "mem:/work.ozd: A.TXT: its attributes can't be set");
+}
+
+TEST_F(DiskToolTest, AttribOfAPatternChangesAndShowsEveryMatch) {
+  NewFormatted();
+  PutFile("A.TXT", "a");
+  PutFile("B.TXT", "b");
+  PutFile("C.OZ3", "c");
+  SetDiskAttributes("B.TXT", gb::FileAttribute::kHidden);
+  EXPECT_EQ(Text(tool_->Attrib(kImagePath, "*.txt",
+                               gb::FileAttribute::kReadOnly, {})),
+            "A.TXT r-\nB.TXT rh\n");
+  EXPECT_EQ(Text(tool_->Attrib(kImagePath, "*", {}, {})),
+            "A.TXT r-\nB.TXT rh\nC.OZ3 --\n");
+}
+
+TEST_F(DiskToolTest, AttribOfAPatternOnAWriteProtectedDisk) {
+  NewFormatted();
+  PutFile("A.TXT", "a");
+  PutFile("B.TXT", "b");
+  SetProtected(true);
+  absl::StatusOr<std::string> text =
+      tool_->Attrib(kImagePath, "*", gb::FileAttribute::kHidden, {});
+  ASSERT_FALSE(text.ok());
+  EXPECT_EQ(text.status().code(), absl::StatusCode::kUnknown);
+  EXPECT_EQ(text.status().message(),
+            "mem:/work.ozd: A.TXT: its attributes can't be set; B.TXT: its "
+            "attributes can't be set");
 }
 
 //==============================================================================
