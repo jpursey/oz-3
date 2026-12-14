@@ -1037,6 +1037,16 @@ TEST_F(DiskToolTest, GetWithoutAHostPathUsesTheDisksName) {
   EXPECT_EQ(ReadHost("cur:/here/HELLO.TXT"), "hi");
 }
 
+TEST_F(DiskToolTest, GetAndAttribFindANameAsTheDiskWritesIt) {
+  NewFormatted();
+  PutFile("README", "hi");
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/out"));
+  absl::Status status = tool_->Get(kImagePath, "readme.", "mem:/out", false);
+  ASSERT_TRUE(status.ok()) << status;
+  EXPECT_EQ(ReadHost("mem:/out/README"), "hi");
+  EXPECT_EQ(Text(tool_->Attrib(kImagePath, "README.", {}, {})), "README --\n");
+}
+
 TEST_F(DiskToolTest, GetReplacesAHostFile) {
   NewFormatted();
   PutFile("HELLO.TXT", "new");
@@ -1191,6 +1201,35 @@ TEST_F(DiskToolTest, PutAPatternNamesEachFailureAndCopiesTheRest) {
   EXPECT_EQ(GetFile("A.TXT"), std::string("old\0", 4));
   EXPECT_EQ(GetFile("B.TXT"), std::string("new\0", 4));
   EXPECT_EQ(GetFile("D.TXT"), std::string("new\0", 4));
+}
+
+TEST_F(DiskToolTest, PutAPatternLeavesOutDotFilesUnlessItStartsWithADot) {
+  NewFormatted();
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/src"));
+  WriteHost("mem:/src/a", "a");
+  WriteHost("mem:/src/.b", "b");
+  absl::Status status = tool_->Put(kImagePath, "mem:/src/*", "", false);
+  ASSERT_TRUE(status.ok()) << status;
+  EXPECT_EQ(AllNames(), "A");
+
+  // .b isn't a disk name, so it is matched, and fails.
+  status = tool_->Put(kImagePath, "mem:/src/.*", "", false);
+  EXPECT_EQ(status.message(),
+            "mem:/src/.b: \".b\" isn't a valid disk name, so it needs one "
+            "given");
+}
+
+TEST_F(DiskToolTest, PutAPatternCopiesOneOfTheHostFilesWithADiskName) {
+  NewFormatted();
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/src"));
+  WriteHost("mem:/src/A.TXT", "upper");
+  WriteHost("mem:/src/a.txt", "lower");
+  absl::Status status = tool_->Put(kImagePath, "mem:/src/*", "", false);
+  EXPECT_EQ(status.code(), absl::StatusCode::kAlreadyExists);
+  EXPECT_EQ(status.message(),
+            "mem:/src/a.txt: another host file is copied as A.TXT");
+  EXPECT_EQ(AllNames(), "A.TXT");
+  EXPECT_EQ(GetFile("A.TXT"), std::string("upper\0", 6));
 }
 
 TEST_F(DiskToolTest, PutAPatternOnAWriteProtectedDisk) {

@@ -458,9 +458,19 @@ absl::Status DiskTool::Put(std::string_view image_path,
     if (absl::Status status = ReadHostFile(path, name, text, &copy);
         !status.ok()) {
       failures.push_back(std::move(status));
-    } else {
-      copies.push_back(std::move(copy));
+      continue;
     }
+
+    // Host names that differ only in case have one disk name, so the first
+    // is copied, rather than each replacing the last.
+    if (absl::c_any_of(copies, [&](const FileCopy& other) {
+          return other.name == copy.name;
+        })) {
+      failures.push_back(absl::AlreadyExistsError(
+          absl::StrCat(path, ": another host file is copied as ", copy.name)));
+      continue;
+    }
+    copies.push_back(std::move(copy));
   }
   if (!copies.empty()) {
     const gb::FileAttributes mask = GetCopiedAttributes(host_path);
@@ -629,6 +639,14 @@ std::vector<std::string> DiskTool::ListHostFiles(
   std::vector<std::string> paths = file_system_->ListFiles(
       host_pattern.folder.empty() ? "." : host_pattern.folder,
       host_pattern.pattern);
+
+  // As a shell's patterns do, only a pattern starting with a dot matches a
+  // name starting with one, so * leaves out files such as .gitignore.
+  if (!host_pattern.pattern.starts_with('.')) {
+    std::erase_if(paths, [](const std::string& path) {
+      return gb::RemoveFolder(path).starts_with('.');
+    });
+  }
   absl::c_sort(paths);
   return paths;
 }
@@ -802,6 +820,17 @@ std::vector<std::string> DiskTool::ListDiskFiles(
   std::vector<std::string> names;
   if (pattern.empty()) {
     return names;
+  }
+
+  // A name is matched as the disk writes it, so README. finds README.
+  std::string disk_name;
+  if (!IsPattern(pattern)) {
+    const std::optional<DiskFilename> filename = DiskFilename::Parse(pattern);
+    if (!filename.has_value()) {
+      return names;
+    }
+    disk_name = filename->ToString();
+    pattern = disk_name;
   }
   for (const std::string& path :
        file_system_->ListFiles(GetDiskPath(""), pattern)) {

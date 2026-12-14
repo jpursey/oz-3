@@ -170,8 +170,11 @@ class DiskTool final {
   // If the file name in `host_path` is a pattern, such as src/*.oz3, it copies
   // every host file in that folder the pattern matches, as
   // gb::FileSystem::ListFiles matches one, in the order of their paths, each
-  // under its own name, and `name` must be empty. One whose name isn't a disk
-  // name is a failure, and the rest are still copied.
+  // under its own name, and `name` must be empty. Unless the pattern starts
+  // with a dot, it leaves out names that do, as a shell's patterns do. One
+  // whose name isn't a disk name, or that has the disk name of a host file
+  // before it (as A.TXT and a.txt do), is a failure, and the rest are still
+  // copied.
   //
   // As `text`, each CRLF and lone CR becomes LF (see DiskTextFromHost). The
   // copy keeps the attributes both the host and the disk support, and fails if
@@ -210,7 +213,8 @@ class DiskTool final {
   // `name`, then returns a line with its name and attributes, as Dir shows
   // them. With neither, it only shows them. Fails if an attribute is in both.
   // If `name` is a pattern, it does this for every file it matches, as Dir
-  // matches it, hidden ones included, with a line for each.
+  // matches it, hidden ones included, with a line for each. If any fails, it
+  // returns only the failure, though it has changed the rest.
   absl::StatusOr<std::string> Attrib(std::string_view image_path,
                                      std::string_view name,
                                      gb::FileAttributes set,
@@ -319,7 +323,8 @@ class DiskTool final {
 
   // Returns the names, as the disk has them, of the files on the mounted disk
   // that `pattern` matches, as Dir matches it, in directory order. A name
-  // without a * matches only that file, and an empty one matches none.
+  // without a * matches only that file, as the disk writes its name, and an
+  // empty one, or one that isn't a disk name, matches none.
   std::vector<std::string> ListDiskFiles(std::string_view pattern) const;
 
   // Returns the path of the file `name` in the protocol.
