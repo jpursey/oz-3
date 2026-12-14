@@ -188,7 +188,7 @@ class DiskToolTest : public ::testing::Test {
   // Puts the host file at `path`, holding `bytes`, onto the disk as `name`.
   void PutFile(std::string_view name, std::string_view bytes) {
     WriteHost("mem:/put.bin", bytes);
-    ASSERT_TRUE(tool_->Put(kImagePath, "mem:/put.bin", name, false).ok());
+    ASSERT_TRUE(tool_->Put(kImagePath, {"mem:/put.bin"}, name, false).ok());
   }
 
   // Returns the bytes of the file `name` on the disk, or nullopt if it can't
@@ -814,7 +814,7 @@ TEST_F(DiskToolTest, FileCommandsNeedAFileSystem) {
   const std::string unformatted = "mem:/work.ozd: unformatted";
   EXPECT_EQ(tool_->Dir(kImagePath, kName, true).status().message(),
             unformatted);
-  EXPECT_EQ(tool_->Put(kImagePath, "mem:/hello.txt", kName, false).message(),
+  EXPECT_EQ(tool_->Put(kImagePath, {"mem:/hello.txt"}, kName, false).message(),
             unformatted);
   EXPECT_EQ(tool_->Get(kImagePath, kName, "mem:/out.txt", false).message(),
             unformatted);
@@ -828,7 +828,7 @@ TEST_F(DiskToolTest, FileCommandsNeedAFileSystem) {
   SetFatWord(1, 1);
   const std::string corrupt = "mem:/work.ozd: corrupt";
   EXPECT_EQ(tool_->Dir(kImagePath, kName, true).status().message(), corrupt);
-  EXPECT_EQ(tool_->Put(kImagePath, "mem:/hello.txt", kName, false).message(),
+  EXPECT_EQ(tool_->Put(kImagePath, {"mem:/hello.txt"}, kName, false).message(),
             corrupt);
   EXPECT_EQ(tool_->Get(kImagePath, kName, "mem:/out.txt", false).message(),
             corrupt);
@@ -842,7 +842,7 @@ TEST_F(DiskToolTest, FileCommandsOnACorruptFileFail) {
   NewFormatted();
   AddCorruptFile("BAD");
   WriteHost("mem:/in.txt", "hi");
-  absl::Status status = tool_->Put(kImagePath, "mem:/in.txt", "BAD", false);
+  absl::Status status = tool_->Put(kImagePath, {"mem:/in.txt"}, "BAD", false);
   EXPECT_EQ(status.code(), absl::StatusCode::kUnknown);
   EXPECT_EQ(status.message(), "mem:/work.ozd: BAD: can't be written");
   EXPECT_EQ(tool_->Get(kImagePath, "BAD", "mem:/out.txt", false).message(),
@@ -860,7 +860,8 @@ TEST_F(DiskToolTest, PutAndGetBinary) {
   NewFormatted();
   const std::string bytes("\x34\x12\0\xFF\x7F", 5);
   WriteHost("mem:/data.bin", bytes);
-  ASSERT_TRUE(tool_->Put(kImagePath, "mem:/data.bin", "DATA.BIN", false).ok());
+  ASSERT_TRUE(
+      tool_->Put(kImagePath, {"mem:/data.bin"}, "DATA.BIN", false).ok());
   EXPECT_EQ(Text(tool_->Dir(kImagePath, "DATA.BIN", false)),
             "DATA.BIN                 3  --  2026-11-17 10:30\n");
 
@@ -873,7 +874,7 @@ TEST_F(DiskToolTest, PutAndGetBinary) {
 TEST_F(DiskToolTest, PutAndGetText) {
   NewFormatted();
   WriteHost("mem:/in.txt", "one\r\ntwo\rsix!\n");
-  ASSERT_TRUE(tool_->Put(kImagePath, "mem:/in.txt", "TEXT.TXT", true).ok());
+  ASSERT_TRUE(tool_->Put(kImagePath, {"mem:/in.txt"}, "TEXT.TXT", true).ok());
 
   // Binary shows the words: LF line endings, and the zero padding.
   EXPECT_EQ(GetFile("TEXT.TXT"), std::string("one\ntwo\nsix!\n\0", 14));
@@ -892,12 +893,12 @@ TEST_F(DiskToolTest, PutWithoutANameUsesTheHostFilesName) {
   NewFormatted();
   ASSERT_TRUE(file_system_.CreateFolder("mem:/src"));
   WriteHost("mem:/src/hello.txt", "hi");
-  ASSERT_TRUE(tool_->Put(kImagePath, "mem:/src/hello.txt", "", false).ok());
+  ASSERT_TRUE(tool_->Put(kImagePath, {"mem:/src/hello.txt"}, "", false).ok());
   EXPECT_EQ(GetFile("HELLO.TXT"), "hi");
 
   // As Windows writes paths.
   WriteHost("mem:/src/other.txt", "ho");
-  ASSERT_TRUE(tool_->Put(kImagePath, "mem:\\src\\other.txt", "", false).ok());
+  ASSERT_TRUE(tool_->Put(kImagePath, {"mem:\\src\\other.txt"}, "", false).ok());
   EXPECT_EQ(GetFile("OTHER.TXT"), "ho");
 }
 
@@ -907,7 +908,7 @@ TEST_F(DiskToolTest, PutFailsForAHostNameThatIsntADiskName) {
        {"a_very_long_name.txt", "hello.text1", "a.b.c", "bad name"}) {
     const std::string path = absl::StrCat("mem:/", name);
     WriteHost(path, "hi");
-    absl::Status status = tool_->Put(kImagePath, path, "", false);
+    absl::Status status = tool_->Put(kImagePath, {path}, "", false);
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument) << name;
     EXPECT_EQ(
         status.message(),
@@ -922,7 +923,7 @@ TEST_F(DiskToolTest, PutFailsForANameThatIsntADiskName) {
   WriteHost("mem:/in.txt", "hi");
   for (std::string_view name :
        {"a_very_long_name.txt", "hello.text1", "bad name", "*.TXT"}) {
-    absl::Status status = tool_->Put(kImagePath, "mem:/in.txt", name, false);
+    absl::Status status = tool_->Put(kImagePath, {"mem:/in.txt"}, name, false);
     EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument) << name;
     EXPECT_EQ(status.message(), absl::StrCat(name, ": bad name"));
   }
@@ -931,16 +932,16 @@ TEST_F(DiskToolTest, PutFailsForANameThatIsntADiskName) {
 
 TEST_F(DiskToolTest, PutFailsWithNoHostFile) {
   NewFormatted();
-  absl::Status status = tool_->Put(kImagePath, "mem:/missing.txt", "", false);
+  absl::Status status = tool_->Put(kImagePath, {"mem:/missing.txt"}, "", false);
   EXPECT_EQ(status.code(), absl::StatusCode::kNotFound);
   EXPECT_EQ(status.message(), "mem:/missing.txt: not found");
 
   // Before the name it would be put as, which this one couldn't be.
-  status = tool_->Put(kImagePath, "mem:/a_missing_long_name.txt", "", false);
+  status = tool_->Put(kImagePath, {"mem:/a_missing_long_name.txt"}, "", false);
   EXPECT_EQ(status.code(), absl::StatusCode::kNotFound);
 
   ASSERT_TRUE(file_system_.CreateFolder("mem:/folder"));
-  status = tool_->Put(kImagePath, "mem:/folder", "FOLDER", false);
+  status = tool_->Put(kImagePath, {"mem:/folder"}, "FOLDER", false);
   EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
   EXPECT_EQ(status.message(), "mem:/folder: not a file");
   EXPECT_EQ(AllNames(), "");
@@ -961,7 +962,7 @@ TEST_F(DiskToolTest, PutKeepsAReadOnlyFile) {
   SetDiskAttributes("HELLO.TXT", gb::FileAttribute::kReadOnly);
   WriteHost("mem:/new.txt", "new");
   absl::Status status =
-      tool_->Put(kImagePath, "mem:/new.txt", "HELLO.TXT", false);
+      tool_->Put(kImagePath, {"mem:/new.txt"}, "HELLO.TXT", false);
   EXPECT_EQ(status.code(), absl::StatusCode::kUnknown);
   EXPECT_EQ(status.message(), "mem:/work.ozd: HELLO.TXT: can't be written");
   EXPECT_EQ(GetFile("HELLO.TXT"), std::string("old\0", 4));
@@ -971,8 +972,9 @@ TEST_F(DiskToolTest, PutFailsOnAWriteProtectedDisk) {
   NewFormatted();
   SetProtected(true);
   WriteHost("mem:/new.txt", "new");
-  EXPECT_EQ(tool_->Put(kImagePath, "mem:/new.txt", "NEW.TXT", false).message(),
-            "mem:/work.ozd: NEW.TXT: can't be written");
+  EXPECT_EQ(
+      tool_->Put(kImagePath, {"mem:/new.txt"}, "NEW.TXT", false).message(),
+      "mem:/work.ozd: NEW.TXT: can't be written");
   SetProtected(false);
   EXPECT_EQ(AllNames(), "");
 }
@@ -982,7 +984,7 @@ TEST_F(DiskToolTest, PutFailsOnAFullDiskLeavingPartOfTheFile) {
   ASSERT_TRUE(tool_->New(kSmallPath, 16).ok());
   ASSERT_TRUE(tool_->Format(kSmallPath, DiskLabel(), 1).ok());
   WriteHost("mem:/big.bin", std::string(16 * kDiskSectorWords * 2, 'x'));
-  absl::Status status = tool_->Put(kSmallPath, "mem:/big.bin", "BIG", false);
+  absl::Status status = tool_->Put(kSmallPath, {"mem:/big.bin"}, "BIG", false);
   EXPECT_EQ(status.code(), absl::StatusCode::kUnknown);
   EXPECT_EQ(status.message(), "mem:/small.ozd: BIG: can't be written");
   EXPECT_EQ(Text(tool_->Dir(kSmallPath, "", true)),
@@ -995,7 +997,7 @@ TEST_F(DiskToolTest, PutAndGetKeepAttributes) {
   ASSERT_TRUE(file_system_.SetAttributes(
       "mem:/in.txt",
       {gb::FileAttribute::kReadOnly, gb::FileAttribute::kHidden}));
-  ASSERT_TRUE(tool_->Put(kImagePath, "mem:/in.txt", "IN.TXT", true).ok());
+  ASSERT_TRUE(tool_->Put(kImagePath, {"mem:/in.txt"}, "IN.TXT", true).ok());
   EXPECT_EQ(Text(tool_->Attrib(kImagePath, "IN.TXT", {}, {})), "IN.TXT rh\n");
 
   for (bool text : {false, true}) {
@@ -1096,7 +1098,7 @@ TEST_F(DiskToolTest, GetIntoAHostFolderUsesTheDisksName) {
 TEST_F(DiskToolTest, GetIntoAHostFolderKeepsTextAndAttributes) {
   NewFormatted();
   WriteHost("mem:/in.txt", "odd");
-  ASSERT_TRUE(tool_->Put(kImagePath, "mem:/in.txt", "HELLO.TXT", true).ok());
+  ASSERT_TRUE(tool_->Put(kImagePath, {"mem:/in.txt"}, "HELLO.TXT", true).ok());
   SetDiskAttributes("HELLO.TXT", gb::FileAttribute::kHidden);
   ASSERT_TRUE(file_system_.CreateFolder("mem:/out"));
   absl::Status status = tool_->Get(kImagePath, "HELLO.TXT", "mem:/out", true);
@@ -1130,7 +1132,7 @@ TEST_F(DiskToolTest, PutAPatternCopiesEveryMatchUnderItsOwnName) {
   WriteHost("mem:/src/c.oz3", "c");
   ASSERT_TRUE(
       file_system_.SetAttributes("mem:/src/b.txt", gb::FileAttribute::kHidden));
-  absl::Status status = tool_->Put(kImagePath, "mem:/src/*.txt", "", true);
+  absl::Status status = tool_->Put(kImagePath, {"mem:/src/*.txt"}, "", true);
   ASSERT_TRUE(status.ok()) << status;
   EXPECT_EQ(AllNames(), "A.TXT B.TXT");
   EXPECT_EQ(GetFile("B.TXT"), "b\n");
@@ -1139,9 +1141,9 @@ TEST_F(DiskToolTest, PutAPatternCopiesEveryMatchUnderItsOwnName) {
 
   // As Windows writes paths. Host names are matched as the host's file
   // system matches them, which for these is in their case.
-  status = tool_->Put(kImagePath, "mem:\\src\\*.OZ3", "", false);
+  status = tool_->Put(kImagePath, {"mem:\\src\\*.OZ3"}, "", false);
   EXPECT_EQ(status.code(), absl::StatusCode::kNotFound);
-  status = tool_->Put(kImagePath, "mem:\\src\\*.oz3", "", false);
+  status = tool_->Put(kImagePath, {"mem:\\src\\*.oz3"}, "", false);
   ASSERT_TRUE(status.ok()) << status;
   EXPECT_EQ(AllNames(), "A.TXT B.TXT C.OZ3");
   EXPECT_TRUE(CheckImage() == DiskCheckReport());
@@ -1155,7 +1157,7 @@ TEST_F(DiskToolTest, PutAPatternInTheCurrentFolder) {
   ASSERT_TRUE(file_system_.CreateFolder("cur:/here"));
   ASSERT_TRUE(file_system_.WriteFile("cur:/here/a.txt", "a"));
   ASSERT_TRUE(file_system_.WriteFile("cur:/b.txt", "b"));
-  absl::Status status = tool_->Put(kImagePath, "*.txt", "", false);
+  absl::Status status = tool_->Put(kImagePath, {"*.txt"}, "", false);
   ASSERT_TRUE(status.ok()) << status;
   EXPECT_EQ(AllNames(), "A.TXT");
 }
@@ -1163,9 +1165,12 @@ TEST_F(DiskToolTest, PutAPatternInTheCurrentFolder) {
 TEST_F(DiskToolTest, PutAPatternCantBeGivenAName) {
   NewFormatted();
   WriteHost("mem:/a.txt", "a");
-  absl::Status status = tool_->Put(kImagePath, "mem:/*.txt", "A.TXT", false);
+  WriteHost("mem:/b.txt", "b");
+  absl::Status status = tool_->Put(kImagePath, {"mem:/*.txt"}, "A.TXT", false);
   EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
-  EXPECT_EQ(status.message(), "mem:/*.txt: a pattern can't be given a name");
+  EXPECT_EQ(status.message(), "Name A.TXT can only be given to one host file");
+  status = tool_->Put(kImagePath, {"mem:/a.txt", "mem:/b.txt"}, "A.TXT", false);
+  EXPECT_EQ(status.message(), "Name A.TXT can only be given to one host file");
   EXPECT_EQ(AllNames(), "");
 }
 
@@ -1173,7 +1178,7 @@ TEST_F(DiskToolTest, PutAPatternMatchingNothingFails) {
   NewFormatted();
   WriteHost("mem:/a.txt", "a");
   for (std::string_view pattern : {"mem:/*.oz3", "mem:/none/*.txt"}) {
-    absl::Status status = tool_->Put(kImagePath, pattern, "", false);
+    absl::Status status = tool_->Put(kImagePath, {pattern}, "", false);
     EXPECT_EQ(status.code(), absl::StatusCode::kNotFound) << pattern;
     EXPECT_EQ(status.message(), absl::StrCat(pattern, ": not found"));
   }
@@ -1191,7 +1196,7 @@ TEST_F(DiskToolTest, PutAPatternNamesEachFailureAndCopiesTheRest) {
        {"a.txt", "a_very_long_name.txt", "b.txt", "c.txt", "d.txt"}) {
     WriteHost(absl::StrCat("mem:/src/", name), "new");
   }
-  absl::Status status = tool_->Put(kImagePath, "mem:/src/*.txt", "", false);
+  absl::Status status = tool_->Put(kImagePath, {"mem:/src/*.txt"}, "", false);
   EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
   EXPECT_EQ(status.message(),
             "mem:/src/a_very_long_name.txt: \"a_very_long_name.txt\" isn't a "
@@ -1208,12 +1213,12 @@ TEST_F(DiskToolTest, PutAPatternLeavesOutDotFilesUnlessItStartsWithADot) {
   ASSERT_TRUE(file_system_.CreateFolder("mem:/src"));
   WriteHost("mem:/src/a", "a");
   WriteHost("mem:/src/.b", "b");
-  absl::Status status = tool_->Put(kImagePath, "mem:/src/*", "", false);
+  absl::Status status = tool_->Put(kImagePath, {"mem:/src/*"}, "", false);
   ASSERT_TRUE(status.ok()) << status;
   EXPECT_EQ(AllNames(), "A");
 
   // .b isn't a disk name, so it is matched, and fails.
-  status = tool_->Put(kImagePath, "mem:/src/.*", "", false);
+  status = tool_->Put(kImagePath, {"mem:/src/.*"}, "", false);
   EXPECT_EQ(status.message(),
             "mem:/src/.b: \".b\" isn't a valid disk name, so it needs one "
             "given");
@@ -1224,7 +1229,7 @@ TEST_F(DiskToolTest, PutAPatternCopiesOneOfTheHostFilesWithADiskName) {
   ASSERT_TRUE(file_system_.CreateFolder("mem:/src"));
   WriteHost("mem:/src/A.TXT", "upper");
   WriteHost("mem:/src/a.txt", "lower");
-  absl::Status status = tool_->Put(kImagePath, "mem:/src/*", "", false);
+  absl::Status status = tool_->Put(kImagePath, {"mem:/src/*"}, "", false);
   EXPECT_EQ(status.code(), absl::StatusCode::kAlreadyExists);
   EXPECT_EQ(status.message(),
             "mem:/src/a.txt: another host file is copied as A.TXT");
@@ -1232,12 +1237,86 @@ TEST_F(DiskToolTest, PutAPatternCopiesOneOfTheHostFilesWithADiskName) {
   EXPECT_EQ(GetFile("A.TXT"), std::string("upper\0", 6));
 }
 
+TEST_F(DiskToolTest, PutCopiesEachHostFileAndPattern) {
+  NewFormatted();
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/src"));
+  WriteHost("mem:/one.txt", "1");
+  WriteHost("mem:/src/b.oz3", "b");
+  WriteHost("mem:/src/a.oz3", "a");
+  absl::Status status = tool_->Put(
+      kImagePath, {"mem:/one.txt", "mem:/src/*.oz3", "mem:/src/*.bin"}, "",
+      false);
+  EXPECT_EQ(status.code(), absl::StatusCode::kNotFound);
+  EXPECT_EQ(status.message(), "mem:/src/*.bin: not found");
+  EXPECT_EQ(AllNames(), "ONE.TXT A.OZ3 B.OZ3");
+
+  // A host file given twice is copied once.
+  status = tool_->Put(kImagePath, {"mem:/one.txt", "mem:/one.txt"}, "", false);
+  EXPECT_EQ(status.message(),
+            "mem:/one.txt: another host file is copied as ONE.TXT");
+}
+
+TEST_F(DiskToolTest, PutLeavesOutTheImage) {
+  NewFormatted();
+  WriteHost("mem:/a.ozd", "a");
+  absl::Status status = tool_->Put(kImagePath, {"mem:/*.ozd"}, "", false);
+  ASSERT_TRUE(status.ok()) << status;
+  EXPECT_EQ(AllNames(), "A.OZD");
+
+  status = tool_->Put(kImagePath, {"mem:/work.ozd"}, "", false);
+  EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
+  EXPECT_EQ(status.message(),
+            "mem:/work.ozd: the image can't be copied onto itself");
+  status = tool_->Put(kImagePath, {"mem:/w*.ozd"}, "", false);
+  EXPECT_EQ(status.message(), "mem:/w*.ozd: not found");
+
+  // As a shell expands mem:/*, which leaves out folders too.
+  WriteHost("mem:/b.ozd", "b");
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/folder"));
+  status = tool_->Put(
+      kImagePath, {"mem:/b.ozd", "mem:/folder", "mem:/work.ozd"}, "", false);
+  ASSERT_TRUE(status.ok()) << status;
+  EXPECT_EQ(AllNames(), "A.OZD B.OZD");
+}
+
+TEST_F(DiskToolTest, GetDoesntReplaceTheImage) {
+  // Memory files are named in case, so the image is named as the disk names
+  // its files.
+  constexpr char kUpperImagePath[] = "mem:/out/WORK.OZD";
+  ASSERT_TRUE(file_system_.CreateFolder("mem:/out"));
+  ASSERT_TRUE(tool_->New(kUpperImagePath, kSectorCount).ok());
+  ASSERT_TRUE(tool_->Format(kUpperImagePath, DiskLabel(), 0).ok());
+  WriteHost("mem:/work.ozd", "w");
+  WriteHost("mem:/a.txt", "a");
+  ASSERT_TRUE(
+      tool_->Put(kUpperImagePath, {"mem:/work.ozd", "mem:/a.txt"}, "", false)
+          .ok());
+
+  absl::Status status = tool_->Get(kUpperImagePath, "*", "mem:/out", false);
+  EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
+  EXPECT_EQ(status.message(),
+            "mem:/out/WORK.OZD: the image can't be replaced by WORK.OZD");
+  EXPECT_EQ(ReadHost("mem:/out/A.TXT"), std::string("a\0", 2));
+  status = tool_->Get(kUpperImagePath, "A.TXT", kUpperImagePath, false);
+  EXPECT_EQ(status.message(),
+            "mem:/out/WORK.OZD: the image can't be replaced by A.TXT");
+  EXPECT_EQ(Text(tool_->Dir(kUpperImagePath, "", false)).substr(0, 8),
+            "WORK.OZD");
+}
+
+TEST_F(DiskToolTest, PutNeedsAHostFile) {
+  NewFormatted();
+  absl::Status status = tool_->Put(kImagePath, {}, "", false);
+  EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
+  EXPECT_EQ(status.message(), "A host file is needed");
+}
+
 TEST_F(DiskToolTest, PutAPatternOnAWriteProtectedDisk) {
   NewFormatted();
   SetProtected(true);
   WriteHost("mem:/a.txt", "a");
   WriteHost("mem:/b.txt", "b");
-  EXPECT_EQ(tool_->Put(kImagePath, "mem:/*.txt", "", false).message(),
+  EXPECT_EQ(tool_->Put(kImagePath, {"mem:/*.txt"}, "", false).message(),
             "mem:/work.ozd: A.TXT: can't be written; B.TXT: can't be written");
   SetProtected(false);
   EXPECT_EQ(AllNames(), "");
@@ -1557,7 +1636,8 @@ TEST_F(DiskToolTest, PutFailsWhenTheImageCantBeWritten) {
   NewFormatted();
   WriteHost("mem:/in.txt", "hi");
   host_->SetLimits({.writes = 0});
-  absl::Status status = tool_->Put(kImagePath, "mem:/in.txt", "IN.TXT", false);
+  absl::Status status =
+      tool_->Put(kImagePath, {"mem:/in.txt"}, "IN.TXT", false);
   EXPECT_EQ(status.code(), absl::StatusCode::kUnknown);
   EXPECT_EQ(status.message(), "mem:/work.ozd: IN.TXT: can't be written");
 }
@@ -1575,7 +1655,7 @@ TEST_F(DiskToolTest, PutFailsWhenItsAttributesCantBeSetKeepingTheFile) {
     ASSERT_TRUE(tool_->Format(image_path, DiskLabel(), 0).ok());
     host_->SetLimits({.writes = writes});
     absl::Status status =
-        tool_->Put(image_path, "mem:/in.txt", "IN.TXT", false);
+        tool_->Put(image_path, {"mem:/in.txt"}, "IN.TXT", false);
     host_->SetLimits({});
     ASSERT_FALSE(status.ok()) << "the attributes were never what failed";
     if (status.message() ==

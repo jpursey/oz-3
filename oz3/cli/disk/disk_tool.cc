@@ -18,7 +18,6 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
-#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
@@ -295,22 +294,6 @@ absl::StatusOr<gb::FileAttributes> DiskTool::ParseAttributes(
   return attributes;
 }
 
-bool DiskTool::IsPattern(std::string_view name) {
-  return absl::StrContains(name, '*');
-}
-
-std::optional<DiskTool::HostPattern> DiskTool::GetHostPattern(
-    std::string_view host_path) {
-  const std::string path = gb::NormalizePath(host_path);
-  std::string_view pattern;
-  const std::string_view folder = gb::RemoveFilename(path, &pattern);
-  if (!IsPattern(pattern)) {
-    return std::nullopt;
-  }
-  return HostPattern{.folder = std::string(folder),
-                     .pattern = std::string(pattern)};
-}
-
 absl::StatusOr<DiskLabel> DiskTool::ParseLabel(std::string_view text) {
   std::optional<DiskLabel> label = DiskLabel::Parse(text);
   if (!label.has_value()) {
@@ -434,48 +417,70 @@ absl::StatusOr<std::string> DiskTool::Dir(std::string_view image_path,
 }
 
 absl::Status DiskTool::Put(std::string_view image_path,
-                           std::string_view host_path, std::string_view name,
-                           bool text) {
-  std::vector<std::string> paths;
-  if (const std::optional<HostPattern> host_pattern = GetHostPattern(host_path);
-      host_pattern.has_value()) {
-    if (!name.empty()) {
-      return absl::InvalidArgumentError(
-          absl::StrCat(host_path, ": a pattern can't be given a name"));
-    }
-    paths = ListHostFiles(*host_pattern);
-    if (paths.empty()) {
-      return absl::NotFoundError(absl::StrCat(host_path, ": not found"));
-    }
-  } else {
-    paths.emplace_back(host_path);
+                           absl::Span<const std::string_view> host_paths,
+                           std::string_view name, bool text) {
+  if (host_paths.empty()) {
+    return absl::InvalidArgumentError("A host file is needed");
+  }
+  if (!name.empty() &&
+      (host_paths.size() > 1 || gb::IsPathPattern(host_paths.front()))) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("Name ", name, " can only be given to one host file"));
   }
 
+  const std::string image_canonical_path =
+      file_system_->GetCanonicalPath(image_path);
   std::vector<FileCopy> copies;
   std::vector<absl::Status> failures;
-  for (const std::string& path : paths) {
-    FileCopy copy;
-    if (absl::Status status = ReadHostFile(path, name, text, &copy);
-        !status.ok()) {
-      failures.push_back(std::move(status));
-      continue;
+  for (const std::string_view host_path : host_paths) {
+    const bool pattern = gb::IsPathPattern(host_path);
+    std::vector<std::string> paths;
+    if (pattern) {
+      paths = file_system_->ListMatchingFiles(host_path);
+    } else {
+      paths.emplace_back(host_path);
     }
 
-    // Host names that differ only in case have one disk name, so the first
-    // is copied, rather than each replacing the last.
-    if (absl::c_any_of(copies, [&](const FileCopy& other) {
-          return other.name == copy.name;
-        })) {
-      failures.push_back(absl::AlreadyExistsError(
-          absl::StrCat(path, ": another host file is copied as ", copy.name)));
-      continue;
+    // The image can't be copied onto itself. A pattern leaves it out, as does
+    // a list of host files (as a shell expands a pattern to), which also
+    // leaves out folders, and only the image given alone fails.
+    const bool listed = host_paths.size() > 1;
+    std::erase_if(paths, [&](const std::string& path) {
+      return IsImage(image_canonical_path, path) ||
+             (listed && file_system_->IsValidFolder(path));
+    });
+    if (paths.empty() && pattern) {
+      failures.push_back(
+          absl::NotFoundError(absl::StrCat(host_path, ": not found")));
+    } else if (paths.empty() && host_paths.size() == 1) {
+      failures.push_back(absl::InvalidArgumentError(
+          absl::StrCat(host_path, ": the image can't be copied onto itself")));
     }
-    copies.push_back(std::move(copy));
+
+    const gb::FileAttributes mask = GetCopiedAttributes(host_path);
+    for (const std::string& path : paths) {
+      FileCopy copy = {.mask = mask};
+      if (absl::Status status = ReadHostFile(path, name, text, &copy);
+          !status.ok()) {
+        failures.push_back(std::move(status));
+        continue;
+      }
+
+      // Host names that differ only in case have one disk name, so the first
+      // is copied, rather than each replacing the last.
+      if (absl::c_any_of(copies, [&](const FileCopy& other) {
+            return other.name == copy.name;
+          })) {
+        failures.push_back(absl::AlreadyExistsError(absl::StrCat(
+            path, ": another host file is copied as ", copy.name)));
+        continue;
+      }
+      copies.push_back(std::move(copy));
+    }
   }
   if (!copies.empty()) {
-    const gb::FileAttributes mask = GetCopiedAttributes(host_path);
-    failures.push_back(RunMounted(image_path, Access::kFiles,
-                                  [&] { return DoPut(copies, mask); }));
+    failures.push_back(
+        RunMounted(image_path, Access::kFiles, [&] { return DoPut(copies); }));
   }
   return JoinFailures(failures);
 }
@@ -486,7 +491,7 @@ absl::Status DiskTool::Get(std::string_view image_path, std::string_view name,
   // disk names it.
   const bool into_folder =
       host_path.empty() || file_system_->IsValidFolder(host_path);
-  if (IsPattern(name) && !into_folder) {
+  if (gb::IsPathPattern(name) && !into_folder) {
     return absl::InvalidArgumentError(
         absl::StrCat(host_path, ": not a folder, so it can't hold the files ",
                      name, " matches"));
@@ -496,12 +501,21 @@ absl::Status DiskTool::Get(std::string_view image_path, std::string_view name,
   std::vector<absl::Status> failures;
   failures.push_back(RunMounted(image_path, Access::kFiles,
                                 [&] { return DoGet(name, &copies); }));
+  // The image is unmounted by now, but a disk file of its name doesn't
+  // replace it.
+  const std::string image_canonical_path =
+      file_system_->GetCanonicalPath(image_path);
   const std::string folder = gb::NormalizePath(host_path);
   const gb::FileAttributes mask = GetCopiedAttributes(host_path);
   for (const FileCopy& copy : copies) {
-    failures.push_back(WriteHostFile(
-        copy, into_folder ? gb::JoinPath(folder, copy.name) : host_path, text,
-        mask));
+    const std::string target =
+        into_folder ? gb::JoinPath(folder, copy.name) : std::string(host_path);
+    if (IsImage(image_canonical_path, target)) {
+      failures.push_back(absl::InvalidArgumentError(absl::StrCat(
+          target, ": the image can't be replaced by ", copy.name)));
+      continue;
+    }
+    failures.push_back(WriteHostFile(copy, target, text, mask));
   }
   return JoinFailures(failures);
 }
@@ -634,23 +648,6 @@ absl::Status DiskTool::DoDir(std::string_view pattern, bool all,
   return absl::OkStatus();
 }
 
-std::vector<std::string> DiskTool::ListHostFiles(
-    const HostPattern& host_pattern) const {
-  std::vector<std::string> paths = file_system_->ListFiles(
-      host_pattern.folder.empty() ? "." : host_pattern.folder,
-      host_pattern.pattern);
-
-  // As a shell's patterns do, only a pattern starting with a dot matches a
-  // name starting with one, so * leaves out files such as .gitignore.
-  if (!host_pattern.pattern.starts_with('.')) {
-    std::erase_if(paths, [](const std::string& path) {
-      return gb::RemoveFolder(path).starts_with('.');
-    });
-  }
-  absl::c_sort(paths);
-  return paths;
-}
-
 absl::Status DiskTool::ReadHostFile(std::string_view host_path,
                                     std::string_view name, bool text,
                                     FileCopy* copy) const {
@@ -661,6 +658,7 @@ absl::Status DiskTool::ReadHostFile(std::string_view host_path,
   if (host_info.type != gb::PathType::kFile) {
     return absl::InvalidArgumentError(absl::StrCat(host_path, ": not a file"));
   }
+
   // The file is named as the disk has the name, in its case.
   const std::string host_name = gb::RemoveFolder(gb::NormalizePath(host_path));
   const std::optional<DiskFilename> filename =
@@ -685,16 +683,15 @@ absl::Status DiskTool::ReadHostFile(std::string_view host_path,
   return absl::OkStatus();
 }
 
-absl::Status DiskTool::DoPut(absl::Span<const FileCopy> copies,
-                             gb::FileAttributes mask) {
+absl::Status DiskTool::DoPut(absl::Span<const FileCopy> copies) {
   std::vector<absl::Status> failures;
   for (const FileCopy& copy : copies) {
     const std::string path = GetDiskPath(copy.name);
     if (!file_system_->WriteFile(path, copy.bytes)) {
       failures.push_back(
           Named(copy.name, absl::UnknownError("can't be written")));
-    } else if (!mask.IsEmpty() &&
-               !file_system_->SetAttributes(path, copy.attributes, mask)) {
+    } else if (!copy.mask.IsEmpty() &&
+               !file_system_->SetAttributes(path, copy.attributes, copy.mask)) {
       failures.push_back(
           Named(copy.name, absl::UnknownError("its attributes can't be set")));
     }
@@ -824,7 +821,7 @@ std::vector<std::string> DiskTool::ListDiskFiles(
 
   // A name is matched as the disk writes it, so README. finds README.
   std::string disk_name;
-  if (!IsPattern(pattern)) {
+  if (!gb::IsPathPattern(pattern)) {
     const std::optional<DiskFilename> filename = DiskFilename::Parse(pattern);
     if (!filename.has_value()) {
       return names;
@@ -837,6 +834,12 @@ std::vector<std::string> DiskTool::ListDiskFiles(
     names.push_back(gb::RemoveFolder(path));
   }
   return names;
+}
+
+bool DiskTool::IsImage(std::string_view image_canonical_path,
+                       std::string_view path) const {
+  return !image_canonical_path.empty() &&
+         file_system_->GetCanonicalPath(path) == image_canonical_path;
 }
 
 std::string DiskTool::GetDiskPath(std::string_view name) const {
