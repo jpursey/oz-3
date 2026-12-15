@@ -73,7 +73,9 @@ An Ozzy has 1 to 8 cores, all running the default instruction set (plus what
 any coprocessor adds). Core 0 runs the OS. The others start idle, and the OS
 starts a program on one with `RST`, which sets its banks and starts it at
 `IP` 0. A one core Ozzy still works, running one program at a time on core 0,
-as a CP/M machine did (see [Running programs](#running-programs)).
+as a CP/M machine did (see [Running programs](#running-programs)), with the
+OS's interrupts reaching it through a trampoline (see
+[Programs on core 0](#programs-on-core-0)).
 
 ### Memory
 
@@ -389,7 +391,9 @@ taken runs the handler once more, finding nothing.
 A program makes calls with its interrupts enabled. A program on core 0, which
 the OS runs on, sends its call and gets its completion through the same
 mailbox, its mailbox to itself (both port 100h and port 108h), and its
-`INTC.I 0` interrupts its own core. With interrupts enabled, the call
+`INTC.I 0` interrupts its own core, whose handler it reaches through a
+trampoline, as it has its own base registers (see
+[Programs on core 0](#programs-on-core-0)). With interrupts enabled, the call
 interrupt is handled right after the `INTC`, before the program's next
 instruction, so the handler has taken the call before the program can look for
 the completion, and port 108h holds only the completion, never the call. So
@@ -429,7 +433,87 @@ starts it on a free core with `RST`, which also copies the OS core's `R0` and
 - **Exiting** or **stopping** a program parks its core with `RST` on a `HALT`
   in the boot ROM, and frees its pages.
 - With one core, a program runs on core 0 in place of the prompt, and
-  "in parallel" isn't available.
+  "in parallel" isn't available. It shares the core with the OS, which starts
+  it, and takes its interrupts while it runs, through a trampoline (see
+  [Programs on core 0](#programs-on-core-0)).
+
+### Programs on core 0
+
+A program on core 0 shares the core with the OS, whose interrupts still come
+in while it runs: its calls, the timer, the keyboard, and the drives. Core 0
+has one set of base registers and one interrupt vector, so this is harder than
+it looks:
+- A handler's address is called relative to `BC`. Programs are never
+  relocated, so a program has its own `BC` (see
+  [Program Files](manual/2.4-Program-Files.md)), and while it runs, every OS
+  handler's address points into the program.
+- Taking an interrupt saves only `IP` and `ST`, so a handler starts with the
+  program's banks, not the OS's.
+- `RST` of `CODE` clears the vector, so the OS can't start a program on its
+  own core with it.
+- The program shares the OS's vector, so it can't set handlers of its own for
+  the OS's interrupts. That is the rule, and a fair one.
+
+The OS gets around the first three with a **trampoline**, which rests on
+`MOV.S BC` keeping `IP`: the next instruction is fetched from the new `BC`
+plus the same `IP`, so changing `BC` is a jump to the same offset under
+another base. So the trampoline is one small block of code, at the same
+offsets under both bases: the OS keeps it at the top of its offsets (FFxxh),
+which wrap to the words just below its `BC`, and copies it to the words just
+below the program's `BC` before starting it. The OS's handler addresses point
+into the block, so they are right under either base, and the vector never
+changes as the OS and the program take turns. Under the OS's own base, the
+block changes nothing, so the OS's handlers are the same code whether or not a
+program runs on core 0:
+- **Entry:** each of the OS's interrupts has an entry in the block, which
+  saves a register and `BC` on the stack, and sets `BC` to the OS's. Under a
+  program's base, the next instruction is the one after it in the OS's copy,
+  so from there on the handler is ordinary OS code, with absolute addresses,
+  and it jumps to the handler for its interrupt.
+- **Exit:** the handler returns through the block's exit, which pops the saved
+  `BC` and sets it, so the next instruction is the one after it under that
+  base, in the program's copy for a program. That pops the saved register and
+  returns with `IRT`.
+- **Stack:** the handler runs on the program's stack, as the interrupt left
+  it. Moving to another stack would mean knowing where the program's `SP` and
+  `FP` go back to, so the OS doesn't, and a program on core 0 leaves room on
+  its stack for an interrupt and what the handler saves. `BD` and `BE` are
+  free to change, and are put back before the exit: the handler sets `BD` to
+  the OS's data, and `BE` to the program's `BD` to read its call block, as it
+  reads another core's.
+- **Starting the program:** the block ends with `MOV.S BC, R4`, at the
+  offset that makes `IP` wrap to 0 after it. The OS saves its own `BS` and
+  `SP`, sets the program's other base registers, and `R0` and `R1` as `RST`
+  would, and jumps there with the program's `BC` in `R4`. The program starts
+  at `IP` 0 under its own base, with the OS's handlers still set.
+- **Exiting:** the program's exit call reaches the OS through the block like
+  any other call, and the OS doesn't return from it: it takes back its own
+  stack and goes back to the prompt, much as CP/M's warm boot did.
+
+The program's `CODE` bank is the OS's, as only `RST` changes which bank a core
+uses, and `RST` of `CODE` clears the vector. Its other banks can differ, at a
+cost: the OS starts the program with `RST SELF` of `STACK`, `DATA`, and
+`EXTRA`, which keeps the vector (see
+[RST](manual/2.2-Default-Instruction-Set.md#rst)), and a handler that needs
+the OS's data switches `DATA` and `EXTRA` with `RST SELF` too, both ways. The
+stack stays the program's, whatever its bank.
+
+**Where the copies go.** The default loader puts the OS at 1200h of bank 0, so
+the OS's copy is in the 200h words below it, the loader's and the boot ROM's
+stack, which are free once the OS starts (see the manual's
+[Ozzy Computer](manual/4-Ozzy-Computer.md#the-default-loader) page). The
+program's copy is at the end of the OS's last page, which the OS keeps free
+for it, and the program is loaded with its `BC` at the start of the next
+page, so the copy is just below it. The block holds a few words for each of
+the OS's interrupts, the exit, and the start, so it is well under the 200h
+words, and the OS keeps that much free at its end. The OS writes its own base
+into the block's `MOV.S BC` as it copies it, so the block works wherever the
+loader put the OS (loaded at 0 of another bank, the OS's copy wraps to the top
+of that bank, which it then keeps for it).
+
+While a program runs on core 0, the OS's handlers run only while the program
+has interrupts enabled. A program that disables them for long holds up the
+drives, and every other core's calls. That is the era, and a quirk to keep.
 
 While nothing is running in the foreground, the OS core sits halted at the
 prompt, waking only for interrupts.
