@@ -12,6 +12,9 @@ if not exist "disks\system.ozd" mkdir "disks\system.ozd"
 ..\bin\oz3dsk.exe disks/system.ozd put ..\out\ozos.sys
 ..\bin\oz3dsk.exe disks/system.ozd put ..\out\ozos.oz3m
 ..\bin\oz3dsk.exe disks/system.ozd put ..\oz3\ozzy\ozos\ozos.oza
+..\bin\oz3dsk.exe disks/system.ozd put ..\oz3\ozzy\ozos\constants.oza
+..\bin\oz3dsk.exe disks/system.ozd put ..\oz3\ozzy\ozos\machine.oza
+..\bin\oz3dsk.exe disks/system.ozd put ..\oz3\ozzy\ozos\macros.oza
 
 goto :end
 

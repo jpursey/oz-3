@@ -1,0 +1,15 @@
+;-------------------------------------------------------------------------------
+; MACRO: PortRetry
+;
+; Args:
+;   op    - The operation to retry on the port
+;   port  - The port to perform the operation on
+;   value - The value to use (read into for input, written for output)
+;-------------------------------------------------------------------------------
+
+.MACRO PortRetry op, port, value
+@retry:
+    op port, value
+    JC NS, @retry
+.ENDM
+
