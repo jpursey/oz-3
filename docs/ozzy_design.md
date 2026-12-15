@@ -504,12 +504,31 @@ stack, which are free once the OS starts (see the manual's
 [Ozzy Computer](manual/4-Ozzy-Computer.md#the-default-loader) page). The
 program's copy is at the end of the OS's last page, which the OS keeps free
 for it, and the program is loaded with its `BC` at the start of the next
-page, so the copy is just below it. The block holds a few words for each of
-the OS's interrupts, the exit, and the start, so it is well under the 200h
-words, and the OS keeps that much free at its end. The OS writes its own base
-into the block's `MOV.S BC` as it copies it, so the block works wherever the
-loader put the OS (loaded at 0 of another bank, the OS's copy wraps to the top
-of that bank, which it then keeps for it).
+page, so the copy is just below it. The block is at most 200h words, which is
+all the room there is below the OS at 1200h, and the OS keeps the same at its
+end. Only the block has to fit: it holds a few words for each of the OS's
+interrupts, the exit, and the start, and the handlers it jumps to are ordinary
+OS code, as big as they need to be. The OS writes its own base into the
+block's `MOV.S BC` as it copies it, so the block works wherever the loader put
+the OS.
+
+The block's copies can't go anywhere else, as they must be at the same
+offsets under both bases, below the program's code, which starts at offset 0.
+So the OS can run programs on core 0 only where memory allows it, which it
+checks once, at boot, when it copies its block:
+- The 200h words below its base are RAM, from the machine table. Below 1200h
+  of bank 0, they always are, as page 1 is always RAM. Loaded at 0 of another
+  bank, they wrap to the top of that bank, which may not be RAM.
+- The page after its last is RAM, in the same bank, for a program's code.
+
+If either fails, it never runs a program on core 0. With other cores, that
+changes nothing but which cores it uses. On a one core Ozzy, the OS still
+starts, but can't run programs, and says so at boot. Each program it would run
+on core 0 is also checked as it is loaded: its `CODE` segment must fit in the
+OS's bank from the page after the OS, or the OS runs it on another core, or,
+with one core, doesn't run it. The OS is meant to fit in pages 1 to 3 (see
+[Size](#size)), so the default loader always puts it at 1200h of bank 0, and
+only the last check can fail on an ordinary Ozzy.
 
 While a program runs on core 0, the OS's handlers run only while the program
 has interrupts enabled. A program that disables them for long holds up the
